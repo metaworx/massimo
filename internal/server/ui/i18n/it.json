@@ -198,6 +198,7 @@
   "err.cube_hidden_bad": "{address} non è un indirizzo radio di sei cifre esadecimali",
   "err.cube_name_bad": "il nome ha al massimo {max} byte di testo, senza caratteri di controllo",
   "err.cube_no_reply": "il Cube non ha risposto al comando in tempo",
+  "err.cube_none": "questo server non gestisce alcun Cube",
   "err.cube_not_connected": "il server non è connesso al Cube",
   "err.cube_not_connected_yet": "il Cube non è ancora connesso",
   "err.cube_not_served": "il Cube {cube} non è servito, quindi niente backup né ripristino; i suoi backup si possono ancora scaricare, confrontare ed eliminare",

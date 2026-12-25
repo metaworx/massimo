@@ -196,6 +196,7 @@
   "err.cube_hidden_bad": "{address} ist keine Funkadresse aus sechs Hex-Ziffern",
   "err.cube_name_bad": "der Name hat höchstens {max} Bytes Text, ohne Steuerzeichen",
   "err.cube_no_reply": "der Cube hat den Befehl nicht rechtzeitig beantwortet",
+  "err.cube_none": "dieser Server bedient keinen Cube",
   "err.cube_not_connected": "der Server ist nicht mit dem Cube verbunden",
   "err.cube_not_connected_yet": "der Cube ist noch nicht verbunden",
   "err.cube_not_served": "der Cube {cube} wird nicht bedient, daher keine Sicherung und kein Zurückspielen; seine Sicherungen lassen sich weiterhin herunterladen, vergleichen und löschen",

@@ -196,6 +196,7 @@
   "err.cube_hidden_bad": "{address} is no radio address of six hex digits",
   "err.cube_name_bad": "the name holds at most {max} bytes of text, without control characters",
   "err.cube_no_reply": "the Cube did not answer the command in time",
+  "err.cube_none": "this server serves no Cube",
   "err.cube_not_connected": "the server is not connected to the Cube",
   "err.cube_not_connected_yet": "the Cube is not connected yet",
   "err.cube_not_served": "the Cube {cube} is not served, so it takes no backup and no restore; its backups can still be downloaded, compared and deleted",

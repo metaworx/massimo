@@ -203,6 +203,7 @@
   "err.cube_hidden_bad": "{address} nie jest adresem radiowym z sześciu cyfr szesnastkowych",
   "err.cube_name_bad": "nazwa ma najwyżej {max} bajtów tekstu, bez znaków sterujących",
   "err.cube_no_reply": "Cube nie odpowiedział na polecenie na czas",
+  "err.cube_none": "ten serwer nie obsługuje żadnego Cube",
   "err.cube_not_connected": "serwer nie jest połączony z Cube",
   "err.cube_not_connected_yet": "Cube nie jest jeszcze połączony",
   "err.cube_not_served": "Cube {cube} nie jest obsługiwany, więc bez kopii i bez przywracania; jego kopie można nadal pobrać, porównać i usunąć",

@@ -34,6 +34,7 @@
 //	GET  /api/v1/cubes/{sn}/restore                  how the last restore went
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
+//	GET  /api/v1/events, POST /api/v1/events/ticket  one stream of all Cubes, and its ticket
 //	POST /api/v1/cubes/{sn}/pairing                  start pairing (inclusion mode), {"seconds":60}
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
@@ -605,6 +606,13 @@ type Server struct {
 	// keepAlive, docs/testing.md), rather than wait for keep-alives
 	// that a loaded runner spaces out.
 	streamNudge nudge
+	// cubesChanged ends the streams of all Cubes (merged_stream.go) when a
+	// Cube is added or removed, or one's serial is learned.
+	cubesChanged nudge
+	// copyMu guards copies, the number of the newest event every Cube's
+	// runtime got a copy of (publishCopies).
+	copyMu sync.Mutex
+	copies uint64
 
 	// apiAddr is where the API listens (SetAPIAddr), under mu, for GET
 	// /api/v1/system; proxyCheck the proxy's certificate (proxied.go).
@@ -884,8 +892,9 @@ type event struct {
 	// for none, and once the command is pruned.
 	Command int64 `json:"command,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of
-	// every Cube's log (GET /api/v1/log); absent elsewhere, and for the
-	// server's own events.
+	// every Cube's log (GET /api/v1/log) and on the stream of all Cubes
+	// (GET /api/v1/events); absent elsewhere, for the server's own events
+	// and, on that stream, for notifications.
 	CubeSerial string `json:"cube_serial,omitempty"`
 	// userID is By's row in the store, kept in log.effective_user_id;
 	// realUserID who started it where that is another user, the
@@ -922,6 +931,11 @@ type event struct {
 	// seq is the event's number on the Cube's stream, its id there
 	// (resume.go); 0 for an event the stream did not publish.
 	seq uint64
+	// copy is the one number of an event every Cube's runtime publishes a
+	// copy of (publishCopies), 0 for a Cube's own; part names the Cube of
+	// the event as a merged stream is handed it (subscriber.stamp).
+	copy uint64
+	part string
 }
 
 // eventUser names the user an event says started it: By with its names
@@ -1033,9 +1047,7 @@ func (s *Server) logServer(ev event) {
 		}
 	}
 	s.ring.mu.Unlock()
-	for _, rt := range rts {
-		rt.send(ev)
-	}
+	s.publishCopies(rts, ev, 0)
 }
 
 // nameUser sets an event's By, EffectiveUser and RealUser from its
@@ -1334,6 +1346,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
+					s.cubesChanged.nudge()
 					key := strings.ToLower(h.Serial)
 					s.mu.Lock()
 					other, taken := s.cubes[key]
@@ -1963,6 +1976,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/restore", "read", s.getRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
+	api("GET /api/v1/events", "read", s.allEvents)
+	api("POST /api/v1/events/ticket", "read", s.issueAllTicket)
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)

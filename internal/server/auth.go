@@ -1192,7 +1192,7 @@ func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, er
 }
 
 // redeem uses up a ticket and returns its principal when it was valid
-// for the Cube.
+// for the Cube, or for the stream of all Cubes (allCubesTicket).
 func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {
 	if id == "" {
 		return nil, false
@@ -1583,7 +1583,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	if p == nil && !guess && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
 		q := r.URL.Query()
 		ticket, tok := q.Get("ticket"), q.Get("token")
-		if tp, ok := s.tickets.redeem(ticket, strings.ToLower(r.PathValue("sn"))); ok {
+		if tp, ok := s.tickets.redeem(ticket, ticketKey(r)); ok {
 			// The ticket's caller is asked again before the stream sends
 			// anything, as at each keep-alive: one no longer let in since
 			// the ticket was issued (its key revoked, its user disabled,
@@ -1716,7 +1716,13 @@ func (s *Server) issueTicket(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.cube(r); err != nil {
 		return err
 	}
-	id, exp, err := s.tickets.issue(strings.ToLower(r.PathValue("sn")), principalOf(r))
+	return s.writeTicket(w, r, ticketKey(r))
+}
+
+// writeTicket issues a ticket bound to key (ticketKey, allCubesTicket) and
+// answers with it.
+func (s *Server) writeTicket(w http.ResponseWriter, r *http.Request, key string) error {
+	id, exp, err := s.tickets.issue(key, principalOf(r))
 	if errors.Is(err, errTooManyTickets) {
 		return refuseSaying(http.StatusServiceUnavailable, err.Error(), codeStreamTicketsTooMany)
 	}
