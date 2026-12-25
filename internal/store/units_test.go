@@ -739,3 +739,51 @@ func TestRestoreAndRemovalWithADeletedUnit(t *testing.T) {
 		t.Errorf("a unit of a removed integration for history: %v %v", ok, err)
 	}
 }
+
+// HistoryUnit returns a row whose description or state does not read without
+// them and without an error; the command prune a write makes takes a deleted
+// unit with the last command that named it.
+func TestHistoryUnitBadRowAndPruneInAWrite(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	for _, column := range []string{"description", "state"} {
+		if _, err := s.db.ExecContext(ctx, `UPDATE units SET description = ?, state = '{}' WHERE id = ?`, boilerDescription, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE units SET `+column+` = '{' WHERE id = ?`, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, ok, err := s.HistoryUnit(ctx, u.ID)
+		if err != nil || !ok || got.UUID != u.UUID || got.IntegrationID != i.ID || got.SourceKey != "boiler" || len(got.Description.Fields) != 0 || got.State != nil {
+			t.Errorf("%s: %+v %v %v", column, got, ok, err)
+		}
+	}
+
+	if err := s.SetSetting(ctx, CommandsKeepDaysKey, 1); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.AddCommand(ctx, Command{Action: "setpoint"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCommandState(ctx, c.ID, StateAcknowledged, 200, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE commands SET unit_id = ?, finished_at = '2020-01-01T00:00:00Z' WHERE id = ?`, u.ID, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+		t.Fatal(err)
+	}
+	if n := rows(t, s, "units"); n != 1 {
+		t.Fatalf("%d units while a command names it", n)
+	}
+	s.commandsPruned.Store(0) // the next write prunes
+	if _, err := s.AddCommand(ctx, Command{Action: "setpoint"}); err != nil {
+		t.Fatal(err)
+	}
+	if rows(t, s, "commands WHERE unit_id IS NOT NULL") != 0 || rows(t, s, "units") != 0 {
+		t.Errorf("after the write's prune: %d commands of a unit, %d units", rows(t, s, "commands WHERE unit_id IS NOT NULL"), rows(t, s, "units"))
+	}
+}

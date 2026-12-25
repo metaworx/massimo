@@ -57,5 +57,15 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
   Rejected: A, the same with the description emptied;
   B, the row removed and the history shown to holders of `audit` alone;
   C, the row removed and the history shown to every holder of `read`.
-  A line whose unit is unknown (after a restore, from an older binary) still falls back to `audit`.
+- **Conditions for Block 5**, whose gate decides how to meet them:
+  - A line whose unit is unknown
+    (pruned, after a restore, from an older binary,
+    or of a removed integration, for which the history lookup returns none)
+    must not reach holders of `read`.
+    Today such a line is stored with no unit and the visibility `read`.
+  - A description `PUT` that writes a log line naming the unit
+    would let a loop of puts and deletes keep deleted rows of up to 64 KiB each
+    for the log's keep time, outside the cap of 32.
+    Block 5 must bound that:
+    bound the kept deleted rows per integration, or write no line for the put.
 - The next free decision number is D23.

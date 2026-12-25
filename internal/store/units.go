@@ -278,12 +278,21 @@ func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey s
 // it, a deleted one among them: for history alone, to decide who sees such a
 // row and to name its unit. No route that reads units uses it. A unit of a
 // removed integration is none (D6-C).
+//
+// A row whose description or state does not read is no error, so that one
+// bad row does not fail a page of history: it is returned as found, with its
+// id, uuid, integration and source key, by which it is still judged, and
+// with an empty Description and no State, so that the raw keys are all a
+// caller has to name it.
 func (s *Store) HistoryUnit(ctx context.Context, id int64) (Unit, bool, error) {
 	u, err := scanUnit(s.db.QueryRowContext(ctx, unitsKept+` WHERE n.id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		return Unit{}, false, nil
-	}
-	if err != nil {
+	case errors.Is(err, errUnitText):
+		s.log.Error("store: unit's stored text does not read, returned without it", "unit", u.UUID, "error", err)
+		u.Description, u.State = units.Description{}, nil
+	case err != nil:
 		return Unit{}, false, fmt.Errorf("store: unit %d: %w", id, err)
 	}
 	return u, true, nil
