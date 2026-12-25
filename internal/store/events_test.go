@@ -898,7 +898,8 @@ func TestEventsPrunePlan(t *testing.T) {
 	t.Parallel()
 	s, a, _ := eventsStore(t, t.TempDir())
 	for _, cube := range []int64{a.ID, 0} {
-		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+pruneWalk(cube), cubeArgs(cube, formatTime(time.Now()), pruneChunk)...)
+		query, args := pruneWalk(cube, formatTime(time.Now()), nil)
+		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
 		if err != nil {
 			t.Fatal(err)
 		}

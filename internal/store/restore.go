@@ -207,7 +207,7 @@ const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.s
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + SettledKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -253,7 +253,9 @@ var scopeTables = []scopeTable{
 	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
 	// the push key a new key retired, and the browsers that may subscribe
 	// again (push_retired.go): no restore brings them back
-	{table: "settings", where: `key IN ('` + RetiredPushKey + `', '` + PushRenewalsKey + `')`},
+	{table: "settings", where: `key IN ('` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + SettledKey + `')`},
+	// (SettledKey, how far the log's alerts are worked out, is the live
+	// log's own: a restore of the log deletes it, logNames)
 	// that the server has had a way in: a restore sets it and never clears
 	// it (keepWayIn)
 	{table: "settings", where: `key = '` + WayInKey + `'`},
@@ -520,6 +522,9 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	}
 	if err := commitHeld(ctx, tx); err != nil {
 		return r.rep, fmt.Errorf("store: restore: %w", err)
+	}
+	if scopes[ScopeHistory] {
+		s.logReplaced()
 	}
 	return r.rep, nil
 }
@@ -860,6 +865,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.replace(ctx); err != nil {
+		return err
+	}
+	if err := r.logNames(ctx); err != nil {
 		return err
 	}
 	if err := r.reseal(ctx); err != nil {
@@ -1365,6 +1373,28 @@ func (r *restorer) replace(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// logNames moves the ids the restored rows of the log name with the rows
+// (AP AlertsStored v1.3, Block 1): the line that settled a warning, and
+// the line a settled line names in its summary. Which rows are settled is
+// then worked out again over them (BackfillSettled), since a backup may be
+// from before the log said so.
+func (r *restorer) logNames(ctx context.Context) error {
+	if !r.scopes[ScopeHistory] {
+		return nil
+	}
+	if by := r.offset["log"]; by > 0 {
+		if _, err := r.exec(ctx, `UPDATE main.log SET settled_by_id = settled_by_id + ? WHERE settled_by_id IS NOT NULL`, by); err != nil {
+			return err
+		}
+		if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.line', json_extract(data, '$.summary.line') + ?)
+			WHERE kind = 'settled' AND json_valid(data) AND json_type(data, '$.summary.line') = 'integer'`, by); err != nil {
+			return err
+		}
+	}
+	_, err := r.exec(ctx, `DELETE FROM main.settings WHERE key = ?`, SettledKey)
+	return err
 }
 
 // fromBackup selects the rows of a table that the restore took from the
