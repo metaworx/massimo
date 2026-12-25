@@ -1,4 +1,4 @@
-# AP ServerLeftovers v1.1: Small faults of the server
+# AP ServerLeftovers v1.2: Small faults of the server
 
 ## TL;DR
 
@@ -131,9 +131,13 @@ and the room checks' idea of the room may be older (Analysis).
   Cost: the fault stays;
   one silent device keeps its room without any warning until a restart.
 
-### Open, new with v1.1
+### Decided after v1.1
 
-The plan is written for D9-A.
+The owner, 2026-12-25, "ServerLeftovers.D9: A": Block 6 is built as decided.
+The room checks report a room whose setpoint write is open
+past its deadline and send nothing to it,
+and the room may carry the checks' warning beside the `unconfirmed` one.
+The other options are not taken; their cost stays here.
 
 **D9. A late setpoint's room after AP ConfigWrites v1.4.**
 Its D8-A, merged after this plan's facts were first read (#933),
@@ -143,13 +147,13 @@ and keeps that one holding them off:
 and the checks would report the room a second time".
 D7-A with D8-D says the opposite for the report.
 
-- **A (recommended).** Block 6 as decided: report and send nothing.
+- **A (taken).** Block 6 as decided: report and send nothing.
   The second line says another thing, that the room's RTs and WTs differ,
   or that one does not follow its programme.
   Cost: a room may get the `disagree` warning beside the `unconfirmed` one.
-- **B.** Report drift alone while a setpoint is late, no disagreement.
+- **B** (not taken). Report drift alone while a setpoint is late, no disagreement.
   Cost: a disagreement from another cause is not reported meanwhile.
-- **C.** Keep the setpoint's pause as #933 has it, and build from Block 6
+- **C** (not taken). Keep the setpoint's pause as #933 has it, and build from Block 6
   only the dropped older send (`Wanted`).
   Cost: a room with a deaf RT or WT keeps having no warning of either kind
   until a restart.
@@ -933,6 +937,7 @@ One summary per block:
 
 ## Change History
 
+- v1.2 (2026-12-25): D9-A taken by the owner; D9-B and D9-C not taken.
 - v1.1 (2026-12-25): the gate's D4-A, D6-B and D8-D taken (PLAN++);
   upward through `maint/0.20`, with each block's merge notes;
   Block 6 narrowed to the setpoint after AP ConfigWrites v1.4 (#933),
