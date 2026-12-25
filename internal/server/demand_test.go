@@ -17,10 +17,11 @@ import (
 )
 
 // noDemand is the answer where no room calls.
-const noDemand = `{"count":0,"rooms":[]}`
+const noDemand = `{"count":0,"rooms":[],"stale_count":0}`
 
 // demandLines are the answer's rooms as "cube room actual setpoint", the
-// room by its number in names (by uid), "-" for a value left out.
+// room by its number in names (by uid), "-" for a value left out, and
+// "stale" after a room so marked.
 func demandLines(t *testing.T, v demandView, names map[string]string) []string {
 	t.Helper()
 	out := []string{}
@@ -36,7 +37,11 @@ func demandLines(t *testing.T, v demandView, names map[string]string) []string {
 		if !ok {
 			t.Errorf("a room of an unknown uid %q", r.RoomUID)
 		}
-		out = append(out, strings.Join([]string{sn, name, actual, trimFloat(r.Setpoint)}, " "))
+		line := strings.Join([]string{sn, name, actual, trimFloat(r.Setpoint)}, " ")
+		if r.Stale {
+			line += " stale"
+		}
+		out = append(out, line)
 	}
 	return out
 }
@@ -60,46 +65,64 @@ func TestDemand(t *testing.T) {
 	}
 	room1 := []cube.RFAddress{0x0a0201, 0x0a0202, 0x0a0203}
 	room2 := []cube.RFAddress{0x0a0204, 0x0a0205, 0x0a0206}
+	const old, fresh = time.Nanosecond, 1000 * time.Hour
+	asRecorded := []string{"KEQ0000100 1 21.4 20", "KEQ0000100 2 19.5 20"}
 	for _, c := range []struct {
 		name            string
 		changes         []change
 		hidden          []cube.RFAddress
-		down            bool // the Cube goes away before the demand is asked
+		down            bool          // the Cube goes away before the demand is asked
+		radiator, wall  time.Duration // the stale thresholds, 0 for the defaults
 		want            []string
 		lowest, highest float64
 	}{
-		{"a valve open above the target, and below it with closed valves", nil, nil, false,
-			[]string{"KEQ0000100 1 21.4 20", "KEQ0000100 2 19.5 20"}, 20, 20},
-		{"the targets' range", []change{{room1, fakecube.State{Setpoint: new(22.5)}}}, nil, false,
-			[]string{"KEQ0000100 1 21.4 22.5", "KEQ0000100 2 19.5 20"}, 20, 22.5},
-		{"a closed valve above the target, and at the target", []change{
-			{room1[2:], fakecube.State{ValvePct: new(0)}},
-			{room2, fakecube.State{Setpoint: new(19.5)}},
-		}, nil, false, []string{}, 0, 0},
-		{"no actual temperature and closed valves", []change{
-			{room1[2:], fakecube.State{ValvePct: new(0)}},
-			{room2, fakecube.State{ActualTemp: new(0.0)}},
-		}, nil, false, []string{}, 0, 0},
-		{"no actual temperature and a valve open", []change{
-			{room2, fakecube.State{ActualTemp: new(0.0)}},
-			{room2[:1], fakecube.State{ValvePct: new(30)}},
-		}, nil, false, []string{"KEQ0000100 1 21.4 20", "KEQ0000100 2 - 20"}, 20, 20},
-		{"a hidden room", nil, room2, false,
-			[]string{"KEQ0000100 1 21.4 20"}, 20, 20},
-		{"a Cube that is down: its last states count", nil, nil, true,
-			[]string{"KEQ0000100 1 21.4 20", "KEQ0000100 2 19.5 20"}, 20, 20},
+		{name: "a valve open above the target, and below it with closed valves",
+			want: asRecorded, lowest: 20, highest: 20},
+		{name: "the targets' range",
+			changes: []change{{room1, fakecube.State{Setpoint: new(22.5)}}},
+			want:    []string{"KEQ0000100 1 21.4 22.5", "KEQ0000100 2 19.5 20"}, lowest: 20, highest: 22.5},
+		{name: "a closed valve above the target, and at the target",
+			changes: []change{
+				{room1[2:], fakecube.State{ValvePct: new(0)}},
+				{room2, fakecube.State{Setpoint: new(19.5)}},
+			}, want: []string{}},
+		{name: "no actual temperature and closed valves",
+			changes: []change{
+				{room1[2:], fakecube.State{ValvePct: new(0)}},
+				{room2, fakecube.State{ActualTemp: new(0.0)}},
+			}, want: []string{}},
+		{name: "no actual temperature and a valve open",
+			changes: []change{
+				{room2, fakecube.State{ActualTemp: new(0.0)}},
+				{room2[:1], fakecube.State{ValvePct: new(30)}},
+			}, want: []string{"KEQ0000100 1 21.4 20", "KEQ0000100 2 - 20"}, lowest: 20, highest: 20},
+		{name: "a hidden room", hidden: room2,
+			want: []string{"KEQ0000100 1 21.4 20"}, lowest: 20, highest: 20},
+		{name: "a Cube that is down: its last states count, as old", down: true,
+			want: []string{"KEQ0000100 1 21.4 20 stale", "KEQ0000100 2 19.5 20 stale"}, lowest: 20, highest: 20},
+		{name: "a radiator thermostat with a link error",
+			changes: []change{{room2[:1], fakecube.State{LinkError: new(true)}}},
+			want:    []string{"KEQ0000100 1 21.4 20", "KEQ0000100 2 19.5 20 stale"}, lowest: 20, highest: 20},
+		{name: "a wall thermostat with a link error",
+			changes: []change{{room1[:1], fakecube.State{LinkError: new(true)}}},
+			want:    []string{"KEQ0000100 1 21.4 20 stale", "KEQ0000100 2 19.5 20"}, lowest: 20, highest: 20},
+		{name: "a stale actual temperature, no fresh one", radiator: fresh, wall: old,
+			want: []string{"KEQ0000100 1 21.4 20 stale", "KEQ0000100 2 19.5 20"}, lowest: 20, highest: 20},
+		{name: "stale radiator thermostats", radiator: old, wall: fresh,
+			want: []string{"KEQ0000100 1 21.4 20 stale", "KEQ0000100 2 19.5 20 stale"}, lowest: 20, highest: 20},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r := startServer(t, rooms(), withCube(func(cfg *CubeConfig) { cfg.Hidden = c.hidden }), withFake(func(fc *fakecube.Server) {
-				for _, ch := range c.changes {
-					for _, rf := range ch.rf {
-						if err := fc.SetState(rf, ch.st); err != nil {
-							t.Fatal(err)
+			r := startServer(t, rooms(),
+				withOptions(Options{StaleAfter: c.radiator, StaleAfterWall: c.wall}), withCube(func(cfg *CubeConfig) { cfg.Hidden = c.hidden }), withFake(func(fc *fakecube.Server) {
+					for _, ch := range c.changes {
+						for _, rf := range ch.rf {
+							if err := fc.SetState(rf, ch.st); err != nil {
+								t.Fatal(err)
+							}
 						}
 					}
-				}
-			}))
+				}))
 			var cubeRooms []struct {
 				ID  int    `json:"id"`
 				UID string `json:"room_uid"`
@@ -115,8 +138,14 @@ func TestDemand(t *testing.T) {
 			}
 			var v demandView
 			getJSON(t, r.ts, "", "/api/v1/demand", &v)
-			if got := demandLines(t, v, names); !slices.Equal(got, c.want) || v.Count != len(c.want) {
-				t.Errorf("count %d, rooms %q, want %q", v.Count, got, c.want)
+			marked := 0
+			for _, line := range c.want {
+				if strings.HasSuffix(line, " stale") {
+					marked++
+				}
+			}
+			if got := demandLines(t, v, names); !slices.Equal(got, c.want) || v.Count != len(c.want) || v.StaleCount != marked {
+				t.Errorf("count %d, stale %d, rooms %q, want %q", v.Count, v.StaleCount, got, c.want)
 			}
 			switch {
 			case len(c.want) == 0:
@@ -172,6 +201,15 @@ func TestScopedDemand(t *testing.T) {
 	}
 	if strings.Contains(text, "cube") || strings.Contains(text, "KEQ") {
 		t.Errorf("a scoped answer names a Cube: %s", text)
+	}
+	// The second Cube goes away: the guest is told its room there is old.
+	v.fc2.Pause()
+	testkit.Eventually(t, "the second Cube away", func() bool { return !v.rt2.client.Connected() }, awayWait)
+	out, _ = ask(ginaKey)
+	if got, want := demandLines(t, out, names), []string{
+		"- KEQ0000100/1 21.4 20", "- KEQ0000300/2 19.5 20 stale",
+	}; !slices.Equal(got, want) || out.Count != 2 || out.StaleCount != 1 {
+		t.Errorf("a guest, a Cube down: count %d, stale %d, %q, want %q", out.Count, out.StaleCount, got, want)
 	}
 	_, miaKey := v.guest(t, "mia", store.RoleGuest, 0)
 	if _, text := ask(miaKey); compactJSON(t, json.RawMessage(text)) != noDemand {

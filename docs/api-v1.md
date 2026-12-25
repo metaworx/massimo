@@ -586,8 +586,8 @@ is scoped as that user is.
   and an id no command has answer one `404` (`command_unknown`),
   the same but for the id asked.
 - `GET /api/v1/demand` gives a scoped principal the calling rooms of its
-  scope, without `cube_serial`; `count`, `lowest_setpoint` and
-  `highest_setpoint` are of those rooms alone ("GET /api/v1/demand").
+  scope, without `cube_serial`; `count`, `stale_count`, `lowest_setpoint`
+  and `highest_setpoint` are of those rooms alone ("GET /api/v1/demand").
 - `GET /api/v1/log` gives a scoped principal the rows of the rooms of its
   scope that were written during one of its own stays (AP Apartments v1.5,
   Block 12), and its own account's lines:
@@ -5639,11 +5639,12 @@ It needs `read`, sends nothing to a Cube, and takes no parameter.
 ```json
 {
   "count": 2,
+  "stale_count": 1,
   "lowest_setpoint": 20,
   "highest_setpoint": 22,
   "rooms": [
     {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000001", "actual_temp": 21.4, "setpoint": 20},
-    {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000002", "setpoint": 22}
+    {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000002", "setpoint": 22, "stale": true}
   ]
 }
 ```
@@ -5665,14 +5666,24 @@ The values are those of the room's virtual wall thermostat
 - A room without a thermostat that has a state does not call.
 
 Hidden rooms and devices count for nothing.
-The states are those `GET /api/v1/cubes/{sn}/rooms` shows,
-and **the answer does not mark old values**:
-a Cube that is down keeps its last states,
-a device with a link error keeps its last valve position,
-and an `actual_temp` may be a stale one where the room has no fresh one.
+The states are those `GET /api/v1/cubes/{sn}/rooms` shows.
+A room judged by old values is listed and counted like any other,
+and has `"stale": true` (absent otherwise):
+
+- its Cube is not connected, so that every value is its last one;
+- a device whose values the rule used is stale, as `stale` of a device in
+  `GET /api/v1/cubes/{sn}/rooms` says (`stale_after`, `stale_after_wall`):
+  a radiator thermostat that has a state, whose valve counts,
+  or a thermostat the temperature or the setpoint is taken from,
+  so also a stale `actual_temp` used where the room has no fresh one;
+- such a device has a link error, its valve position being the last one.
+
+A device the Cube holds no state for, one out of date among them,
+gives no value and marks nothing.
 `rooms` lists the Cubes in the server's order and each Cube's rooms in its
-own; `count` is its length.
-`lowest_setpoint` and `highest_setpoint` are of the listed rooms,
+own; `count` is its length, and `stale_count` the number of them that are
+stale.
+`lowest_setpoint` and `highest_setpoint` are of all the listed rooms,
 and absent where none calls (`count` 0, `rooms` `[]`).
 `cube_serial` is absent for a scoped principal,
 or before the Cube has reported it.

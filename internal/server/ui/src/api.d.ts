@@ -3100,9 +3100,15 @@ export interface Room {
 export interface Demand {
   /** The number of rooms listed */
   count: number;
-  /** The lowest setpoint of the rooms listed; absent where none */
+  /** The number of rooms listed that are stale */
+  stale_count: number;
+  /**
+   * The lowest setpoint of the rooms listed, stale ones too; absent where none
+   */
   lowest_setpoint?: number;
-  /** The highest setpoint of the rooms listed; absent where none */
+  /**
+   * The highest setpoint of the rooms listed, stale ones too; absent where none
+   */
   highest_setpoint?: number;
   rooms: DemandRoom[];
 }
@@ -3126,6 +3132,12 @@ export interface DemandRoom {
   actual_temp?: number;
   /** The room's target temperature */
   setpoint: number;
+  /**
+   * The room is judged by old values: its Cube is not connected, or a device
+   * whose values the rule used is stale (as Device.stale) or has a link error;
+   * present when true
+   */
+  stale?: boolean;
 }
 
 /**

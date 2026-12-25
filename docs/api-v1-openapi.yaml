@@ -989,10 +989,8 @@ paths:
       description: |
         The rooms of every Cube with a valve open or an actual temperature
         below the setpoint, by the state of the room's virtual wall
-        thermostat (docs/api-v1.md, "GET /api/v1/demand"). Old values are
-        not marked: a Cube that is down keeps its last states, a device
-        with a link error its last valve position, and an actual
-        temperature may be a stale one where none is fresh. A scoped
+        thermostat (docs/api-v1.md, "GET /api/v1/demand"). A room judged
+        by old values is counted too and marked stale. A scoped
         principal gets the rooms of its scope alone, without cube_serial.
         Nothing is sent to a Cube.
       responses:
@@ -10784,11 +10782,12 @@ components:
     Demand:
       type: object
       description: "GET /api/v1/demand's answer (docs/api-v1.md, \"GET /api/v1/demand\")"
-      required: [count, rooms]
+      required: [count, stale_count, rooms]
       properties:
         count: {type: integer, description: "The number of rooms listed"}
-        lowest_setpoint: {type: number, description: "The lowest setpoint of the rooms listed; absent where none"}
-        highest_setpoint: {type: number, description: "The highest setpoint of the rooms listed; absent where none"}
+        stale_count: {type: integer, description: "The number of rooms listed that are stale"}
+        lowest_setpoint: {type: number, description: "The lowest setpoint of the rooms listed, stale ones too; absent where none"}
+        highest_setpoint: {type: number, description: "The highest setpoint of the rooms listed, stale ones too; absent where none"}
         rooms:
           type: array
           items: {$ref: "#/components/schemas/DemandRoom"}
@@ -10801,6 +10800,7 @@ components:
         room_uid: {type: string, description: "The room's uid; absent before the server has read the room"}
         actual_temp: {type: number, description: "The room's actual temperature, its virtual wall thermostat's; absent where the room has none"}
         setpoint: {type: number, description: "The room's target temperature"}
+        stale: {type: boolean, description: "The room is judged by old values: its Cube is not connected, or a device whose values the rule used is stale (as Device.stale) or has a link error; present when true"}
     Confirmation:
       type: object
       description: "A write not confirmed yet: the device, or members of the room, do not show what it set. Present while one is open"
