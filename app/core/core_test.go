@@ -253,6 +253,16 @@ func TestStartServesTheFakeCube(t *testing.T) {
 	if !strings.Contains(text, "v9.9.9-test") {
 		t.Fatalf("/healthz does not name the version: %s", text)
 	}
+	// The settings show the announcement as the app's, not as a choice.
+	var settings struct {
+		Announce struct {
+			FixedBy string `json:"fixed_by"`
+		} `json:"announce"`
+	}
+	_, text = testkit.Request(t, "http://"+st.Address, http.MethodGet, "/api/v1/settings", "", "")
+	if err := json.Unmarshal([]byte(text), &settings); err != nil || settings.Announce.FixedBy != "the app" {
+		t.Fatalf("the announce setting's fixed_by %q, want the app (%v): %s", settings.Announce.FixedBy, err, text)
+	}
 	// A second Start, through the exported function, changes nothing.
 	if err := Start(dataDir(t, std), "127.0.0.1:0", quiet); err == nil || !strings.Contains(err.Error(), "running already") {
 		t.Fatalf("a second Start: %v", err)
@@ -297,6 +307,34 @@ func TestStartServesTheFakeCube(t *testing.T) {
 	if got := rec.statuses.Since(0, nil); len(got) != 2 {
 		t.Fatalf("OnStatus was told %q", got)
 	}
+}
+
+// The URL Status gives is one a client on the device can use: 127.0.0.1
+// where the server listens on every address, else the address itself.
+func TestStatusURLForAWildcardListen(t *testing.T) {
+	t.Parallel()
+	for addr, want := range map[string]string{
+		"127.0.0.1:8099":    "http://127.0.0.1:8099",
+		"192.0.2.7:8099":    "http://192.0.2.7:8099",
+		"0.0.0.0:8099":      "http://127.0.0.1:8099",
+		"[::]:8099":         "http://127.0.0.1:8099",
+		"[::1]:8099":        "http://[::1]:8099",
+		"[2001:db8::1]:443": "http://[2001:db8::1]:443",
+	} {
+		if got := localURL(addr); got != want {
+			t.Errorf("localURL(%q) = %q, want %q", addr, got, want)
+		}
+	}
+	h := testHost(t)
+	if err := h.start(dataDir(t, h), "0.0.0.0:0", quiet); err != nil {
+		t.Fatal(err)
+	}
+	st := statusOf(t, h.statusJSON())
+	_, port, err := net.SplitHostPort(st.Address)
+	if err != nil || st.URL != "http://127.0.0.1:"+port {
+		t.Fatalf("a listen on every address: address %q, url %q (%v)", st.Address, st.URL, err)
+	}
+	healthy(t, "127.0.0.1:"+port)
 }
 
 // A panic inside an entry point comes back as an error (Status: in its
@@ -442,8 +480,8 @@ func TestStartDefaultsAreLoopbackWithoutProxyOrAnnouncement(t *testing.T) {
 	if len(got.Proxies) != 1 || got.Proxies[0] != "off" {
 		t.Errorf("proxies %q, want off", got.Proxies)
 	}
-	if got.Announce.On || got.Announce.Auto {
-		t.Errorf("announce %+v, want none", got.Announce)
+	if got.Announce.On || got.Announce.Auto || got.Announce.FixedBy != "the app" {
+		t.Errorf("announce %+v, want none, fixed by the app", got.Announce)
 	}
 	if got.Token != "" || got.TLS != (serve.TLS{}) || got.PlainHTTP.All || len(got.PlainHTTP.From) != 0 {
 		t.Errorf("token, TLS or plain HTTP set: %+v", got)
@@ -476,7 +514,8 @@ func TestOptionsReachTheConfiguration(t *testing.T) {
 	if got.Listen != "0.0.0.0:0" || len(got.Proxies) != 1 || got.Proxies[0] != "KEQ0000100=127.0.0.1:62910" {
 		t.Errorf("listen %q, proxies %q", got.Listen, got.Proxies)
 	}
-	if !got.Announce.On || got.Announce.Auto || got.Announce.Name != "Phone" || got.Announce.Version != "v1.2.3" {
+	if !got.Announce.On || got.Announce.Auto || got.Announce.Name != "Phone" || got.Announce.Version != "v1.2.3" ||
+		got.Announce.FixedBy != "the app" {
 		t.Errorf("announce %+v", got.Announce)
 	}
 	if got.PlainHTTP.All || len(got.PlainHTTP.From) != 1 || got.PlainHTTP.From[0].String() != "192.168.1.0/24" {

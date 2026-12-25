@@ -2817,6 +2817,9 @@ SetEvents(Events)
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
+  `address` is what the server listens on;
+  `url` is that address as the device reaches it,
+  with `127.0.0.1` where the server listens on every address.
 - `Events`, which `SetEvents` registers, is what the app implements:
   `OnStatus(json)` with `Status`'s JSON whenever the server has started or stopped,
   and `OnNotification(json)`, the server's local deliverer (`internal/push`):
@@ -2838,6 +2841,8 @@ SetEvents(Events)
   and for the three intervals the store's setting,
   but not for `proxy` and `announce`:
   with none given there is no proxy and no announcement, whatever the store holds.
+  The web UI's System settings therefore show the announcement as set by the app
+  and offer no choice.
   The proxy is always given to the server (`off` where the options give none),
   so the server takes it as fixed by the command line:
   a proxy address changed in the web UI is stored and takes effect at no start of the core.
