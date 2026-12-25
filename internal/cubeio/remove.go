@@ -40,6 +40,7 @@ func RemoveCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceTy
 			room = c.RoomID
 		}
 	}
+	del.LogRoom = room
 	if room == 0 || room == cube.HiddenRoom {
 		return engine.Command{}, del, false
 	}

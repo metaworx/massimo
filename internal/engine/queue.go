@@ -51,6 +51,9 @@ type Command struct {
 	// software does before configuration writes.
 	RoomID uint8
 	Wakeup bool
+	// LogRoom is the room a command concerns where RoomID does not say
+	// it, for the server's log alone; the queue does not read it.
+	LogRoom uint8
 	// WakeTarget sends z: for the Target device itself, after the room's
 	// wakeup: a room's wakeup reaches only the devices whose C line names
 	// the room (the test Cube, firmware 1.1.3, 2026-11-26,
@@ -826,6 +829,10 @@ func lineRoom(l cube.Message) uint8 {
 	}
 	return rc.Target.RoomID
 }
+
+// LineRoom is the room a room-flagged s: line names; 0 for any other
+// line (lineRoom, for the server's log).
+func LineRoom(l cube.Message) uint8 { return lineRoom(l) }
 
 // lineDevice is the device an s: line without the room flag addresses;
 // 0 for any other line.
