@@ -141,7 +141,8 @@ func TestHomebrewTemplateLines(t *testing.T) {
 		template = strings.Replace(template, from, to, 1)
 	}
 	for _, wrong := range []string{"user _massimo", "massimo install -", "with massimo user"} {
-		if strings.Contains(template, wrong) {
+		// Comment lines joined, so that a name broken over two is found.
+		if strings.Contains(strings.ReplaceAll(template, "\n# ", " "), wrong) {
 			t.Errorf("Homebrew's settings template still says %q", wrong)
 		}
 	}

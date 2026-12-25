@@ -28,7 +28,7 @@ class @CLASS@ < Formula
     # runs brew upgrade.
     (share/"massimo").mkpath
     (share/"massimo"/"packaged").write "brew\nbrew upgrade @NAME@\nbrew uninstall @NAME@\n"
-    template = (buildpath/"packaging/env.template").read
+    template = (buildpath/"packaging/env.template").read(encoding: "UTF-8")
     # The template is written for massimo install; say here what a Mac with
     # Homebrew has instead. Each first string stands in packaging/env.template
     # (packaging/homebrew_render_test.go).
