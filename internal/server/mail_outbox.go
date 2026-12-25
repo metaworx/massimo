@@ -445,7 +445,7 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 // readAlert takes the warning that is out from the log, so that a restart
 // writes it no second time.
 func (w *mailWorker) readAlert(ctx context.Context) {
-	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: kindMail, Limit: 1})
+	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: "mail", Limit: 1})
 	if err != nil {
 		w.s.log.Warn("mail: the log's mail lines not read", "error", err)
 		return
@@ -696,9 +696,6 @@ func (w *mailWorker) resumed(ctx context.Context, now time.Time) error {
 	return w.st.ReleaseMail(ctx, 0, now)
 }
 
-// kindMail is the kind of the log lines that say mail fails and works.
-const kindMail = "mail"
-
 // The states of the warning line.
 const (
 	mailStateFailing  = "failing"  // not sent, tried again
@@ -716,7 +713,7 @@ func (w *mailWorker) fails(state, stage string, code int) {
 		return
 	}
 	w.alert, w.rearmed = state, false
-	ev := systemEvent(kindMail, 0, map[string]any{"state": state, "stage": stage, "code": code})
+	ev := systemEvent("mail", 0, map[string]any{"state": state, "stage": stage, "code": code})
 	ev.Level = "warn"
 	w.s.logServer(ev)
 }
@@ -738,5 +735,5 @@ func (w *mailWorker) works() {
 		return
 	}
 	w.alert, w.rearmed = "", false
-	w.s.logServer(systemEvent(kindMail, 0, map[string]any{"state": "ok"}))
+	w.s.logServer(systemEvent("mail", 0, map[string]any{"state": "ok"}))
 }
