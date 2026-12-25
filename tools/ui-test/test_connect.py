@@ -362,7 +362,7 @@ def copy_fingerprint(page, sel, value, key):
     assert page.locator(sel).inner_text() == value, f"{sel}: the fingerprint's text as it was"
     name = page_text(page, "copy.what", what=page_text(page, key)) if key == "connect.cert.fingerprint" else page_text(page, key)
     copies(page, sel, value, name, keeps_text=True)
-    t, i = page.locator(sel).bounding_box(), page.locator(sel + " + .copy-icon").bounding_box()
+    t, i = boxes(page, sel, sel + " + .copy-icon")
     assert 0 <= i["x"] - (t["x"] + t["width"]) <= 8, f"{sel}: its icon beside it, not at the row's end: {t} {i}"
     where = wait_bubble_at(page, sel + " + .copy-icon", page_text(page, "copy.done"))
     assert where in ("above", "below"), f"{sel}: Copied beside its icon: {where}"

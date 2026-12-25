@@ -364,6 +364,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `boxes`:
   the boxes of several targets read at one moment.
   ("One moment for several boxes")
+- `assert_over_rooms`:
+  a notice at the top of the page lies over the first room,
+  the two boxes read at one moment and looked at until they hold.
+  ("One moment for several boxes")
 
 **helpers.py, a fold**
 
@@ -1572,6 +1576,11 @@ Block 7):
   where one was drawn anew between its finding and the read, all are read again.
   A box compared with nothing else the page draws,
   the place of a click or the window's width, is read alone.
+  Where the page may still be drawing as the test reads (after a click,
+  an animation or a list drawn above), the read is the look of `settled`
+  (`under_dots` of `test_cube_menu.py`):
+  one `boxes` call is one moment, not a still layout.
+  `assert_over_rooms(page, target)` is that look for a notice above the rooms.
 - **A result line's ×** (`x_room`, `assert_error_x` of `helpers.py`;
   AP UiCleanup, Block 6):
   the × of a result line (`shared/result.tsx`) makes nothing taller:
