@@ -153,7 +153,12 @@ func TestEveryTableInAScope(t *testing.T) {
 	t.Parallel()
 	b := newRestoreBox(t)
 	ctx := context.Background()
-	for _, tb := range []string{"users", "user_factors", "recovery_codes", "tokens", "cubes", "rooms", "backups", "commands", "audit", "integrations", "auth_providers", "server_backup_targets"} {
+	// a unit of the box's integration, so that units is placed by its row
+	if _, err := b.s.db.ExecContext(ctx, `INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at)
+		SELECT 'unit-uuid', id, 'boiler', 'heat_source', '{}', ?, ? FROM integrations`, formatTime(b.s.Now()), formatTime(b.s.Now())); err != nil {
+		t.Fatal(err)
+	}
+	for _, tb := range []string{"users", "user_factors", "recovery_codes", "tokens", "cubes", "rooms", "backups", "commands", "audit", "integrations", "auth_providers", "server_backup_targets", "units"} {
 		if rows(t, b.s, tb) == 0 {
 			t.Errorf("the box has no %s, so their places are not checked", tb)
 		}

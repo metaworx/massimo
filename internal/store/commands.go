@@ -68,6 +68,7 @@ type Command struct {
 	UUID       string
 	ParentID   int64 // 0 for a parent
 	CubeID     int64
+	UnitID     int64 // the unit of a unit command, 0 for none
 	UserID     int64
 	TokenID    int64
 	Key        string // the Idempotency-Key; "" for none or cleared
@@ -109,26 +110,27 @@ func jsonText(raw json.RawMessage) (string, error) {
 	return string(raw), nil
 }
 
-const commandColumns = `c.id, c.uuid, c.parent_id, c.cube_id, c.user_id, c.token_id, c.idempotency_key, c.action, c.target, c.request, c.state, c.status, c.result,
+const commandColumns = `c.id, c.uuid, c.parent_id, c.cube_id, c.unit_id, c.user_id, c.token_id, c.idempotency_key, c.action, c.target, c.request, c.state, c.status, c.result,
 	c.created_at, c.updated_at, c.finished_at, c.version, c.origin`
 
 func scanCommand(row scanner) (Command, error) {
 	var c Command
-	var parent, cube, user, token sql.NullInt64
+	var parent, cube, unit, user, token sql.NullInt64
 	var request, result string
 	var created, updated, finished sql.NullString
-	if err := row.Scan(&c.ID, &c.UUID, &parent, &cube, &user, &token, &c.Key, &c.Action, &c.Target, &request, &c.State, &c.Status, &result,
+	if err := row.Scan(&c.ID, &c.UUID, &parent, &cube, &unit, &user, &token, &c.Key, &c.Action, &c.Target, &request, &c.State, &c.Status, &result,
 		&created, &updated, &finished, &c.Version, &c.Origin); err != nil {
 		return Command{}, err
 	}
 	c.ParentID, c.CubeID, c.UserID, c.TokenID = parent.Int64, cube.Int64, user.Int64, token.Int64
+	c.UnitID = unit.Int64
 	c.Request, c.Result = json.RawMessage(request), json.RawMessage(result)
 	c.CreatedAt, c.UpdatedAt, c.FinishedAt = parseTime(created), parseTime(updated), parseTime(finished)
 	return c, nil
 }
 
 // AddCommand inserts a parent row in state queued with c's CubeID,
-// UserID, TokenID, Key, Action, Target and Request. A Key the same user
+// UnitID, UserID, TokenID, Key, Action, Target and Request. A Key the same user
 // holds already answers that row with ErrKeyExists, so that a retried
 // request is answered rather than run again.
 func (s *Store) AddCommand(ctx context.Context, c Command) (Command, error) {
@@ -172,9 +174,9 @@ func (s *Store) AddCommand(ctx context.Context, c Command) (Command, error) {
 		}
 	}
 	at := formatTime(now)
-	res, err := tx.ExecContext(ctx, `INSERT INTO commands (uuid, cube_id, user_id, token_id, idempotency_key, action, target, request, state, created_at, updated_at, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newUUID(), nullID(c.CubeID), nullID(c.UserID), nullID(c.TokenID), c.Key, c.Action, c.Target, request, StateQueued, at, at, s.nodeID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO commands (uuid, cube_id, unit_id, user_id, token_id, idempotency_key, action, target, request, state, created_at, updated_at, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), nullID(c.CubeID), nullID(c.UnitID), nullID(c.UserID), nullID(c.TokenID), c.Key, c.Action, c.Target, request, StateQueued, at, at, s.nodeID)
 	if err != nil {
 		return Command{}, fmt.Errorf("store: add command: %w", err)
 	}

@@ -436,6 +436,30 @@ func TestStoreRestoreAfterNewKey(t *testing.T) {
 	if err != nil || !bob() {
 		t.Fatalf("confirmed: %v\n%s", err, got)
 	}
+	// the units, asked for, are not taken and not named as restored
+	out.Reset()
+	c.in = pipe(t, "restore accounts\n")
+	if err := c.restore(ctx, file, restoreArgs{scopes: []string{"users", "units"}, keyFile: keyFile, force: true}); err != nil {
+		t.Fatalf("users and units: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "restored users (") || !strings.Contains(out.String(), "heating units are not restored") {
+		t.Errorf("users and units:\n%s", out.String())
+	}
+	// the units alone are refused, with no backup taken first
+	taken, _ := filepath.Glob(filepath.Join(dir, "backups", "*.zip"))
+	out.Reset()
+	err = c.restore(ctx, file, restoreArgs{scopes: []string{"units"}, keyFile: keyFile})
+	if !errors.Is(err, serverbackup.ErrRestrictedUnitsOnly) || strings.Contains(out.String(), "restored") {
+		t.Fatalf("units alone: %v\n%s", err, out.String())
+	}
+	if after, _ := filepath.Glob(filepath.Join(dir, "backups", "*.zip")); len(after) != len(taken) {
+		t.Errorf("units alone took a backup: %v", after)
+	}
+	out.Reset()
+	if err := c.restore(ctx, file, restoreArgs{scopes: []string{"units"}, keyFile: keyFile, plan: true}); err != nil ||
+		!strings.Contains(out.String(), "refused: "+serverbackup.ErrRestrictedUnitsOnly.Error()) {
+		t.Errorf("the plan of units alone: %v\n%s", err, out.String())
+	}
 	out.Reset()
 	if err := c.restore(ctx, file, restoreArgs{keyFile: keyFile, plan: true}); err != nil {
 		t.Fatal(err)
@@ -443,6 +467,19 @@ func TestStoreRestoreAfterNewKey(t *testing.T) {
 	if !strings.Contains(out.String(), "from before this box's key") {
 		t.Errorf("the plan does not say so:\n%s", out.String())
 	}
+}
+
+// pipe is a reader that gives input once.
+func pipe(t *testing.T, input string) io.Reader {
+	t.Helper()
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pr.Close() })
+	pw.WriteString(input)
+	pw.Close()
+	return pr
 }
 
 // Through serve the confirmation is asked on the plan's list and goes to

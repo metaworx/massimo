@@ -82,7 +82,7 @@ var capabilities = []string{
 }
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
-// repair by 0022, notifications by 0105, units.* by 0306): every capability but those that
+// repair by 0022, notifications by 0105, units.* by 0307): every capability but those that
 // manage people, sign-in and the integrations themselves, and the
 // server's backups, which hold all that (AP ServerBackup, D15-A), so that
 // an integration can never widen its own users. It bounds every call

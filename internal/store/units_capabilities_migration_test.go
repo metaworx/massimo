@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// Migration 0306 gives units.read wherever read is and units.control
+// Migration 0307 gives units.read wherever read is and units.control
 // wherever setpoint is, a guest role excepted (AP HeatSource v1.3, Block 2,
 // D9-A): to the default roles and roles of the owner's alike, a custom
 // guest role among them, and to every integration's maximum, the list
@@ -26,9 +26,9 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
-	at305 := t.TempDir()
-	migrateOnly(t, at305, migrationsUpTo(t, 305), clock)
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at305)))
+	at306 := t.TempDir()
+	migrateOnly(t, at306, migrationsUpTo(t, 306), clock)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at306)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,9 +70,9 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dir := copyStore(t, at305)
-	migrateOnly(t, dir, migrationsUpTo(t, 306), clock)
-	before, after := rawDB(t, at305), rawDB(t, dir)
+	dir := copyStore(t, at306)
+	migrateOnly(t, dir, migrationsUpTo(t, 307), clock)
+	before, after := rawDB(t, at306), rawDB(t, dir)
 	sets, was := roleSetsIn(t, after), roleSetsIn(t, before)
 	both, seen, controlled := []string{"units.control", "units.read"}, []string{"units.read"}, []string{"units.control"}
 	for key, gains := range map[string][]string{
@@ -104,7 +104,7 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		`SELECT name, version || ' ' || updated_at FROM integrations`,
 	} {
 		if got, want := textsIn(t, after, q), textsIn(t, before, q); fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("%s: %v, at 305 %v", q, got, want)
+			t.Errorf("%s: %v, at 306 %v", q, got, want)
 		}
 	}
 
@@ -122,12 +122,12 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a binary for 305: %v", err)
 	}
-	if v, mr := old.SchemaVersion(); v != 306 || mr != 305 {
+	if v, mr := old.SchemaVersion(); v != 307 || mr != 305 {
 		t.Errorf("a binary for 305 reads version %d, min_reader %d", v, mr)
 	}
 	old.Close()
 
-	sqlDown, err := fs.ReadFile(embeddedMigrations(), "0306_units_capabilities.down.sql")
+	sqlDown, err := fs.ReadFile(embeddedMigrations(), "0307_units_capabilities.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,12 +136,18 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(string(sqlDown))
+	// Block 1's down part follows, as a downgrade runs them: newest first.
+	unitsDown, err := fs.ReadFile(embeddedMigrations(), "0306_units.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(string(unitsDown))
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	down := rawDB(t, dir)
 	if got := roleSetsIn(t, down); fmt.Sprint(got) != fmt.Sprint(was) {
-		t.Errorf("the roles after the down part: %v, at 305 %v", got, was)
+		t.Errorf("the roles after the down part: %v, at 306 %v", got, was)
 	}
 	for _, q := range []string{
 		`SELECT name, max_caps FROM integrations`,
@@ -149,7 +155,7 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		`SELECT capability, set_at FROM capabilities_second_factor`,
 	} {
 		if got, want := textsIn(t, down, q), textsIn(t, before, q); fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("%s after the down part: %v, at 305 %v", q, got, want)
+			t.Errorf("%s after the down part: %v, at 306 %v", q, got, want)
 		}
 	}
 }

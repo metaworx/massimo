@@ -133,7 +133,7 @@ def test_dialog_plans_the_restore(page, case, watch):
             c = counts.setdefault(tb["scope"], [0, 0])
             c[0] += tb.get("restored") or 0
             c[1] += (tb.get("removed") or 0) - (tb.get("kept_removed") or 0)
-        for s in ("settings", "users", "integrations", "apartments", "history"):
+        for s in ("settings", "users", "integrations", "units", "apartments", "history"):
             box = page.locator(f"#sb-restore-scope-{s}")
             assert box.count() == 1 and not box.is_checked(), f"{s}: offered, not ticked"
             got = page.locator(f".sb-restore-scope:has(#sb-restore-scope-{s}) .sb-restore-line").inner_text()
@@ -145,7 +145,7 @@ def test_dialog_plans_the_restore(page, case, watch):
             else:
                 assert got == want, f"{s}: {got!r}, want {want!r}"
         order = page.evaluate("[...document.querySelectorAll('.sb-restore-scopes .sb-restore-scope input')].map((i) => i.name)")
-        assert order == ["settings", "users", "integrations", "cube:KEQ0000100", "apartments", "history"], f"the scopes in the server's order, the Cubes between: {order}"
+        assert order == ["settings", "users", "integrations", "units", "cube:KEQ0000100", "apartments", "history"], f"the scopes in the server's order, the Cubes between: {order}"
         cube = page.locator(".sb-restore-scope:has(#sb-restore-scope-cube-KEQ0000100)")
         assert cube.locator("label.switch").inner_text().strip() == page_text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")
         assert cube.locator(".sb-restore-line").inner_text() == page_text(page, "serverbackup.restore.cubeLive"), "this server has it"
@@ -229,7 +229,7 @@ def first_plan(uuid, **over):
     plan = {
         "backup": {"uuid": uuid, "time": "2026-11-20T03:30:00Z", "trigger": "scheduled", "label": "", "version": "v0.18.0", "schema": 40},
         "identity": {"this_box": False, "fingerprint": "SHA256:placeholder", "node": "node-of-the-other-box", "answers": True},
-        "migrated": True, "scopes": ["settings", "users", "integrations", "cubes", "apartments", "history"], "serials": [],
+        "migrated": True, "scopes": ["settings", "users", "integrations", "units", "cubes", "apartments", "history"], "serials": [],
         "cubes": [{"serial": "KEQ0000100", "name": "Fake Cube", "live": True}, {"serial": "KEQ0000300", "name": "Attic", "live": False}],
         "env": True, "tls": 2, "files": [], "report": {"tables": [{"scope": "users", "table": "users", "restored": 3, "replaced": 1, "removed": 1}]},
         "env_refused": "serverbackup: this server cannot write /etc/massimo/env (permission denied)", "tls_refused": "",
@@ -713,6 +713,8 @@ def test_restore_of_a_backup_from_before_the_key(page, case, watch):
         page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
         assert page.locator("#sb-restore-restricted").inner_text() == page_text(page, "serverbackup.restore.restricted")
         assert page.locator("#sb-restore-identity").is_disabled(), "no identity of such a backup"
+        units = page.locator("#sb-restore-scope-units")
+        assert units.is_disabled() and not units.is_checked(), "no units of such a backup"
         assert page.locator("#sb-restore-identity-off").inner_text() == page_text(page, "err.server_restore_restricted")
 
         # integrations alone are confirmed too

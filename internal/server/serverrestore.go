@@ -108,6 +108,8 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsNoUsers)
 	case errors.Is(err, serverbackup.ErrRestrictedBackup):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreRestricted)
+	case errors.Is(err, serverbackup.ErrRestrictedUnitsOnly):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreUnitsOnly)
 	}
 	if c, params := sbOwnCode(err, sbPlaces); c != nil {
 		he := c.refusal(http.StatusBadGateway)

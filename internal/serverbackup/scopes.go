@@ -15,6 +15,7 @@ package serverbackup
 //	settings      the settings, the backups' targets and keys       -
 //	users         users, roles, providers, their identities, keys   opaque.key
 //	integrations  the integrations, their users, identities, keys   -
+//	units         the units the integrations provide                -
 //	cubes         each Cube by its serial: rooms, backups, commands -
 //	apartments    the apartments, their rooms and their stays        -
 //	history       the audit, the log, the commands of no Cube       -
@@ -40,6 +41,7 @@ const (
 	ScopeSettings     = store.ScopeSettings
 	ScopeUsers        = store.ScopeUsers
 	ScopeIntegrations = store.ScopeIntegrations
+	ScopeUnits        = store.ScopeUnits
 	ScopeCubes        = store.ScopeCubes
 	ScopeApartments   = store.ScopeApartments
 	ScopeHistory      = store.ScopeHistory
@@ -51,7 +53,7 @@ const (
 )
 
 // Scopes are the scopes a restore takes by name, in their order.
-var Scopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeApartments, ScopeHistory}
+var Scopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeUnits, ScopeCubes, ScopeApartments, ScopeHistory}
 
 // Selection is a list of scopes read: the scopes, and the Cubes of
 // ScopeCubes (none, every Cube of the backup).
@@ -64,9 +66,9 @@ type Selection struct {
 func (s Selection) Has(scope string) bool { return slices.Contains(s.Scopes, scope) }
 
 // ParseScopes reads a list of scopes, each an item or several separated
-// by commas: settings, users, integrations, cubes (every Cube of the
-// backup), cube:<serial> (that Cube), apartments, history, or all (every one). A
-// Cube's serial is ten letters and digits, taken in upper case.
+// by commas: settings, users, integrations, units, cubes (every Cube of the
+// backup), cube:<serial> (that Cube), apartments, history, or all (every
+// one). A Cube's serial is ten letters and digits, taken in upper case.
 func ParseScopes(list []string) (Selection, error) {
 	var sel Selection
 	add := func(s string) {

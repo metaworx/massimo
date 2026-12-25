@@ -1636,7 +1636,7 @@ as the UI tests' servers do, whose fresh store has missed every run.
 `store push <id> <target>` copies one to a target and `store pull <id> <target>`
 fetches a target's copy to the local target, where it stays until it is deleted.
 `store restore <file|id> -scope users,cube:KEQ0000000 -key key.txt` restores the
-scopes named (`settings`, `users`, `integrations`, `cubes` or `cube:<serial>`,
+scopes named (`settings`, `users`, `integrations`, `units`, `cubes` or `cube:<serial>`,
 `history`, `all`), each replaced whole,
 a pinned backup of the store taken first;
 `-identity` takes the backup's `node.id` and `tenant.id`,

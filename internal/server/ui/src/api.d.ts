@@ -3124,6 +3124,50 @@ export interface Room {
   confirmation?: Confirmation;
 }
 
+/** GET /api/v1/demand's answer (docs/api-v1.md, "GET /api/v1/demand") */
+export interface Demand {
+  /** The number of rooms listed */
+  count: number;
+  /** The number of rooms listed that are stale */
+  stale_count: number;
+  /**
+   * The lowest setpoint of the rooms listed, stale ones too; absent where none
+   */
+  lowest_setpoint?: number;
+  /**
+   * The highest setpoint of the rooms listed, stale ones too; absent where none
+   */
+  highest_setpoint?: number;
+  rooms: DemandRoom[];
+}
+
+/**
+ * A room that calls for heat: a valve open, or its actual temperature below its
+ * setpoint
+ */
+export interface DemandRoom {
+  /**
+   * The room's Cube; absent for a scoped principal, or before the Cube has
+   * reported it
+   */
+  cube_serial?: string;
+  /** The room's uid; absent before the server has read the room */
+  room_uid?: string;
+  /**
+   * The room's actual temperature, its virtual wall thermostat's; absent where
+   * the room has none
+   */
+  actual_temp?: number;
+  /** The room's target temperature */
+  setpoint: number;
+  /**
+   * The room is judged by old values: its Cube is not connected, or a device
+   * whose values the rule used is stale (as Device.stale) or has a link error;
+   * present when true
+   */
+  stale?: boolean;
+}
+
 /**
  * A write not confirmed yet: the device, or members of the room, do not show
  * what it set. Present while one is open
@@ -4087,7 +4131,7 @@ export interface ServerRestoreRequest {
    */
   identity_key?: string;
   /**
-   * settings, users, integrations, cubes (every Cube of the backup),
+   * settings, users, integrations, units, cubes (every Cube of the backup),
    * cube:<serial>, apartments, history, or all; each item may list several,
    * separated by commas
    */
@@ -4142,6 +4186,11 @@ export interface ServerRestoreReport {
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
   cubes?: ServerRestoreCube[];
+  /**
+   * Scopes asked for that this restore does not take: units for a restricted
+   * backup; absent for none
+   */
+  left_out?: string[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A
    * backup from before the box's key"); absent for any other

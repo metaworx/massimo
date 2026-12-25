@@ -455,7 +455,7 @@ func TestLimitedSessionIsToldNothingMarked(t *testing.T) {
 	}
 }
 
-// What migration 0306 copies holds in a session (AP HeatSource, D17-A): an
+// What migration 0307 copies holds in a session (AP HeatSource, D17-A): an
 // operator lacks units.control where setpoint was switched off for every
 // role, and a session without its factor where setpoint needs one; where
 // setpoint is neither, the session holds it. The migration's statements run
