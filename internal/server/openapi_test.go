@@ -4,7 +4,11 @@
 package server
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,6 +58,21 @@ func registeredRoutes(t *testing.T) []route {
 	return out
 }
 
+// readOpenAPI reads docs/api-v1-openapi.yaml: its text, and the
+// document it parses to.
+func readOpenAPI(t *testing.T) ([]byte, map[string]any) {
+	t.Helper()
+	spec, err := os.ReadFile("../../docs/api-v1-openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(spec, &doc); err != nil {
+		t.Fatalf("docs/api-v1-openapi.yaml does not parse: %v", err)
+	}
+	return spec, doc
+}
+
 // TestOpenAPICoversRoutes checks that every /api route registered in the
 // package (the api( calls of its files) has its operation in
 // docs/api-v1-openapi.yaml with the same capability as x-capability,
@@ -64,16 +83,9 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 	for _, r := range registeredRoutes(t) {
 		registered[r.method+" "+r.path] = r.capability
 	}
-	spec, err := os.ReadFile("../../docs/api-v1-openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
 	// The description parses, and every reference into components
 	// resolves: a parameter pasted into the wrong place breaks both.
-	var doc map[string]any
-	if err := yaml.Unmarshal(spec, &doc); err != nil {
-		t.Fatalf("docs/api-v1-openapi.yaml does not parse: %v", err)
-	}
+	spec, doc := readOpenAPI(t)
 	var walk func(path string, v any)
 	walk = func(path string, v any) {
 		switch v := v.(type) {
@@ -132,6 +144,141 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 	for r := range documented {
 		if _, ok := registered[r]; !ok {
 			t.Errorf("documented operation %s has no route", r)
+		}
+	}
+}
+
+// queryKeys reads the query keys that the function name of the file
+// reads from its request's URL.Query(): by Get, by Has and by an index,
+// each a string literal. Any other use of the query fails the test, so
+// that a function that reads keys for this one cannot hide them.
+func queryKeys(t *testing.T, file, name string) map[string]bool {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, file, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn *ast.FuncDecl
+	for _, d := range f.Decls {
+		if d, ok := d.(*ast.FuncDecl); ok && d.Recv == nil && d.Name.Name == name {
+			fn = d
+		}
+	}
+	if fn == nil {
+		t.Fatalf("%s has no function %s", file, name)
+	}
+	// isQuery says whether an expression is <x>.URL.Query().
+	isQuery := func(e ast.Expr) bool {
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		query, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || query.Sel.Name != "Query" {
+			return false
+		}
+		url, ok := query.X.(*ast.SelectorExpr)
+		return ok && url.Sel.Name == "URL"
+	}
+	query, read := "", map[ast.Node]bool{} // the query's variable, and the uses that are read
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if a, ok := n.(*ast.AssignStmt); ok && len(a.Lhs) == 1 && len(a.Rhs) == 1 && isQuery(a.Rhs[0]) {
+			if id, ok := a.Lhs[0].(*ast.Ident); ok && query == "" {
+				query, read[a.Lhs[0]], read[a.Rhs[0]] = id.Name, true, true
+			}
+		}
+		return true
+	})
+	keys := map[string]bool{}
+	isRead := func(e ast.Expr) bool {
+		if id, ok := e.(*ast.Ident); ok && query != "" && id.Name == query {
+			return true
+		}
+		return isQuery(e)
+	}
+	key := func(of, k ast.Expr) {
+		if lit, ok := k.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if s, err := strconv.Unquote(lit.Value); err == nil {
+				keys[s], read[of] = true, true
+			}
+		}
+	}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Get" || sel.Sel.Name == "Has") && len(n.Args) == 1 && isRead(sel.X) {
+				key(sel.X, n.Args[0])
+			}
+		case *ast.IndexExpr:
+			if isRead(n.X) {
+				key(n.X, n.Index)
+			}
+		}
+		return true
+	})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok && isRead(e) && !read[e] {
+			t.Errorf("%s: %s uses the query other than by Get, Has or an index with a literal key, so its keys cannot be read here",
+				fset.Position(e.Pos()), name)
+		}
+		return true
+	})
+	if len(keys) == 0 {
+		t.Fatalf("%s: %s reads no query key: the reading is broken", file, name)
+	}
+	return keys
+}
+
+// queryParameters are the names of the in: query parameters that the
+// description gives the GET of path, its own and the path's, a $ref into
+// components followed.
+func queryParameters(t *testing.T, doc map[string]any, path string) map[string]bool {
+	t.Helper()
+	paths, _ := doc["paths"].(map[string]any)
+	item, _ := paths[path].(map[string]any)
+	get, ok := item["get"].(map[string]any)
+	if !ok {
+		t.Fatalf("docs/api-v1-openapi.yaml has no GET %s", path)
+	}
+	components, _ := doc["components"].(map[string]any)
+	named, _ := components["parameters"].(map[string]any)
+	ofPath, _ := item["parameters"].([]any)
+	ofGet, _ := get["parameters"].([]any)
+	out := map[string]bool{}
+	for _, p := range slices.Concat(ofPath, ofGet) {
+		param, _ := p.(map[string]any)
+		if ref, ok := param["$ref"].(string); ok {
+			key, ok := strings.CutPrefix(ref, "#/components/parameters/")
+			if param, _ = named[key].(map[string]any); !ok || param == nil {
+				t.Fatalf("docs/api-v1-openapi.yaml: GET %s: %s is no parameter of components", path, ref)
+			}
+		}
+		if name, _ := param["name"].(string); param["in"] == "query" {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// TestLogQueryParametersDocumented checks that the query keys
+// parseLogQuery reads are the query parameters that
+// docs/api-v1-openapi.yaml gives both routes of the log, each way.
+func TestLogQueryParametersDocumented(t *testing.T) {
+	t.Parallel()
+	keys := queryKeys(t, "log.go", "parseLogQuery")
+	_, doc := readOpenAPI(t)
+	for _, route := range []string{"/api/v1/cubes/{sn}/log", "/api/v1/log"} {
+		documented := queryParameters(t, doc, route)
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
+			if !documented[k] {
+				t.Errorf("parseLogQuery reads %q, which docs/api-v1-openapi.yaml does not give GET %s", k, route)
+			}
+		}
+		for _, k := range slices.Sorted(maps.Keys(documented)) {
+			if !keys[k] {
+				t.Errorf("docs/api-v1-openapi.yaml gives GET %s the query parameter %q, which parseLogQuery does not read", route, k)
+			}
 		}
 	}
 }
