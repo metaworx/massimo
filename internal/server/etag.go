@@ -172,7 +172,7 @@ func (rt *runtime) programOfRoom(room uint8) (roomProgram, bool) {
 	}
 	snap := rt.client.Snapshot()
 	s, order, ok := rt.roomConfig(room, func(rf cube.RFAddress) *cube.DeviceConfig { return withProgram(snap.Config(rf), own[rf]) })
-	if !ok {
+	if !ok || len(order) == 0 {
 		return rp, false
 	}
 	rp.prog, rp.source = s.Program, order[0]

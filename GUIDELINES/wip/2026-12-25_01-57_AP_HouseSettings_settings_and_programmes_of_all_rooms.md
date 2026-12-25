@@ -1,4 +1,4 @@
-# AP HouseSettings v1.2: Programmes and settings of all rooms
+# AP HouseSettings v1.4: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,7 +14,9 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Built on `feat/0.21`, after the all-Cubes page; Block 10 is for 0.22.
+Built on `feat/0.21`:
+Blocks 1 to 4, the server part, now; from Block 5 on after the all-Cubes page;
+Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
 No open decision.
 
@@ -50,6 +52,7 @@ No open decision.
 | D11-A | A Cube's restore uses the run, as a block of its own in 0.21, after the two pages and before Apartments. Temperature and mode stay immediate (D7-A); repairs and the move of one device stay as they are. |
 | D12-C | A restore's failed names step ends the run; a failed move is named and only that device's later steps are skipped; everything else goes on. Today the first failure ends it. |
 | D13-A | A restore never ends for waiting on budget or because its starter is gone, since one that stops half-way leaves a mixed Cube; a Cube not reachable for 2 hours, or the server away for over 24 hours, ends it as interrupted, and Retry continues it. |
+| D14-A | The server part, Blocks 1 to 4, is built now (taken 2026-12-25). The all-Cubes page is needed from Block 5 on. It narrows D5-A's order. |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -162,7 +165,7 @@ a lock against writes during a restore or copy, a stream of all Cubes.
 
 | Plan or work | State on 2026-12-25 | Dependency |
 |--------------|---------------------|------------|
-| All-Cubes page (no plan yet) | evaluated; its own D10-A: its ⋯ links here | **needed first**: its event stream of all Cubes, and its end of the Cube choice in the header. It assumes Apartments before it: reversed now |
+| All-Cubes page (no plan yet) | evaluated; its own D10-A: its ⋯ links here | **needed from Block 5 on** (D14-A): its event stream of all Cubes, and its end of the Cube choice in the header. It assumes Apartments before it: reversed now |
 | AP SetpointHistory v1.1 | planned for 0.21 | shares `eventKinds` and the log; takes migration 0300, as its session said on 2026-12-25 (its v1.1 still says 0400) |
 | Apartments (`origin/feat/apartments`) | to Block 9 and 10; its text says v0.20 | 0.22 now; Block 10 here; `/cubes` routes are closed to a scoped user (D59-A) |
 | SetpointModes | Block 4 merged; 1–3 go to maint/0.18, 5–6 to main | its Block 3 changes `Config.tsx` and `buildResend`: build Blocks 4 and 5 here after it is merged up |
@@ -171,9 +174,10 @@ a lock against writes during a restore or copy, a stream of all Cubes.
 
 For every block:
 
-- After the all-Cubes page's changes, on `feat/0.21` (cut from main;
+- On `feat/0.21` (cut from main;
   main is merged into it; never rebased or force-pushed;
   into main after `maint/0.20` is cut).
+  Blocks 1 to 4 now (D14-A); from Block 5 on after the all-Cubes page's changes.
   This file and its NOTEs are edited there.
 - A sub-branch and a pull request into `feat/0.21`;
   CI runs for a draft pull request or a manual run, not for a push to it.
@@ -198,8 +202,14 @@ Files: `config_overview.go` (new), `config_api.go`, `docs/api-v1.md`,
     "pending": ["comfort_temp"], "unconfirmed": []}]}]}
 ```
 
-2. `config` and `program` are `written` values.
-   A display or lock without a valid state is left out: "unknown".
+2. One rule for every value, a room's and a device's:
+   one on its way shows the new value and is named in `pending`;
+   an unconfirmed one shows what the device shows,
+   and is named in `unconfirmed`.
+   A device's `config` and `program` are `written` values,
+   a room's `value` is decided over them.
+   A display or lock without a valid state and no write on its way
+   is left out: "unknown".
 3. One function filters what the principal sees (today: hidden devices).
 4. **Done** on `feat/0.21`: the roadmap (items 25 to 27; item 20 moves to 0.22;
    commit "docs(roadmap): v0.20, v0.21 and v0.22 have their contents").
@@ -207,7 +217,8 @@ Files: `config_overview.go` (new), `config_api.go`, `docs/api-v1.md`,
 Tests: `config_overview_test.go`; the OpenAPI and capability tables.
 
 **Verification:**
-the answer agrees with `GET rooms/{id}/config` and `…/program` for every room.
+the answer agrees with `GET rooms/{id}/config` and `…/program` for every room
+where nothing is on its way.
 
 ### Block 2: The run
 
@@ -723,11 +734,21 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.2, a restore uses the run
+    fix(api): The overview of all rooms shows every value on its way by one rule
 
-    AP HouseSettings v1.2, programmes and settings of all rooms: the owner took D11-A, D12-C and D13-A, so a Cube's restore becomes a run in ordered steps (new Block 8), the run is an ordered list of units, which both kinds use, and the roadmap step is done. Only a failed names step ends a restore, and waiting on budget does not.
+    A value on its way now shows the new value and is named in `pending`, a room's as a thermostat's; an unconfirmed one shows what the device shows. AP HouseSettings v1.4, Block 1.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.2::2026-12-25::All::D11-A, D12-C and D13-A; the restore as Block 8
+    Key changes:
+    - A thermostat's programme comes from the same written values as its settings, and the key lock and display mode show the wanted value while their write is pending.
+    - A room's value is decided over the written values; `GET rooms/{id}/config` is unchanged.
+    - What a copy of settings or a repair sent is named in `pending`.
+    - A room without a radiator thermostat leaves out what only those hold.
+    - A device removed during the request is skipped, and an empty room order or a missing configuration no longer panics.
+    - The documents say what `silent` means, which thermostats are missing, that the answer is no atomic snapshot and how a client follows changes.
+    - The plan's Block 1 states the rule.
+    - The changelog fragment stays as it is: its bullet is still accurate.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.4::2026-12-25::Implementation Plan, Proposed commit message::Block 1's rule for values on their way
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -740,3 +761,8 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.2** (2026-12-25): D11-A, D12-C and D13-A taken;
   Block 8 puts a Cube's restore on the run,
   later blocks renumbered; roadmap done.
+- **v1.3** (2026-12-25): D14-A taken;
+  Blocks 1 to 4 are built now,
+  the all-Cubes page is needed from Block 5 on.
+- **v1.4** (2026-12-25): Block 1 has one rule for values on their way,
+  so it agrees with the two room routes where nothing is.

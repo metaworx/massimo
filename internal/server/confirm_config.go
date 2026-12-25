@@ -239,6 +239,44 @@ func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
 	return &out
 }
 
+// onWay is what rf has not shown of the writes to it, for an answer that
+// shows the values written (written, which settles the writes first):
+// pending names the fields still on their way, a copy's or a repair's
+// among them, unconfirmed those past their write's deadline that nothing
+// newer is bringing, and state holds the values of the pending ones the L
+// entry shows, the key lock and the display mode. Each list is sorted and
+// names a field once.
+func (rt *runtime) onWay(rf cube.RFAddress) (pending, unconfirmed []string, state map[string]any) {
+	cfg := rt.client.Snapshot().Config(rf)
+	state = map[string]any{}
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.writes {
+		fields := w.open[rf]
+		if w.late {
+			unconfirmed = append(unconfirmed, fields...)
+			continue
+		}
+		pending = append(pending, fields...)
+		if !w.byConfig {
+			for _, f := range fields {
+				state[f] = w.want[f]
+			}
+		}
+	}
+	for _, n := range c.sent {
+		if n.rf == rf {
+			pending = append(pending, missingConfig(cfg, n.want)...)
+		}
+	}
+	slices.Sort(pending)
+	slices.Sort(unconfirmed)
+	pending, unconfirmed = slices.Compact(pending), slices.Compact(unconfirmed)
+	unconfirmed = slices.DeleteFunc(unconfirmed, func(f string) bool { return slices.Contains(pending, f) })
+	return pending, unconfirmed, state
+}
+
 // expireLocked drops the notes older than pendingTimeout.
 func (c *confirmations) expireLocked() {
 	now := time.Now()

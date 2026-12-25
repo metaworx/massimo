@@ -3474,6 +3474,30 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/config:
+    get:
+      summary: The settings and week programmes of all rooms
+      x-capability: read
+      description: >-
+        One answer for the whole Cube: each room's value and each
+        thermostat's own settings and programme. A value on its way shows
+        the new value and is named in pending; an unconfirmed one shows
+        what the device shows. A room's value agrees with GET
+        …/rooms/{id}/config and …/program where nothing is on its way.
+        Read live, no atomic snapshot (docs/api-v1.md). Hidden devices and
+        rooms are left out.
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The budget and the rooms
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NotReady"}
   /api/v1/cubes/{sn}/rooms/{id}/config:
     get:
       summary: The room's settings, as the UI edits them
@@ -8865,6 +8889,78 @@ components:
               name: {type: string}
               temp_offset: {type: number}
               display_actual: {type: boolean}
+    ConfigOverview:
+      type: object
+      required: [budget, rooms]
+      properties:
+        budget: {$ref: "#/components/schemas/Budget"}
+        rooms:
+          type: array
+          items: {$ref: "#/components/schemas/OverviewRoom"}
+    OverviewRoom:
+      type: object
+      required: [id, name, devices]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        program_etag: {type: string, description: "The tag to send as If-Match with a write of the room's programme; absent for a room without a thermostat"}
+        value: {$ref: "#/components/schemas/OverviewValue"}
+        devices:
+          type: array
+          description: "The room's thermostats, radiator thermostats first"
+          items: {$ref: "#/components/schemas/OverviewDevice"}
+    OverviewValue:
+      type: object
+      description: "A room's value: the fields of GET …/rooms/{id}/config and the days of …/program, over the values written; absent for a room without a thermostat. A room without a radiator thermostat has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or valve_offset_pct"
+      required: [comfort_temp, eco_temp, max_setpoint, min_setpoint, window_open_temp, boost_minutes, boost_valve_pct, program]
+      properties:
+        source: {type: string}
+        comfort_temp: {type: number}
+        eco_temp: {type: number}
+        max_setpoint: {type: number}
+        min_setpoint: {type: number}
+        window_open_temp: {type: number}
+        window_open_minutes: {type: integer}
+        boost_minutes: {type: integer}
+        boost_valve_pct: {type: integer}
+        decalc_day: {type: string}
+        decalc_hour: {type: integer}
+        max_valve_pct: {type: integer}
+        valve_offset_pct: {type: integer}
+        program: {$ref: "#/components/schemas/WeekProgram"}
+    OverviewDevice:
+      type: object
+      required: [rf_address, name, type, silent, out_of_date, config, program, pending, unconfirmed]
+      properties:
+        rf_address: {type: string}
+        name: {type: string}
+        type: {$ref: "#/components/schemas/DeviceType"}
+        silent: {type: boolean, description: "The Cube holds no valid state for it: not reported since its restart, or out of date"}
+        out_of_date: {type: boolean, description: "The Cube has not heard it for some minutes; silent is then true too"}
+        config: {$ref: "#/components/schemas/OverviewConfig"}
+        program: {$ref: "#/components/schemas/WeekProgram"}
+        pending: {type: array, items: {type: string}, description: "Fields of config and program.<day> on their way, whose new value is shown"}
+        unconfirmed: {type: array, items: {type: string}, description: "Fields past their write's deadline, shown as the device has them"}
+    OverviewConfig:
+      type: object
+      description: "A thermostat's own settings, those on their way counted; a wall thermostat has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or valve_offset_pct"
+      required: [comfort_temp, eco_temp, max_setpoint, min_setpoint, temp_offset, window_open_temp, boost_minutes, boost_valve_pct]
+      properties:
+        comfort_temp: {type: number}
+        eco_temp: {type: number}
+        max_setpoint: {type: number}
+        min_setpoint: {type: number}
+        temp_offset: {type: number}
+        window_open_temp: {type: number}
+        window_open_minutes: {type: integer}
+        boost_minutes: {type: integer}
+        boost_valve_pct: {type: integer}
+        decalc_day: {type: string}
+        decalc_hour: {type: integer}
+        max_valve_pct: {type: integer}
+        valve_offset_pct: {type: integer}
+        display_actual: {type: boolean, description: "A wall thermostat's; absent without a valid state and no write bringing one"}
+        locked: {type: boolean, description: "The key lock; absent without a valid state and no write bringing one"}
     SwitchPoint:
       type: object
       properties:
