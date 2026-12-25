@@ -131,9 +131,13 @@ The Login tab shows a dot while such a key or session is there.
 ### How the app knows a server
 
 A box signs its server's certificate with a certificate authority of its own.
-When you add such a server, the app asks you to compare the fingerprint of
-that authority's key with the line "box CA key" of `massimo tls show` on the
-box, once.
+When you add such a server, your password confirms that it is yours:
+the sheet **Sign in to check the server** asks for your name and password.
+The password is not sent: the server proves itself with it,
+and the app checks that the certificate shown is that server's own.
+**I sign in another way** confirms it without the password,
+by the server's link or by a fingerprint
+that `massimo tls show` prints on the box.
 From then on the app trusts whatever that authority signed, at every address:
 a renewed certificate or a new address asks nothing.
 A server you added before is taken over without a question.
@@ -157,9 +161,8 @@ the box's own in your home network for one,
 is not accepted by that key, and the app asks you nothing there:
 it says that the certificate is not proven to be the server's.
 Use the server's public address, or remove the server and add it again at its
-home-network address, where you compare the fingerprint of the box CA key
-as when you add a server, and add the public address under Connection in
-its settings.
+home-network address, where you confirm it as you do any new server,
+and add the public address under Connection in its settings.
 
 **At home and away.**
 For a server with a public address whose certificate authority the app has
