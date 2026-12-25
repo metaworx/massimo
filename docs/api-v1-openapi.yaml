@@ -3519,7 +3519,7 @@ paths:
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]
       responses:
         "200":
-          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending, program_consistent and next_switch
+          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending, program_consistent, next_switch and cube_now
           headers:
             ETag: {description: "The programme's tag, quoted", schema: {type: string}}
           content:
@@ -8978,6 +8978,7 @@ components:
             pending: {type: boolean, description: A programme written and not yet in the devices' configurations}
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
             next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: when its temperature next changes, a time of the Cube's clock, looking a week ahead. Omitted where the Cube's time is unknown or the programme never changes"}
+            cube_now: {type: string, example: "2026-12-24 16:12:40", description: "Read-only. A room's programme alone, as next_switch: the Cube's clock as the answer was made, from its greeting, which gives it to the minute, so up to a minute behind the Cube's own; next_switch and a holiday's end are told against it, whatever the client's clock and time zone. Omitted where unknown"}
     DeviceDetail:
       allOf:
         - {$ref: "#/components/schemas/Device"}

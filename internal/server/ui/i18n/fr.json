@@ -1208,6 +1208,7 @@
   "room.presetUntilDate": "Jusqu’au {date} (puis Auto)",
   "room.presetUntilSwitch": "Jusqu’au prochain point de commutation (puis Auto)",
   "room.holidayStill": "Le mode vacances reste actif jusqu’au {until}.",
+  "room.holidayStillTime": "Le mode vacances reste actif jusqu’à {time}.",
   "room.holidayForm": "Vacances…",
   "room.holidayUntil": "vacances jusqu’au {until}",
   "problem.label": "Problèmes : {list}",

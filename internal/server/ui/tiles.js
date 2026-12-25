@@ -50,8 +50,9 @@ function presetLabel(which, body) {
 // (ui/src/rooms/Presets.tsx): in mode "manual" permanently, in "auto"
 // until the next switch point of the week programme, or in "vacation"
 // until until, the end of the room's holiday, which holiday mode then
-// keeps; a toast says so once the Cube took that write.
-function sendPreset(room, which, mode, until) {
+// keeps; a toast says so, in the text said gives then, once the Cube took
+// that write.
+function sendPreset(room, which, mode, until, said) {
   leaveEditing(room);
   return tileWrite(room, which, async () => {
     const what = t(which === "eco" ? "room.eco" : "room.comfort");
@@ -72,7 +73,7 @@ function sendPreset(room, which, mode, until) {
     const body = mode === "vacation" ? { mode, temp, until } : { mode, temp };
     const res = await setpointRequest(room, body, presetLabel(which, body));
     if (res && !res.discarded && mode === "vacation") {
-      showToast(t("room.holidayStill", { until: fmtUntil(until) }), { title: room.name, key: "holiday|" + room.id }); // components.js
+      showToast(said(), { title: room.name, key: "holiday|" + room.id }); // components.js
     }
     return res;
   });

@@ -1206,6 +1206,7 @@
   "room.presetUntilDate": "Bis {date} (dann Auto)",
   "room.presetUntilSwitch": "Bis zum nächsten Schaltpunkt (dann Auto)",
   "room.holidayStill": "Der Urlaubsmodus gilt weiterhin bis {until}.",
+  "room.holidayStillTime": "Der Urlaubsmodus gilt weiterhin bis {time}.",
   "room.holidayForm": "Urlaub…",
   "room.holidayUntil": "Urlaub bis {until}",
   "problem.label": "Probleme: {list}",

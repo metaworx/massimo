@@ -6800,14 +6800,22 @@ under its room's tag;
 a virtual wall thermostat's is its room's.
 
 A room's programme, a virtual wall thermostat's among them,
-carries `next_switch`, read-only:
-when its temperature next changes, `"2026-12-24 17:00"` by the Cube's clock,
+carries two read-only fields of the Cube's clock,
+its local time without a time zone.
+`cube_now` is that clock as the answer was made, `"2026-12-24 16:12:40"`:
+a client tells `next_switch`, or a holiday's end, against it,
+whatever its own clock and time zone are.
+It is taken from the Cube's greeting, which gives the time to the minute,
+so it runs up to a minute behind the Cube's own,
+and is omitted where the Cube's time is unknown.
+`next_switch` is
+when the room's temperature next changes, `"2026-12-24 17:00"`,
 looking a week ahead;
 a switch point between two equal temperatures is no change,
 and midnight is one where the next day starts at another temperature.
 It is omitted where the Cube's time is unknown
-or the programme never changes,
-and is no part of the tag.
+or the programme never changes.
+Neither is part of the tag.
 
 **The programme's tag.**
 An editor that read a programme sends its tag back with its write,

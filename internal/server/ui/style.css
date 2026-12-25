@@ -1931,6 +1931,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
 .more-menu .menu-items button > .ni.preset-caret { margin-left: auto; width: 14px; height: 14px; }
 .more-menu .preset-box { padding: 6px; }
 .preset-box .float-body { display: flex; flex-direction: column; }
+.preset-box .menu-icon-none { width: 18px; } /* as wide as the entries' icons */
 .more-temp { font-family: inherit; }
 .more-temp:empty { display: none; }
 .tile-tools { margin-left: auto; display: inline-flex; gap: 4px; }

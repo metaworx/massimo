@@ -1206,6 +1206,7 @@
   "room.presetUntilDate": "Until {date} (then Auto)",
   "room.presetUntilSwitch": "Until the next switch point (then Auto)",
   "room.holidayStill": "Holiday mode is still on until {until}.",
+  "room.holidayStillTime": "Holiday mode is still on until {time}.",
   "room.holidayForm": "Holiday…",
   "room.holidayUntil": "holiday until {until}",
   "problem.label": "Problems: {list}",

@@ -1207,6 +1207,7 @@
   "room.presetUntilDate": "Tot {date} (daarna Auto)",
   "room.presetUntilSwitch": "Tot het volgende schakelpunt (daarna Auto)",
   "room.holidayStill": "De vakantiemodus blijft actief tot {until}.",
+  "room.holidayStillTime": "De vakantiemodus blijft actief tot {time}.",
   "room.holidayForm": "Vakantie…",
   "room.holidayUntil": "vakantie tot {until}",
   "problem.label": "Problemen: {list}",

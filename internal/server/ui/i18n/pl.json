@@ -1231,6 +1231,7 @@
   "room.presetUntilDate": "Do {date} (potem Auto)",
   "room.presetUntilSwitch": "Do następnego punktu przełączania (potem Auto)",
   "room.holidayStill": "Tryb urlopowy nadal obowiązuje do {until}.",
+  "room.holidayStillTime": "Tryb urlopowy nadal obowiązuje do {time}.",
   "room.holidayForm": "Urlop…",
   "room.holidayUntil": "urlop do {until}",
   "problem.label": "Problemy: {list}",

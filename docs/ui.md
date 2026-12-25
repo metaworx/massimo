@@ -1859,16 +1859,35 @@ Every room has a tile:
     the menu staying open:
     - **Permanently (Manu)** puts the room into Manual, holding it;
     - **Until 17:00 (then Auto)** sends it in Auto,
-      held until the next switch point of the room's week programme:
-      its time by the Cube's clock, with the day where that is not today,
-      read as MORE opens and again once it has passed;
+      held until the next switch point of the room's week programme,
+      read as MORE opens, every minute while it stays open
+      and right after that time;
       "Until the next switch point (then Auto)" where it is not known,
-      as for a programme that never changes its temperature;
-    - **Until 6 Jan, 09:30 (then Auto)**, in a holiday only:
+      as for a programme that never changes its temperature.
+      A press reads it once more,
+      and where the next switch point is then another than the entry says,
+      the entry follows and nothing is sent;
+    - **Until 01/06, 09:30 (then Auto)**, in a holiday only,
+      and until its end has passed:
       the temperature until the holiday's end, holiday mode kept,
       and once the Cube took it a message under the room's name says
       "Holiday mode is still on until …".
       Each other entry, and **AUTO** and **MANU**, end the holiday.
+    The entry until the next switch point carries a clock,
+    the holiday's a suitcase, as a holiday does elsewhere on the page;
+    where both would end at the same moment,
+    the box shows the holiday's alone, so that the mode stays as it is set,
+    also where that comes about while the box is open.
+    An end within the next 24 hours is written as its time of day alone,
+    in both Until entries and in that message,
+    tomorrow's 06:00 seen at 20:00 among them;
+    a later one with its date, and every one with its date
+    where the Cube's time is unknown.
+    Both are told by the Cube's clock,
+    whatever the browser's clock and time zone are.
+    Permanently and Until the next switch point write the whole room,
+    so they end a holiday also where only another of its thermostats is on one,
+    for which the box has no entry to keep it.
     A choice closes the menu and sends it.
     Whether the room is on holiday is taken as the chevrons' value takes the mode:
     by the tile's latest write the Cube took while the thermostats do not all show it,
