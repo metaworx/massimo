@@ -63,6 +63,10 @@ type runField struct {
 	// afresh says that a Retry or an Undo decides about it only once its
 	// device has been read (cutAt).
 	afresh bool
+	// unproven says of a forced value that the Cube has not been seen to
+	// accept it, cut off as it was: the new value read back does not tell
+	// that it went, and it is sent once more.
+	unproven bool
 	// partial says that some of its radiograms reached the Cube and not
 	// all were accepted: it is sent again whole. resent says that it was
 	// sent again after a command cut off.
@@ -328,9 +332,9 @@ func (u *roomUnit) resolve(now time.Time) {
 		} else {
 			verdict = judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent)
 		}
-		// A value to be sent although the device shows it is not confirmed by
-		// that where nothing of this run has gone out.
-		if verdict == cutConfirmed && f.afterRestart && f.force && f.attempts == 0 {
+		// A forced value that may not have gone is not confirmed by what
+		// the device showed already, within the one resend.
+		if verdict == cutConfirmed && f.unproven && !(f.afterRestart && f.restarted || !f.afterRestart && f.resent) {
 			verdict = cutResend
 		}
 		switch verdict {
@@ -418,8 +422,14 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 		switch {
 		case !holds || !slices.Contains(here, o.rf):
 			o.state, o.why = unitSkipped, skipGone
+		// A forced value is sent where the device shows the new one already,
+		// not where something else changed it since.
+		case o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && !sameValue(coming, o.f.old) ||
+			!o.partial && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was) ||
+			o.partial && cur != nil && isLongDay(o.f.new) && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged):
+			o.state, o.why = unitSkipped, skipChanged
 		// A field sent in part may show neither value, but not another's.
-		case o.partial && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) ||
+		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) ||
 			cur != nil && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged && isLongDay(o.f.new)):
 			o.state, o.why = unitSkipped, skipChanged
 		case sameValue(cur, o.f.new) && !o.force:
@@ -427,7 +437,7 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 			if u.rt.shownByDevice(o.rf, o.f.name, o.f.new) {
 				o.state = unitConfirmed
 			}
-		case !o.partial && !sameValue(cur, o.f.new) && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was):
+		case !o.partial && !o.force && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was):
 			o.state, o.why = unitSkipped, skipChanged
 		default:
 			if want[o.rf] == nil {
@@ -711,9 +721,9 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		case unitFailed:
 			f.why = asFailure(res.Err).Code
 		case unitUnknown:
-			f.cutAt, f.askedAt = now, time.Time{}
+			f.cutAt, f.askedAt, f.unproven = now, time.Time{}, f.force
 		case unitSent:
-			f.sentAt, f.stale, f.askedAt = now, stale[ref], time.Time{}
+			f.sentAt, f.stale, f.askedAt, f.unproven = now, stale[ref], time.Time{}, false
 		}
 	}
 	u.run.mu.Unlock()

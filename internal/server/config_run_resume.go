@@ -259,12 +259,15 @@ func (u *roomUnit) resume(readAt time.Time) {
 		if isLongDay(f.new) && f.state == unitWaiting && known && !shows && !sameValue(now, f.old) {
 			cut = true
 		}
+		// Of a forced value only one the Cube accepted counts by what is
+		// read now.
+		f.unproven = f.force && f.state != unitSent
 		switch {
 		case (cut || f.state == unitWaiting) && (!holds || !slices.Contains(here, o.rf)):
 			f.state, f.why, f.cutAt = unitSkipped, skipGone, time.Time{}
 		case cut:
 			f.state, f.cutAt, f.askedAt, f.afterRestart = unitUnknown, readAt.Add(-times.answer), time.Time{}, true
-		case f.state == unitWaiting && shows && !(f.force && f.attempts == 0):
+		case f.state == unitWaiting && shows && !f.force:
 			f.state = unitConfirmed
 		}
 		u.run.mu.Unlock()

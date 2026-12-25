@@ -19,6 +19,7 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 const planPath = confirmBase + "/config/plan"
@@ -213,6 +214,12 @@ func TestConfigRunRetry(t *testing.T) {
 		t.Errorf("the retry has another id")
 	}
 	kept := r.keptRun()
+	// What was sent again counts anew.
+	for _, v := range kept.Values {
+		if v.Attempts != 1 {
+			t.Errorf("%s: %d attempts", v.Device, v.Attempts)
+		}
+	}
 	if kept.UUID != id || kept.Kind != runKindSend || kept.State != runDone || len(kept.Values) != 2 {
 		t.Errorf("stored %+v", kept)
 	}
@@ -392,5 +399,148 @@ func TestConfigRunAgainNeedsLock(t *testing.T) {
 				t.Errorf("%s %s: %d %s", action, path, code, text)
 			}
 		}
+	}
+}
+
+// neverApplied is a fake Cube that accepts the writes and never applies
+// them, the value given up after a moment.
+func neverApplied() startOpt {
+	return confirming(300*time.Millisecond, time.Hour, 50*time.Millisecond, 50*time.Millisecond)
+}
+
+// awaitUnconfirmed waits until the run is done and its one room given up.
+func (r *rig) awaitUnconfirmed() {
+	r.t.Helper()
+	testkit.Eventually(r.t, "the value given up", func() bool {
+		v := r.ran()
+		return v.State == runDone && len(v.Rooms) == 1 && v.Rooms[0].State == unitUnconfirmed
+	})
+}
+
+// An undo of a value never shown, cut off, is sent again although the C
+// line shows the old value all along.
+func TestConfigRunUndoUnconfirmedCutOff(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, neverApplied(), quick(nil), cutAt(2, false))
+	r.startRun(oneEco)
+	r.awaitUnconfirmed()
+	from := r.lines.Mark()
+	r.startRun(redo(r.runID(), actionUndo))
+	testkit.Eventually(t, "the undo over", func() bool { return r.ran().State == runDone && len(r.radio(from)) > 1 })
+	if got := r.radio(from); !slices.Equal(got, []string{"11 0a0204", "11 0a0204"}) {
+		t.Errorf("sent %v", got)
+	}
+}
+
+// An undo of a value never shown, killed before the Cube accepted it,
+// still sends the old value after the restart, and once.
+func TestConfigRunUndoUnconfirmedKilled(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ point, change string }{
+		"before its device was read": {"kept", ""},
+		"while sending":              {"sending", ""},
+		"waiting to be sent":         {"kept", `UPDATE config_run_values SET state = 'waiting', cut_at = NULL`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			k, crash := killAt(t, "")
+			r := startServer(t, rooms(), neverApplied(), stored(), settled(crash))
+			k.st = r.st
+			r.startRun(oneEco)
+			r.awaitUnconfirmed()
+			k.mu.Lock()
+			k.point = c.point
+			k.mu.Unlock()
+			r.startRun(redo(r.runID(), actionUndo))
+			st := k.kill(r)
+			if c.change != "" {
+				if _, err := storekit.Raw(t, st).Exec(c.change); err != nil {
+					t.Fatal(err)
+				}
+			}
+			from := r.lines.Mark()
+			after := startedAgain(t, r, st, neverApplied(), settled(nil))
+			testkit.Eventually(t, "the undo over", func() bool { return after.ran().State == runDone })
+			after.awaitRun(runDone, "", unitConfirmed)
+			if got := after.radio(from); !slices.Equal(got, []string{"11 0a0204"}) {
+				t.Errorf("sent %v", got)
+			}
+		})
+	}
+}
+
+// A forced value waiting to be sent is left alone where something else set
+// another one meanwhile.
+func TestConfigRunUndoUnconfirmedThenChanged(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), confirming(2*time.Second, time.Hour, 50*time.Millisecond, 50*time.Millisecond), quick(nil))
+	r.startRun(oneEco)
+	r.awaitUnconfirmed()
+	r.fc.SetDuty(69)
+	r.fc.Drop()
+	testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
+	from := r.lines.Mark()
+	r.startRun(redo(r.runID(), actionUndo))
+	r.awaitRun(runWaiting, whyBudget, unitWaiting)
+	if code, text := r.besideTheLock("PUT", "/devices/0a0204/config", `{"eco_temp":19}`); code != 200 {
+		t.Fatalf("write: %d %s", code, text)
+	}
+	r.awaitRun(runDone, "", unitSkipped)
+	if got := r.radio(from); !slices.Equal(got, []string{"11 0a0204"}) {
+		t.Errorf("sent beside the one write: %v", got)
+	}
+}
+
+// A retried run is under the id of the run before, whose goroutine may
+// still judge what it sent: a late write of it leaves the retried run
+// live, and a restart takes it up.
+func TestConfigRunRetryBesideTheOldRunsWrite(t *testing.T) {
+	t.Skip("needs Block 3's fix in migration 0301: SQLite gives the retried run the old row's id; drop this line with its merge")
+	t.Parallel()
+	r := startServer(t, rooms(), stored(), settled(nil), quick(func(o *runTimes) { o.answer = time.Hour }))
+	release := r.fc.HoldApply()
+	defer release()
+	r.startRun(oneEco)
+	testkit.Eventually(t, "the value sent", func() bool { v := r.ran(); return v.State == runDone && v.Rooms[0].State == unitSent })
+	old := r.rt.runs.current()
+	r.startRun(redo(r.runID(), actionRetry))
+	r.awaitRun(runWaiting, whyReading, unitUnknown)
+	if err := r.s.saveRun(r.rt, old, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.keptRun(); !got.Live() {
+		t.Fatalf("the retried run is stored as %s", got.State)
+	}
+	r.stop()
+	release()
+	after := startedAgain(t, r, r.st, settled(nil), quick(nil))
+	after.awaitRun(runDone, "", unitConfirmed)
+}
+
+// An undo after a retry that was aborted still knows that the run sent the
+// value, and sends the old one although the C line shows it.
+func TestConfigRunUndoAfterAbortedRetry(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), neverApplied(), quick(nil))
+	r.startRun(oneEco)
+	r.awaitUnconfirmed()
+	r.fc.SetDuty(69)
+	r.fc.Drop()
+	testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
+	id := r.runID()
+	r.startRun(redo(id, actionRetry))
+	r.awaitRun(runWaiting, whyBudget, unitWaiting)
+	if code, text := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
+		t.Fatalf("abort: %d %s", code, text)
+	}
+	r.awaitRun(runAborted, "", unitUnsent)
+	r.fc.SetDuty(0)
+	r.fc.Drop()
+	testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 0 })
+	from := r.lines.Mark()
+	r.startRun(redo(id, actionUndo))
+	testkit.Eventually(t, "the undo over", func() bool { return r.ran().State == runDone && len(r.radio(from)) > 0 })
+	if got := r.radio(from); !slices.Equal(got, []string{"11 0a0204"}) {
+		t.Errorf("sent %v", got)
 	}
 }

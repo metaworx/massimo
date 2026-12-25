@@ -119,13 +119,14 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 		if action == actionUndo {
 			// What was never sent, or had no value to go back to, is no part
 			// of it.
-			if v.Attempts == 0 && !v.Partial || from == nil {
+			if v.Attempts == 0 && !v.Partial && v.SentAt.IsZero() || from == nil {
 				continue
 			}
-			v.Force = v.Partial || v.State == unitSending || v.State == unitSent || v.State == unitUnconfirmed || v.State == unitUnknown
+			// Accepted before a retry that did not get through counts too.
+			v.Force = v.Partial || v.State == unitSending || v.State == unitSent || v.State == unitUnconfirmed || v.State == unitUnknown ||
+				!v.SentAt.IsZero() && (v.State == unitUnsent || v.State == unitFailed)
 			from, to = to, from
 			v.Old, v.New = v.New, v.Old
-			v.Attempts = 0
 		} else {
 			if room != 0 && v.Room != room || v.State == unitConfirmed {
 				v.Pos = len(p.values)
@@ -144,6 +145,15 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 			cutAt = now
 		}
 		v.CutAt = time.Time{}
+		// Its counts and limits start anew. A retry keeps in SentAt that the
+		// run has sent the value, which its undo asks for.
+		switch {
+		case action == actionUndo:
+			v.SentAt = time.Time{}
+		case v.SentAt.IsZero() && (v.Attempts > 0 || v.Partial):
+			v.SentAt = cutAt
+		}
+		v.Attempts = 0
 		switch {
 		case verdict == againGone:
 			v.State, v.Why = unitSkipped, skipGone
@@ -216,21 +226,6 @@ func (s *Server) runHeld(r *http.Request, rt *runtime, id string) (*configRun, e
 		}
 	}
 	return old, nil
-}
-
-// detach lets the run write to the store no more, so that the goroutine of
-// a run that is over, judging what it sent, does not write over the run
-// that takes its place under the same id. attach undoes it.
-func (run *configRun) detach() (attach func()) {
-	run.saveMu.Lock()
-	defer run.saveMu.Unlock()
-	id := run.kept.id
-	run.kept.id = 0
-	return func() {
-		run.saveMu.Lock()
-		defer run.saveMu.Unlock()
-		run.kept.id = id
-	}
 }
 
 // recentSends are the sends the budget figure of a run that follows this

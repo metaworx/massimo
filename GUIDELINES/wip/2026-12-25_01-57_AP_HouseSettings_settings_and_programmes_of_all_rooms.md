@@ -74,7 +74,12 @@ and the server filters what a user may see.
 - Retry takes `room_id` or all rooms; Undo takes the whole run.
 - `force` now means: sent although the device shows the value, or the Cube
   holds it as written, already.
-  It no longer passes the check for a later change.
+  It does not pass a later change: a third value is left alone.
+- A forced value the Cube was not seen to accept is not confirmed by what
+  the device shows already: after a cut and after a restart it is sent
+  once more.
+- A retry sets `restarted`, `resent` and `attempts` back;
+  `sent_at` keeps that the run has sent the value, for its Undo.
 - Undo sets `force` for a field that was `sending`, `sent`, `unconfirmed`,
   `partial` or `unknown`.
 - A field cut off or not yet seen is `unknown` in the new run until its

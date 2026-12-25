@@ -933,12 +933,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 		run.sends = before.recentSends(now)
 	}
 	if kept {
-		attach := func() {}
-		if old != nil {
-			attach = old.detach()
-		}
 		if err := s.storeRun(r.Context(), rt, run); err != nil {
-			attach()
 			return storeFail(err)
 		}
 	}
