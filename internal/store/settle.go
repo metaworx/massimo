@@ -80,7 +80,8 @@ type settledState struct {
 var (
 	settlePage    = 500                    // open rows read at a time
 	backfillChunk = 5000                   // ids a transaction of the backfill covers
-	backfillFor   = 200 * time.Millisecond // after which it ends at the next line
+	backfillPage  = 100                    // lines it reads for one: those past backfillFor are read again
+	backfillFor   = 200 * time.Millisecond // after which, the lines read, it ends at the next one
 )
 
 // backfillStep runs after each transaction of the backfill, nil but in
@@ -470,7 +471,6 @@ func (s *Store) BackfillSettled(ctx context.Context) error {
 // of the kinds with an open row at or below where it is: the writer's
 // speak for the rows above as well.
 func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openKind]bool) (settledState, error) {
-	began := time.Now()
 	// Short, and never cut by the caller's end, which BackfillSettled asks
 	// for between two (beginHeld says why).
 	ctx = context.WithoutCancel(ctx)
@@ -506,9 +506,12 @@ func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openKin
 		return st, err
 	}
 	through := upTo
-	if len(page) == settlePage {
+	if len(page) == backfillPage {
 		through = page[len(page)-1].ID
 	}
+	// From here, so that a slow computer does more in each transaction than
+	// read a page to settle its first line.
+	began := time.Now()
 	for _, line := range page {
 		if err := s.settleLine(ctx, tx, by, line, *open); err != nil {
 			*open = nil
@@ -544,7 +547,7 @@ func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openKin
 // which are what they settle.
 func backfillQuery(after, upTo int64, kinds []string) (string, []any) {
 	return `SELECT ` + eventColumns + ` FROM log WHERE id > ? AND id <= ? AND (+kind IN (` + marks(len(kinds)) + `) OR ` + openTerm + `) ORDER BY id LIMIT ?`,
-		append(append([]any{after, upTo}, texts(kinds)...), settlePage)
+		append(append([]any{after, upTo}, texts(kinds)...), backfillPage)
 }
 
 // OpenEvent is the row of an id where it is a warning or an error that

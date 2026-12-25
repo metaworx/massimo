@@ -33,9 +33,20 @@ type settledDoc struct {
 // testSettler is a Settler of five rules: a "backup" at info settles the
 // backups of its key that failed, a "command" with ok those of its device and key, a
 // "settled" line the row it names, and a "hold" ends by its time; a
-// "slots" of any level settles the ones before it.
+// "slots" of any level settles the ones before it. As the server's, it
+// says from the line alone that a command without ok settles nothing, and
+// asks for the rows of the command's device only.
 func testSettler() Settler {
-	read := func(e Event) (d settledDoc, err error) { return d, json.Unmarshal(e.Data, &d) }
+	read := func(e Event) (settledDoc, error) {
+		var row struct { // the whole row, as the server's rules read it
+			settledDoc
+			State   any
+			Changes map[string]any
+			Summary map[string]any
+		}
+		err := json.Unmarshal(e.Data, &row)
+		return row.settledDoc, err
+	}
 	sameKey := func(key string) func(Event) (bool, error) {
 		return func(alert Event) (bool, error) {
 			a, err := read(alert)
@@ -436,9 +447,9 @@ func TestBackfillOtherRules(t *testing.T) {
 // the writer's lines between them, and the marks of what was open below.
 func TestBackfillResumes(t *testing.T) {
 	testkit.Swapping(t)
-	keepChunk, keepPage := backfillChunk, settlePage
-	backfillChunk, settlePage = 2, 2
-	t.Cleanup(func() { backfillChunk, settlePage, backfillStep = keepChunk, keepPage, nil })
+	keepChunk, keepPage, keepLines := backfillChunk, settlePage, backfillPage
+	backfillChunk, settlePage, backfillPage = 2, 2, 2
+	t.Cleanup(func() { backfillChunk, settlePage, backfillPage, backfillStep = keepChunk, keepPage, keepLines, nil })
 	x := unsettling(t)
 	first := x.next()
 	x.write(say(0, "command", failed, settledDoc{Key: "k"}), say(0, "state", worked, settledDoc{}))
@@ -597,6 +608,14 @@ func TestSettlingPlans(t *testing.T) {
 	if err := x.settleLine(done, tx, &by, line, open); !errors.Is(err, context.Canceled) {
 		t.Errorf("a line whose kind is marked open read nothing: %v", err)
 	}
+	open[openKind{x.a, "command"}] = true
+	for ok, want := range map[bool]error{false: nil, true: context.Canceled} {
+		line := say(x.a, "command", worked, settledDoc{OK: ok})
+		line.ID, line.Device = at, device
+		if err := x.settleLine(done, tx, &by, line, open); !errors.Is(err, want) {
+			t.Errorf("a command with ok %v beside an open one: %v, want %v", ok, err, want)
+		}
+	}
 }
 
 // A file at 300 gets the column, empty, with its rows kept; a binary for
@@ -650,34 +669,70 @@ func TestMigrationLogSettled(t *testing.T) {
 }
 
 // A restore of the history moves the ids the log's rows name with the
-// rows, of a backup that has the state and of one from before it, whose
-// settled line then names the moved row for the backfill; the state of
+// rows, of a backup that has the state, of one whose rows have none yet,
+// and of a file of schema 300, from before the state; the settled line of
+// the last two then names the moved row for the backfill; the state of
 // the backfill goes, and AlertsSettled says no until it ran again.
 func TestRestoreSettled(t *testing.T) {
 	t.Parallel()
-	for name, before := range map[string]bool{"a backup with the state": false, "a backup from before it": true} {
+	const settled = `{"kind":"settled","line":%d,"summary":{"line":%[1]d,"kind":"open_setup"}}`
+	with := func(t *testing.T, x settling) (string, int64) {
+		n := x.next()
+		x.write(say(0, "open_setup", failed, settledDoc{}), say(0, "open_setup", failed, settledDoc{}),
+			Event{Kind: "settled", Source: "system", Data: json.RawMessage(fmt.Sprintf(settled, n))})
+		return backupDir(t, x.Store), n
+	}
+	for name, c := range map[string]struct {
+		settler bool // before the backup's rows are written
+		backup  func(*testing.T, settling) (from string, first int64)
+	}{
+		"a backup with the state":        {true, with},
+		"a backup of rows without state": {false, with},
+		"a backup of schema 300": {false, func(t *testing.T, x settling) (string, int64) {
+			dir := t.TempDir()
+			migrateOnly(t, dir, migrationsUpTo(t, 300), time.Now)
+			db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, e := range []Event{{Kind: "open_setup", Level: failed, Data: json.RawMessage(`{}`)}, {Kind: "open_setup", Level: failed, Data: json.RawMessage(`{}`)},
+				{Kind: "settled", Data: json.RawMessage(fmt.Sprintf(settled, 1))}} {
+				if _, err := db.Exec(`INSERT INTO log (id, uuid, time, kind, source, level, data) VALUES (?, ?, '2026-12-20T00:00:00.000Z', ?, 'system', ?, ?)`,
+					i+1, fmt.Sprintf("old-%d", i), e.Kind, e.Level, string(e.Data)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var version, columns int
+			if err := db.QueryRow(`SELECT (SELECT max(version) FROM schema_version), (SELECT count(*) FROM pragma_table_info('log') WHERE name = 'settled_by_id')`).Scan(&version, &columns); err != nil || version != 300 || columns != 0 {
+				t.Fatalf("the backup is of schema %d with %d columns of the state (%v)", version, columns, err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			openFresh(t, dir).Close() // brought to this schema, as internal/serverbackup brings it
+			return dir, 1
+		}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			x := unsettling(t)
-			n := x.next()
-			settle := Event{Kind: "settled", Source: "system", Data: json.RawMessage(fmt.Sprintf(`{"kind":"settled","line":%d,"summary":{"line":%d,"kind":"open_setup"}}`, n, n))}
 			by := testSettler()
 			by.Settles = func(line Event) (Settling, error) {
 				var d struct{ Summary struct{ Line int64 } }
 				err := json.Unmarshal(line.Data, &d)
 				return Settling{Line: d.Summary.Line}, err
 			}
-			if !before {
+			set := func() {
 				if err := x.SetSettler(t.Context(), by); err != nil {
 					t.Fatal(err)
 				}
 			}
-			x.write(say(0, "open_setup", failed, settledDoc{}), say(0, "open_setup", failed, settledDoc{}), settle)
-			from := backupDir(t, x.Store)
-			if before {
-				if err := x.SetSettler(t.Context(), by); err != nil {
-					t.Fatal(err)
-				}
+			if c.settler {
+				set()
+			}
+			from, n := c.backup(t, x)
+			if !c.settler {
+				set()
 			}
 			x.backfill()
 			for range 4 {
@@ -690,7 +745,7 @@ func TestRestoreSettled(t *testing.T) {
 			if _, ok, err := x.Setting(t.Context(), SettledKey); ok || err != nil || x.AlertsSettled() {
 				t.Errorf("after the restore: %s set %v (%v), settled %v", SettledKey, ok, err, x.AlertsSettled())
 			}
-			if !before {
+			if c.settler {
 				x.want("the ids moved", map[int64]int64{base + n: base + n + 2, base + n + 1: 0})
 			}
 			x.backfill()

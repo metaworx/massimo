@@ -12,7 +12,8 @@
 -- and the row stays settled.
 --
 -- log_open holds the open rows alone, each Cube's in id order, with their
--- kind, so that a read of a few kinds passes the others over in the index.
+-- kind and their device, so that a read of a few kinds, or of one device's
+-- rows of them, passes the others over in the index.
 --
 -- It raises min_reader: a binary for 300, or before, writes the
 -- lines that settle a row without saying so on the row, and the backfill,
@@ -24,5 +25,5 @@
 -- and goes with either direction of the migration, so that it starts at
 -- the first row.
 ALTER TABLE log ADD COLUMN settled_by_id INTEGER;
-CREATE INDEX log_open ON log (cube_id, id, kind) WHERE level >= 4 AND settled_by_id IS NULL;
+CREATE INDEX log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND settled_by_id IS NULL;
 DELETE FROM settings WHERE key = 'log.settled';
