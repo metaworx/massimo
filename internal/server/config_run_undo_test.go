@@ -425,3 +425,71 @@ func TestUndoJudgement(t *testing.T) {
 		}
 	}
 }
+
+// An Undo's own send of a day left in part, cut off, leaves a day something
+// else set before the device is read.
+func TestConfigRunUndoCutLeavesALaterDay(t *testing.T) {
+	t.Parallel()
+	var half, cut atomic.Bool
+	half.Store(true)
+	dropped := make(chan struct{})
+	r := startServer(t, rooms(), quick(func(o *runTimes) { o.answer = testkit.Scale(3 * time.Second) }),
+		withFake(func(fc *fakecube.Server) {
+			fc.DiscardIf = func(m cube.Message) bool {
+				c, err := cube.ParseRadioCommand(m.Data)
+				if m.Type != 's' || err != nil {
+					return false
+				}
+				if cut.CompareAndSwap(true, false) {
+					fc.Drop()
+					close(dropped)
+					return true
+				}
+				part, err := c.DayProgram()
+				return err == nil && part.From != 0 && half.Load()
+			}
+		}))
+	r.startRun(longMonday)
+	testkit.Eventually(t, "the run over", func() bool { return r.ran().State == runDone })
+	half.Store(false)
+	cut.Store(true)
+	r.startRun(redo(r.runID(), actionUndo))
+	select {
+	case <-dropped:
+	case <-time.After(testkit.Scale(20 * time.Second)):
+		t.Fatal("the undo sent nothing")
+	}
+	// The connection is back a moment after the drop.
+	testkit.Eventually(t, "the user's write", func() bool {
+		code, _ := r.besideTheLock("PUT", "/devices/0a0204/program", `{"monday":`+longDay(23, 4)+`}`)
+		return code == 200
+	})
+	users := r.setMonday(longDay(23, 4), 4)
+	r.awaitRun(runDone, "", unitSkipped)
+	if !sameValue(r.monday(), users) {
+		t.Errorf("the user's day is gone: %v", r.monday())
+	}
+}
+
+// A restore is refused for a run the store alone holds yet.
+func TestConfigRunRestoreBesideAStoredRun(t *testing.T) {
+	t.Parallel()
+	r, st := killedRun(t, "kept", oneEco, "")
+	after := startedAgain(t, r, st, settled(func(o *runTimes) { o.settle = time.Hour }))
+	after.awaitRun(runWaiting, whyRestart, unitWaiting)
+	code, text := callAPI(t, after.ts, "POST", confirmBase+"/restore/plan?backup=1", "", "")
+	var v struct{ Plan string }
+	if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+		t.Fatalf("restore plan: %d %s", code, text)
+	}
+	rt := after.rt
+	rt.runs.mu.Lock()
+	old := rt.runs.run
+	rt.runs.run, rt.runs.loaded = nil, false
+	rt.runs.mu.Unlock()
+	defer old.abort()
+	code, text = callAPI(t, after.ts, "POST", confirmBase+"/restore?backup=1&plan="+v.Plan, "", "")
+	if code != 409 || !strings.Contains(text, "config_run_running") {
+		t.Errorf("restore: %d %s", code, text)
+	}
+}
