@@ -1065,3 +1065,42 @@ func TestRepairResendNamesWhatTheReportNames(t *testing.T) {
 		t.Fatalf("the wall thermostat's repair: %d %s", code, body)
 	}
 }
+
+// A configuration's repair clears the warning as soon as the devices
+// agree, while the follow-up still follows the device and the structure
+// change holds its room; while the device has not taken it, the warning
+// stays (AP SetpointModes v1.0, Block 4).
+func TestRepairResendClearsTheWarning(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		taken bool
+		want  int
+	}{{"taken", true, 0}, {"not taken", false, 1}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, repairing(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+			if !c.taken {
+				t.Cleanup(r.fc.HoldApply())
+			}
+			warned := func() int {
+				return len(r.rt.mismatchesOf(func(m view.Mismatch) bool {
+					return m.Finding == view.MismatchTemperatures && m.Device == copyWall.String()
+				}))
+			}
+			if n := warned(); n != 1 {
+				t.Fatalf("%d warnings before the repair", n)
+			}
+			_, code, out := runRepairOf(t, r.ts, "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config", "")
+			if code != 200 || out["ok"] != true {
+				t.Fatalf("run: %d %v", code, out)
+			}
+			if !r.rt.followedRooms(r.rt.client.Snapshot())[1] {
+				t.Fatal("room 1 not followed: the check is not one within the follow-up")
+			}
+			if n := warned(); n != c.want {
+				t.Fatalf("%d warnings after the repair, want %d", n, c.want)
+			}
+		})
+	}
+}
