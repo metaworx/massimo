@@ -9487,9 +9487,9 @@ components:
         https address, direct and direct_bare where it has no address.
       properties:
         link: {type: string, description: "The app link with invite=<code> and user=<name>; absent without a code"}
-        link_bare: {type: string, description: "The app link with invite= empty and user=<name>"}
+        link_bare: {type: string, description: "The app link with invite= empty (the code comes another way) and user=<name>; with user alone, and no invite, for a user that signs in already (state existing)"}
         direct: {type: string, description: "The server's first address with #invite=<code>&user=<name>; absent without a code"}
-        direct_bare: {type: string, description: "The server's first address with #invite=&user=<name>"}
+        direct_bare: {type: string, description: "The server's first address with #invite=&user=<name>, or #user=<name> for a user that signs in already (state existing)"}
         direct_own_ca: {type: boolean, description: "That address has a certificate only the server's own CA signs, so a browser warns; absent without direct_bare"}
         qr: {type: string, description: "link as a QR code, else direct, else the bare one of either, as a data: URL of a PNG"}
     InvitationMade:

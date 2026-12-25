@@ -68,24 +68,23 @@ type invitationMade struct {
 	invitationLinks
 }
 
-// invitationLinksOf are the links that invite user, with its one-time code
-// or, for "", without one, from the server's own addresses. It never fails:
-// the code is written by now, and a QR code that cannot be drawn is left
-// out.
-func (s *Server) invitationLinksOf(code, user string) invitationLinks {
+// invitationLinksOf are the links that invite user, who gets in by way, from
+// the server's own addresses. It never fails: the code is written by now,
+// and a QR code that cannot be drawn is left out.
+func (s *Server) invitationLinksOf(way applink.Way, user string) invitationLinks {
 	reach, link := s.appLink()
 	var inv applink.Invitation
 	if link.Node != "" {
-		inv = link.Invitation(reach, code, user)
+		inv = link.Invitation(reach, way, user)
 	}
 	out := invitationLinks{Link: inv.Link, LinkBare: inv.LinkBare, Direct: inv.Direct, DirectBare: inv.DirectBare}
 	if inv.DirectBare != "" {
 		out.DirectOwnCA = &inv.DirectOwnCA
 	}
-	// the link with the code, else the server's page; without a code, the
-	// bare one of either
+	// the link with the code, else the server's page; for a user that signs
+	// in already, the bare one of either
 	texts := []string{inv.Link, inv.Direct}
-	if code == "" {
+	if way == applink.SignsIn() {
 		texts = []string{inv.LinkBare, inv.DirectBare}
 	}
 	for _, text := range texts {
@@ -246,7 +245,11 @@ func (s *Server) postInvitation(w http.ResponseWriter, r *http.Request) error {
 	for _, stay := range made.Stays {
 		out.Stays = append(out.Stays, viewStay(stay, st.Now()))
 	}
-	out.invitationLinks = s.invitationLinksOf(made.Code, made.User.Name)
+	way := applink.ByCode(made.Code)
+	if made.State == store.InviteExisting {
+		way = applink.SignsIn()
+	}
+	out.invitationLinks = s.invitationLinksOf(way, made.User.Name)
 	status := http.StatusOK
 	if made.State == store.InviteMade {
 		status = http.StatusCreated

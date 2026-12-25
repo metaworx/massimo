@@ -593,14 +593,21 @@ export interface InvitationCreate {
 export interface InvitationLinks {
   /** The app link with invite=<code> and user=<name>; absent without a code */
   link?: string;
-  /** The app link with invite= empty and user=<name> */
+  /**
+   * The app link with invite= empty (the code comes another way) and
+   * user=<name>; with user alone, and no invite, for a user that signs in
+   * already (state existing)
+   */
   link_bare?: string;
   /**
    * The server's first address with #invite=<code>&user=<name>; absent without
    * a code
    */
   direct?: string;
-  /** The server's first address with #invite=&user=<name> */
+  /**
+   * The server's first address with #invite=&user=<name>, or #user=<name> for a
+   * user that signs in already (state existing)
+   */
   direct_bare?: string;
   /**
    * That address has a certificate only the server's own CA signs, so a browser

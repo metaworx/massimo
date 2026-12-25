@@ -204,7 +204,8 @@ func TestInvitationStates(t *testing.T) {
 	for _, name := range []string{pw.Name, factor, seen, prov} {
 		before := r.user(t, name)
 		a := r.invite(t, r.owner, inviting(name, []map[string]any{entry("a2", 10, 12)}, map[string]any{"display_name": "Changed", "expires_at": time.Now().Add(time.Hour)}))
-		if a.status != 200 || a.State != "existing" || a.SetupCode != "" || !a.CodeEnds.IsZero() || a.Link != "" || a.Direct != "" || a.LinkBare == "" || a.DirectBare == "" || a.QR == "" || len(a.Stays) != 1 {
+		if a.status != 200 || a.State != "existing" || a.SetupCode != "" || !a.CodeEnds.IsZero() || a.Link != "" || a.Direct != "" || !strings.HasSuffix(a.LinkBare, "&user="+name) || strings.Contains(a.LinkBare, "invite") ||
+			a.DirectBare != "https://heating.example.invalid/#user="+name || a.QR == "" || len(a.Stays) != 1 {
 			t.Errorf("existing %s: %d %s", name, a.status, a.text)
 		}
 		after := r.user(t, name)

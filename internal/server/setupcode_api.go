@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -171,7 +172,7 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 	// A guest's new code in place of the password is shown as an invitation
 	// is, with the links and the QR code.
 	if req.ReplacesPassword && u.GuestRole {
-		s.invitationLinksOf(code, u.Name).into(out)
+		s.invitationLinksOf(applink.ByCode(code), u.Name).into(out)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil

@@ -3143,7 +3143,7 @@ after every refusal below and before anything is written.
 |---|---|---|
 | `made` | no user has the name | the guest is made, with its code and stays |
 | `renewed` | has never signed in: no password, provider, factor, session (an ended one counts) or first sign-in (an API key alone does not change that) | a new code replaces the old one, the stays are added |
-| `existing` | signs in already | the stays alone: no `setup_code…`, only the bare links; its password and sessions stay |
+| `existing` | signs in already | the stays alone: no `setup_code…`, only the bare links, without `invite`; its password and sessions stay |
 
 A disabled or ended user stays so; `user` says it.
 `user` is as `POST /api/v1/users` answers it,
@@ -3157,6 +3157,9 @@ address. `direct` and `direct_bare` are its first address with
 address is neither the public URL nor a name of the public certificate,
 so that a browser warns there.
 `user` and `invite` are percent-encoded, `+` as `%2B`.
+In the bare links an empty `invite` says that a code comes another way.
+For `existing` they have `user` alone, `…&user=anna` and `…/#user=anna`,
+as no code is to be had: a new one would remove the password.
 `qr` is `link` as a QR code, else `direct`, for `existing` the bare one of
 either; absent where there is none.
 The fragment is never sent to a server,
@@ -9835,8 +9838,9 @@ which a browser does not send to the page's host:
 | `name` | the server's name, as it announces itself, 60 characters at most |
 
 An app ignores a key it does not know.
-The link of an invitation has two keys more, `invite` and `user`
-("Invitations"); `v` stays 1, so that an older app adds the server and drops
+The link of an invitation has two keys more, `invite` and `user`,
+or `user` alone for a user that signs in already ("Invitations");
+`v` stays 1, so that an older app adds the server and drops
 them.
 The app also takes the same data as the query of a `massimo:` address.
 

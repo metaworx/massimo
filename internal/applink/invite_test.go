@@ -19,7 +19,7 @@ func TestInvitationLinks(t *testing.T) {
 	const code, user = "abcde-fghij", "anna+flat&co@example.invalid"
 	l := Link{Node: "n1", CA: testCA, Addresses: []string{"https://heating.example.invalid/", "https://192.0.2.7:62910/"}}
 	r := Reach{PublicURL: "https://heating.example.invalid"}
-	got := l.Invitation(r, code, user)
+	got := l.Invitation(r, ByCode(code), user)
 	const enc = "anna%2Bflat%26co%40example.invalid"
 	for _, c := range []struct{ name, got, want string }{
 		{"link", got.Link, l.String() + "&invite=abcde-fghij&user=" + enc},
@@ -40,28 +40,29 @@ func TestInvitationLinks(t *testing.T) {
 		t.Errorf("the fragment reads back as %v, %v", v, err)
 	}
 	// a space is %20, never +, which URLSearchParams would read as a space
-	if s := l.Invitation(r, code, "a b").Direct; !strings.HasSuffix(s, "&user=a%20b") {
+	if s := l.Invitation(r, ByCode(code), "a b").Direct; !strings.HasSuffix(s, "&user=a%20b") {
 		t.Errorf("a space: %s", s)
 	}
 }
 
-// Without a code there are the bare links alone; without a CA no app link,
+// A user that signs in already has the bare links alone, with user and no
+// invite; without a CA no app link,
 // without an address none at all.
 func TestInvitationLinksThatAreAbsent(t *testing.T) {
 	t.Parallel()
 	l := Link{Node: "n1", CA: testCA, Addresses: []string{"https://heating.example.invalid/"}}
-	bare := l.Invitation(Reach{}, "", "anna")
-	if bare.Link != "" || bare.Direct != "" || bare.LinkBare == "" || bare.DirectBare == "" {
-		t.Errorf("without a code: %+v", bare)
+	bare := l.Invitation(Reach{}, SignsIn(), "anna")
+	if bare.Link != "" || bare.Direct != "" || bare.LinkBare != l.String()+"&user=anna" || bare.DirectBare != "https://heating.example.invalid/#user=anna" {
+		t.Errorf("a user that signs in: %+v", bare)
 	}
 	noCA := l
 	noCA.CA = ""
-	if got := noCA.Invitation(Reach{}, "c", "anna"); got.Link != "" || got.LinkBare != "" || got.Direct == "" {
+	if got := noCA.Invitation(Reach{}, ByCode("c"), "anna"); got.Link != "" || got.LinkBare != "" || got.Direct == "" {
 		t.Errorf("without a CA: %+v", got)
 	}
 	noAddr := l
 	noAddr.Addresses = nil
-	if got := noAddr.Invitation(Reach{}, "c", "anna"); got != (Invitation{}) {
+	if got := noAddr.Invitation(Reach{}, ByCode("c"), "anna"); got != (Invitation{}) {
 		t.Errorf("without an address: %+v", got)
 	}
 }
@@ -82,7 +83,7 @@ func TestInvitationOwnCA(t *testing.T) {
 		{"the public URL over http", "https://192.0.2.7/", Reach{PublicURL: "http://192.0.2.7/"}, true},
 	} {
 		l := Link{Node: "n1", CA: testCA, Addresses: []string{c.first}}
-		if got := l.Invitation(c.reach, "c", "anna").DirectOwnCA; got != c.want {
+		if got := l.Invitation(c.reach, ByCode("c"), "anna").DirectOwnCA; got != c.want {
 			t.Errorf("%s: own CA %t, want %t", c.name, got, c.want)
 		}
 	}
