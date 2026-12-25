@@ -133,21 +133,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a relay of the question through the server's remote address
     (the signature would have to cover the server's own addresses);
     traffic over http stays readable on that network either way.
-22. **The app's page in TSX** (no plan yet; the owner, 2026-12-13):
-    the rest of the app's connect page (`internal/server/ui/connect.js`,
-    a plain script of about 2,400 lines) moves into parts in TSX,
-    as the server's page is built,
+22. **The app's page in TSX** (AP AppPages v2.1, Blocks 23 to 29;
+    the owner, 2026-12-13):
+    the rest of the app's connect page (`connect.js` of `internal/server/ui/`,
+    a plain script of about 2,800 lines until Block 23)
+    moves into typed modules (Block 23, done),
+    then into parts in TSX, as the server's page is built,
     so that it shares the server page's code instead of keeping its own.
-    What has a twin on the server's page is shared already;
-    the rest is left, the Login section among it.
-    Open points for its plan:
-    the trust of a plain-HTTP LAN address (the whole-code review of 2026-12-11,
-    findings H6 and H10, a design decision still open),
-    which changes the probe and the session check this move rewrites:
-    decided first, or with it;
-    the Android tests' selectors
-    (`ListTest`, `TapTest`, `EmulatorTest` and the rest),
-    kept or moved with it.
+    The trust of a plain-HTTP LAN address (the whole-code review of
+    2026-12-11, findings H6 and H10) is settled by AP ServerTrust's Blocks 1
+    and 8, and the plan takes it as given;
+    the Android tests' selectors are kept.
 23. **One-time sign-in by the link** (no plan yet; AP ServerTrust, Block 10):
     the link that adds a server also carries a password good once, `otp`,
     so that a new phone is signed in without a password typed.

@@ -880,6 +880,7 @@ class MainActivity : AppCompatActivity() {
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
             shown = url?.let(Origins::of)
             serverBack.page()
+            bridge.pageStarted() // a sign-in the page before began is dropped
             backToast?.cancel()
             listLoading = shown == Origins.APP
             listOpen = false // the page says what it has open again once it has loaded
