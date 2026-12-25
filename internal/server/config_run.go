@@ -1,0 +1,757 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The settings run (AP HouseSettings v1.4, Block 2): per Cube one run on
+// the server, an ordered list of units (runUnit) that one goroutine sends
+// one command at a time. A unit says what it would send and what that
+// costs, sends it, and is judged by what the devices show; here a unit is
+// a room's changes (config_run_room.go). Waiting, abort, events and
+// progress are the run's, whatever a unit is.
+//
+// The run waits, outside the Cube's locks, while the Cube is gone, the
+// queue holds its radio commands, the ceiling or the free slots do not
+// allow the next command, or a member of the next room fell silent. It
+// takes lockStructure and lockConfig only while one command is built and
+// sent. It ends by itself once it has sent nothing for two hours, with the
+// server, or with its Cube. It is held in memory only, so it ends with the
+// server.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/view"
+)
+
+// The states of a run, as GET /config/run shows them.
+const (
+	runNone        = "none"
+	runRunning     = "running"
+	runWaiting     = "waiting"
+	runDone        = "done"
+	runAborted     = "aborted"
+	runInterrupted = "interrupted"
+)
+
+// Why a run or a unit waits, or why a run was interrupted.
+const (
+	whyCube    = "cube"    // the Cube is not connected or does not answer
+	whyBudget  = "budget"  // the ceiling, the free slots or the queue's hold
+	whyQueue   = "queue"   // other commands held the queue
+	whyReading = "reading" // a command cut off waits for the device to be read
+	whySilent  = "silent"  // a member of the room fell silent
+	whyIdle    = "idle"    // nothing sent for too long
+	whyStopped = "stopped" // the server stopped or the Cube was removed
+)
+
+// runKindSend is the kind of a run of settings sent.
+const runKindSend = "send"
+
+// runTimes are the run's waits and limits, each with its default; a test
+// sets its own (Options.run).
+type runTimes struct {
+	// tick is how often a waiting run, and a run whose devices are not all
+	// judged yet, looks again.
+	tick time.Duration
+	// held is how long a command may wait in the queue before it is
+	// withdrawn.
+	held time.Duration
+	// reread is the shortest time between two reads of the Cube's budget by
+	// a reconnect, counted from the last send too, since the reply to a
+	// send can report the duty cycle before its air time.
+	reread time.Duration
+	// idle is how long a run may send nothing before it ends as
+	// interrupted.
+	idle time.Duration
+	// silent is how long a room waits for a member that fell silent after
+	// the run began, before it is sent to each thermostat.
+	silent time.Duration
+	// slots is how soon the budget is read again where the free memory
+	// slots alone hold the run.
+	slots time.Duration
+	// pause is how long the run sends nothing after a command the Cube did
+	// not answer.
+	pause time.Duration
+	// split is how long the ceiling holds a room before it goes in parts
+	// that fit under it.
+	split time.Duration
+	// answer is how long after a command its devices can have answered: a
+	// C line or a device list read later shows what they made of it.
+	answer time.Duration
+	// lag is how long before a greeting a send may be missing from its duty
+	// cycle.
+	lag time.Duration
+}
+
+func (t runTimes) withDefaults() runTimes {
+	def := func(d *time.Duration, v time.Duration) {
+		if *d == 0 {
+			*d = v
+		}
+	}
+	def(&t.tick, time.Second)
+	def(&t.held, 30*time.Second)
+	def(&t.reread, 10*time.Minute)
+	def(&t.idle, 2*time.Hour)
+	def(&t.silent, time.Hour)
+	def(&t.slots, 45*time.Second)
+	def(&t.pause, time.Minute)
+	def(&t.split, 10*time.Minute)
+	def(&t.answer, 30*time.Second)
+	def(&t.lag, 2*time.Minute)
+	return t
+}
+
+// runUnit is one step of a run, such as a room's changes. Its methods
+// guard their state with the run's mutex themselves; next, send and judge
+// are the run's goroutine's, judge a read's of the run too.
+type runUnit interface {
+	// pending reports whether something of the unit is still to be sent.
+	pending() bool
+	// next is what the unit would send now, read without the Cube's locks.
+	next(now time.Time) runNext
+	// send builds the unit's next command again and sends it, under the
+	// Cube's locks; gate says whether it may go now, asked again at its
+	// turn in the queue. hooks are called around the send.
+	send(ctx, after context.Context, gate func(runNext) bool, hooks runHooks) runSent
+	// crowded notes that the ceiling holds the unit's next command.
+	crowded(now time.Time, slotsOnly bool)
+	// judge compares what was sent with what the devices show.
+	judge()
+	// confirming reports whether something sent may still be judged anew.
+	confirming() bool
+	// wait says why the unit is not sent now, "" for no reason.
+	wait(why string)
+	// stop marks what was not sent as not sent.
+	stop()
+	// status is the unit's state for its events.
+	status() unitStatus
+	// view is the unit as GET /config/run shows it; false where the hidden
+	// devices leave nothing of it.
+	view(hidden view.Hidden) (any, bool)
+}
+
+// runNext is what a unit would send next, and the limits it asks for it:
+// the ceiling, and how long it may wait in the queue.
+type runNext struct {
+	cost    float64
+	slots   int
+	ceiling float64
+	held    time.Duration
+	blocked string // why the unit cannot go now, "" where it can
+}
+
+// runHooks are what a run does around a unit's send: sending once it is
+// marked as being sent and before anything of it is queued, replied once
+// the replies are in.
+type runHooks struct{ sending, replied func() }
+
+// runSent is what a send did: the estimated cost of what reached the Cube,
+// why nothing went and the run is to wait ("" where it need not), and
+// whether the Cube left it unanswered, after which the run pauses.
+type runSent struct {
+	cost       float64
+	held       string
+	unanswered bool
+}
+
+// unitStatus is a unit's state, with its room.
+type unitStatus struct {
+	room       uint8
+	state, why string
+}
+
+// runSend is a send of the run, for the budget figure.
+type runSend struct {
+	at   time.Time
+	cost float64
+}
+
+// configRun is one run.
+type configRun struct {
+	id, kind, by string
+	userID       int64
+	started      time.Time
+	command      string // the request's command, "" for none
+	// asked is who started the run, for its radio lines: they are sent
+	// outside the request, and a setpoint they move is the starter's
+	// (asked.go). Under mu: a restore of the server's store forgets its
+	// rows (forgetRows).
+	asked  any
+	units  []runUnit
+	cancel context.CancelFunc // ends the waiting, at an abort
+
+	mu         sync.Mutex
+	state, why string
+	aborted    bool
+	sends      []runSend
+	lastSend   time.Time     // the start until something was sent
+	left       time.Duration // the time since then that does not count as idle
+	lastRead   time.Time     // the last read of the budget by a reconnect
+	pausedTo   time.Time     // nothing is sent before, after an unanswered command
+}
+
+// idleFor is how long the run has sent nothing.
+func (run *configRun) idleFor(now time.Time) time.Duration {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return now.Sub(run.lastSend) - run.left
+}
+
+// starter is who the run's radio lines are asked by.
+func (run *configRun) starter() any {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.asked
+}
+
+// forgetRows keeps of who started the run only that a user did: the user's
+// and the command's rows are of a store that is not the server's any more.
+func (run *configRun) forgetRows() {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if k, ok := run.asked.(*askedBy); ok {
+		run.asked = &askedBy{by: k.by}
+	}
+}
+
+// leaveOut has d not count as idle time.
+func (run *configRun) leaveOut(d time.Duration) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	run.left += d
+}
+
+// live reports whether the run is running or waiting.
+func (run *configRun) live() bool {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.state == runRunning || run.state == runWaiting
+}
+
+// abort ends a live run's waiting and marks it aborted; false where the
+// run is over.
+func (run *configRun) abort() bool {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if run.state != runRunning && run.state != runWaiting {
+		return false
+	}
+	run.aborted = true
+	run.cancel()
+	return true
+}
+
+// configRuns is a Cube's run and the goroutines of its runs, which end
+// with the Cube's runtime.
+type configRuns struct {
+	mu     sync.Mutex
+	ctx    context.Context // the runtime's; nil before it starts
+	closed bool
+	wg     sync.WaitGroup
+	run    *configRun // the last one, going or over
+	gen    int        // counts the goroutines started: only the latest judges
+}
+
+// latest reports whether gen is the goroutine started last.
+func (c *configRuns) latest(gen int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gen == gen
+}
+
+// open takes the runtime's context at its start.
+func (c *configRuns) open(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ctx, c.closed = ctx, false
+}
+
+// close lets no run start any more and waits for those going; the
+// runtime's context has ended by then.
+func (c *configRuns) close() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	c.wg.Wait()
+}
+
+// current is the Cube's run, going or over; nil for none.
+func (c *configRuns) current() *configRun {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.run
+}
+
+// live is the Cube's run that is running or waiting; nil for none.
+func (c *configRuns) live() *configRun {
+	if run := c.current(); run != nil && run.live() {
+		return run
+	}
+	return nil
+}
+
+// start makes run the Cube's run, unless one is live, and runs f with a
+// context of the runtime's that the run's abort ends.
+func (c *configRuns) start(run *configRun, f func(abort, rt context.Context, gen int)) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ctx == nil || c.closed || c.ctx.Err() != nil {
+		return refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
+	}
+	if c.run != nil && c.run.live() {
+		return refuse(http.StatusConflict, codeConfigRunRunning)
+	}
+	ctx := c.ctx
+	abort, cancel := context.WithCancel(ctx)
+	run.cancel = cancel
+	c.run = run
+	c.gen++
+	gen := c.gen
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		defer cancel()
+		f(abort, ctx, gen)
+	}()
+	return nil
+}
+
+// runFigure is the share of the hour's budget a run plans with: the duty
+// cycle the Cube last reported, or that of its latest H line with the
+// estimated cost of what the run sent since it, and in the lag before it,
+// whichever is higher.
+func (rt *runtime) runFigure(run *configRun, lag time.Duration) float64 {
+	figure := float64(rt.client.Budget().DutyCyclePct)
+	snap := rt.client.Snapshot()
+	h := snap.Hello()
+	if h == nil {
+		return figure
+	}
+	since, at := float64(h.DutyCycle), snap.HelloAt().Add(-lag)
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	for _, send := range run.sends {
+		if send.at.After(at) {
+			since += send.cost
+		}
+	}
+	return max(figure, since)
+}
+
+// runBlocked is why next may not go now, "" where it may, and whether
+// only the free memory slots are in its way. A command of no cost, which
+// sends nothing, always may.
+func (rt *runtime) runBlocked(run *configRun, next runNext, lag time.Duration) (why string, slotsOnly bool) {
+	if next.cost == 0 {
+		return "", false
+	}
+	b := rt.client.Budget()
+	switch {
+	case !rt.client.Connected():
+		return whyCube, false
+	case b.UpdatedAt.IsZero(), rt.queue.Holding(), rt.runFigure(run, lag)+next.cost > next.ceiling:
+		return whyBudget, false
+	case b.FreeMemorySlots < next.slots+spareSlots:
+		return whyBudget, true
+	}
+	return "", false
+}
+
+// runReport is what a run last said of itself and of each unit.
+type runReport struct {
+	state, why string
+	units      map[int]unitStatus
+}
+
+// report emits config_run_room for each unit whose state changed, then
+// config_run where the run's did: with how many rooms were sent, failed,
+// were skipped, not sent or cut off, at warn where it ends with failures.
+func (s *Server) report(rt *runtime, run *configRun, last *runReport) {
+	b := rt.client.Budget()
+	counts := map[string]int{}
+	for i, u := range run.units {
+		st := u.status()
+		counts[st.state]++
+		if last.units[i] == st {
+			continue
+		}
+		last.units[i] = st
+		ev := systemEvent("config_run_room", run.userID, map[string]any{"id": run.id, "room": st.room, "state": st.state, "why": st.why,
+			"duty_pct": b.DutyCyclePct, "free_slots": b.FreeMemorySlots})
+		ev.room = st.room
+		s.emitBy(rt, ev)
+	}
+	run.mu.Lock()
+	state, why := run.state, run.why
+	run.mu.Unlock()
+	if state == last.state && why == last.why {
+		return
+	}
+	last.state, last.why = state, why
+	ev := systemEvent("config_run", run.userID, map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units),
+		"sent":   counts[unitSent] + counts[unitConfirmed] + counts[unitUnconfirmed] + counts[unitPartial],
+		"failed": counts[unitFailed], "skipped": counts[unitSkipped], "unsent": counts[unitUnsent], "unknown": counts[unitUnknown],
+		"duty_pct": b.DutyCyclePct, "free_slots": b.FreeMemorySlots, "ceiling_pct": int(runCeilingPct)})
+	over := state == runDone || state == runAborted || state == runInterrupted
+	if over && counts[unitFailed]+counts[unitPartial]+counts[unitUnknown] > 0 {
+		ev.Level = "warn"
+	}
+	s.emitBy(rt, ev)
+}
+
+// set sets the run's state and why.
+func (run *configRun) set(state, why string) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	run.state, run.why = state, why
+}
+
+// runConfig runs run until everything of it is sent, it is aborted, or it
+// ends by itself; then it judges what the devices do not show yet. abort
+// ends at an abort, with rtCtx and, by the hook below, with the server's
+// context, after which no command is begun.
+func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *configRun, gen int) {
+	abort, stop := context.WithCancel(abort)
+	defer stop()
+	server := s.runContext()
+	defer context.AfterFunc(server, stop)()
+	// The commands of the run are steps of its request's command.
+	steps := &auditInfo{commandUUID: run.command}
+	abort = context.WithValue(abort, auditKey, steps)
+	// after is what follows a command the Cube took, which an abort lets
+	// finish.
+	after := context.WithValue(rtCtx, auditKey, steps)
+	times := s.opts.run.withDefaults()
+	last := &runReport{units: map[int]unitStatus{}}
+	report := func() { s.report(rt, run, last) }
+	gate := func(next runNext) bool {
+		why, _ := rt.runBlocked(run, next, times.lag)
+		return abort.Err() == nil && server.Err() == nil && why == ""
+	}
+	// pause waits a tick, or until the run is aborted or stopped.
+	pause := func(ctx context.Context) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(times.tick):
+		}
+	}
+	waiting := func(why string) {
+		run.set(runWaiting, why)
+		report()
+	}
+	state, why := runDone, ""
+	report()
+	// slotWait is how long until the next read for the memory slots, which
+	// doubles while they stay too few.
+	slotWait := times.slots
+	for {
+		if abort.Err() != nil || server.Err() != nil {
+			state, why = runInterrupted, whyStopped
+			break
+		}
+		if run.idleFor(time.Now()) >= times.idle {
+			state, why = runInterrupted, whyIdle
+			break
+		}
+		for _, u := range run.units {
+			u.judge()
+		}
+		run.mu.Lock()
+		paused := time.Now().Before(run.pausedTo)
+		run.mu.Unlock()
+		if paused {
+			waiting(whyCube)
+			pause(abort)
+			continue
+		}
+		var pick runUnit
+		var next runNext
+		blocked := ""
+		for _, u := range run.units {
+			if !u.pending() {
+				continue
+			}
+			if next = u.next(time.Now()); next.blocked != "" {
+				if blocked == "" {
+					blocked = next.blocked
+				}
+				u.wait(next.blocked)
+				continue
+			}
+			pick = u
+			break
+		}
+		if pick == nil {
+			if blocked != "" {
+				waiting(blocked)
+				pause(abort)
+				continue
+			}
+			break
+		}
+		if reason, slotsOnly := rt.runBlocked(run, next, times.lag); reason != "" {
+			pick.wait(reason)
+			waiting(reason)
+			if reason == whyBudget {
+				every := times.reread
+				if slotsOnly {
+					every = slotWait
+				}
+				pick.crowded(time.Now(), slotsOnly)
+				if s.rereadForRun(abort, rt, run, every) && slotsOnly {
+					slotWait = min(2*slotWait, times.reread)
+				}
+			}
+			pause(abort)
+			continue
+		}
+		unlockStructure, err := rt.lockStructure(abort)
+		if err != nil {
+			continue // aborted or stopped
+		}
+		unlockConfig, err := rt.lockConfig(abort)
+		if err != nil {
+			unlockStructure()
+			continue
+		}
+		run.set(runRunning, "")
+		pick.wait("")
+		sent := pick.send(abort, after, gate, runHooks{sending: report, replied: report})
+		unlockConfig()
+		unlockStructure()
+		now := time.Now()
+		run.mu.Lock()
+		if sent.cost > 0 {
+			run.sends = append(slices.DeleteFunc(run.sends, func(x runSend) bool { return now.Sub(x.at) > time.Hour }), runSend{at: now, cost: sent.cost})
+		}
+		switch {
+		case sent.unanswered:
+			run.pausedTo = now.Add(times.pause)
+		case sent.cost > 0:
+			run.lastSend, run.left = now, 0
+			slotWait = times.slots
+		}
+		run.mu.Unlock()
+		report()
+		if sent.held != "" && abort.Err() == nil {
+			pick.wait(sent.held)
+			waiting(sent.held)
+			pause(abort)
+		}
+	}
+	run.mu.Lock()
+	aborted := run.aborted
+	run.mu.Unlock()
+	if aborted {
+		state, why = runAborted, ""
+	}
+	for _, u := range run.units {
+		u.wait("")
+		u.stop()
+		u.judge()
+	}
+	run.set(state, why)
+	report()
+	s.finishRun(run, state, why)
+	// What was sent is judged as the devices show it, a later write that
+	// replaced it included, until a new run takes this one's place, for as
+	// long as a run may be idle.
+	for over := time.Now(); rt.runs.latest(gen) && rtCtx.Err() == nil && server.Err() == nil && time.Since(over) < times.idle &&
+		slices.ContainsFunc(run.units, runUnit.confirming); {
+		pause(rtCtx)
+		for _, u := range run.units {
+			u.judge()
+		}
+		report()
+	}
+}
+
+// rereadForRun reads the Cube's budget again by a reconnect for a run that
+// waits for it: at once where the Cube never reported one, else once the
+// time every has passed since the last such read and the last send.
+// It reports whether a read was due.
+func (s *Server) rereadForRun(ctx context.Context, rt *runtime, run *configRun, every time.Duration) bool {
+	if !rt.client.Connected() {
+		return false
+	}
+	unknown := rt.client.Budget().UpdatedAt.IsZero()
+	run.mu.Lock()
+	since := run.lastRead
+	if run.lastSend.After(since) {
+		since = run.lastSend
+	}
+	due := unknown && run.lastRead.IsZero() || time.Since(since) >= every
+	if due {
+		run.lastRead = time.Now()
+	}
+	run.mu.Unlock()
+	if !due {
+		return false
+	}
+	res := rt.queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true}).Wait(ctx)
+	if res.Err != nil && ctx.Err() == nil {
+		s.log.Warn("settings run: budget not read again", "cube", rt.cubeSerial(), "error", res.Err)
+	}
+	return true
+}
+
+// finishRun ends the request's command with the run: acknowledged where
+// it ran to its end and no room failed, was skipped or cut off.
+func (s *Server) finishRun(run *configRun, state, why string) {
+	counts := map[string]int{}
+	for _, u := range run.units {
+		counts[u.status().state]++
+	}
+	outcome := map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units), "counts": counts}
+	ok := state == runDone && counts[unitFailed]+counts[unitPartial]+counts[unitSkipped]+counts[unitUnknown] == 0
+	s.finishCommand(run.command, ok, outcome, runAnswer(run.id, len(run.units)))
+}
+
+// runAnswer is the 202 a run's start answers, which its command keeps for
+// a replay.
+func runAnswer(id string, rooms int) map[string]any { return map[string]any{"id": id, "rooms": rooms} }
+
+// startConfigRun handles POST /config/run?plan=<hash>: the plan is made
+// again from the body under the Cube's locks, and where its hash is the
+// one given, the Cube's configuration is backed up and the run starts.
+func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
+	rt, err := s.servedCube(r)
+	if err != nil {
+		return err
+	}
+	want := r.URL.Query().Get("plan")
+	if want == "" {
+		return fail(http.StatusBadRequest, "plan=<hash> from POST …/config/plan is required")
+	}
+	// The body is read before the locks are taken.
+	req, err := s.readPlanRequest(w, r)
+	if err != nil {
+		return err
+	}
+	if rt.runs.live() != nil {
+		return refuse(http.StatusConflict, codeConfigRunRunning)
+	}
+	if rt.restoring() != nil {
+		return refuse(http.StatusConflict, codeRestoreRunning)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	unlockStructure, err := s.lockForRestore(ctx, rt, "settings run")
+	if err != nil {
+		return err
+	}
+	defer unlockStructure()
+	unlockConfig, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlockConfig()
+	if rt.restoring() != nil {
+		return refuse(http.StatusConflict, codeRestoreRunning)
+	}
+	p, err := s.planChanges(rt, req)
+	if err != nil {
+		return err
+	}
+	if p.hash != want {
+		return refuse(http.StatusConflict, codeConfigPlanChanged)
+	}
+	if rt.runs.live() != nil {
+		return refuse(http.StatusConflict, codeConfigRunRunning)
+	}
+	user := userIDOf(r)
+	// A Cube with a row in the store keeps its configuration before the
+	// run, as before a restore.
+	if rt.store != nil && rt.storeID.Load() != 0 {
+		if _, _, err := s.takeBackup(r.Context(), rt, store.ReasonBeforeRestore, user, "settings run"); err != nil {
+			return refuseSaying(http.StatusServiceUnavailable, "the backup before the settings run was not stored: "+err.Error(),
+				codeConfigBackupNotStored, refusalOf(err))
+		}
+	}
+	now := time.Now()
+	run := &configRun{id: restoreID(), kind: runKindSend, userID: user, started: now, command: commandOf(r.Context()),
+		asked: askedOf(r.Context()), state: runRunning, lastSend: now}
+	if pr := principalOf(r); pr.named() {
+		run.by = pr.user.Name
+	}
+	for _, room := range p.rooms {
+		run.units = append(run.units, s.newRoomUnit(rt, run, room))
+	}
+	if err := rt.runs.start(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) }); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusAccepted, runAnswer(run.id, len(run.units)))
+	return nil
+}
+
+// configRunView is the answer of GET and DELETE /config/run.
+type configRunView struct {
+	ID         string         `json:"id"`
+	Kind       string         `json:"kind"`
+	State      string         `json:"state"`
+	Why        string         `json:"why,omitempty"`
+	By         string         `json:"by,omitempty"`
+	Started    time.Time      `json:"started"`
+	Rooms      []any          `json:"rooms"`
+	Budget     cubelan.Budget `json:"budget"`
+	CeilingPct int            `json:"ceiling_pct"`
+}
+
+// writeRun answers with run, what the principal may see of it.
+func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
+	for _, u := range run.units {
+		u.judge()
+	}
+	run.mu.Lock()
+	v := configRunView{ID: run.id, Kind: run.kind, State: run.state, Why: run.why, By: run.by, Started: run.started, Rooms: []any{},
+		Budget: rt.client.Budget(), CeilingPct: int(runCeilingPct)}
+	run.mu.Unlock()
+	hidden := rt.hidden()
+	for _, u := range run.units {
+		if room, ok := u.view(hidden); ok {
+			v.Rooms = append(v.Rooms, room)
+		}
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// getConfigRun handles GET /config/run: the Cube's run, going or over, or
+// {"state": "none"} where there was none since the server started.
+func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
+	rt, err := s.cube(r)
+	if err != nil {
+		return err
+	}
+	run := rt.runs.current()
+	if run == nil {
+		writeJSON(w, http.StatusOK, json.RawMessage(`{"state":"`+runNone+`"}`))
+		return nil
+	}
+	writeRun(w, rt, run)
+	return nil
+}
+
+// abortConfigRun handles DELETE /config/run: a room not begun is not
+// sent, a command being sent finishes, the waiting ends at once.
+func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
+	rt, err := s.cube(r)
+	if err != nil {
+		return err
+	}
+	run := rt.runs.current()
+	if run == nil || !run.abort() {
+		return refuse(http.StatusNotFound, codeConfigRunNone)
+	}
+	writeRun(w, rt, run)
+	return nil
+}
