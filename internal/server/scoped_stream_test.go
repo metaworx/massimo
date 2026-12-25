@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -246,6 +247,28 @@ func notificationsOf(w aptStream, from testkit.Cursor) []notify.Notification {
 		out = append(out, notificationOf(e))
 	}
 	return out
+}
+
+// toldOn are the notifications that each of streams, open streams of the user,
+// got from the mark on, once all that the test has delivered to the user are
+// written: it delivers one more, of the user's own account (second_factor,
+// which every stream of the user carries once), waits for it on each stream
+// and leaves it out; the test delivers none of that kind itself. A stream's
+// queue keeps its order, so that nothing delivered before comes after it. A
+// keep-alive (rig.keepAlive) says no such thing: a stream that has both an
+// event queued and the question of a keep-alive takes either first.
+func (r *rig) toldOn(userID int64, from testkit.Cursor, streams ...aptStream) [][]notify.Notification {
+	r.t.Helper()
+	last := func(n notify.Notification) bool { return n.Kind == notify.KindSecondFactor }
+	r.s.deliverNotification(userID, notify.Notification{Kind: notify.KindSecondFactor, Time: r.s.now(), URL: "/"})
+	told := make([][]notify.Notification, len(streams))
+	for i, w := range streams {
+		w.Await(r.t, from, fmt.Sprintf("the last notification delivered, on stream %d", i+1), func(e testkit.Event) bool {
+			return e.Kind == "notification" && last(notificationOf(e))
+		})
+		told[i] = slices.DeleteFunc(notificationsOf(w, from), last)
+	}
+	return told
 }
 
 func kindsOf(ns []notify.Notification) string {
@@ -491,20 +514,20 @@ func TestCubeKindComesOncePerStream(t *testing.T) {
 	v.s.deliverNotification(gina.ID, dark)
 	v.s.deliverNotification(gina.ID, at(notify.KindCubeOffline, "KEQ0000100"))
 	v.s.deliverNotification(gina.ID, at(notify.KindCubeOnline, "KEQ0000300"))
-	v.keepAlive("after the deliveries", []eventStream{casa, other}, nil)
-	if got := kindsOf(notificationsOf(casa, 0)); got != "cube_offline cube_online" {
+	told := v.toldOn(gina.ID, 0, casa, other)
+	if got := kindsOf(told[0]); got != "cube_offline cube_online" {
 		t.Errorf("casa's stream was told %q, want each once", got)
 	}
 	// the other apartment's stream: the dark Cube's, whose rooms the server has
 	// not learned (the store has them), and the first Cube's, once each
 	var minutes []any
-	for _, n := range notificationsOf(other, 0) {
+	for _, n := range told[1] {
 		minutes = append(minutes, n.Values["minutes"])
 	}
-	if got := kindsOf(notificationsOf(other, 0)); got != "cube_offline cube_offline" || len(minutes) != 2 || !slices.Contains(minutes, any(20.0)) || !slices.Contains(minutes, any(10.0)) {
+	if got := kindsOf(told[1]); got != "cube_offline cube_offline" || len(minutes) != 2 || !slices.Contains(minutes, any(20.0)) || !slices.Contains(minutes, any(10.0)) {
 		t.Errorf("the other apartment's stream was told %q %v, want the dark Cube's and the first Cube's, once each", got, minutes)
 	}
-	for _, n := range append(notificationsOf(casa, 0), notificationsOf(other, 0)...) {
+	for _, n := range slices.Concat(told...) {
 		if n.Cube != "" || n.Serial != "" {
 			t.Errorf("a Cube's notification names the Cube or the serial: %+v", n)
 		}
@@ -539,8 +562,7 @@ func TestCubeKindRoutesByTheStoresRooms(t *testing.T) {
 		return false
 	})
 	v.s.deliverNotification(gina.ID, cubeLevel(notify.KindCubeOffline, "KEQ0000100", clock.Now()))
-	v.keepAlive("after", []eventStream{casa, other}, nil)
-	if got := kindsOf(notificationsOf(casa, 0)); got != "cube_offline" {
+	if got := kindsOf(v.toldOn(gina.ID, 0, casa)[0]); got != "cube_offline" {
 		t.Errorf("casa's stream, whose rooms on the first Cube the Cube has not sent, was told %q, want it once", got)
 	}
 }

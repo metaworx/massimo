@@ -381,6 +381,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `testkit.DayBetween(t, what, day, before, after)` | a date the product took from its clock, such as a greeting's or a printed one: the day of a moment from `before` to `after`, never compared with `time.Now()` at the check, which midnight may have passed | "The kit" |
 | Go | `r.tickets`, the clock of the stream tickets that `startServer` holds standing; `r.lateTicket(ticket, what)` of `internal/server`'s rig | a ticket redeemed late that is to be refused for what the test did meanwhile, a revoked key, a new secret, another installation accepted: never for its minute run out | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
+| Go | `r.toldOn(userID, from, streams...)` of `internal/server`'s rig | what a user's streams were told, and nothing more, once all the test delivered is written: it sends one last notification and waits for it, a keep-alive overtaking a queued event | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go (Windows) | `testkit.HoldAsRename(t, path)` | a read in the moment another process renames the file over, which a test that races the two hits only now and then | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
@@ -832,6 +833,9 @@ the end of each of `ends`, ended by the server, not cut, with no keep-alive.
 Each answer is waited for from the call,
 so the test gives every stream it holds open, as one or the other,
 and none is still answering an earlier call.
+A keep-alive does not say that the events queued before it are written:
+a stream that has both takes either first.
+A test that reads what a user was told uses `r.toldOn`.
 
 ```go
 r.keepAliveByTest()
