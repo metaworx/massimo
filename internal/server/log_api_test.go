@@ -728,6 +728,9 @@ func pageIs(t *testing.T, ts *httptest.Server, path string, want ...string) []ev
 	return evs
 }
 
+// beyondAll is a cursor beyond every id the log gives out.
+const beyondAll = "4611686018427387904"
+
 // setpoints= and room= on both routes, on the store and on the ring: the
 // setpoint changes alone, with or without the week programme's, and a
 // room's lines by its uid, with since, before, after and limit, which count
@@ -786,6 +789,13 @@ func TestLogBySetpointsAndRoom(t *testing.T) {
 				}
 				pageIs(t, ts, route+"?room=00000000-0000-4000-8000-000000000000")
 				pageIs(t, ts, route+"?room="+two+"x&after=0")
+				// A cursor beyond the newest line is 409 also where the
+				// page can hold no line.
+				for _, q := range []string{"room=" + two, "room=" + two + "x", "user=nobody"} {
+					if code := getJSON(t, ts, "", route+"?"+q+"&after="+beyondAll, nil); code != 409 {
+						t.Errorf("%s?%s&after beyond: %d", route, q, code)
+					}
+				}
 				for _, bad := range []string{"?setpoints=program", "?setpoints=ALL", "?setpoints=1"} {
 					if code := getJSON(t, ts, "", route+bad, nil); code != 400 {
 						t.Errorf("%s%s: %d", route, bad, code)
@@ -818,6 +828,9 @@ func TestLogByRoomOfAnotherCube(t *testing.T) {
 	pageIs(t, ts, "/api/v1/cubes/KEQ0000200/log?room="+uid, "0a0909 device")
 	pageIs(t, ts, "/api/v1/log?room="+uid, "0a0909 device")
 	pageIs(t, ts, "/api/v1/log?setpoints=all&room="+roomUIDs(t, ts)[2], "0a0204 device")
+	if code := getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100/log?room="+uid+"&after="+beyondAll, nil); code != 409 {
+		t.Errorf("another Cube's room, after beyond: %d", code)
+	}
 }
 
 // A deleted room's uid keeps its own lines and no others, not those of a

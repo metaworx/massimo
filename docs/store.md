@@ -888,6 +888,10 @@ Notes on the tables:
   a room's reads `log_set_room`, one without a room `log_set`,
   a device's `log_cube_serial`, and the week programme's changes
   (`program`) are left out by a filter on the rows read.
+  A page of a room without the setpoint term has no index of its own:
+  it walks the Cube's rows and filters them,
+  all of them for a room with less than a page, as a deleted one;
+  a client combines `room` with `setpoints`, or expects that walk.
   `log_room_time` serves none of these, which are in id order;
   it is for AP Apartments' pages of a room by time.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,

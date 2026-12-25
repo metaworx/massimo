@@ -240,10 +240,7 @@ func (s *Server) getLog(w http.ResponseWriter, r *http.Request) error {
 	}
 	lq.resolveDevice(rt)
 	lq.audit = principalOf(r).has("audit")
-	if none, err := s.logUser(r.Context(), &lq); err != nil || none {
-		if none {
-			writeJSON(w, http.StatusOK, []event{})
-		}
+	if err := s.logUser(r.Context(), &lq); err != nil {
 		return err
 	}
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
@@ -275,10 +272,7 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	lq.audit = principalOf(r).has("audit")
-	if none, err := s.logUser(r.Context(), &lq); err != nil || none {
-		if none {
-			writeJSON(w, http.StatusOK, []event{})
-		}
+	if err := s.logUser(r.Context(), &lq); err != nil {
 		return err
 	}
 	rts := s.runtimes()
@@ -384,23 +378,27 @@ func afterBeyond(after int64) error {
 	return refuse(http.StatusConflict, codeLogAfterBeyond, after)
 }
 
-// logUser finds the row of a page's user, by login name; none reports a
-// user the store does not know, whose page is empty.
-func (s *Server) logUser(ctx context.Context, lq *logQuery) (none bool, err error) {
+// noUser is the row of a user the store does not know: no line is its, so
+// that the page is empty, and its cursor checked as any page's.
+const noUser = -1
+
+// logUser finds the row of a page's user, by login name, noUser for one
+// the store does not know.
+func (s *Server) logUser(ctx context.Context, lq *logQuery) error {
 	if lq.user == "" {
-		return false, nil
+		return nil
 	}
-	id, ok := int64(0), false
+	id, ok, err := int64(0), false, error(nil)
 	if st := s.opts.Store; st != nil {
 		if id, ok, err = st.UserIDByName(ctx, lq.user); err != nil {
-			return false, fail(http.StatusInternalServerError, "%v", err)
+			return fail(http.StatusInternalServerError, "%v", err)
 		}
 	}
 	if !ok {
-		return true, nil
+		id = noUser
 	}
 	lq.userID = id
-	return false, nil
+	return nil
 }
 
 // storedLog reads a page from the store, the rows of the Cubes of cubes
@@ -423,14 +421,14 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	if lq.room != "" {
 		room, err := st.RoomByUID(ctx, lq.room)
 		if errors.Is(err, store.ErrNoRoom) {
-			return []event{}, nil
+			return noLines(ctx, st, lq)
 		}
 		if err != nil {
 			return nil, fail(http.StatusInternalServerError, "%v", err)
 		}
 		sn, ok := cubes[room.CubeID]
 		if !ok {
-			return []event{}, nil
+			return noLines(ctx, st, lq)
 		}
 		roomID, cubes = room.ID, map[int64]string{room.CubeID: sn}
 	}
@@ -473,11 +471,27 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	return out, nil
 }
 
+// noLines is a page of the store's log that can hold no line: empty, but
+// 409 for a cursor beyond the newest line, as any page's (afterBeyond).
+func noLines(ctx context.Context, st *store.Store, lq logQuery) ([]event, error) {
+	if lq.forward {
+		newest, err := st.NewestEventID(ctx)
+		if err != nil {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if lq.after > newest {
+			return nil, afterBeyond(lq.after)
+		}
+	}
+	return []event{}, nil
+}
+
 // filterEvents is a page of the ring, its events in id order, oldest
 // first: the events after the cursor and before the id or the time and
 // not before since, of the kind, the source, the device, the user, the
 // command and the room, the setpoint changes alone where asked, at the
-// level and above, the audit's only for an auditor; the first limit of them after a cursor, else the last limit.
+// level and above, the audit's only for an auditor; the first limit of
+// them after a cursor, else the last limit.
 func filterEvents(all []event, lq logQuery) []event {
 	out := []event{}
 	for _, ev := range all {

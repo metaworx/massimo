@@ -1580,6 +1580,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `proxy_virtual` | the Cube option `proxy_virtual` | yes | the release after 0.15.0-alpha.1 |
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
+| `log_setpoints` | `setpoints=` and `room=` on the log's routes; an older server ignores both and answers every line | no | the release after 0.20.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
 
 What a key may do is not here but in `GET /api/v1/me`.
@@ -7778,6 +7779,10 @@ answers an empty page.
 Both go with every other parameter;
 `limit` counts the events that pass, so a page is short only where the log has no more,
 and `before` and `after` take the `id`s of the page as before.
+`room` without `setpoints` reads the Cube's log until the page is full:
+for a room with few events, or a deleted one, that is the whole log;
+combine it with `setpoints`, which reads the setpoint changes alone,
+or expect that walk.
 Events kept in memory (below) know a room's uid as the server held it then;
 one without it is on no room's page.
 The events only a user with `audit` sees,
