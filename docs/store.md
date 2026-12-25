@@ -4475,6 +4475,10 @@ The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
 - What is left is the size of an answer, a page of 1000 with a cursor,
   and its work, ten reads of 1000 rows at most:
   a reader who may see few of them gets a short page and goes on from its cursor.
+  The worst level is looked for as far too, where the aggregate cannot tell:
+  a guests' manager's failed sign-ins, whose names are in the lines' JSON,
+  and the holds and lockouts that may have ended.
+  Where that search ends with older ones left, the level is `warn`, never empty.
 - A device's flag is no row of the log's open ones:
   it is an alert while the device has it, at the line that set it,
   looked for in the device's newest 200 state lines (`flagScan`).
