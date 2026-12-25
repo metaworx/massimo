@@ -327,16 +327,9 @@ func (u *roomUnit) resolve(now time.Time) {
 			continue
 		}
 		var verdict cutVerdict
-		switch {
-		// An Undo of a day left in part: not every day is a half of it.
-		case f.partial && isLongDay(f.old) && (!isLongDay(f.new) || u.run.kind == runKindUndo):
-			verdict = judgeHalves(f.old, f.was, f.new, shown, true)
-			if verdict == cutResend && !f.afterRestart && f.resent {
-				verdict = cutUnknown
-			}
-		case f.afterRestart:
+		if f.afterRestart {
 			verdict = judgeRestart(f.old, f.was, f.new, shown, f.partial)
-		default:
+		} else {
 			verdict = judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent)
 		}
 		// A forced value that may not have gone is not confirmed by what
