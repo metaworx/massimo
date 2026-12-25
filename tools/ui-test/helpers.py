@@ -737,6 +737,37 @@ def scroll_width(page):
     return page.evaluate("document.documentElement.scrollWidth")
 
 
+# A head row's boxes (a panel's head, a Cube's, a device's) against its ⋯: whether nothing of the row lies over ⋯, and, of its end (the badges, a Cube's
+# pill), its width, how far its right edge is from ⋯'s, its top from ⋯'s bottom and its right edge from ⋯'s left, whether it shares ⋯'s line, and the
+# row's gap.
+HEAD_ROW = """(row) => {
+  const box = row.matches('.list-row-head') ? row : row.parentElement;
+  const d = box.querySelector(':scope > details.dots').getBoundingClientRect();
+  const boxes = [...row.querySelectorAll('.panel-name, .mono, .cube-head-stats, .cube-pill, .panel-badges, .device-name, .device-badges')]
+    .map((e) => e.getBoundingClientRect()).filter((b) => b.width);
+  const end = row.querySelector('.panel-badges, .device-badges, .cube-pill').getBoundingClientRect();
+  return { clear: boxes.every((b) => b.right <= d.left + 0.5 || b.top >= d.bottom - 0.5),
+    under: end.top >= d.bottom - 0.5, gap: end.top - d.bottom, right: end.right - d.right, left: d.left - end.right, width: end.width,
+    line: end.top < d.bottom && end.bottom > d.top, rowGap: parseFloat(getComputedStyle(row).getPropertyValue('--hr-gap')) };
+}"""
+
+
+def ends_by_menu(page, row, what, under=None):
+    """The head row of the locator row (.panel-head, .cube-head-who or .device-head), with a ⋯ and badges: nothing of it lies over ⋯, and its end,
+    which has a width, is beside ⋯, on its line and no more than the row's gap (and 2 px) left of it, or under it, on the next line, and ends
+    where ⋯ does, to the pixel (AP HomePage v1.0, Block 2, D15-A). under says which of the two it is to be; None, either."""
+    def fits(g):
+        if not g["clear"] or not g["width"] or g["rowGap"] is None or (under is not None and g["under"] != under):
+            return False
+        if g["under"]:
+            return abs(g["right"]) <= 1 and g["gap"] >= -0.5
+        return g["line"] and -0.5 <= g["left"] <= g["rowGap"] + 2
+
+    ok, got = settled(page, lambda: row.evaluate(HEAD_ROW), fits)
+    assert ok, f"{what}: the badges beside or under ⋯, ending where it does: {got}"
+    return got
+
+
 def named_buttons(page, where):
     """Every button of the page has an accessible name: its text, an
     aria-label, an aria-labelledby or a title (an icon-only button's, its
@@ -2914,6 +2945,16 @@ def boxes(page, *targets, seconds=5):
         if time.monotonic() >= end:
             gone = [str(t) for t, b in zip(targets, got) if b == "gone"]
             raise AssertionError(f"the boxes at one moment: {', '.join(gone)} drawn anew at every read for {scaled(seconds):g} s")
+
+
+def assert_over_rooms(page, target, seconds=5):
+    """target, a selector or a Locator, lies over the rooms: its top above
+    the first room's, the two boxes read at one moment (boxes) and looked
+    at until they hold (settled, for seconds, scaled), since the page may
+    draw above them between two reads. For a notice at the top of the page,
+    which the rooms stand under."""
+    held, got = settled(page, lambda: boxes(page, target, page.locator(".room").first), lambda g: g[0]["y"] < g[1]["y"], seconds)
+    assert held, f"over the rooms: {got}"
 
 
 # --- a fold ---------------------------------------------------------------

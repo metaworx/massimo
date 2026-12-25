@@ -24,14 +24,14 @@ from helpers import (BACKUP_KEYS_API, OPERATOR_PASSWORD, answered, choose_dots, 
                      wait_until)
 
 # ⋯ at the top right of its row: its right edge in line with the row's, its top at the row's. A fold's head is its summary, where ⋯ is the third column
-# of the grid (FoldHead), the head's own part in the column before it.
+# of the grid (FoldHead), the head's own part a row that ⋯ lies over the top right of, nothing of it under ⋯'s box.
 AT_TOP_RIGHT = """([sel, panel]) => {
   const row = document.querySelector(sel), at = row && (panel ? row.querySelector(':scope > summary') : row);
   const d = at && at.querySelector(':scope > details.dots > summary');
   if (!d) return null;
   const r = at.getBoundingClientRect(), b = d.getBoundingClientRect();
-  const head = panel ? at.querySelector(':scope > .panel-head').getBoundingClientRect() : null;
-  return { right: Math.abs(r.right - b.right), top: Math.abs(r.top - b.top), head: !head || head.right <= b.left + 1 };
+  const kids = panel ? [...at.querySelector(':scope > .panel-head').children].map((c) => c.getBoundingClientRect()) : [];
+  return { right: Math.abs(r.right - b.right), top: Math.abs(r.top - b.top), head: kids.every((k) => !k.width || k.right <= b.left + 0.5 || k.top >= b.bottom - 0.5) };
 }"""
 
 # The ⋯ the focus is to go to as the item of sel goes (shared/handover.ts): that of its next sibling of its kind, else the one before's; kept in

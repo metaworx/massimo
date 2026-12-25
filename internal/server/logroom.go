@@ -97,6 +97,18 @@ func (s *Server) deviceRoomOf(sn, name string) uint8 {
 	return rt.deviceRoom(rf.String())
 }
 
+// forgetAsked drops every Cube's record of requests (asked.go) after a
+// restore that the server goes on from without a restart: the command's
+// and the users' rows it names may be gone, and a state row that names
+// one would not be stored.
+func (s *Server) forgetAsked() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, rt := range s.cubes {
+		rt.asked.forgetAll()
+	}
+}
+
 // refreshRooms reads each Cube's rooms from the store again, after a
 // restore that the server goes on from without a restart: the rows it
 // knows may be gone, or others. The restore is done whether or not its
