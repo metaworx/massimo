@@ -1478,6 +1478,7 @@
   "log.unconfirmed.why.busy": "een opdracht voor de ruimte wacht of wordt verzonden",
   "log.unconfirmed.why.boost": "een boost stopt vanzelf",
   "log.unconfirmed.why.today": "hoogstens eens per dag, en vandaag al gebeurd",
+  "log.unconfirmed.why.switched": "vóór het verzenden kwam een schakelpunt van het weekprogramma",
   "log.sum.watchBackNext": "communicatiefout terug bij de volgende melding van het apparaat, {minutes} min na het automatisch terugzetten",
   "log.sum.watchBack": "communicatiefout terug {minutes} min na het automatisch terugzetten",
   "log.sum.watchHeld": "geen automatisch terugzetten tot hij een dag wegblijft",

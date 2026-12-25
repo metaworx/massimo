@@ -1049,7 +1049,21 @@ Every room has a tile:
   the value stepped marked as it goes;
   the value is sent 2 seconds after the last click, or at once with **Save**;
   **Cancel** drops it.
-  A temperature set this way puts the room into manual mode.
+  A temperature set this way keeps the room's mode:
+  a room in Auto stays in Auto,
+  holding it until the next switch point of its week programme,
+  and the result line says "until the next switch point";
+  any other room gets it in Manual,
+  which ends a holiday or a boost.
+  The mode is that of the tile's latest write the Cube took
+  while the room's thermostats do not all show it yet, for five minutes at most,
+  else the room thermostat's,
+  as a thermostat may show a new temperature before its new mode.
+  The write no longer counts once every thermostat shows one mode
+  that is neither its own nor one from before it, as another was set since;
+  a change back to a mode from before it cannot be told from a late report.
+  Another tab does not see the write that waits.
+  More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
   the chevron stands exactly under the value's ° (under the last letter of OFF).
@@ -1070,10 +1084,11 @@ Every room has a tile:
   and not sent.
   A choice or a typed value is sent at once,
   as **Save** sends the chevrons' value, with **Save** turning until the answer;
-  the value every thermostat of the room shows already in manual mode is not sent again,
+  the value every thermostat of the room shows already,
+  in the mode it would be sent in, is not sent again,
   sparing the radio's duty cycle,
   and a stepped value waiting is dropped then;
-  but it is in auto, on holiday or in a boost, while the thermostats differ,
+  but it is on holiday or in a boost, while the thermostats differ,
   and while a write of a mode or a setpoint to them is open,
   pending or not confirmed after its deadline.
   The chevron and the entries do nothing while a write of the tile runs,
@@ -1102,6 +1117,7 @@ Every room has a tile:
   from the answer of the tile's or the House tile's write the Cube took until
   every thermostat shows it, five minutes at most,
   the server's confirmation's time (a write without a temperature, such as AUTO,
+  or one that replaces a waiting write of another mode,
   until they show its mode and agreeing setpoints taken since the write,
   which another report, a valve's or a window contact's, does not end);
   while a thermostat shows a write of its mode or setpoint not confirmed yet (pending),
@@ -1109,8 +1125,8 @@ Every room has a tile:
   and while a window of the room is open,
   its radiator thermostats then at their window-open temperature,
   an out-of-date contact by its last report, as the room checks count it.
-  A boost waits for nothing, and a write that failed or that the Cube discarded
-  leaves an earlier wait as it was.
+  A boost waits for nothing and ends an earlier wait,
+  and a write that failed or that the Cube discarded leaves an earlier wait as it was.
   The line goes once they agree,
   and comes at once where one is changed at the device after that.
 - **AUTO** follows the week programme.
@@ -1122,7 +1138,8 @@ Every room has a tile:
     its presets as SET's mark has them,
     shown under each (OFF for 4.5 °C), and keep the room's mode:
     in Auto until the next switch point,
-    in Manual held, on holiday until the holiday's end.
+    in Manual held, on holiday until the holiday's end;
+    the mode is the one the chevrons' value keeps.
   - **Hold (Manual)**, a switch shown while the room is in Auto:
     on, Eco and Comfort put the room into Manual, holding the temperature.
     It stays as set for the tile until the page is loaded again.

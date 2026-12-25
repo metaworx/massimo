@@ -4525,9 +4525,28 @@ minutes after the Cube's answer:
 |-------|------------------------|---------|
 | setpoint `manual` | `mode`, `setpoint` | a room's visible thermostats, or the device |
 | setpoint `vacation` | `mode`, `setpoint`, `until` | the same |
-| setpoint `auto`, `boost` | `mode` | the same |
+| setpoint `auto` with a `temp` | `mode`, `setpoint` | the same |
+| setpoint `auto` without one, `boost` | `mode` | the same |
 | key lock | `locked` (`panel_locked`) | the device |
 | display | `display_actual` | the wall thermostat |
+
+A temperature in `auto` lasts until the next switch point,
+so a device may take it and then, at a switch point,
+show its week programme's new one.
+Its `mode` and `setpoint` count together:
+a device in another mode at the temperature does not confirm it.
+Until the deadline a device in `auto` shows the `setpoint` too
+where its programme's temperature, at the Cube's time, differs between the write and now
+and it shows the new one;
+a device that took the new temperature at a switch point
+cannot be told from one that took the write and then switched.
+The Cube's time has whole minutes,
+so a switch point in the minute after the write does not count.
+Where the Cube's time is unknown, the temperature sent alone counts.
+After the deadline the temperature sent alone confirms it,
+and a device that is in `auto` at its programme's temperature
+past a switch point is no longer waited for, without a line:
+its `confirmation` goes, at the deadline too, after the warning has named it.
 
 A configuration write is confirmed by each device's configuration instead,
 which the Cube changes once the device took the write, and which the server
@@ -4587,7 +4606,11 @@ the room's thermostats with a communication error reset first,
 as before every room command.
 Auto with a temperature is sent as auto on the week programme
 where a switch point of a thermostat's programme has passed since,
-at the Cube's time.
+or is due within the minute the Cube's time may be behind;
+that re-send is shown by a thermostat in auto
+at its own programme's temperature, not by the mode alone,
+and its warning's `expected`, and each device's, name that temperature
+(the warning's where the devices named share one).
 While the re-send is open, the room's `confirmation` is `pending` again,
 and the re-send is confirmed as the write was:
 shown by every thermostat by its deadline,
@@ -4598,12 +4621,20 @@ Nothing more is sent for it.
 It is not sent where a newer setpoint to the room or to one of its devices
 has been asked for since (`superseded`);
 where a thermostat that showed it shows something else now,
-a person's change passed on in the room or its window open (`changed`);
+a person's change passed on in the room or its window open (`changed`;
+auto at its programme's temperature after a switch point,
+which ended a temperature sent in auto, is no change);
 while a command of Massimo's to the room waits or runs in the queue (`busy`);
 for a boost, which ends by itself (`boost`);
+for a temperature in auto built before a switch point
+whose turn in the queue comes after it,
+where every thermostat that did not show it is in auto
+and so follows its programme (`switched`;
+with one in another mode it is sent as auto on the week programme instead);
 and where the room was sent a state once more within the day,
 by this or by the room checks (`today`, see "The room checks").
-`superseded` and `changed` are asked again when the queue's turn comes:
+`superseded` and `changed` are asked again when the queue's turn comes,
+and `switched` is asked then:
 dropped then, nothing is sent and the room's day stays free.
 A device's setpoint and a LAN proxy client's write are only reported,
 as the proxy's clients' writes are left to them.
