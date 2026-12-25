@@ -115,7 +115,8 @@ type runTimes struct {
 	yield, yieldMax time.Duration
 	// crash is a test's: called at each point between two writes of the
 	// run, "kept", "sending", "replied", "saved", where the test ends the
-	// run's goroutine as a killed process would.
+	// run's goroutine as a killed process would, and at "settled", the end
+	// of a resume's wait, where it holds the run.
 	crash func(point string)
 }
 

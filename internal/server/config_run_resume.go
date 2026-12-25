@@ -197,6 +197,7 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 		run.leaveOut(time.Since(last))
 		last = time.Now()
 	}
+	s.reached("settled")
 	// A clock ahead of both is judged only now: a box without a clock of
 	// its own may have set it meanwhile.
 	if rt.sinceAlive(run.kept.alive, time.Now()) < -times.ahead {

@@ -1,4 +1,4 @@
-# AP HouseSettings v1.8: Programmes and settings of all rooms
+# AP HouseSettings v1.9: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,7 +14,7 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Built on `feat/0.21`:
+Built on `feat/0.21`, from Block 3 on into main (`feat/0.21` is retired):
 Blocks 1 to 4, the server part, now; from Block 5 on after the all-Cubes page;
 Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
@@ -352,6 +352,7 @@ when it lands; `min_reader` unchanged), `store.sql`; `server.go`,
 `log.go`, `config_run.go`, `update_auto.go`, `cubes_api.go`; `docs/store.md`,
 `docs/api-v1.md`.
 The settings lock itself comes with Block 4.
+Its pull request goes into main (`feat/0.21` is retired into it with #934).
 
 1. **Tables**, listed in `scopeTables` as never restored:
    - `config_runs`:
@@ -793,10 +794,17 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    merge(HouseSettings/Block-3): Block 2's branch with the silence fix and feat/0.21 into the stored run
+    test(api): A resumed run is held at the end of its wait, and Block 3 goes to main
 
-    AP HouseSettings v1.8, Block 3. The stored run keeps Block 2's second look for a silent member before a send; its test's hooks take the store's error.
+    AP HouseSettings v1.9, Block 3. Two tests of what happens during the wait after a restart raced its length on a loaded host; the run is now held at its end until the test has acted.
 
+    Key changes:
+    - A resumed run's end of wait is a point where the tests hold it.
+    - The plan and the pull request text name main as this block's target.
+
+    Tested against the fake Cube only, not on hardware.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.9::2026-12-25::TL;DR, Block 3, Change History::Block 3 goes into main
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -826,3 +834,4 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.8** (2026-12-25): Block 3 after its review: durable commits in place
   of the checkpoint, the end written until stored, a clock ahead judged
   after the wait, the integration's user, `force`, and what Block 4 uses.
+- **v1.9** (2026-12-25): from Block 3 on into main.

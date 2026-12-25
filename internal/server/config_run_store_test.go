@@ -741,6 +741,20 @@ func TestConfigRunHalfADayNotNoted(t *testing.T) {
 	after.awaitRun(runDone, "", unitConfirmed)
 }
 
+// holdSettled holds a resumed run at the end of its wait until release.
+func holdSettled(t *testing.T) (startOpt, func()) {
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	return settled(func(o *runTimes) {
+		o.crash = func(at string) {
+			if at == "settled" {
+				<-gate
+			}
+		}
+	}), release
+}
+
 // A newer day set while the resumed run settles is not overwritten by the
 // rest of its half day.
 func TestConfigRunNewerDayWhileSettling(t *testing.T) {
@@ -749,7 +763,8 @@ func TestConfigRunNewerDayWhileSettling(t *testing.T) {
 	day := changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(18, 9) + `}}`})
 	r, st := killedRun(t, "replied", day, "", halfTaken(&cut))
 	cut.Store(false)
-	after := startedAgain(t, r, st, settled(func(o *runTimes) { o.settle = 2 * time.Second }))
+	held, settle := holdSettled(t)
+	after := startedAgain(t, r, st, held)
 	after.awaitRun(runWaiting, whyRestart)
 	release := r.fc.HoldApply()
 	defer release()
@@ -757,6 +772,7 @@ func TestConfigRunNewerDayWhileSettling(t *testing.T) {
 		t.Fatalf("the user's write: %d %s", code, text)
 	}
 	from := r.lines.Mark()
+	settle()
 	after.awaitRun(runDone, "", unitSkipped)
 	after.lines.HasNot(t, from, "the run's day over the newer one", cubewatch.Type('s', 'z'))
 }
@@ -811,10 +827,12 @@ func TestConfigRunClockSetWhileSettling(t *testing.T) {
 	t.Parallel()
 	r, st := killedRun(t, "kept", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}),
 		`UPDATE config_runs SET alive = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 hour')`)
-	after := startedAgain(t, r, st, settled(func(o *runTimes) { o.settle = 2 * time.Second }))
+	held, settle := holdSettled(t)
+	after := startedAgain(t, r, st, held)
 	after.awaitRun(runWaiting, whyRestart, unitWaiting)
 	r.fc.SetClock(func() time.Time { return time.Now().Add(2 * time.Hour) })
 	regreeted(t, r.fc, after.rt)
+	settle()
 	after.awaitRun(runDone, "", unitConfirmed)
 }
 
