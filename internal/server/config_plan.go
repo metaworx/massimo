@@ -644,12 +644,16 @@ func (s *Server) dayPieces(rt *runtime, room uint8, order []cube.RFAddress, want
 
 // roomCommands are the commands of a planned room, or of what is left of
 // it, each of at most maxCost where that can be.
-func (s *Server) roomCommands(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any, maxCost float64) ([]runCommand, error) {
+func (s *Server) roomCommands(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any, maxCost float64, split bool) ([]runCommand, error) {
 	pieces, err := s.roomPieces(rt, room, order, want, len(view.Silent(rt.client.Snapshot(), room, nil)) > 0)
 	if err != nil {
 		return nil, err
 	}
-	return packCommands(pieces, packSlots(pieces, rt.client.Budget()), maxCost), nil
+	slots := slotCapacity(rt.client.Budget())
+	if split {
+		slots = packSlots(pieces, rt.client.Budget())
+	}
+	return packCommands(pieces, slots, maxCost), nil
 }
 
 // wants are a planned room's fields by thermostat, with their new values,
@@ -707,7 +711,7 @@ func (s *Server) planView(rt *runtime, p runPlan) (configPlanView, error) {
 	total, fits := 0.0, !b.UpdatedAt.IsZero()
 	for _, r := range p.rooms {
 		order, want := r.wants()
-		commands, err := s.roomCommands(rt, r.id, order, want, runCeilingPct)
+		commands, err := s.roomCommands(rt, r.id, order, want, runCeilingPct, true)
 		if err != nil {
 			return v, err
 		}

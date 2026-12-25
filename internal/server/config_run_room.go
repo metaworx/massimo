@@ -49,8 +49,12 @@ const (
 
 // runField is a field of a thermostat that the run sends.
 type runField struct {
-	name       string
-	old, new   any
+	name     string
+	old, new any
+	// was is what the device showed right before the last send, nil where
+	// it showed nothing: old is the value written at the plan, which the
+	// device may never have shown.
+	was        any
 	state, why string
 	// force sends it although it has no longer the old value.
 	force bool
@@ -62,10 +66,11 @@ type runField struct {
 	// still to be read; zero once judged.
 	cutAt time.Time
 	// sentAt is when the Cube accepted it; stale that the device showed the
-	// new value already then, so that only a later read confirms it. asked
-	// that the run asked for that read.
-	sentAt       time.Time
-	stale, asked bool
+	// new value already then, so that only a later read confirms it. askedAt
+	// is when the run last asked for that read.
+	sentAt  time.Time
+	stale   bool
+	askedAt time.Time
 }
 
 type runDevice struct {
@@ -89,6 +94,8 @@ type roomUnit struct {
 	waitWhy string
 	// full is since when the ceiling holds the room's next command.
 	full time.Time
+	// tight is since when the memory slots alone hold the room.
+	tight time.Time
 }
 
 func (s *Server) newRoomUnit(rt *runtime, run *configRun, p plannedRoom) *roomUnit {
@@ -142,12 +149,25 @@ func (u *roomUnit) wait(why string) {
 	u.waitWhy = why
 }
 
-func (u *roomUnit) crowded(now time.Time) {
+func (u *roomUnit) crowded(now time.Time, slotsOnly bool) {
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
-	if u.full.IsZero() {
-		u.full = now
+	since := &u.full
+	if slotsOnly {
+		since = &u.tight
 	}
+	if since.IsZero() {
+		*since = now
+	}
+}
+
+// splitSlots reports whether the room goes in parts that fit into the free
+// memory slots: only once the budget was read again after the slots alone
+// held it, the figure before being seconds old.
+func (u *roomUnit) splitSlots() bool {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	return !u.tight.IsZero() && u.run.lastRead.After(u.tight)
 }
 
 func (u *roomUnit) stop() {
@@ -218,11 +238,11 @@ const (
 // judgeCutOff judges a field whose command the connection cut off, by
 // what its device shows now: partial for one of several radiograms of
 // which some arrived, resent for one sent again after a cut already.
-func judgeCutOff(old, new, shown any, partial, resent bool) cutVerdict {
+func judgeCutOff(old, was, new, shown any, partial, resent bool) cutVerdict {
 	switch {
 	case sameValue(shown, new):
 		return cutConfirmed
-	case !partial && !sameValue(shown, old):
+	case !partial && !sameValue(shown, old) && !sameValue(shown, was) && (old != nil || was != nil):
 		return cutChanged
 	case resent:
 		return cutUnknown
@@ -240,7 +260,7 @@ func (u *roomUnit) resolve(now time.Time) {
 	}
 	for f, rf := range u.cut() {
 		u.run.mu.Lock()
-		cutAt, asked := f.cutAt, f.asked
+		cutAt, askedAt := f.cutAt, f.askedAt
 		u.run.mu.Unlock()
 		if cutAt.IsZero() || now.Sub(cutAt) < times.answer {
 			continue
@@ -250,18 +270,18 @@ func (u *roomUnit) resolve(now time.Time) {
 			switch {
 			case now.Sub(cutAt) >= times.silent:
 				u.run.mu.Lock()
-				f.cutAt, f.asked = time.Time{}, false
+				f.cutAt, f.askedAt = time.Time{}, time.Time{}
 				u.run.mu.Unlock()
-			case !asked:
+			case askedAt.IsZero() || now.Sub(askedAt) >= times.answer:
 				u.rt.askRead(rf, f.name)
 				u.run.mu.Lock()
-				f.asked = true
+				f.askedAt = now
 				u.run.mu.Unlock()
 			}
 			continue
 		}
 		u.run.mu.Lock()
-		switch judgeCutOff(f.old, f.new, shown, f.partial, f.resent) {
+		switch judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent) {
 		case cutConfirmed:
 			f.state = unitConfirmed
 		case cutResend:
@@ -269,7 +289,7 @@ func (u *roomUnit) resolve(now time.Time) {
 		case cutChanged:
 			f.state, f.why = unitSkipped, skipChanged
 		}
-		f.cutAt, f.asked = time.Time{}, false
+		f.cutAt, f.askedAt = time.Time{}, time.Time{}
 		u.run.mu.Unlock()
 	}
 }
@@ -318,7 +338,7 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 			if u.rt.shownByDevice(o.rf, o.f.name, o.f.new) {
 				o.state = unitConfirmed
 			}
-		case !o.partial && !o.force && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old):
+		case !o.partial && !o.force && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was):
 			o.state, o.why = unitSkipped, skipChanged
 		default:
 			if want[o.rf] == nil {
@@ -441,7 +461,7 @@ func (u *roomUnit) next(now time.Time) runNext {
 	}
 	n := runNext{ceiling: runCeilingPct, held: u.s.opts.run.withDefaults().held}
 	order, want := u.todo(false)
-	commands, err := u.s.roomCommands(u.rt, u.room, order, want, u.limit(now))
+	commands, err := u.s.roomCommands(u.rt, u.room, order, want, u.limit(now), u.splitSlots())
 	if err != nil || len(commands) == 0 {
 		return n // nothing to send: send settles it
 	}
@@ -451,7 +471,7 @@ func (u *roomUnit) next(now time.Time) runNext {
 
 func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hooks runHooks) runSent {
 	order, want := u.todo(true)
-	commands, err := u.s.roomCommands(u.rt, u.room, order, want, u.limit(time.Now()))
+	commands, err := u.s.roomCommands(u.rt, u.room, order, want, u.limit(time.Now()), u.splitSlots())
 	if err != nil {
 		u.fail(want, asFailure(err).Code)
 		return runSent{}
@@ -482,12 +502,14 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 	}
 	snap := u.rt.client.Snapshot()
 	before := map[cube.RFAddress]*cube.DeviceConfig{}
-	stale := map[fieldRef]bool{}
+	stale, was := map[fieldRef]bool{}, map[fieldRef]any{}
 	values := u.values()
 	for _, refs := range c.refs {
 		for _, ref := range refs {
 			before[ref.rf] = snap.Config(ref.rf)
-			stale[ref] = u.rt.shownByDevice(ref.rf, ref.field, values[ref])
+			if v, ok := u.rt.deviceShows(ref.rf, ref.field); ok {
+				was[ref], stale[ref] = v, sameValue(v, values[ref])
+			}
 		}
 	}
 	u.mark(c.refs, unitSending)
@@ -563,14 +585,14 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 	u.follow(after, c, lines, state, before)
 	now := time.Now()
 	u.run.mu.Lock()
-	u.full = time.Time{}
+	u.full, u.tight = time.Time{}, time.Time{}
 	for rf, f := range u.fields {
 		ref := fieldRef{rf, f.name}
 		v, ok := state[ref]
 		if !ok {
 			continue
 		}
-		f.state = v
+		f.state, f.was = v, was[ref]
 		if count[ref] > 1 && v != unitSent && arrived[ref] {
 			f.partial = true
 		}
@@ -578,9 +600,9 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		case unitFailed:
 			f.why = asFailure(res.Err).Code
 		case unitUnknown:
-			f.cutAt, f.asked = now, false
+			f.cutAt, f.askedAt = now, time.Time{}
 		case unitSent:
-			f.sentAt, f.stale, f.asked = now, stale[ref], false
+			f.sentAt, f.stale, f.askedAt = now, stale[ref], time.Time{}
 		}
 	}
 	u.run.mu.Unlock()
@@ -750,22 +772,25 @@ func (u *roomUnit) judge() {
 	times := u.s.opts.run.withDefaults()
 	for _, o := range fields {
 		u.run.mu.Lock()
-		sentAt, stale, asked := o.f.sentAt, o.f.stale, o.f.asked
+		sentAt, stale, askedAt := o.f.sentAt, o.f.stale, o.f.askedAt
+		was, partial := o.f.was, o.f.partial
 		u.run.mu.Unlock()
-		// What is pending first: a write that was confirmed meanwhile has
+		// What is on its way first: a write that was confirmed meanwhile has
 		// its value in the line read after.
-		pending, _, _ := u.rt.onWay(o.rf)
-		onWay := slices.ContainsFunc(pending, func(p string) bool { return p == o.f.name || p == o.f.name+".2" })
+		coming, onWay := u.rt.valueOnWay(o.rf, o.f.name)
 		fresh := !stale || u.rt.readSince(o.rf, o.f.name, sentAt.Add(times.answer))
-		if !fresh && time.Since(sentAt) >= times.answer && !asked {
+		if !fresh && time.Since(sentAt) >= times.answer && askedAt.IsZero() {
 			u.rt.askRead(o.rf, o.f.name)
 			u.run.mu.Lock()
-			o.f.asked = true
+			o.f.askedAt = time.Now()
 			u.run.mu.Unlock()
 		}
-		shown := u.rt.shownByDevice(o.rf, o.f.name, o.f.new)
-		cur, holds := u.rt.currentValue(o.rf, o.f.name)
-		replaced := holds && cur != nil && !sameValue(cur, o.f.new) && (onWay || !sameValue(cur, o.f.old))
+		now, known := u.rt.deviceShows(o.rf, o.f.name)
+		shown := known && sameValue(now, o.f.new)
+		// Only proof of a later write: another value on its way, or one the
+		// device showed neither before the send nor at the plan.
+		replaced := coming != nil && !sameValue(coming, o.f.new) ||
+			known && !shown && !partial && was != nil && !sameValue(now, o.f.old) && !sameValue(now, was)
 		u.run.mu.Lock()
 		switch {
 		case replaced:

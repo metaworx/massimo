@@ -1,4 +1,4 @@
-# AP HouseSettings v1.5: Programmes and settings of all rooms
+# AP HouseSettings v1.6: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -123,9 +123,11 @@ a lock against writes during a restore or copy, a stream of all Cubes.
   and they use the budget above 70 too.
 - Free slots must be at least the need + 5; a room-addressed radiogram counts
   one per member, as `repairPlan.Slots` does.
-  A need above the free slots, or above the Cube's, splits the command,
-  once every part fits them; where no part does,
-  the budget is read again after 45 s, not 10 minutes.
+  Where the slots alone are in the way,
+  the budget is read again after 45 s, not 10 minutes,
+  the wait doubling up to 10 minutes while they stay too few.
+  A need still above them after that read, or above the Cube's,
+  splits the command, once every part fits them.
 - A room the ceiling has held for 10 minutes is split
   into what fits under it.
 - After a reconnect, sends of the last 2 minutes before the H line
@@ -158,7 +160,11 @@ a lock against writes during a restore or copy, a stream of all Cubes.
   the run waits; a line cut off in flight is *unknown*,
   whether the Cube took it or not, and judged once its device is read again,
   30 s later at the earliest (the C line; for lock and display the L entry):
-  new = confirmed; old = sent again, once; else skipped as changed.
+  new = confirmed;
+  old, or what the device showed right before the send = sent again, once;
+  else skipped as changed.
+  A later write is assumed only on proof: another value on its way,
+  or one shown that is none of new, old and shown before the send.
   A day of two radiograms of which some arrived is sent again whole,
   and is noted as pending only once all its parts were accepted.
 - **Mute Cube:**
@@ -764,21 +770,18 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): A settings run survives cut lines, a mute Cube and few memory slots
+    fix(api): A settings run says changed only on proof and reads the slots again
 
-    An independent review found where the run of AP HouseSettings v1.5, Block 2, reported a result it could not know, gave up rooms it could still send, or waited without need.
+    A second look at AP HouseSettings v1.6, Block 2, found that the run called a value changed that nobody had changed, and split rooms on a slot figure seconds old.
 
     Key changes:
-    - A line cut off is unknown until its device is read, then confirmed, sent again once or skipped; a day sent in part goes again whole.
-    - A Cube that does not answer fails no room and pauses the run.
-    - Rooms go in parts where the free slots, or for long the ceiling, do not take them whole.
-    - A device that showed a value before it was sent confirms it only from a later read; a later write skips it.
-    - A setting a type lacks and an unknown field are refused, and the command and the end event count the rooms by outcome.
-    - The C lines and the device list remember when they were read.
+    - A device showing what it showed before the send is not called changed; `old` is the written value of the plan, which it may never have shown.
+    - A room is split for the memory slots only where they are still too few after another read, so it costs no extra wakeup.
+    - The read for the slots doubles its wait up to ten minutes; a cut-off field asks for its device's read again while it stays unanswered.
 
     Tested against the fake Cube only, not on hardware.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.5::2026-12-25::Cost, ceiling and slots, Hard cases, Block 2::The run as built after review
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.6::2026-12-25::Cost, ceiling and slots, Hard cases::Changed only on proof, slots read again
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -799,3 +802,6 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.5** (2026-12-25): Block 2's run as built after its review:
   unknown lines and their judging, splitting by free slots and the ceiling,
   the mute Cube, further `why` values.
+- **v1.6** (2026-12-25): Block 2 after the second look:
+  `changed` needs proof of a later write,
+  and a room is split for slots only after they were read again.
