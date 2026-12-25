@@ -638,3 +638,18 @@ func TestUnitCapAndDelete(t *testing.T) {
 		t.Errorf("the freed place: %v", err)
 	}
 }
+
+// A deleted unit's id is not given again: a log row still waiting that
+// names it can never land on a unit put after it.
+func TestDeletedUnitIDNotReused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler"); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.PutUnit(ctx, i.ID, "other", []byte(boilerDescription), i.UserID)
+	if err != nil || next.ID <= u.ID {
+		t.Errorf("the unit after a delete has id %d, the deleted one had %d: %v", next.ID, u.ID, err)
+	}
+}

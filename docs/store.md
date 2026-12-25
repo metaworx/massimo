@@ -789,7 +789,7 @@ CREATE TABLE integrations (                     -- migration 0021
 );
 
 CREATE TABLE units (                            -- migration 0306: a unit an integration provides
-    id             INTEGER PRIMARY KEY,
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused after a delete
     uuid           TEXT    NOT NULL UNIQUE,
     integration_id INTEGER NOT NULL REFERENCES integrations (id) ON DELETE RESTRICT,
     source_key     TEXT    NOT NULL,               -- the source's key; unique with integration_id among the rows not removed
@@ -802,6 +802,7 @@ CREATE TABLE units (                            -- migration 0306: a unit an int
 );
 CREATE UNIQUE INDEX units_source ON units (integration_id, source_key) WHERE deleted_at IS NULL;
 -- and commands.unit_id (REFERENCES units ON DELETE SET NULL), migration 0306
+CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
 
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
     id           INTEGER PRIMARY KEY,

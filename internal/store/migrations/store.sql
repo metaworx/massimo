@@ -199,6 +199,8 @@ CREATE INDEX commands_parent ON commands (parent_id);
 
 CREATE INDEX commands_pending ON commands (state, created_at) WHERE state IN ('queued', 'sent');
 
+CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
+
 CREATE TABLE "cubes" (
     id                 INTEGER PRIMARY KEY,
     uuid               TEXT    NOT NULL UNIQUE,
@@ -573,7 +575,7 @@ CREATE UNIQUE INDEX tokens_revoke ON tokens (revoke_hash) WHERE revoke_hash IS N
 CREATE INDEX tokens_user ON tokens (user_id);
 
 CREATE TABLE units (
-    id             INTEGER PRIMARY KEY,
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused: a queued row may still name a deleted unit
     uuid           TEXT    NOT NULL UNIQUE,        -- the unit's id in the API
     integration_id INTEGER NOT NULL REFERENCES integrations (id) ON DELETE RESTRICT,
     source_key     TEXT    NOT NULL,               -- the source's key for it

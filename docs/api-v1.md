@@ -6021,6 +6021,8 @@ and then its state with every value and `"available": true`.
 Revoking or disabling marks the units unavailable,
 and they stay so until a state patch says `true`:
 neither the re-enable, nor a description, nor a patch of values alone does.
+A unit put anew after a delete is a new unit,
+and is available as any new unit is.
 
 ```json
 {"kind": "heat_source", "lang": "de", "labels": {"de": "Pelletsheizung"},

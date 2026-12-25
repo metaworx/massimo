@@ -470,11 +470,31 @@ func TestUnitCallersAndTheHiddenAnswer(t *testing.T) {
 // unit. A new unit beyond the most is 409, one the source has passes.
 func TestUnitDeleteAndLimit(t *testing.T) {
 	t.Parallel()
-	r, _, key, u := unitRig(t)
+	r, i, key, u := unitRig(t)
 	owner := userToken(t, r.st, "boss", store.RoleOwner)
 	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
-	if code, text := callAPI(t, r.ts, "DELETE", unitPath, owner, ""); code != 403 || answerCode(text) != "unit_source_only" {
-		t.Errorf("the owner: %d %s", code, text)
+	made := userToken(t, r.st, "made", store.RoleOwner)
+	asAnIntegrations(t, r.st, "made", i)
+	boss, ok, err := r.st.User(t.Context(), "boss")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	_, session, err := r.st.AddSession(t.Context(), boss.ID, "browser", time.Now().Add(SessionLifetime), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		who, key string
+		headers  map[string]string
+	}{
+		{"the owner", owner, nil},
+		{"a session", session, nil},
+		{"the key of a user the integration made", made, nil},
+		{"a call for one of its users", key, as(haAnna, LevelAdmin)},
+	} {
+		if resp, text := callWith(t, r.ts, "DELETE", unitPath, c.key, "", c.headers); resp.StatusCode != 403 || answerCode(text) != "unit_source_only" {
+			t.Errorf("%s: %d %s", c.who, resp.StatusCode, text)
+		}
 	}
 	for _, c := range [][2]string{{unitPath, other}, {unitPath + "2", key}} {
 		if code, text := callAPI(t, r.ts, "DELETE", c[0], c[1], ""); code != 404 || answerCode(text) != "unit_unknown" {
