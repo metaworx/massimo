@@ -296,7 +296,7 @@ func TestConfigOverviewRoomWriteOnItsWay(t *testing.T) {
 	release()
 	testkit.Eventually(t, "the writes shown", func() bool {
 		_, byID = overview(t, rg.ts)
-		return len(overviewOf(t, byID[1], "0a0202")["pending"].([]any)) == 0
+		return !slices.ContainsFunc(byID[1]["devices"].([]any), func(d any) bool { return len(d.(map[string]any)["pending"].([]any)) > 0 })
 	})
 	agrees(t, rg.ts)
 }
