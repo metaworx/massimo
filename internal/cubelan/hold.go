@@ -133,6 +133,7 @@ func (c *Client) beginHold(st *runState, err error) {
 	c.heardMu.Lock()
 	c.heardInHold, c.holdUntil, c.lostAt = time.Time{}, until, now
 	c.heardMu.Unlock()
+	c.snap.noteHold() // before the line that resumes the hold is applied
 	c.held.Store(true)
 	c.setOnline(false)
 	c.setLost(true)

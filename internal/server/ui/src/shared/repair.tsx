@@ -383,13 +383,21 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   );
 }
 
+/** nameOf is the name of a device of the Cube's rooms by its radio address, else the address. */
+function nameOf(rf: string): string {
+  const d = state.rooms.flatMap((r) => r.devices).find((x) => x.rf_address === rf);
+  return d ? deviceName(d) : rf;
+}
+
 /**
- * Preview is a preview: its cost, its notes, the lines in expert mode, a
- * refusal for now, and Run…, which asks before it sends, naming the cost
- * (Question, whose Cancel puts the focus back on Run…). "unlink all and
- * re-link" warns first, with what it costs, that it has not yet run on
- * hardware, and what a run that stops halfway leaves; Continue then asks
- * once more, by its own words, in the same box.
+ * Preview is a preview: its cost, the device it copies from where it
+ * copies from one, the devices that have not confirmed their last change,
+ * its notes, the lines in expert mode, a refusal for now, and Run…, which
+ * asks before it sends, naming the cost (Question, whose Cancel puts the
+ * focus back on Run…). "unlink all and re-link" warns first, with what it
+ * costs, that it has not yet run on hardware, and what a run that stops
+ * halfway leaves; Continue then asks once more, by its own words, in the
+ * same box.
  */
 function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: RepairPlan }) {
   useLang(); // its texts follow the page's language
@@ -415,6 +423,8 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
   return (
     <>
       <p class="small repair-cost">{repairCost(p)}</p>
+      {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(String(p.details.source)) })}</p>}
+      {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(rf) })}</p>)}
       {p.notes.map((n, i) => <p key={i} class="muted small repair-note">{n}</p>)}
       {lines.length > 0 && (
         <Fold cls="repair-lines expert-only" open={item.lines} onToggle={(o) => {
