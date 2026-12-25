@@ -185,7 +185,8 @@ and the build's whole log;
 GitHub's build provenance says who built each file,
 the record and `SHA256SUMS` included:
 the project's release workflow, at which commit, on a GitHub runner,
-signed through Sigstore rather than with the project's keys:
+signed through Sigstore rather than with the project's keys
+(GitHub CLI `gh` 2.49.0 or newer):
 
 ```bash
 gh attestation verify massimo-linux-amd64 -R metaworx/massimo
@@ -279,14 +280,16 @@ and 8099/tcp for the page on the LAN (with ufw:
 On a Linux with systemd, as root (`-dry-run` only shows what would be done):
 
 ```bash
-sudo ./massimo-linux-arm64 install -dry-run -settings .env
-sudo ./massimo-linux-arm64 install -settings .env
+sudo ./massimo-linux-arm64 install -dry-run
+sudo ./massimo-linux-arm64 install
 ```
 
 installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`,
-copies the `.env` to `/etc/massimo/env` (without `-settings` the commented template,
-which is all a first start needs),
+writes the commented template as `/etc/massimo/env`,
+which is all a first start needs
+(with `-settings .env` on both lines, it copies your `.env` there instead,
+and stops where that file is missing),
 writes `massimo.service`,
 the update helper `massimo-update.path` and `.service` and the log rotation,
 enables them and starts the service,
@@ -338,9 +341,18 @@ Details: [Install with
 
 **As a package.**
 On Debian, Ubuntu, Raspberry Pi OS or LoxBerry the release's `.deb` does the
-same install through apt (`sudo apt install ./massimo_<version>_arm64.deb`;
-`_armhf` for a 32-bit Raspberry Pi OS, the Pi 1 included, `_amd64` for a PC),
-creates the user and `/etc/massimo/env` to fill in,
+same install through apt:
+
+```bash
+curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo_<version>_arm64.deb
+sudo apt install ./massimo_<version>_arm64.deb
+```
+
+`<version>` is the tag without its `v`, with a dot for the `-`
+(`0.19.0.alpha.2` for `v0.19.0-alpha.2`);
+take `_armhf` for a 32-bit Raspberry Pi OS, the Pi 1 included,
+and `_amd64` for a PC.
+The package creates the user and `/etc/massimo/env` to fill in,
 and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
@@ -387,13 +399,14 @@ and the original MAX! software must not be running.
 In PowerShell opened with "Run as administrator", in that folder:
 
 ```powershell
-.\massimo-windows-amd64.exe install -dry-run -settings .env
-.\massimo-windows-amd64.exe install -settings .env
+.\massimo-windows-amd64.exe install -dry-run
+.\massimo-windows-amd64.exe install
 ```
 
 installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (without `-settings` the template,
-and the first start is then the owner's, as on Linux)
+the settings as `C:\ProgramData\Massimo\env` (the commented template,
+and the first start is then the owner's, as on Linux;
+with `-settings .env` on both lines, a copy of your `.env`)
 with the logs `serve.log` and `service.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 the service `massimo` ("Massimo" in the Services console: automatic start,
@@ -474,7 +487,8 @@ and [Updating](packaging/README.md#updating) in packaging/README.md.
 ### macOS
 
 **Try it.**
-In Terminal, with `massimo-darwin-arm64` on Apple silicon
+On macOS 12 Monterey or newer,
+in Terminal, with `massimo-darwin-arm64` on Apple silicon
 or `massimo-darwin-amd64` on an Intel Mac:
 
 ```sh
@@ -499,14 +513,15 @@ and discovery (install does that for the service).
 As root, in that folder:
 
 ```sh
-sudo ./massimo-darwin-arm64 install -dry-run -settings .env
-sudo ./massimo-darwin-arm64 install -settings .env
+sudo ./massimo-darwin-arm64 install -dry-run
+sudo ./massimo-darwin-arm64 install
 ```
 
 installs the Linux layout: the binary `/usr/local/bin/massimo`,
 the hidden user `_massimo`,
-the settings `/etc/massimo/env` (without `-settings` the template,
-and the first start is then the owner's, as on Linux),
+the settings `/etc/massimo/env` (the commented template,
+and the first start is then the owner's, as on Linux;
+with `-settings .env` on both lines, a copy of your `.env`),
 the state `/var/lib/massimo`,
 the log `/var/log/massimo/serve.log` (JSON, rotated by `serve`,
 readable by the group `admin`),
@@ -608,7 +623,8 @@ as it does the other modules;
 `go build ./cmd/massimo` alone stops at the missing
 `internal/server/ui/parts.js` until `make ui` has made it.
 The binary goes in as a release's does,
-`sudo ./massimo install -dry-run -settings .env`, then without `-dry-run`.
+`sudo ./massimo install -dry-run`, then without `-dry-run`
+(`-settings .env` on both copies your `.env` as the settings).
 It follows the tag's flavour, `alpha` for an `-alpha.N` tag,
 so the web UI and `massimo update` say when a release is out,
 and they install the project's binary, checked against its signed manifest;
