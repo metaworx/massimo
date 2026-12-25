@@ -26,8 +26,20 @@
 <link rel="stylesheet" href="ui/style.css">
 <link rel="stylesheet" href="ui/brand/brand.css">
 <link rel="icon" type="image/svg+xml" href="ui/brand/favicon.svg">
+<!-- the check of the browser, as index.html's: the probe's flag, then the
+     check, which shows #browser-warning where something the page needs is missing -->
+<script src="ui/browser-probe.js"></script>
+<script src="ui/browser-check.js"></script>
 </head>
 <body class="connect">
+<!-- a browser too old for the page: hidden until browser-check.js finds
+     something missing, then at the top of the window, in the loading state too -->
+<div id="browser-warning" role="alert" hidden>
+  <p class="browser-title" data-i18n="browser.old">This browser is too old for Massimo</p>
+  <p data-i18n="browser.hint">Parts of the page may not work. Update the browser; on Android, update the app "Android System WebView".</p>
+  <p><span data-i18n="browser.missing">Missing:</span> <span id="browser-missing"></span></p>
+  <button type="button" id="browser-close" data-i18n="browser.close">Close</button>
+</div>
 <svg xmlns="http://www.w3.org/2000/svg" class="icon-defs" aria-hidden="true" focusable="false">
   <symbol id="icon-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <!-- the list's ☰ and its items, as the web UI's (index.html); icon-plus and icon-power Massimo's own -->
@@ -128,7 +140,8 @@
        (src/connect/appcard.tsx) -->
   <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp"></section>
 
-  <!-- the server on this phone, shown where the app has it built in
+  <!-- the server on this phone, in the add-on "Massimo Server": shown where
+       the app has `core`, the add-on installed or to be installed
        (src/connect/core.ts initCore); drawn into the empty section by a part
        (src/connect/corecard.tsx) -->
   <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h"></section>
@@ -167,6 +180,12 @@
      Close, Escape and Back keep nothing (src/connect/password.ts askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
+
+<!-- The dialogs of the server on the phone (src/connect/coredialogs.tsx): its
+     first owner, made in the app, and a forgotten password set (AP
+     MobileApp v2.0, Block 7); modal without the top layer, as the
+     password's, so that a password manager fills them. -->
+<div id="phone-ask"></div>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>

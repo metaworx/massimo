@@ -12,8 +12,7 @@
 import { initApp, initMenu, initVersion } from "./app";
 import { initBack, onBack } from "./back";
 import { mountCards } from "./cards";
-import { initCore } from "./core";
-import { showCore } from "./corecard";
+import { initCore, showCore } from "./core";
 import { onFound, search } from "./found";
 import { openFromAddress, sayUnreachable, unreachableFromAddress } from "./fragment";
 import { takeLinks } from "./link";
@@ -32,7 +31,7 @@ function onBridgeEvent(ev: CustomEvent | undefined) {
   if (d.type === "found") onFound(d.service);
   else if (d.type === "network") probeAll();
   else if (d.type === "refresh") whileBusy($("probe-btn"), probeAll);
-  else if (d.type === "core") showCore(d.status);
+  else if (d.type === "core" && d.status && typeof d.status === "object") showCore(d.status);
   else if (d.type === "back") onBack();
   // one before the list is read waits for init's own takeLinks: a saved node would not be known
   else if (d.type === "link" && conn.listed) takeLinks();

@@ -4189,8 +4189,11 @@ settings forms and have none of it.
   where the server does not look, why,
   naming Announce on the LAN and what to change: Off, Automatic on the loopback,
   a change waiting for the restart, or `-announce` or `MASSIMO_ANNOUNCE`,
-  which decides; with `settings`, **Open Maintenance**,
-  but where the flag or the variable decides;
+  which decides,
+  or, on a server an app carries, that **Other devices may connect** is off
+  in that app, in words of the page's language (`shared/fixedby.ts`);
+  with `settings`, **Open Maintenance**,
+  but where the flag, the variable or the app decides;
   nothing of the LAN until the server's answer of what it saw has come.
   Where System settings is shown again before its reads have answered,
   or a panel's integration is read again,
@@ -4521,8 +4524,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   The line under it, which the list names as its description,
   says whether the server announces itself now,
   or that a change waits for the next restart;
-  where `-announce` or `MASSIMO_ANNOUNCE` decides,
-  the choice is read-only and names it (`docs/api-v1.md`,
+  where `-announce`, `MASSIMO_ANNOUNCE` or the app that carries the server
+  decides, the choice is read-only and names it, the app in words of the
+  page's language (`docs/api-v1.md`,
   "GET and PUT /api/v1/settings").
   **Poll the Cubes every**,
   **Refresh the Cubes every** and **Look for Cubes every** (with `settings`)
@@ -5199,9 +5203,14 @@ System info's card, the Cube page, the devices without a room
 and the messages' region.
 A frame that would be one element, the place a part draws into,
 is in `index.html` itself.
+So is, in `connect.html` too, the warning of a browser too old,
+`#browser-warning` ("The plain scripts"): hidden, a child of `body` outside
+`div#page-root` and before `#boot`, at the top of the window over the
+loading state when shown, with what is missing and a **Close** button that
+hides it until the next load.
 The page's own content is in one element, `div#page-root`:
 the header, the sections, the sign-in's card and the messages,
-all but the loading state (`#boot`)
+all but the loading state (`#boot`), the warning of a browser too old
 and the places the dialogs are drawn into
 (`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`),
 so that a dialog outside the browser's top layer can make it inert
@@ -5408,7 +5417,10 @@ as the row is drawn, and calls `fillFacts` there.
 `<template id="tpl-server">` is gone from `connect.html`.
 The cards of the page are parts since Block 29 (`cards.ts`): the Add card
 (`addcard.tsx`, with the servers found, `foundlist.tsx`, and the Add form, `addform.tsx`),
-App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`).
+App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`,
+its state and calls in `core.ts`; its two dialogs, the server's first owner
+and a forgotten password, are parts of `coredialogs.tsx` drawn into `#phone-ask`,
+AP MobileApp v2.0, Block 7).
 Each is drawn into its section of `connect.html`, which stays in the skeleton
 with its `hidden` class (`#add`, `#app-card`, `#core-card`; `showPage` shows
 and hides them), by `mounter` once at the page's start (`mountCards`, after the
@@ -5429,7 +5441,8 @@ and the lines' classes stay where the logic puts them (`showResult`, `warnPlain`
 `whileBusy`); the logic reaches the elements through `addEls` and `appEls`,
 the ids standing in no markup.
 The Add card follows `conn`'s found list and search state,
-and the server on the phone the status `showCore` (`corecard.tsx`) keeps
+and the server on the phone what `card` of `core.ts` keeps: the status
+(`showCore`), the value a call is saving and the redraws asked
 (AP AppPages v2.2, Block 35):
 a found row is kept by its address, which the list holds one entry of
 (`found.ts`: one entry an address and a server, a saved server's gone;
@@ -5440,14 +5453,15 @@ and its Add adds the entry the list holds for the row's address at the tap,
 with the name and the node last heard;
 the state lines say a state through `plainState`,
 the search's button turns busy (`setBusy`),
-and Start and Stop are turned off through `setOff`,
-which a busy button keeps until it has answered.
+and the server on the phone's two buttons beside its state, which `whileBusy` turns,
+are hidden by a class set on the element (`classList`),
+which a part's own `class` would take the busy class with.
 `<template id="tpl-found">` and `fromTemplate` of `components.js` are gone.
 The entry starts the page as the document is read (`DOMContentLoaded`).
 The modules call each other by import; only the names the UI tests and the
 Android tests read by name are on `window`, each at the end of its module and
 all listed in the entry's header (`ui/src/connect.tsx`).
-That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
+That page's `window.MassimoParts` holds seventeen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's modules name (with its `no` label and
 `focusNo`); `facts`, the rows of the link's body
@@ -5493,7 +5507,10 @@ foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
 page that its script owns, as `showResult` hands it over (`shared/result.tsx`
 `resultIn`, AP UiCleanup, Block 5; "Signs, texts and buttons"); and
 `resultOut`, which lets go of such a line's element where it leaves the page
-(`resultOut`, a server's settings closed).
+(`resultOut`, a server's settings closed); and `phoneOwner` and `phonePassword`
+(AP MobileApp v2.0, Block 7), the dialogs of the server on the phone,
+`PageModal`s drawn into `#phone-ask` (`ui/src/connect/coredialogs.tsx`,
+docs/app.md, "Run the server on this phone").
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
 `tabs.tsx`, `badge.tsx`, `menupages.ts`, `me.ts` and their imports,
@@ -5638,6 +5655,22 @@ applies every source in every region (docs/ui-testing.md, sections 1 and 2).
 The plain scripts are classic scripts sharing the page's global scope,
 in the order the page loads them:
 
+- `browser-probe.js`, loaded first in `<head>`, on the connect page too:
+  one small use of each syntax the parts' bundles hold (ES2022,
+  `tools/uibundle`), then `window.massimoSyntax = true`,
+  which a browser that cannot parse the file never reaches;
+  a raised target of the bundler brings its new syntax into this file,
+  and so does a part's first use of a syntax that ES2022 lets through
+  and this file lacks (private `#x` members, `static {}` blocks);
+- `browser-check.js`, next, on both pages, in ES5 so that an old browser
+  runs it: it asks by presence for what the page needs
+  (the probe's flag, the library, the page's and the elements' calls,
+  `WebAssembly`, the style sheet's `:has()`, `dialog:modal` and `inset`;
+  nothing cosmetic, no list of versions), and where something is missing
+  shows the skeleton's warning (`#browser-warning`) with its names;
+  where the page cannot translate it (no probe flag, `fetch`, `Promise`
+  or `String.prototype.matchAll`), it reads the language's JSON itself;
+  its one name on the page is `window.massimoBrowser`, `{missing}`;
 - `boot.js`, loaded in `<head>`: the stored Light or Dark choice on `<html>`
   before the first paint, and the error of the loading state after 15 s.
   Until `login.js` knows who is in (`endLoading`) the body is `loading`
@@ -5645,7 +5678,7 @@ in the order the page loads them:
   no answer to the read of who is in in 15 s shows the error there, with Retry;
   a read that fails ends the state as it always did;
   and the link of a session handed over, `#handover=…&user=…`,
-  read and removed from the address bar before any other script runs
+  read and removed from the address bar before any other script reads the address
   (`handedOver`);
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
@@ -7051,7 +7084,8 @@ comments are left out, so that prose may name them.
 served at `/ui/connect.html` as it is, not assembled:
 its markup, its templates and `<base href="../">`,
 so that its URLs resolve as those of the page at `/`;
-it loads `i18n.js`, `components.js` and its bundle `connect-parts.js`, not `app.js`.
+it loads `browser-probe.js` and `browser-check.js` in `<head>`, then `i18n.js`,
+`components.js` and its bundle `connect-parts.js`, not `app.js`.
 `go test ./internal/server` checks the ids and templates its modules look up
 (`ui/src/connect.tsx` and `ui/src/connect/`, read as sources, the bundle being
 minified) against it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.

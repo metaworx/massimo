@@ -100,8 +100,11 @@ const fixedByApp = "the app"
 
 // config is the server's configuration for the options, over dataDir and
 // listen: no proxy and no announcement unless the options ask, and the
-// store's settings and the server's defaults for what they leave out.
-// parseOptions has checked the options, so none of its parses fails.
+// store's settings and the server's defaults for what they leave out. The
+// certificate is renewed for a new address of the LAN, at a start and while
+// the server runs (serve.TLS's RenewForAddress), which no option turns
+// off: no command makes one on a phone. parseOptions has checked the
+// options, so none of its parses fails.
 func (o options) config(dataDir, listen string) serve.Config {
 	cfg := serve.Config{
 		Listen:  listen,
@@ -117,6 +120,7 @@ func (o options) config(dataDir, listen string) serve.Config {
 			// start of the core reads.
 			FixedBy: fixedByApp,
 		},
+		TLS: serve.TLS{RenewForAddress: true},
 	}
 	if len(cfg.Proxies) == 0 {
 		cfg.Proxies = []string{"off"}

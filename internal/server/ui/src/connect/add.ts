@@ -46,7 +46,11 @@ import type { ProbeResult, Server, TrustSheet } from "./types";
 // so, a redirect to another host as that. One that redirects to https:// on
 // the same host goes on at that target, its address saved, typed http:// or
 // not (savedURL). A server already in the list is left as it is, as above.
-export async function addServer(urls: string[], { name, node, follow, typed }: { name?: string; node?: string; follow?: string; typed?: boolean }): Promise<boolean> {
+//
+// own is the server on the phone, which openCore adds at the loopback address
+// the app gave (AP MobileApp v2.0, Block 7): plain HTTP at 127.0.0.1 never
+// leaves the phone, so it is added there with no question.
+export async function addServer(urls: string[], { name, node, follow, typed, own }: { name?: string; node?: string; follow?: string; typed?: boolean; own?: boolean }): Promise<boolean> {
   let results: ProbeResult[];
   try {
     results = (await conn.bridge!.probe(urls, "")) || [];
@@ -57,8 +61,10 @@ export async function addServer(urls: string[], { name, node, follow, typed }: {
   // the step down from https:// to http:// is none for a node known with a CA (AP ServerTrust, D3-A)
   const caOverPlain = (x: ProbeResult | undefined): Server | null => (x && x.ok && x.node && plainHTTP(x.moved_to || x.url) && conn.servers.find((s) => s.node === x.node && hasCA(s))) || null;
   const known = (id: string | undefined) => !!id && conn.servers.some((s) => s.node === id);
+  // the phone's own server, at its loopback address
+  const atHome = (url: string) => !!own && new URL(url).hostname === "127.0.0.1";
   // whether what answers may give a server: not a new one over plain HTTP that the user did not ask for
-  const mayAdd = (x: ProbeResult) => !!typed || !plainHTTP(savedURL(x)) || known(x.node || node);
+  const mayAdd = (x: ProbeResult) => !!typed || !plainHTTP(savedURL(x)) || atHome(savedURL(x)) || known(x.node || node);
   // why a plain answer adds nothing: it redirects to another host, or it is all the server gives
   const plainOnly = (x: ProbeResult) => {
     const away = !!x.moved_to && new URL(x.moved_to).hostname !== new URL(x.url!).hostname;
@@ -119,7 +125,7 @@ export async function addServer(urls: string[], { name, node, follow, typed }: {
   // the target itself is saved, so that nothing is trusted beside the server's own address
   if (url === answer.moved_to) movedFp = "";
   const id = answer.node || node || "";
-  if (plainHTTP(url) && !known(id)) {
+  if (plainHTTP(url) && !known(id) && !atHome(url)) {
     if (!typed) return plainOnly({ ...answer, url });
     if (!(await askPlain(url))) return false;
   }

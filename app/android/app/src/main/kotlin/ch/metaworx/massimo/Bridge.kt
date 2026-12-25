@@ -14,6 +14,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
  * Bridge is the native side of `window.massimo` (docs/app.md, contract
@@ -63,6 +64,8 @@ class Bridge(
     private val proven: Proven = Proven(),
     private val links: (String) -> Link.Read = { Link.follow(it) },
     private val takenCodes: TakenCodes = TakenCodes(),
+    private val addon: AddonClient? = null,
+    private val addonPage: String = "",
 ) {
     // the public address last offered for each server, which the user's answer binds to (D57-B)
     private val offers = RemoteOffers(servers)
@@ -120,6 +123,15 @@ class Bridge(
 
         /** unroute ends the ways taken to the server [id], which was at [publicUrl]: removed, or its addresses changed. */
         fun unroute(id: String, publicUrl: String) {}
+
+        /**
+         * addonSetup opens the add-on's screen that asks the phone for what the mode Always needs and lacks, on the main
+         * thread (`core.setMode("permanent")`, `core.setup()`); false where there is none to open.
+         */
+        fun addonSetup(): Boolean = false
+
+        /** openPage shows [url] in the phone's browser, on the main thread (`core.install()`); false where nothing can. */
+        fun openPage(url: String): Boolean = false
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -163,6 +175,11 @@ class Bridge(
 
     // The connect page's channel, for the events.
     private var connect: Reply? = null
+
+    // the connect page's `core.*` calls, the server on the phone in the add-on (within contract version 13; AP MobileApp v2.0, Block 7),
+    // and its event: the status as it changes, which this bridge hands the page for as long as it lives
+    private val coreCalls = addon?.let { CoreCalls(it) }
+    private val unlistenCore = addon?.listen { status -> event(JSONObject().put("type", "core").put("status", status)) }
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
@@ -244,6 +261,7 @@ class Bridge(
         onIo(signIn.dropAll())
         appKey.dropAll()
         takenCodes.clear()
+        unlistenCore?.invoke()
     }
 
     /** postCodes posts the revoke codes waiting for the server [id] at [url], the address it was opened at, in the background (D112-A): Open at start's. */
@@ -327,6 +345,67 @@ class Bridge(
     private fun dispatch(call: String, args: JSONArray, answer: Answer, now: Opened?) {
         when (call) {
             "hello" -> answer.ok(null)
+            // the server on the phone (within contract version 13; AP MobileApp v2.0, Block 7), in the add-on "Massimo Server": the
+            // mode, the switches and the status, from the connect page alone. Where the add-on does not answer, the status says
+            // why and the calls that change it are refused (`err_no_addon`); Always opens the add-on's screen for what it
+            // lacks, and `install` the page to get the add-on from
+            "core.status" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                background(answer) { c.status() }
+            }
+            "core.setMode" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val mode = args.opt(0)
+                background(answer) {
+                    val status = c.setMode(mode)
+                    if (status.optString(ServerLink.MODE) == ServerLink.MODE_PERMANENT) main.post { host.addonSetup() }
+                    status
+                }
+            }
+            // the server's users, made with its store alone (D205-C, D206-C): the owner, the names and a forgotten password. No
+            // password is kept beyond the call, and none is said in its answer or its error
+            "core.users" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                background(answer) { c.users() }
+            }
+            "core.createOwner" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val name = args.opt(0)
+                val password = args.opt(1)
+                background(answer) { c.createOwner(name, password) }
+            }
+            "core.setPassword" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val name = args.opt(0)
+                val password = args.opt(1)
+                val secondFactorOff = args.opt(2)
+                background(answer) { c.setPassword(name, password, secondFactorOff) }
+            }
+            "core.setLan" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val on = args.opt(0)
+                background(answer) { c.setLan(on) }
+            }
+            "core.setBoot" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val on = args.opt(0)
+                background(answer) { c.setBoot(on) }
+            }
+            "core.setup" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                io.execute {
+                    try {
+                        c.requireAddon()
+                        main.post { if (host.addonSetup()) answer.ok(null) else answer.fail(BridgeException(R.string.err_no_addon)) }
+                    } catch (e: Exception) {
+                        answer.fail(e)
+                    }
+                }
+            }
+            "core.install" -> {
+                if (coreCalls == null || addonPage.isEmpty()) throw BridgeException(R.string.err_no_addon)
+                main.post { if (host.openPage(addonPage)) answer.ok(null) else answer.fail(BridgeException(R.string.err_no_browser)) }
+            }
             // the link that adds a server (contract version 12; AP ServerTrust, "The link and its code"): a text read by its
             // form, an address without the data followed, and the link of an intent; null for none
             "readLink" -> answer.ok(linkJson(Link.read(string(args, 0))))
@@ -901,7 +980,20 @@ class Bridge(
         val base = s.opening(url) ?: throw BridgeException(R.string.err_open_url)
         Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
         val opts = args.optJSONObject(2)
-        if (host.routes(s)) {
+        if (Addresses.phoneServer(base)) {
+            // the server on this phone: opened only where the add-on says it runs, for another app may listen at its port
+            io.execute {
+                val runs = runCatching { addon?.serves() }.getOrNull() == true
+                main.post {
+                    try {
+                        if (!runs) throw BridgeException(R.string.err_core_not_running)
+                        openAt(s, url, base, opts, answer)
+                    } catch (e: Exception) {
+                        answer.fail(e)
+                    }
+                }
+            }
+        } else if (host.routes(s)) {
             openByWay(s, url, base, opts, answer)
         } else {
             openAt(s, url, base, opts, answer)
@@ -1182,6 +1274,8 @@ class Bridge(
                 } catch (e: BindGone) {
                     forgetLeavingKey(s, kept) // D153-C
                     answer.fail(BridgeException(R.string.err_key_invalidated))
+                } catch (e: ServerApi.PhoneOff) {
+                    answer.fail(e) // nothing was sent: said as it is, not as what a server answered
                 } catch (e: IOException) {
                     answer.fail(BridgeException(R.string.err_server, why(e)))
                 } catch (e: Exception) {
@@ -1234,6 +1328,8 @@ class Bridge(
         } catch (e: ServerApi.Failed) {
             throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: Unproven) {
+            throw e
+        } catch (e: ServerApi.PhoneOff) {
             throw e
         } catch (e: IOException) {
             throw BridgeException(R.string.err_server, reason(e))
@@ -1295,6 +1391,9 @@ class Bridge(
                 // where it asks for the password, never the server's raw text there
                 val text = if (e.code == ServerApi.PASSWORD_NEEDED) BridgeException(R.string.err_password_needed, code = e.code, params = e.params) else null
                 answer.fail(text ?: BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params))
+                return@execute
+            } catch (e: ServerApi.PhoneOff) {
+                answer.fail(e)
                 return@execute
             } catch (e: IOException) {
                 answer.fail(BridgeException(R.string.err_server, why(e)))
@@ -1592,6 +1691,7 @@ class Bridge(
     private fun message(e: Throwable): String = when (e) {
         is BridgeException -> e.message(texts)
         is Unproven -> texts.get(e.text)
+        is ServerApi.PhoneOff -> texts.get(R.string.err_core_not_running)
         is Told -> e.message.orEmpty()
         else -> texts.get(R.string.err_internal, e.message ?: e.javaClass.simpleName)
     }

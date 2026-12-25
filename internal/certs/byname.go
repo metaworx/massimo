@@ -57,8 +57,9 @@ type ByName struct {
 	public Named // nil where there is none
 	// One goroutine at a time checks the box's certificate after changes
 	// of the public one (checking), and one more check at most waits for it
-	// (due). None starts once stopped; busy counts that goroutine and
-	// Check's own of the box's certificate, which Stop waits for.
+	// (due). None starts once stopped; busy counts that goroutine and the
+	// checks of the box's certificate that Check and CheckAddresses make,
+	// which Stop waits for.
 	mu                     sync.Mutex
 	checking, due, stopped bool
 	busy                   sync.WaitGroup
@@ -205,6 +206,23 @@ func (b *ByName) Statements() []Statement {
 func (b *ByName) CheckBox(now time.Time) {
 	if c, ok := b.box.(Checker); ok && b.begin() {
 		c.Check(now)
+		b.busy.Done()
+	}
+}
+
+// addressChecker is a box certificate's source that is made again for the
+// addresses its host gets (Box).
+type addressChecker interface {
+	RenewsForAddresses() bool
+	CheckAddresses(now time.Time)
+}
+
+// CheckAddresses makes the box's certificate again where it lacks an
+// address of its host that it is renewed for, none after Stop, which waits
+// for one under way.
+func (b *ByName) CheckAddresses(now time.Time) {
+	if c, ok := b.box.(addressChecker); ok && b.begin() {
+		c.CheckAddresses(now)
 		b.busy.Done()
 	}
 }

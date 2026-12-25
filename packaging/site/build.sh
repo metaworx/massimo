@@ -38,7 +38,8 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --no-apt             no apt repository: the pages and docs alone, never to be deployed
   --fdroid <dir>       the signed F-Droid repository as sign.sh made it (its fdroid/repo, the APKs in it),
                        checked as an index's tarball is (the files sign.sh writes, the jars, the signed index
-                       against every APK and image), and copied as it is to fdroid/repo/
+                       against every APK and image), and copied as it is to fdroid/repo/; it holds the app and,
+                       where a release carries it, the add-on Massimo Server (<app's id>.server)
   --fdroid-index <f>   the signed index of a release (massimo-fdroid-index.tar.gz), checked, its APKs
                        fetched by apks.tsv, which must name the APKs of the signed index one for one,
                        and every one checked by the sum the index names; "newest" takes it from the version tag's
@@ -55,7 +56,7 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --fdroid-qr <svg>    the page's QR code, drawn once (default packaging/site/fdroid-qr.svg); the page needs it
   --fdroid-rolling <d> the rolling F-Droid repository (the nightly app: its fdroid/repo as sign.sh --kind rolling made it,
                        the APKs in it), checked as the numbered one is, under the rolling profile (its certificate, its package
-                       ch.metaworx.massimo.nightly), and copied to fdroid/rolling/repo/
+                       ch.metaworx.massimo.nightly and that app's add-on), and copied to fdroid/rolling/repo/
   --fdroid-rolling-index <f>
                        the signed index of a rolling release (massimo-fdroid-rolling-index.tar.gz), checked the same way, its
                        APKs inside it and held to apks.tsv and to the signed index one for one, no network; "newest" takes
@@ -303,18 +304,20 @@ PY
 # index_apks says whether index-v2.json is the file the repository's
 # entry.json names, by its SHA-256 and its size, and prints the APKs it lists,
 # each a name and its SHA-256 on a line (packages, versions, file). entry.json
-# is what entry.jar signs, so the sums are the signed ones. The one package of
-# the repository's profile ($FD_PACKAGE) is the only one either index lists:
-# index-v1.json, which the other jar signs and nothing here ties to index-v2.json,
-# holds it to the same.
+# is what entry.jar signs, so the sums are the signed ones. The packages of
+# the repository's profile, the app ($FD_PACKAGE) and, or not, its add-on
+# ($FD_ADDON_PACKAGE), are the only ones either index lists, and index-v1.json,
+# which the other jar signs and nothing here ties to index-v2.json, lists the
+# same ones: an index of one package (made before the add-on, or with no add-on
+# release) and one of two are both served.
 index_apks() { # <repository directory>
-	python3 -I - "$1" "$FD_PACKAGE" <<'PY'
+	python3 -I - "$1" "$FD_PACKAGE" "$FD_ADDON_PACKAGE" <<'PY'
 import hashlib
 import json
 import re
 import sys
 
-repo, only = sys.argv[1:3]
+repo, app, addon = sys.argv[1:4]
 
 
 def fail(message):
@@ -338,8 +341,9 @@ if hashlib.sha256(raw).hexdigest() != named.get("sha256") or len(raw) != named.g
 packages = index.get("packages") if isinstance(index, dict) else None
 if not isinstance(packages, dict):
     fail("index-v2.json lists no packages")
-if set(packages) != {only}:
-    fail("index-v2.json lists the packages %s, not %s alone" % (", ".join(sorted(packages)) or "none", only))
+wanted = set(packages)
+if wanted not in ({app}, {app, addon}):
+    fail("index-v2.json lists the packages %s, not %s alone or with %s" % (", ".join(sorted(packages)) or "none", app, addon))
 try:
     with open(repo + "/index-v1.json", encoding="utf-8") as f:
         v1 = json.load(f)
@@ -347,9 +351,12 @@ except (OSError, ValueError) as e:
     fail("index-v1.json of the F-Droid repository is not read: %s" % e)
 v1_apps = v1.get("apps") if isinstance(v1, dict) else None
 v1_packages = v1.get("packages") if isinstance(v1, dict) else None
-if not isinstance(v1_apps, list) or not isinstance(v1_packages, dict) or set(v1_packages) != {only} or \
-        [a.get("packageName") if isinstance(a, dict) else None for a in v1_apps] != [only]:
-    fail("index-v1.json does not list the package %s alone" % only)
+v1_names = [a.get("packageName") if isinstance(a, dict) else None for a in v1_apps] if isinstance(v1_apps, list) else None
+if v1_names is None or not isinstance(v1_packages, dict) or set(v1_packages) != wanted or \
+        not all(isinstance(n, str) for n in v1_names) or sorted(v1_names) != sorted(wanted):
+    if wanted == {app}:
+        fail("index-v1.json does not list the package %s alone" % app)
+    fail("index-v1.json does not list the packages %s and %s, as index-v2.json does" % (app, addon))
 apks = {}
 for package in packages.values():
     versions = package.get("versions") if isinstance(package, dict) else None
@@ -378,7 +385,7 @@ PY
 # ones fdroid update makes besides, and these, and no others, are let through:
 # the launcher icon of each version's APK, in icons/ and in each icons-<density>/
 # as <package>.<versionCode>.png, for the clients of the old index, where the
-# versionCode is one of a version the index lists (no sum exists for these, so
+# versionCode is one of a version of that package the index lists (no sum exists for these, so
 # the bytes are not held, but the file is a PNG, by its first eight bytes, and at
 # most 2 MiB); and a copy of an image of the index under the package's own
 # directory, as fdroid update leaves the plain name beside the one with the hash
@@ -387,14 +394,14 @@ PY
 # The images the index names and the directory lacks are not asked for: sign.sh
 # does not pass on the names fdroid update makes with "=" in them.
 check_images() { # <repository directory>
-	python3 -I - "$1" "$FD_PACKAGE" <<'PY'
+	python3 -I - "$1" "$FD_PACKAGE" "$FD_ADDON_PACKAGE" <<'PY'
 import hashlib
 import json
 import os
 import re
 import sys
 
-repo, package = sys.argv[1:3]
+repo, app, addon = sys.argv[1:4]
 
 
 def fail(message):
@@ -405,7 +412,8 @@ def fail(message):
 with open(repo + "/index-v2.json", encoding="utf-8") as f:
     index = json.load(f)
 listed = {}
-codes = set()
+# the versionCodes of each package's versions
+codes = {app: set(), addon: set()}
 
 
 def walk(o):
@@ -422,13 +430,13 @@ def walk(o):
 
 
 walk(index)
-for p in index.get("packages", {}).values():
+for package, p in index.get("packages", {}).items():
     for v in p.get("versions", {}).values():
         code = v.get("manifest", {}).get("versionCode")
         if isinstance(code, int):
-            codes.add(code)
+            codes.setdefault(package, set()).add(code)
 sums = {total for total, _ in listed.values()}
-own = re.compile(r"icons(-[0-9]+)?/" + re.escape(package) + r"\.([0-9]+)\.png")
+own = re.compile(r"icons(-[0-9]+)?/(" + re.escape(app) + "|" + re.escape(addon) + r")\.([0-9]+)\.png")
 for top, dirs, files in os.walk(repo):
     if top == repo:
         continue
@@ -444,11 +452,11 @@ for top, dirs, files in os.walk(repo):
                 fail("%s is not the image the signed index names (its SHA-256 or its size differs)" % rel)
             continue
         m = own.fullmatch(rel)
-        if m and int(m.group(2)) in codes:
+        if m and int(m.group(3)) in codes.get(m.group(2), ()):
             if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) > 2 * 1024 * 1024:
                 fail("%s is not a PNG of at most 2 MiB, which a launcher icon of the index's versions is" % rel)
             continue
-        if rel.startswith(package + "/") and total in sums:
+        if rel.startswith((app + "/", addon + "/")) and total in sums:
             continue
         fail("%s is an image that the signed index does not name" % rel)
 PY
@@ -551,22 +559,22 @@ check_fdroid() { # <repository directory> [apks]
 # directory fdroid/ with apks.tsv and repo/, and in repo/ what a directory
 # holds, plain files and directories alone, and no APK, which apks.tsv lists.
 # Of a directory (dir <directory> [apks]): the five index files and the images
-# (PNG and JPEG under icons*/ and the package's directory, in the directories
+# (PNG and JPEG under icons*/ and the packages' directories, in the directories
 # sign.sh copies them from), and with "apks" the APKs, plain files at the top
 # and nowhere else. A tarball with "apks" (tar <file> apks) is held to the same,
 # the APKs in repo/ in it: the rolling repository's index holds them (sign.sh
 # --kind rolling), and a numbered one does not, which refuses an APK there.
 fdroid_layout() { # tar <index tarball> [apks] | dir <repository directory> [apks]
-	python3 -I - "$@" "$FD_PACKAGE" <<'PY'
+	python3 -I - "$@" "$FD_PACKAGE" "$FD_ADDON_PACKAGE" <<'PY'
 import os
 import re
 import sys
 import tarfile
 
 mode, path = sys.argv[1:3]
-package = sys.argv[-1]
-apks_ok = len(sys.argv) > 4 and sys.argv[3] == "apks"
-SUB = r"(icons(-[0-9]+)?|" + re.escape(package) + ")"
+app, addon = sys.argv[-2:]
+apks_ok = len(sys.argv) > 5 and sys.argv[3] == "apks"
+SUB = r"(icons(-[0-9]+)?|" + re.escape(app) + "|" + re.escape(addon) + ")"
 REPO_DIRS = re.compile(SUB + r"(/[A-Za-z0-9._-]+)*")
 REPO_FILES = [
     re.compile(r"entry\.json|entry\.jar|index-v1\.json|index-v1\.jar|index-v2\.json"),
@@ -623,8 +631,9 @@ PY
 # repository is checked first (check_fdroid: the signatures, the index files
 # against each other), and then apks.tsv is held to the signed index, one APK
 # for one: the same names, each once, the same sums. An APK is fetched from the
-# one address a release's app has (lib.sh's fd_asset_url: this repository's
-# release, a numbered tag, massimo-android.apk), over https alone, redirects
+# one address a release's APK of its package has (lib.sh's fd_asset_url: this
+# repository's release, a numbered tag, massimo-android.apk or, for the add-on,
+# massimo-server-android.apk), over https alone, redirects
 # included, and checked against the sum the index names. apks.tsv is beside
 # repo/, not in it, and so stays out of the site.
 # Under the rolling profile (fd_profile rolling) the index holds its APKs, no
@@ -633,7 +642,7 @@ PY
 # other, none missing), apks.tsv gives a path and a sum and no address, and
 # nothing is fetched.
 unpack_fdroid() { # <index tarball> <dir>
-	local index=$1 dir=$2 path sum url tag n=0 name apks=""
+	local index=$1 dir=$2 path sum url tag pkg asset n=0 name apks=""
 	local -A index_sum=() listed=()
 	if [ "$FD_KIND" = rolling ]; then
 		apks=apks
@@ -681,10 +690,15 @@ unpack_fdroid() { # <index tarball> <dir>
 			n=$((n + 1))
 			continue
 		fi
+		pkg=$(fd_package_of_apk "$path") || {
+			echo "build.sh: apks.tsv names $path, no APK of the repository" >&2
+			return 1
+		}
+		asset=$(fd_asset_name "$pkg")
 		tag=${url#"https://github.com/$repo/releases/download/"}
-		tag=${tag%"/$FD_APK"}
-		{ [[ "$tag" =~ $FD_TAG_RE ]] && [ "$url" = "$(fd_asset_url "$repo" "$tag")" ]; } || {
-			echo "build.sh: apks.tsv names $url for $path, not the $FD_APK of a numbered release of $repo" >&2
+		tag=${tag%"/$asset"}
+		{ [[ "$tag" =~ $FD_TAG_RE ]] && [ "$url" = "$(fd_asset_url "$repo" "$tag" "$asset")" ]; } || {
+			echo "build.sh: apks.tsv names $url for $path, not the $asset of a numbered release of $repo" >&2
 			return 1
 		}
 		curl -fsSL --retry 3 --proto =https --proto-redir =https -o "$dir/fdroid/repo/$path" "$url" || {
@@ -930,6 +944,19 @@ for f in "$root"/packaging/site/*.html "$root"/packaging/site/*.css "$root"/pack
 	esac
 done
 
+# repo_holds <repository directory> <add-on package>: whether the repository
+# has an APK of the add-on.
+repo_holds() { compgen -G "$1/$2_*.apk" >/dev/null; }
+
+# drop_blocks <marker>...: the sed options that leave out each block between
+# BEGIN <marker> and END <marker>, markers and all.
+drop_blocks() {
+	local marker
+	for marker in "$@"; do
+		printf -- '-e\n/<!-- BEGIN %s /,/<!-- END %s /d\n' "$marker" "$marker"
+	done
+}
+
 # The F-Droid repository's page, /fdroid/, the home's link to it and the page
 # at the repository's address, /fdroid/repo/, where the site has the repository;
 # the certificate, whose fingerprint the page /fdroid/ shows, is there then
@@ -940,7 +967,11 @@ done
 # repository, between BEGIN ROLLING and END ROLLING in each language, with its
 # own fingerprints and its QR code: kept where the site has the rolling
 # repository (1c), dropped, markers and all, where it has none, so that a site
-# without it has the page as it was before there was one.
+# without it has the page as it was before there was one. The same pages have a
+# part for the add-on, between BEGIN ADDON and END ADDON (the numbered
+# repository) and BEGIN NIGHTLY-ADDON and END NIGHTLY-ADDON (the rolling one):
+# kept only where that repository holds the add-on's APK, so that no page
+# promises an app the repository does not have.
 fdroid_page=0
 if [ -d "$site/fdroid/repo" ]; then
 	# shellcheck disable=SC2031  # fdroid_cert is the numbered certificate here: rolling_check's change stays in its subshell
@@ -960,11 +991,22 @@ if [ -d "$site/fdroid/repo" ]; then
 		exit 1
 	}
 	page_sed=(-e "s/{{FINGERPRINT}}/$fdroid_fp/g" -e "s/{{APP_FINGERPRINT}}/$app_fp/g")
+	absent=()
+	if ! repo_holds "$site/fdroid/repo" "$FD_ADDON_PACKAGE"; then
+		absent+=(ADDON)
+	fi
 	if [ "$rolling_page" = 1 ]; then
 		page_sed+=(-e "s/{{ROLLING_FINGERPRINT}}/$rolling_fp/g" -e "s/{{ROLLING_APP_FINGERPRINT}}/$rolling_app_fp/g")
+		nightly_addon=$(fd_profile rolling && printf '%s' "$FD_ADDON_PACKAGE")
+		if ! repo_holds "$site/fdroid/rolling/repo" "$nightly_addon"; then
+			absent+=(NIGHTLY-ADDON)
+		fi
 	else
-		page_sed+=(-e '/<!-- BEGIN ROLLING/,/<!-- END ROLLING/d')
+		# The nightly add-on's blocks are inside the rolling ones, and go with them.
+		page_sed+=(-e '/<!-- BEGIN ROLLING /,/<!-- END ROLLING /d')
 	fi
+	mapfile -t drop < <(drop_blocks ${absent[@]+"${absent[@]}"})
+	page_sed+=(${drop[@]+"${drop[@]}"})
 	sed "${page_sed[@]}" "$root/packaging/site/fdroid.html" >"$site/fdroid/index.html"
 	if grep -q '{{' "$site/fdroid/index.html"; then
 		echo "build.sh: packaging/site/fdroid.html keeps a placeholder" >&2
@@ -976,14 +1018,16 @@ if [ -d "$site/fdroid/repo" ]; then
 		# The page at the rolling repository's own address: the site's file,
 		# written after the checks as the numbered one's is, and none of the
 		# repository's (the layout check refuses an index.html of its own).
-		cp "$root/packaging/site/fdroid-rolling-repo.html" "$site/fdroid/rolling/repo/index.html"
+		mapfile -t drop < <(drop_blocks ${absent[@]+"${absent[@]}"})
+		sed -e '' ${drop[@]+"${drop[@]}"} "$root/packaging/site/fdroid-rolling-repo.html" >"$site/fdroid/rolling/repo/index.html"
 	fi
 	# The page at the repository's own address, in place of a 404 for a browser
 	# that opens it. It is the site's file and none of the repository's: it is
 	# written here, after check_fdroid has held the repository to the signed
 	# index (fdroid_layout among the checks, which refuses an index.html of the
 	# repository's own), and is never taken from a directory or a tarball.
-	cp "$root/packaging/site/fdroid-repo.html" "$site/fdroid/repo/index.html"
+	mapfile -t drop < <(drop_blocks ${absent[@]+"${absent[@]}"})
+	sed -e '' ${drop[@]+"${drop[@]}"} "$root/packaging/site/fdroid-repo.html" >"$site/fdroid/repo/index.html"
 	fdroid_page=1
 fi
 # The home's block between BEGIN FDROID and END FDROID is the link.

@@ -10,7 +10,12 @@
      /fdroid/ of the site, where the site has the repository and the
      repository's certificate: {{FINGERPRINT}} is that certificate's SHA-256,
      computed there, and {{APP_FINGERPRINT}} the app's, from the committed
-     certificates. fdroid-qr.svg, drawn once, is the QR code of the link. -->
+     certificates. fdroid-qr.svg, drawn once, is the QR code of the link.
+     The blocks between BEGIN ADDON and END ADDON are the add-on's, Massimo
+     Server, and those between BEGIN NIGHTLY-ADDON and END NIGHTLY-ADDON
+     the nightly add-on's: build.sh keeps a block where its repository holds
+     the add-on's APK and leaves it out, markers and all, where it does
+     not. -->
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
@@ -33,12 +38,20 @@
 <p>Or scan it, the same link as a QR code:</p>
 <p><img src="/fdroid/fdroid-qr.svg" alt="QR code of the link above" width="256"></p>
 
+<!-- BEGIN ADDON - kept where the repository holds the add-on's APK -->
+<h3>Massimo Server, the add-on</h3>
+<p>The repository holds a second app, <em>Massimo Server</em> (<code>ch.metaworx.massimo.server</code>): an add-on to the Massimo app that runs the Massimo server on the phone itself, for a home without one of its own. The app does not need it to connect to a server elsewhere. It is for phones with a 64-bit ARM processor (arm64-v8a). Install it beside the app, from here or from the <a href="https://github.com/metaworx/massimo/releases">GitHub release</a> (<code>massimo-server-android.apk</code>). The two work together only when both are signed with the same key, as the ones of this repository and of the GitHub releases are: an app signed with another key, such as one from an app store, does not work with it. The repository chooses its versions by the rule above, among the releases that carry it.</p>
+
+<!-- END ADDON -->
 <h3>Beta versions</h3>
 <p>Until the first stable release comes out, the repository names no version as the suggested one, so everyone gets the newest alpha. From the first stable release on, F-Droid's app offers the newest stable version, and offers an alpha, a beta or a release candidate above it only to someone who has turned on beta versions in F-Droid's app, for Massimo or for all apps. Turn it on once to follow the pre-releases. It cannot tell the three apart: turned on, it offers every pre-release above the stable version, the alphas of the next line included.</p>
 
 <h3>Check the app's signer</h3>
 <p>Every version of the app is signed with the app's key, whether it comes from this repository or from the GitHub release. To check an APK, run the Android build-tools' <code>apksigner</code> on it:</p>
 <pre><code>apksigner verify --print-certs massimo-android.apk</code></pre>
+<!-- BEGIN ADDON - the add-on is signed with the app's key -->
+<p>Massimo Server is signed with the same key: check <code>massimo-server-android.apk</code> the same way.</p>
+<!-- END ADDON -->
 <p>The SHA-256 digest it prints for the signer must be the one of the certificate <code>app/android/signing/app-cert.pem</code> in the project's repository:</p>
 <pre><code>{{APP_FINGERPRINT}}</code></pre>
 <p>Compute it from the committed certificate with <code>openssl x509 -in app/android/signing/app-cert.pem -outform DER | sha256sum</code>; <a href="https://github.com/metaworx/massimo/blob/main/app/README.md#the-signing-keys">The signing keys</a> has the details.</p>
@@ -47,6 +60,11 @@
 <h2 id="rolling">The rolling repository: the nightly app</h2>
 <p>The project has a second F-Droid repository, for testing. It holds <em>Massimo nightly</em>, an app of its own with the package name <code>ch.metaworx.massimo.nightly</code>, which installs beside the release app and does not replace it. It is built from the newest code and signed with a key of its own, not the release app's. The nightly build is the suggested version. A devel build that is newer than the nightly build is offered above it only to someone who has turned on beta versions in F-Droid's app, for Massimo nightly or for all apps. The repository is no source of stable releases: the releases are in the repository above.</p>
 
+<!-- BEGIN NIGHTLY-ADDON - kept where the rolling repository holds the add-on's APK -->
+<h3>Massimo Server nightly, the add-on</h3>
+<p>The rolling repository holds the add-on too, <em>Massimo Server nightly</em> (<code>ch.metaworx.massimo.nightly.server</code>), which runs the server on the phone itself for <em>Massimo nightly</em>, built from the same code. It is for phones with a 64-bit ARM processor (arm64-v8a) and is signed with the nightly app's key. Install it beside <em>Massimo nightly</em>, from here or from the GitHub release <code>release/nightly</code> (<code>massimo-server-android-nightly.apk</code>). It works with <em>Massimo nightly</em> alone, not with the release app.</p>
+
+<!-- END NIGHTLY-ADDON -->
 <h3>Add the rolling repository</h3>
 <p>The host <code>massimo.metaworx.ch</code>, typed into F-Droid's app, reaches the release repository alone. This one needs its full address. In F-Droid's app, add a repository and type:</p>
 <pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>
@@ -60,6 +78,9 @@
 <h3>Check the nightly app's signer</h3>
 <p>The nightly app is signed with a key of its own, which is not the release app's key. To check an APK, from this repository or from the GitHub release <code>release/nightly</code>, run the Android build-tools' <code>apksigner</code> on it:</p>
 <pre><code>apksigner verify --print-certs massimo-android-nightly.apk</code></pre>
+<!-- BEGIN NIGHTLY-ADDON - the add-on is signed with the nightly app's key -->
+<p>Massimo Server nightly is signed with the same key: check <code>massimo-server-android-nightly.apk</code> the same way.</p>
+<!-- END NIGHTLY-ADDON -->
 <p>The SHA-256 digest it prints for the signer must be the one of the certificate <code>app/android/signing/rolling-cert.pem</code> in the project's repository, which differs from the release app's:</p>
 <pre><code>{{ROLLING_APP_FINGERPRINT}}</code></pre>
 <p>Compute it from the committed certificate with <code>openssl x509 -in app/android/signing/rolling-cert.pem -outform DER | sha256sum</code>.</p>
@@ -83,12 +104,20 @@
 <p>Oder scannen Sie ihn, derselbe Link als QR-Code:</p>
 <p><img src="/fdroid/fdroid-qr.svg" alt="QR-Code des Links oben" width="256"></p>
 
+<!-- BEGIN ADDON - wie im englischen Teil -->
+<h3>Massimo Server, die Erweiterung</h3>
+<p>Das Repository enthält eine zweite App, <em>Massimo Server</em> (<code>ch.metaworx.massimo.server</code>): eine Erweiterung der Massimo-App, die den Massimo-Server auf dem Telefon selbst ausführt, für ein Zuhause ohne eigenen Server. Um sich mit einem Server anderswo zu verbinden, braucht die App sie nicht. Sie ist für Telefone mit 64-Bit-ARM-Prozessor (arm64-v8a). Installieren Sie sie neben der App, von hier oder aus dem <a href="https://github.com/metaworx/massimo/releases">GitHub-Release</a> (<code>massimo-server-android.apk</code>). Die beiden arbeiten nur zusammen, wenn beide mit demselben Schlüssel signiert sind, wie die aus diesem Repository und den GitHub-Releases: Eine App mit einem anderen Schlüssel, etwa aus einem App-Store, arbeitet nicht mit ihr. Das Repository wählt ihre Versionen nach der Regel oben aus, unter den Releases, die sie enthalten.</p>
+
+<!-- END ADDON -->
 <h3>Beta-Versionen</h3>
 <p>Bis die erste stabile Version erscheint, nennt das Repository keine Version als vorgeschlagene, sodass alle die neueste Alpha-Version erhalten. Ab der ersten stabilen Version bietet die F-Droid-App die neueste stabile Version an; eine Alpha-, eine Beta- oder eine Release-Candidate-Version darüber bietet sie nur jemandem an, der in der F-Droid-App Beta-Versionen eingeschaltet hat, für Massimo oder für alle Apps. Schalten Sie das einmal ein, um den Vorabversionen zu folgen. Die drei lassen sich nicht trennen: eingeschaltet, bietet sie jede Vorabversion über der stabilen an, auch die Alpha-Versionen der nächsten Linie.</p>
 
 <h3>Den Signierer der App prüfen</h3>
 <p>Jede Version der App ist mit dem Schlüssel der App signiert, ob sie aus diesem Repository oder aus dem GitHub-Release kommt. Eine APK prüfen Sie mit <code>apksigner</code> aus den Android Build-Tools:</p>
 <pre><code>apksigner verify --print-certs massimo-android.apk</code></pre>
+<!-- BEGIN ADDON - die Erweiterung ist mit dem Schlüssel der App signiert -->
+<p>Massimo Server ist mit demselben Schlüssel signiert: Prüfen Sie <code>massimo-server-android.apk</code> genauso.</p>
+<!-- END ADDON -->
 <p>Der SHA-256-Digest, den es für den Signierer ausgibt, muss der des Zertifikats <code>app/android/signing/app-cert.pem</code> im Repository des Projekts sein:</p>
 <pre><code>{{APP_FINGERPRINT}}</code></pre>
 <p>Berechnen Sie ihn aus dem eingecheckten Zertifikat mit <code>openssl x509 -in app/android/signing/app-cert.pem -outform DER | sha256sum</code>; Einzelheiten stehen unter <a href="https://github.com/metaworx/massimo/blob/main/app/README.md#the-signing-keys">The signing keys</a> (englisch).</p>
@@ -97,6 +126,11 @@
 <h2 id="rolling-de">Das Rolling-Repository: die Nightly-App</h2>
 <p>Das Projekt hat ein zweites F-Droid-Repository, zum Testen. Es enthält <em>Massimo nightly</em>, eine eigene App mit dem Paketnamen <code>ch.metaworx.massimo.nightly</code>, die neben der Release-App installiert wird und sie nicht ersetzt. Sie wird aus dem neuesten Code gebaut und mit einem eigenen Schlüssel signiert, nicht mit dem der Release-App. Die Nightly-Version ist die vorgeschlagene Version. Eine Devel-Version, die neuer ist als die Nightly-Version, bietet die F-Droid-App darüber nur jemandem an, der in der F-Droid-App Beta-Versionen eingeschaltet hat, für Massimo nightly oder für alle Apps. Das Repository ist keine Quelle für stabile Versionen: Die Releases liegen im Repository oben.</p>
 
+<!-- BEGIN NIGHTLY-ADDON - wie im englischen Teil -->
+<h3>Massimo Server nightly, die Erweiterung</h3>
+<p>Das Rolling-Repository enthält auch die Erweiterung, <em>Massimo Server nightly</em> (<code>ch.metaworx.massimo.nightly.server</code>), die den Server auf dem Telefon selbst für <em>Massimo nightly</em> ausführt, aus demselben Code gebaut. Sie ist für Telefone mit 64-Bit-ARM-Prozessor (arm64-v8a) und mit dem Schlüssel der Nightly-App signiert. Installieren Sie sie neben <em>Massimo nightly</em>, von hier oder aus dem GitHub-Release <code>release/nightly</code> (<code>massimo-server-android-nightly.apk</code>). Sie arbeitet nur mit <em>Massimo nightly</em>, nicht mit der Release-App.</p>
+
+<!-- END NIGHTLY-ADDON -->
 <h3>Das Rolling-Repository hinzufügen</h3>
 <p>Der Host <code>massimo.metaworx.ch</code>, in die F-Droid-App eingegeben, führt nur zum Release-Repository. Dieses hier braucht seine vollständige Adresse. Fügen Sie in der F-Droid-App ein Repository hinzu und geben Sie ein:</p>
 <pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>
@@ -110,6 +144,9 @@
 <h3>Den Signierer der Nightly-App prüfen</h3>
 <p>Die Nightly-App ist mit einem eigenen Schlüssel signiert, der nicht der Schlüssel der Release-App ist. Eine APK, aus diesem Repository oder aus dem GitHub-Release <code>release/nightly</code>, prüfen Sie mit <code>apksigner</code> aus den Android Build-Tools:</p>
 <pre><code>apksigner verify --print-certs massimo-android-nightly.apk</code></pre>
+<!-- BEGIN NIGHTLY-ADDON - die Erweiterung ist mit dem Schlüssel der Nightly-App signiert -->
+<p>Massimo Server nightly ist mit demselben Schlüssel signiert: Prüfen Sie <code>massimo-server-android-nightly.apk</code> genauso.</p>
+<!-- END NIGHTLY-ADDON -->
 <p>Der SHA-256-Digest, den es für den Signierer ausgibt, muss der des Zertifikats <code>app/android/signing/rolling-cert.pem</code> im Repository des Projekts sein, das sich von dem der Release-App unterscheidet:</p>
 <pre><code>{{ROLLING_APP_FINGERPRINT}}</code></pre>
 <p>Berechnen Sie ihn aus dem eingecheckten Zertifikat mit <code>openssl x509 -in app/android/signing/rolling-cert.pem -outform DER | sha256sum</code>.</p>

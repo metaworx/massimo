@@ -2518,7 +2518,7 @@ paths:
                     properties:
                       value: {type: string, enum: [auto, "on", "off"], description: "The setting announce stored, or auto"}
                       in_effect: {type: string, enum: ["off"]}
-                      fixed_by: {type: string, description: "-announce or MASSIMO_ANNOUNCE, where one decides"}
+                      fixed_by: {type: string, description: "-announce or MASSIMO_ANNOUNCE, where one decides; 'the app' where an app carries the server and decides"}
                       why: {type: string, enum: [fixed, restart, "off", loopback]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -8562,7 +8562,7 @@ components:
         in_effect: {type: string, description: What this run uses; a serve flag wins for one run}
         applies: {type: string, enum: [now, restart]}
         read_only: {type: boolean}
-        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce or MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals)"}
+        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce, MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals)"}
     FileDifference:
       type: object
       required: [field, variable, file, store]

@@ -8,9 +8,9 @@ before a signed file is published (`packaging/app-sign.sh`,
 
 | File | Key |
 |---|---|
-| `app-cert.pem` | the app signing key, the released APK's |
+| `app-cert.pem` | the app signing key, the released APKs': the app's and the add-on's, Massimo Server |
 | `upload-cert.pem` | Google Play's upload key, the AAB's |
-| `rolling-cert.pem` | the rolling key, the nightly app's APK of the devel and the nightly build, which is also the one signer of the APKs in the rolling F-Droid repository |
+| `rolling-cert.pem` | the rolling key, the APKs of the devel and the nightly build, the nightly app's and the add-on's, which is also the one signer of the APKs in the rolling F-Droid repository |
 | `fdroid-cert.pem` | the F-Droid repository's key, which signs the repository's index and no app; its fingerprint is on the page `https://massimo.metaworx.ch/fdroid/` |
 | `fdroid-rolling-cert.pem` | the rolling F-Droid repository's key, alias `fdroid-rolling`, which signs that repository's index and no app; its fingerprint is on the same page, in the part for the rolling repository, and its QR code, `packaging/site/fdroid-rolling-qr.svg`, is committed in the same commit as this file |
 
