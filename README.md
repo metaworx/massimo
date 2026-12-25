@@ -5,7 +5,6 @@ Cube LAN gateway, radiator and wall thermostats, window contacts,
 eco switches) after the vendor's end of life.
 
 Status: early development;
-Phase 0 of [docs/design.md](docs/design.md) is done, Phase 1 in progress;
 every release is a pre-release on the `alpha` channel (see [Versions](#versions)).
 
 ## Contents
@@ -466,8 +465,7 @@ a user created or `MASSIMO_API_TOKEN` set):
 the server starts the same `update` in the background,
 which stops and starts the service,
 rolls back when the new version does not come up,
-and logs to `C:\ProgramData\Massimo\update.log`
-([docs/update-windows.md](docs/update-windows.md)).
+and logs to `C:\ProgramData\Massimo\update.log`.
 Details: [Windows](packaging/README.md#windows)
 and [Updating](packaging/README.md#updating) in packaging/README.md.
 
