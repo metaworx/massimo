@@ -177,7 +177,7 @@ func TestConfigRunUndoAfterRestart(t *testing.T) {
 	after.startRun(redo(id, actionUndo))
 	after.awaitRun(runDone, "", unitConfirmed)
 	after.awaitEco(0x0a0204, old)
-	if got := after.keptRun(); got.Kind != runKindUndo || got.State != runDone {
+	if got := after.awaitStored(runDone); got.Kind != runKindUndo || got.State != runDone {
 		t.Errorf("stored %s %s", got.Kind, got.State)
 	}
 }
@@ -213,7 +213,7 @@ func TestConfigRunRetry(t *testing.T) {
 	if r.runID() != id {
 		t.Errorf("the retry has another id")
 	}
-	kept := r.keptRun()
+	kept := r.awaitStored(runDone)
 	// What was sent again counts anew.
 	for _, v := range kept.Values {
 		if v.Attempts != 1 {
@@ -224,9 +224,7 @@ func TestConfigRunRetry(t *testing.T) {
 		t.Errorf("stored %+v", kept)
 	}
 	run := r.rt.runs.current()
-	if got, result := r.commandRow(run); got != store.StateAcknowledged {
-		t.Errorf("command %s %s", got, result)
-	}
+	r.awaitAcknowledged(run)
 }
 
 // An aborted run is retried after a restart, one whose rows the server
@@ -270,9 +268,7 @@ func TestConfigRunKilledBeforeTheCommandEnded(t *testing.T) {
 	run := r.rt.runs.current()
 	st := k.kill(r)
 	after := startedAgain(t, r, st, settled(nil))
-	if got, result := after.commandRow(run); got != store.StateAcknowledged {
-		t.Errorf("command %s %s", got, result)
-	}
+	after.awaitAcknowledged(run)
 }
 
 // A value only just sent is judged once its device has been read: nothing
@@ -495,8 +491,8 @@ func TestConfigRunUndoUnconfirmedThenChanged(t *testing.T) {
 // still judge what it sent: a late write of it leaves the retried run
 // live, and a restart takes it up.
 func TestConfigRunRetryBesideTheOldRunsWrite(t *testing.T) {
-	t.Skip("needs Block 3's fix in migration 0301: SQLite gives the retried run the old row's id; drop this line with its merge")
 	t.Parallel()
+	t.Skip("needs Block 3's fix in migration 0301: SQLite gives the retried run the old row's id; drop this line with its merge")
 	r := startServer(t, rooms(), stored(), settled(nil), quick(func(o *runTimes) { o.answer = time.Hour }))
 	release := r.fc.HoldApply()
 	defer release()
@@ -543,4 +539,26 @@ func TestConfigRunUndoAfterAbortedRetry(t *testing.T) {
 	if got := r.radio(from); !slices.Equal(got, []string{"11 0a0204"}) {
 		t.Errorf("sent %v", got)
 	}
+}
+
+// awaitStored waits until the run is stored in state: the store is written
+// after the run shows it.
+func (r *rig) awaitStored(state string) store.ConfigRun {
+	r.t.Helper()
+	var got store.ConfigRun
+	testkit.Eventually(r.t, "the run stored as "+state, func() bool {
+		got = r.keptRun()
+		return got.State == state
+	})
+	return got
+}
+
+// awaitAcknowledged waits until the run's command is finished, which comes
+// after the run's end.
+func (r *rig) awaitAcknowledged(run *configRun) {
+	r.t.Helper()
+	testkit.Eventually(r.t, "the run's command acknowledged", func() bool {
+		got, _ := r.commandRow(run)
+		return got == store.StateAcknowledged
+	})
 }
