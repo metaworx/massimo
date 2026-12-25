@@ -1606,8 +1606,8 @@ it undoes the newer migrations by their down parts,
 and leaves the file as it was as `massimo.db.before-downgrade-<version>` (docs/store.md,
 "Migrations").
 `update`'s rollback does it by itself.
-A rollback from 0.20 to 0.19 or older disables every guest and every scoped user,
-those who hold a stay among them, since 0.19 knows no scope and would give
+A rollback from 0.22 to 0.21 or older disables every guest and every scoped user,
+those who hold a stay among them, since 0.21 knows no scope and would give
 each its role's whole reach;
 an owner turns each back on by hand,
 and one turned on has its role's whole reach there.

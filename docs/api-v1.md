@@ -1865,7 +1865,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
-| `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the release after 0.18.0-alpha.3 |
+| `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the first release of 0.22 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `node_id` is the box's identifier from its store (`node.id`,

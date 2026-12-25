@@ -1930,7 +1930,7 @@ The down part, `0305_scope_bound.down.sql`,
 must not reach more than 305 did:
 it disables every user that 305 scopes, before it drops what says who is scoped,
 and an owner turns each back on by hand,
-after which that user has its role's whole reach in 0.19 or older.
+after which that user has its role's whole reach in 0.21 or older.
 A user is scoped as the scope of a user is (section 6, "The scope of a user"):
 where its role carries the guest flag (the built-in `guest` included),
 where `users.scoped` or `users.bound_by_maker` is set,
@@ -1938,11 +1938,11 @@ or where it holds a stay row that is not deleted,
 of any date and any apartment, the removed ones included.
 A stay row that was deleted (a coming stay ended, or a purge) scopes no one,
 so a user whose rows were all deleted and whose flag was cleared is not disabled:
-it reaches its role's house in 0.20 too.
+it reaches its role's house in 0.22 too.
 A removed user, which no binary lets in, is left as it is.
 A user of the role `owner` is never disabled,
 a scoped one being a data anomaly (a restore's):
-it holds every capability in 0.19 as in 0.20,
+it holds every capability in 0.21 as in 0.22,
 and the file must keep an enabled owner.
 It touches no session or key:
 a disabled user is refused at every request,
