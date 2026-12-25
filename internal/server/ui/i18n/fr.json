@@ -3089,7 +3089,7 @@
   "serverbackup.target.warned": "Vérifiez cette valeur : le serveur avertit à son sujet.",
   "serverbackup.target.kindUnknown": "Cette page ne connaît pas le type {kind} : ses champs restent tels quels. Rechargez la page pour les modifier.",
 
-  "connect.noBridge": "Cette page appartient à l'application Massimo pour Android et iOS. Dans un navigateur, Massimo est l'interface web à l'adresse du serveur.",
+  "connect.noBridge": "Cette page appartient à l'application Massimo pour Android. Dans un navigateur, Massimo est l'interface web à l'adresse du serveur.",
   "connect.toWebUI": "Ouvrir l'interface web",
   "connect.servers": "Serveurs",
   "connect.pageAdd": "Ajouter un serveur",

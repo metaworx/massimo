@@ -1569,28 +1569,27 @@ and `include-hidden-files` was not tried (it runs on GitHub's side).
 The page's button on a phone, the statement list tester and `pm get-app-links`
 are not tested by any of it: they are the owner's checks, below.
 
+**What is published** (looked at on 2026-12-25):
+the host answers `/add` and `/.well-known/assetlinks.json`
+with `200` and no redirect, over `https://`.
+Its `assetlinks.json` names the app key's and the rolling key's certificates,
+not Google Play's.
+
 **What is not done, and is the owner's:**
 
-- the repository `metaworx/massimo-app-host`,
-  with Pages' source "GitHub Actions",
-  the `github-pages` environment's deployment branches the default one,
-  and the custom domain with HTTPS enforced;
-- the DNS record `app.massimo`, a CNAME to `metaworx.github.io`;
 - the SHA-256 fingerprint of Google Play's app signing key,
-  as a `play` line of `fingerprints.txt`: until it is there,
-  the publishing build refuses, which is the intended state;
+  as a `play` line of `fingerprints.txt`:
+  until it is there, the publishing build refuses without `--without play`;
 - whether F-Droid signs with a key of its own (an `fdroid` line);
-- the workflow's first run, and its checks:
-  `curl -sI https://app.massimo.metaworx.ch/add`
-  and `…/.well-known/assetlinks.json` both answer `200` with no redirect
-  (GitHub Pages is expected to serve `/add` from `add.html`:
-  if it answers a redirect, the page moves to `add/index.html`),
+- the checks on a phone with the app:
   Google's Digital Asset Links statement list tester,
-  `adb shell pm get-app-links ch.metaworx.massimo` on a phone with the app,
-  and the button and a scanned code tried on the phone.
+  `adb shell pm get-app-links ch.metaworx.massimo`,
+  and the button and a scanned code tried there.
 
-Until the host serves `assetlinks.json`, the `https://` link does not open the
-app by itself, and a link is pasted into the app's Add form.
+Where a phone has not verified the host,
+as with an install from Google Play so far,
+the `https://` link does not open the app by itself,
+and a link is pasted into the app's Add form.
 
 ## Install by hand
 
@@ -1828,7 +1827,8 @@ a box on `alpha` takes a beta, rc or stable release too,
 one on `devel` everything.
 The channel is `MASSIMO_UPDATE_CHANNEL` where set,
 else the setting `update.channel` (`PUT /api/v1/settings`,
-`{"update.channel": "devel"}`; the web UI's selector is still to come),
+`{"update.channel": "devel"}`,
+or ☰ → Maintenance → Software update, **Update channel**),
 else the flavour of the running binary;
 `massimo update -channel <name>` uses another for one run,
 and `massimo update -check` shows the channel and where it came from.

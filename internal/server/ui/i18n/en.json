@@ -3087,7 +3087,7 @@
   "serverbackup.target.warned": "Check this value: the server warns of it.",
   "serverbackup.target.kindUnknown": "This page does not know the kind {kind}: its fields stay as they are. Load the page again to change them.",
 
-  "connect.noBridge": "This page belongs to the Massimo app for Android and iOS. In a browser, Massimo is the web UI at the server's address.",
+  "connect.noBridge": "This page belongs to the Massimo app for Android. In a browser, Massimo is the web UI at the server's address.",
   "connect.toWebUI": "Open the web UI",
   "connect.servers": "Servers",
   "connect.pageAdd": "Add server",

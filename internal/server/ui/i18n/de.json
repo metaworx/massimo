@@ -3087,7 +3087,7 @@
   "serverbackup.target.warned": "Prüfe diesen Wert: Der Server warnt davor.",
   "serverbackup.target.kindUnknown": "Diese Seite kennt die Art {kind} nicht: Ihre Felder bleiben, wie sie sind. Lade die Seite neu, um sie zu ändern.",
 
-  "connect.noBridge": "Diese Seite gehört zur Massimo-App für Android und iOS. Im Browser ist Massimo die Weboberfläche unter der Adresse des Servers.",
+  "connect.noBridge": "Diese Seite gehört zur Massimo-App für Android. Im Browser ist Massimo die Weboberfläche unter der Adresse des Servers.",
   "connect.toWebUI": "Weboberfläche öffnen",
   "connect.servers": "Server",
   "connect.pageAdd": "Server hinzufügen",

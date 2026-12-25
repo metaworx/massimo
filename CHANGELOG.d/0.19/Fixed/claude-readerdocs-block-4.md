@@ -1,0 +1,1 @@
+- The app's page for a browser says the app is for Android, not for iOS.

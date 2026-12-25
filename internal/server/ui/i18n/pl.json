@@ -3188,7 +3188,7 @@
   "serverbackup.target.warned": "Sprawdź tę wartość: serwer ostrzega przed nią.",
   "serverbackup.target.kindUnknown": "Ta strona nie zna rodzaju {kind}: jego pola pozostają bez zmian. Wczytaj stronę ponownie, aby je zmienić.",
 
-  "connect.noBridge": "Ta strona należy do aplikacji Massimo na Androida i iOS. W przeglądarce Massimo to interfejs WWW pod adresem serwera.",
+  "connect.noBridge": "Ta strona należy do aplikacji Massimo na Androida. W przeglądarce Massimo to interfejs WWW pod adresem serwera.",
   "connect.toWebUI": "Otwórz interfejs WWW",
   "connect.servers": "Serwery",
   "connect.pageAdd": "Dodaj serwer",

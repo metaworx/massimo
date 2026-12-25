@@ -3088,7 +3088,7 @@
   "serverbackup.target.warned": "Controleer deze waarde: de server waarschuwt ervoor.",
   "serverbackup.target.kindUnknown": "Deze pagina kent de soort {kind} niet: de velden blijven zoals ze zijn. Laad de pagina opnieuw om ze te wijzigen.",
 
-  "connect.noBridge": "Deze pagina hoort bij de Massimo-app voor Android en iOS. In een browser is Massimo de webinterface op het adres van de server.",
+  "connect.noBridge": "Deze pagina hoort bij de Massimo-app voor Android. In een browser is Massimo de webinterface op het adres van de server.",
   "connect.toWebUI": "Webinterface openen",
   "connect.servers": "Servers",
   "connect.pageAdd": "Server toevoegen",

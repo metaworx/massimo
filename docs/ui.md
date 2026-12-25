@@ -5106,7 +5106,7 @@ hides nothing.
 
 ## In the apps
 
-The apps for Android and iOS (docs/app.md) open on a page of their own,
+The Android app (docs/app.md) opens on a page of its own,
 `ui/connect.html`, or on the server marked **Open at start**,
 its cards at the page's full width, up to 1100 px: the servers the app keeps,
 sorted by the name shown, case and accents ignored and numbers by their value,

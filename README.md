@@ -66,7 +66,7 @@ on a document under `docs/` that is not).
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
   chapter the app's login by fingerprint
 - [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the apps for Android and iOS
+- [docs/app.md](docs/app.md): the Android app
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -852,9 +852,9 @@ which later certificates keep until `-names` is given again
 
 **Upgrading** a box that already served `-tls self-signed`:
 its first start with the CA replaces the certificate,
-so every browser warns once more,
-and an app that trusted the old certificate asks once more
-until a later release of the app follows the box's statement by itself
+so every browser warns once more;
+an app that trusted the old certificate follows the box's statement
+to its CA by itself
 ([docs/api-v1.md](docs/api-v1.md), "Key statements").
 The old certificate's key signs that statement and is then deleted.
 **Server backups made before the upgrade still hold that key**
@@ -913,7 +913,7 @@ the UI needs the same token as the API either way.
 so the lockout and the first-owner form see the real client,
 and the page works under a path prefix such as `/massimo/`
 ([docs/reverse-proxy.md](docs/reverse-proxy.md), with nginx and Caddy samples).
-A later release of the Android app asks the server to vouch for such a proxy:
+The Android app asks the server to vouch for such a proxy:
 name the proxy's host name in `MASSIMO_PUBLIC_URL`,
 or better give its certificate files in `MASSIMO_PROXY_CERTS`,
 which a proxy reached by an address by number needs
