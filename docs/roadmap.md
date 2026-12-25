@@ -25,15 +25,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
       `discover` on a Cube with a static address.
    9. Discovery on the Pi with the spare Cube on the same network,
       with the DHCP flag in the found row.
-2. **Packaging, the owner's steps** (the packaging plan's NOTE,
-   "The owner's steps left"):
-   the checks "Debian package (debian:trixie-slim)" and "(debian:bookworm-slim)"
-   added to the ruleset on `main`;
-   the repository `metaworx/homebrew-massimo` created,
-   its deploy key in `HOMEBREW_TAP_DEPLOY_KEY` of the `signing` environment,
-   then `gh workflow run publish.yml --ref <tag> -f tag=<tag>` once;
-   until then the tap job skips itself.
-   The first release with the deploy key set proves the Homebrew job.
 3. **Packaging, the rest**
    (AP Packaging v1.0, Blocks 4 to 10, each a `PLAN+` revision when wanted,
    else `EXEC retire`): Windows code signing (none for now;
@@ -44,7 +35,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
    the export and import of design.md section 7, the PostgreSQL driver.
 5. **The UI when the server is gone**:
    a prominent notice, edits blocked, polling until it is back; brief ready.
-7. **TLS, later**, each a plan of its own: UPnP, a local CA,
+7. **TLS, later**, each a plan of its own: UPnP,
    a Pebble job in CI so that a test reaches an ACME server;
    the DNS hooks checking for `curl` and `jq`,
    which the Debian package does not name (HookDeps).
@@ -52,7 +43,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
    a native speaker's review of FR, IT, NL and PL;
    the server's error texts in the UI's language.
 9. **Release engineering**:
-   macOS notarization; log rotation through SIGHUP; the `edge` mode.
+   macOS notarization; the `edge` mode.
 10. **Firmware dump** of the spare Cube once the FT232H is in (its procedure,
     `docs/firmware-extraction.md`,
     and the portal code it would revive are on the branch `archive/portal`),
