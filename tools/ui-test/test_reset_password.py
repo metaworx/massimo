@@ -31,8 +31,8 @@ import pytest
 
 from conftest import URL, api_call, status_with
 from helpers import (ASK_OPEN, EYE_STATE, FACTOR_PASSWORD, INTEGRATION_USERS, INTEGRATION_UUID, OWNER_PASSWORD, PHONE_USER, answer_ask, card_dots, choose_dots,
-                     enrol_factor, eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, proofs_of,
-                     remove_user, scroll_width, show_view, sign_in, sign_out, toggle_fold, wait_until)
+                     boxes, enrol_factor, eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, proofs_of,
+                     remove_user, scroll_width, settled, show_view, sign_in, sign_out, toggle_fold, wait_until)
 
 FINE = "mxtqvzlp"
 OTHER = "qzvtrwkp-41"
@@ -100,8 +100,9 @@ def test_reset_password_is_offered_for_another_user_from_a_session(page, case, a
         panel, box = open_box(page, name)
         field = f"user-{name}-password"
         assert has_focus(page, "#" + field, 3), "the focus in the password"
-        b, d = box.bounding_box(), page.locator(dots_of(name)).bounding_box()
-        assert b["y"] >= d["y"] + d["height"] - 1, f"the box floats under ⋯: {b}, {d}"
+        held, got = settled(page, lambda: boxes(page, box, dots_of(name)), lambda g: g[0]["y"] >= g[1]["y"] + g[1]["height"] - 1)
+        assert held, f"the box floats under ⋯: {got}"
+        b = got[0]
         assert b["x"] >= -0.5 and b["x"] + b["width"] <= case.width + 0.5, f"the box inside the window: {b}"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         assert panel.locator(f"form.user-form #user-{name}-password").count() == 0, "the user's own form holds no password"
