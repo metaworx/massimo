@@ -1,4 +1,4 @@
-# AP NewRoom v1.0: A room made with its first device
+# AP NewRoom v1.1: A room made with its first device
 
 ## TL;DR
 
@@ -7,14 +7,13 @@ together with the device moved or added into it (roadmap item 18, 0.20).
 
 - new room: impossible → name in the move form and the put form
 - request: `room_id` → `room_name`; never both
-- id: the server's, lowest free from 1 to 254; answered as `room_id`
+- id: the server's, lowest from 1 to 254 that nothing names;
+  answered as `room_id`
 - empty room: never made
 - copy of settings: skipped, nothing to copy from
 - lines to the Cube: today's move and add; `m:` lists the new room
 - Cube with no rooms: dead end → first room offered
 - hardware: one confirming run after the build, at the owner's go
-
-One open question, D5: a room id that devices name and the list lacks.
 
 ### Blocks
 
@@ -23,7 +22,7 @@ One open question, D5: a room id that devices name and the list lacks.
 
 ## Discussion
 
-Taken by the owner, 2026-12-25:
+Taken by the owner, 2026-12-25 (D5-A through the coordinating session):
 
 - **D1-A:**
   a room is made only together with a device moved or added into it,
@@ -52,19 +51,10 @@ Taken by the owner, 2026-12-25:
   It leaves one empty room in the test Cube's list.
   Its finding goes into `docs/cube-protocol.md` the day it is made.
 
-Open:
-
-- **D5:**
-  `md.Rooms` may lack an id that a device's C line or a list entry names (what
-  the `list` repair mends).
-  D2-A as worded would give that id to the new room,
-  and those devices would become its members.
-  - **D5-A (recommended):**
-    the free id also passes over every id a C line or a list entry names.
-  - D5-B: the list alone decides.
-
-  Block 1 builds D5-A, the one that cannot take over another room's devices,
-  until the owner says otherwise.
+- **D5-A:**
+  the free id also passes over every id that a device's C line or a device's
+  list entry names, so that a new room takes over no device that names its id
+  already (what the `list` repair mends).
 
 ## Analysis
 
@@ -111,7 +101,9 @@ The new room in the move and the add:
   its id is the one the device's C line names.
   It stays as it is.
 - A room a move leaves empty stays in the list at 000000;
-  nothing deletes a room (out of scope).
+  `DELETE …/rooms/{id}` removes an empty room.
+  An id so freed is given again:
+  what the room checks keep for the id is dropped when a room is made.
 - Not verified: whether a Cube that never held a list sends an `M:` at all.
   Without one the metadata is nil and `updateDevice` answers 503.
 
@@ -189,13 +181,16 @@ Branch `claude/newroom-block-2`, stacked on Block 1's; into `main` after it.
 1. One shared element under `ui/src/shared/`: a room choice,
    the `Select` of `shared/field` with a last entry "New room…" that shows a
    name `TextField` limited by `NAME_BYTES` (`shared/name.ts`).
+   The field takes no focus by itself:
+   a closed select moved by the keys would lose it.
    It knows no region (`TestSharedPartsKnowNoRegion`); its row in `docs/ui.md`
    ("How the page is built").
 2. `DeviceForm` and `PutForm` use it;
    `sendDevice` and `PutForm` send `room_name` in place of `room_id`;
    the move's question names the new room;
    with no rooms `PutForm` offers the new room at once in place of
-   `put.noRooms`' dead end;
+   `put.noRooms`' dead end, but only after a read that gave none:
+   rooms not read, or a read that failed, offer nothing;
    the control needs `structure` as the room select does (`needs-structure`).
 3. Texts in all six `ui/i18n/<lang>.json` (FR, IT,
    NL and PL machine-translated and marked as the files do it);
@@ -219,7 +214,8 @@ The whole matrix is CI's.
 
 ### After the blocks
 
-- The D4-A run, at the owner's go: two moves, each with its wakeups, a 0x23,
+- The D4-A run, at the owner's go (its empty room removed afterwards by
+  `DELETE …/rooms/{id}`): two moves, each with its wakeups, a 0x23,
   a 0x22 and one `m:` (with partners in the room left or entered,
   their 0x21s or 0x20s too).
 - Retirement at the owner's word; it removes item 18 from `docs/roadmap.md`,
@@ -247,7 +243,7 @@ For Block 2:
 ```
 feat(ui): A new room in the page, made with the device put into it
 
-For AP NewRoom v1.0, Block 2. The move form and the put form offer "New room…" with a name, so a Cube with no rooms can place its first device.
+For AP NewRoom v1.1, Block 2. The move form and the put form offer "New room…" with a name, so a Cube with no rooms can place its first device.
 
 Key changes:
 - one shared room choice with a name field for a new room
@@ -261,3 +257,5 @@ Assisted-by: claude-code:claude-sonnet-5-6
 
 - v1.0 (2026-12-25): first revision: D1-A to D4-A, two blocks; D5 open,
   built as D5-A.
+- v1.1 (2026-12-25): D5-A taken; an empty room can be deleted, so an id returns;
+  for Block 2: no focus by itself, and rooms not read offer nothing.
