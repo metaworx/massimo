@@ -1705,6 +1705,10 @@ Every room has a tile:
   the room's master in the room list that is missing,
   no device of the Cube, in another room, or no thermostat;
   and a thermostat whose week programme or temperatures differ from the rest of the room.
+  These last two go as soon as the room's thermostats agree,
+  within minutes of a write or a repair that reached them all,
+  and stay while one of them still differs or is silent;
+  while a write to the room is on its way, no new one appears.
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
   the whole sentence its tooltip;
