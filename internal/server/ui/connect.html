@@ -128,7 +128,8 @@
        (src/connect/appcard.tsx) -->
   <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp"></section>
 
-  <!-- the server on this phone, shown where the app has it built in
+  <!-- the server on this phone, in the add-on "Massimo Server": shown where
+       the app has `core`, the add-on installed or to be installed
        (src/connect/core.ts initCore); drawn into the empty section by a part
        (src/connect/corecard.tsx) -->
   <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h"></section>
@@ -167,6 +168,12 @@
      Close, Escape and Back keep nothing (src/connect/password.ts askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
+
+<!-- The dialogs of the server on the phone (src/connect/coredialogs.tsx): its
+     first owner, made in the app, and a forgotten password set (AP
+     MobileApp v2.0, Block 7); modal without the top layer, as the
+     password's, so that a password manager fills them. -->
+<div id="phone-ask"></div>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>

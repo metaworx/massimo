@@ -32,6 +32,7 @@ import (
 	"go.metaworx.ch/massimo/internal/announce"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/sharedport"
@@ -282,7 +283,7 @@ func (s *Server) proxySerial(serial string) bool {
 // localIPs are this host's addresses.
 func localIPs() map[string]bool {
 	out := map[string]bool{}
-	addrs, _ := net.InterfaceAddrs()
+	addrs, _ := netif.InterfaceAddrs()
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok {
 			out[n.IP.String()] = true

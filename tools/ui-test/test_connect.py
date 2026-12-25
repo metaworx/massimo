@@ -36,7 +36,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, boxes, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
 
 CONNECT = URL + "ui/connect.html"
@@ -2088,26 +2088,679 @@ def test_connect_sign_out_works_leaves_another_servers_line(new_context, case, w
     line_has(page, "boom out")
 
 
-def test_connect_core_card(new_context, case, watch, guard):
-    """Where the app has the server built in, its card says whether it
-    runs, and Start and Stop are each on only where they do something."""
-    config = {"servers": [], "core": {"running": False, "address": "http://127.0.0.1:8099/", "version": "v0.0.0-test"}}
+# The server on the phone (docs/app.md, contract version 13; AP MobileApp v2.0, Block 7): the card's controls, by id.
+CORE_URL = "http://127.0.0.1:8099/"
+CORE_NODE = "44444444-4444-4444-8444-444444444444"
+CORE_RUNS = {"running": True, "address": "127.0.0.1:8099", "url": CORE_URL}  # what the adapter's status says while the core is up
+# what each mode shows beside the radios: the boot switch, the LAN switch, the lost phone's words
+CORE_ROWS = {"off": (False, False, False), "foreground": (False, True, True), "permanent": (True, True, True)}
+
+
+def core_view(page):
+    """What the server on the phone's card shows now: the mode checked, whether the modes, its boot row, its LAN row, its two
+    hints, the lost phone's words, the way to the server's page, the add-on's download and the setup's line, the lines that
+    make the server's owner and set a forgotten password show, the switches' states, and the line of the state."""
+    seen = page.evaluate("""() => {
+      const shown = (id) => !document.getElementById(id).classList.contains('hidden');
+      return {
+        mode: [...document.querySelectorAll('#core-modes input')].filter((r) => r.checked).map((r) => r.value),
+        modes: shown('core-modes'), get: shown('core-get'), setup: shown('core-setup-row'),
+        boot: shown('core-boot-row'), lan: shown('core-lan-row'), notify: shown('core-hint-notify'), battery: shown('core-hint-battery'),
+        lost: shown('core-lost'), loopback: shown('core-loopback'), open: shown('core-open'),
+        noowner: shown('core-noowner-row'), forgot: shown('core-forgot-row'),
+        bootOn: document.getElementById('core-boot').checked, lanOn: document.getElementById('core-lan').checked,
+        status: document.getElementById('core-status').textContent,
+        off: [...document.querySelectorAll('#core-card input')].every((i) => i.disabled),
+      };
+    }""")
+    return seen
+
+
+def core_config(**core):
+    """A connect page's config with the server on the phone: its status as the fake bridge's defaults leave it (off), and what the
+    test names over them."""
+    return {"servers": [], "core": core}
+
+
+def core_says(page, key, **args):
+    """Waits until the card's line of the state says key's text in the page's language, for 3 s (scaled)."""
+    want = page_text(page, key, **args) if key else ""
+    ok, got = settled(page, lambda: core_view(page)["status"], lambda g: g == want, 3)
+    assert ok, f"the state says {want!r}, not {got!r}"
+
+
+def core_calls(page):
+    """The calls of the server on the phone the page made, as [name, argument]: the reads leave their argument out."""
+    return [c[:2] if c[0] != "core.status" else c[:1] for c in bridge_calls(page) if c[0].startswith("core.")]
+
+
+def test_connect_core_card_modes(new_context, case, watch, guard):
+    """Where the app has the server built in, its card offers the three modes, Off the default: each mode shows its own switches
+    and notes and the way to the server's page where the core runs, and a mode chosen is sent to the app at once and drawn from
+    the status the app answers (contract version 13)."""
+    page = open_connect(new_context, guard, watch, core_config())
+    page.locator("#core-card").wait_for(state="visible")
+    core_says(page, "connect.coreStopped")
+    assert page.locator("#core-notice").inner_text() == page_text(page, "connect.coreText"), \
+        "the Cube's one connection, said first"
+    assert page.locator("#core-modes").get_attribute("role") == "radiogroup", "the modes are a group, named by the card's title"
+    assert [r.get_attribute("value") for r in page.locator("#core-modes input").all()] == ["off", "foreground", "permanent"]
+    for mode, key in (("off", "connect.coreModeOff"), ("foreground", "connect.coreModeApp"), ("permanent", "connect.coreModeAlways")):
+        assert page.locator(f"label[for='core-mode-{mode}']").inner_text() == page_text(page, key), f"{mode}'s label"
+    view = core_view(page)
+    assert view["mode"] == ["off"] and (view["boot"], view["lan"], view["lost"], view["open"]) == (False, False, False, False), f"off: {view}"
+    assert view["forgot"] and not view["noowner"], "a forgotten password is set again in every mode, off too"
+    neutral(page, "#core-status", page_text(page, "connect.coreStopped"))
+    named_buttons(page, "the server on the phone")
+    assert_axe(page, "the server on the phone, off")
+
+    page.locator("#core-mode-foreground").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    view = core_view(page)
+    assert view["mode"] == ["foreground"] and (view["boot"], view["lan"], view["lost"], view["open"]) == (False, True, True, True), f"foreground: {view}"
+    neutral(page, "#core-status", page_text(page, "connect.coreRunning", address="127.0.0.1:8099"))
+    assert_axe(page, "the server on the phone, while the app is open")
+
+    page.locator("#core-mode-off").click()
+    core_says(page, "connect.coreStopped")
+    view = core_view(page)
+    assert view["mode"] == ["off"] and (view["boot"], view["lan"], view["lost"], view["open"]) == (False, False, False, False), f"off again: {view}"
+    assert core_calls(page) == [["core.status"], ["core.setMode", "foreground"], ["core.setMode", "off"]]
+    # the page drew from the app's status: the mode the app keeps now is the one shown
+    assert page.evaluate("window.__fakeBridge.core.mode") == "off"
+
+
+def test_connect_core_card_always_asks_first(new_context, case, watch, guard):
+    """Always, in the background, is asked about in the shared floating box under the radio before anything is sent: Cancel, Escape
+    and a click outside change nothing and send nothing, the mode as it was; Yes sends it, and under it the card shows the boot
+    switch; a mode that needs no asking is sent at once, and always from another mode is asked again."""
+    page = open_connect(new_context, guard, watch, core_config())
+    page.locator("#core-card").wait_for(state="visible")
+    core_says(page, "connect.coreStopped")
+    box = page.locator(".float.confirm-box")
+    always = page.locator("#core-mode-permanent")
+
+    def asked():
+        always.click()
+        box.wait_for(state="visible")
+        assert page.evaluate("document.activeElement.classList.contains('confirm-yes')"), "the question gives its action the focus"
+
+    asked()
+    assert box.locator(".confirm-text").inner_text() == page_text(page, "connect.coreAlwaysQuestion")
+    assert "Massimo Server" in box.locator(".confirm-text").inner_text(), "the add-on is named: its notification, its battery saving"
+    assert box.locator(".confirm-yes").inner_text() == page_text(page, "connect.coreAlwaysYes")
+    assert core_calls(page) == [["core.status"]], "nothing sent while it asks"
+    assert core_view(page)["mode"] == ["permanent"], "the radio shows what the question is about"
+    assert core_view(page)["boot"] is False, "and the card shows what the app has: off"
+    width = page.evaluate("document.documentElement.clientWidth")
+    # both boxes at one moment, looked at until they hold: the Add page's search may end meanwhile, what it draws above the
+    # card moving the radio, and the box follows its button at the page's next frame only
+    held, got = settled(page, lambda: boxes(page, box, always),
+                        lambda g: g[0]["y"] >= g[1]["y"] + g[1]["height"] - 1 and 0 <= g[0]["x"] and g[0]["x"] + g[0]["width"] <= width, 3)
+    assert held, f"the box under the radio and inside the window: {got} {width}"
+    named_buttons(page, "the question of Always")
+    assert_axe(page, "the question of Always")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert core_view(page)["mode"] == ["off"], "Cancel leaves the mode as it was"
+    assert page.evaluate("document.activeElement.id") == "core-mode-off", "the focus on the mode that stands"
+    asked()
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    assert core_view(page)["mode"] == ["off"], "Escape leaves it"
+    asked()
+    click_aside(page)
+    box.wait_for(state="detached")
+    assert core_view(page)["mode"] == ["off"], "a click outside leaves it"
+    assert core_calls(page) == [["core.status"]], "and nothing was sent"
+
+    asked()
+    box.locator(".confirm-yes").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    box.wait_for(state="detached")
+    view = core_view(page)
+    assert view["mode"] == ["permanent"] and (view["boot"], view["lan"], view["lost"], view["open"]) == (True, True, True, True), f"always: {view}"
+    assert core_calls(page) == [["core.status"], ["core.setMode", "permanent"]]
+    assert page.evaluate("document.activeElement.id") == "core-mode-permanent", "the focus stays on the mode chosen"
+    assert_axe(page, "the server on the phone, always")
+
+    page.locator("#core-mode-foreground").click()
+    assert wait_until(page, "window.__fakeBridge.core.mode === 'foreground'", 3)
+    assert wait_until(page, "document.getElementById('core-boot-row').classList.contains('hidden')", 3), "the boot switch goes with Always"
+    assert page.locator(".float.confirm-box").count() == 0, "a mode that needs no asking asks nothing"
+    assert core_view(page)["mode"] == ["foreground"] and core_view(page)["lan"], "its status drawn"
+    always.click()
+    box.wait_for(state="visible")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert core_view(page)["mode"] == ["foreground"] and core_calls(page)[-1] == ["core.setMode", "foreground"], "always is asked again from another mode"
+
+
+def test_connect_core_card_switches(new_context, case, watch, guard):
+    """Start when the phone starts shows under Always alone and Other devices may connect under While the app is open and Always,
+    each as the status says, even where the status keeps a value for the mode that hides it, with the lost phone's words and the
+    loopback's under the two modes that run; a switch sends its state as a
+    boolean, and a call the app refuses says so in the toast, the switch drawn back."""
+    for mode, (boot, lan, lost) in CORE_ROWS.items():
+        page = open_connect(new_context, guard, watch, core_config(mode=mode, boot=True, lan=True, **(CORE_RUNS if mode != "off" else {})))
+        page.locator("#core-card").wait_for(state="visible")
+        assert wait_until(page, "document.getElementById('core-status').textContent !== ''", 3)
+        view = core_view(page)
+        assert (view["mode"], view["boot"], view["lan"], view["lost"]) == ([mode], boot, lan, lost), f"{mode}: {view}"
+        assert view["bootOn"] and view["lanOn"], f"{mode}: the switches follow the status"
+        assert view["loopback"] == lost and page.locator("#core-lost").is_visible() == lost
+        if lost:
+            assert page.locator("#core-lost").inner_text() == page_text(page, "connect.coreLost")
+            assert "Massimo Server" in page.locator("#core-lost").inner_text(), "where the server's data is, and what removing it loses"
+            assert page.locator("#core-loopback").inner_text() == page_text(page, "connect.coreLoopback"), "what any app on the phone may do"
+        if lan:
+            assert page.locator("#core-lan-hint").inner_text() == page_text(page, "connect.coreLanHint")
+        page.context.close()
+
+    page = open_connect(new_context, guard, watch, core_config(mode="permanent", **CORE_RUNS))
+    page.locator("#core-boot-row").wait_for(state="visible")
+    assert not core_view(page)["bootOn"] and not core_view(page)["lanOn"]
+    assert_axe(page, "the switches of the server on the phone")
+    page.locator("#core-boot-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.core.boot === true", 3)
+    assert wait_until(page, "document.getElementById('core-boot').checked && !document.getElementById('core-card').getAttribute('aria-busy').includes('true')", 3)
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.core.lan === true", 3)
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.core.lan === false", 3)
+    assert wait_until(page, "!document.getElementById('core-lan').checked && document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+    assert core_calls(page) == [["core.status"], ["core.setBoot", True], ["core.setLan", True], ["core.setLan", False]], "booleans, one call for each"
+    assert core_view(page)["bootOn"], "the boot switch stayed on"
+
+    # a call the app refuses: its words in the toast, the switch as the status has it
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { setLan: 'The LAN listener could not start.' }; }")
+    page.locator("#core-lan-row .switch").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="The LAN listener could not start."), bad=True)
+    assert wait_until(page, "!document.getElementById('core-lan').checked && document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+    assert page.evaluate("window.__fakeBridge.core.lan") is False, "the app kept it off"
+
+
+def test_connect_core_card_hints(new_context, case, watch, guard):
+    """Under Always the card says what the phone still lacks, a hint each for a notification permission and a battery exemption the
+    status gives as false and none where it gives true or nothing; the other modes say neither, and a `core` event that brings
+    the answer of the phone's dialog takes the hint back."""
+    states = [({"notifications": False, "battery": False}, (True, True)), ({"notifications": False}, (True, False)),
+              ({"battery": False}, (False, True)), ({}, (False, False)), ({"notifications": None, "battery": None}, (False, False))]
+    for given, (notify, battery) in states:
+        page = open_connect(new_context, guard, watch, core_config(mode="permanent", **CORE_RUNS, **given))
+        page.locator("#core-boot-row").wait_for(state="visible")
+        view = core_view(page)
+        assert (view["notify"], view["battery"]) == (notify, battery), f"{given}: {view}"
+        if notify:
+            assert page.locator("#core-hint-notify").inner_text() == page_text(page, "connect.coreNoNotify")
+            assert "Massimo Server" in page.locator("#core-hint-notify").inner_text(), "whose notifications are off"
+        if battery:
+            assert page.locator("#core-hint-battery").inner_text() == page_text(page, "connect.coreNoBattery")
+            assert "Massimo Server" in page.locator("#core-hint-battery").inner_text(), "which app is to be left out"
+        assert page.locator("#core-card button").filter(has_text=re.compile("battery|Akku|notif|Benachr", re.I)).count() == 0, "no button for what the adapter asked"
+        if given == states[0][0]:
+            assert_axe(page, "the hints of the server on the phone")
+            page.evaluate("() => { window.__fakeBridge.core.notifications = true; window.__fakeBridge.coreEvent(); }")
+            assert wait_until(page, "document.getElementById('core-hint-notify').classList.contains('hidden')", 3), "the permission given, its hint goes"
+            assert core_view(page)["battery"], "the battery's stays"
+            page.evaluate("() => { window.__fakeBridge.core.battery = true; window.__fakeBridge.coreEvent(); }")
+            assert wait_until(page, "document.getElementById('core-hint-battery').classList.contains('hidden')", 3)
+        page.context.close()
+    for mode in ("off", "foreground"):
+        page = open_connect(new_context, guard, watch, core_config(mode=mode, notifications=False, battery=False))
+        page.locator("#core-card").wait_for(state="visible")
+        assert wait_until(page, "document.getElementById('core-status').textContent !== ''", 3)
+        assert (core_view(page)["notify"], core_view(page)["battery"]) == (False, False), f"{mode} says neither"
+        page.context.close()
+
+
+def test_connect_core_card_state_line(new_context, case, watch, guard):
+    """The line of the state says what the app's status says: starting, running at the host of its URL, stopped with the app's
+    own words where the core ended by itself or a start failed, not running otherwise; a `core` event draws the card anew, in
+    the colours of the page's own classes, and where the status cannot be read the controls stay off until an event gives one."""
+    page = open_connect(new_context, guard, watch, core_config(mode="permanent", starting=True))
+    core_says(page, "connect.coreStarting")
+    neutral(page, "#core-status", page_text(page, "connect.coreStarting"))
+    assert core_view(page)["open"] is False, "no way to a server that is not up"
+    # the core came up, with its address under the loopback URL
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { starting: false, running: true, lan: true, address: '0.0.0.0:8099', url: 'http://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert core_view(page)["open"] is True
+    # it stopped by itself, with the app's words
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '', error: 'The port is taken by another app.' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreError", error="The port is taken by another app.")
+    neutral(page, "#core-status", page_text(page, "connect.coreError", error="The port is taken by another app."))
+    view = core_view(page)
+    assert view["mode"] == ["permanent"] and view["open"] is False and view["boot"], f"the mode is the user's, kept: {view}"
+    # a start under way after the failure: the error is not shown over it
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { starting: true }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreStarting")
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { starting: false, running: false, error: '' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreStopped")
+    assert_axe(page, "the server on the phone, stopped")
+    # an event without a status, or with a wrong one, changes nothing
+    page.evaluate("() => { window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'core' } })); window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'core', status: 'x' } })); }")
+    core_says(page, "connect.coreStopped")
+
+    # the status cannot be read: the controls are off and say so, and an event gives the card its state
+    gone = open_connect(new_context, guard, watch, dict(core_config(mode="foreground", **CORE_RUNS), coreFails={"status": "The app has no answer."}))
+    gone.locator("#core-card").wait_for(state="visible")
+    core_says(gone, "connect.coreUnread", error="The app has no answer.")
+    assert core_view(gone)["off"], "no control on while the state is not known"
+    gone.evaluate("() => { window.__fakeBridge.coreEvent(); }")
+    core_says(gone, "connect.coreRunning", address="127.0.0.1:8099")
+    assert not core_view(gone)["off"] and core_view(gone)["mode"] == ["foreground"]
+
+
+def test_connect_core_card_one_change_at_a_time(new_context, case, watch, guard):
+    """While the app answers a change, the card shows the value chosen and another change sends nothing and is drawn back; once
+    the app has answered, the card shows what it says."""
+    config = dict(core_config(), holdCore=True)
     page = open_connect(new_context, guard, watch, config)
-    card = page.locator("#core-card")
-    card.wait_for(state="visible")
-    status = page.locator("#core-status")
-    assert wait_until(page, "document.getElementById('core-status').textContent !== ''", 3)
-    assert page.locator("#core-stop").is_disabled() and not page.locator("#core-start").is_disabled()
-    stopped = status.inner_text()
-    page.locator("#core-start").click()
-    assert wait_until(page, "document.getElementById('core-start').disabled && !document.getElementById('core-start').classList.contains('busy')", 3)
-    assert "127.0.0.1:8099" in status.inner_text(), "running, at its address"
-    assert not page.locator("#core-stop").is_disabled()
-    page.locator("#core-stop").click()
-    assert wait_until(page, "document.getElementById('core-stop').disabled && !document.getElementById('core-stop').classList.contains('busy')", 3)
-    assert status.inner_text() == stopped
-    assert [c[0] for c in bridge_calls(page) if c[0].startswith("core.")] == ["core.status", "core.start", "core.stop"]
-    assert_axe(page, "the server on the phone")
+    core_says(page, "connect.coreStopped")
+    page.locator("#core-mode-foreground").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setMode')", 3)
+    assert page.evaluate("document.getElementById('core-card').getAttribute('aria-busy')") == "true", "the card says it sends"
+    assert core_view(page)["mode"] == ["foreground"], "the value chosen shows meanwhile"
+    page.locator("#core-mode-off").click()
+    assert wait_until(page, "document.getElementById('core-mode-foreground').checked", 3), "a second change is drawn back"
+    assert page.locator(".float.confirm-box").count() == 0
+    assert core_calls(page) == [["core.status"], ["core.setMode", "foreground"]], "and sends nothing"
+    page.evaluate("window.__fakeBridge.answerCore()")
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert page.evaluate("document.getElementById('core-card').getAttribute('aria-busy')") == "false"
+    assert core_view(page)["mode"] == ["foreground"]
+    # an answer the app refuses: the page shows the state as it was, with the app's words
+    page.evaluate("() => { window.__fakeBridgeConfig.holdCore = false; window.__fakeBridgeConfig.coreFails = { setMode: 'Android would not start the service.' }; }")
+    page.locator("#core-mode-off").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="Android would not start the service."), bad=True)
+    assert wait_until(page, "document.getElementById('core-mode-foreground').checked", 3), "drawn back to the mode the app holds"
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    # a switch too: the second change of the same switch while the first is sent is drawn back and sends nothing
+    page = open_connect(new_context, guard, watch, dict(core_config(mode="foreground", **CORE_RUNS), holdCore=True))
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setLan')", 3)
+    assert core_view(page)["lanOn"], "the value chosen shows meanwhile"
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "document.getElementById('core-lan').checked", 3), "a second change is drawn back"
+    assert [c for c in core_calls(page) if c[0] == "core.setLan"] == [["core.setLan", True]], "and sends nothing"
+    page.evaluate("window.__fakeBridge.answerCore()")
+    assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+    assert core_view(page)["lanOn"]
+
+
+def test_connect_core_card_answer_behind_an_event(new_context, case, watch, guard):
+    """The answer to a change that an event came ahead of is not drawn: the app takes the answer's status on its own thread and
+    posts it later, and the core's event, posted meanwhile, is the newer state, which the card keeps (a mode's answer that says
+    starting over the event's running, a switch's answer that says off over the event's on), the card free again to the next
+    change."""
+    page = open_connect(new_context, guard, watch, dict(core_config(), holdCore=True))
+    core_says(page, "connect.coreStopped")
+    page.locator("#core-mode-foreground").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setMode')", 3)
+    # the core came up while the call was out: the event says running; the answer, taken before it, says starting
+    page.evaluate("window.__fakeBridge.coreEvent()")
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    page.evaluate("window.__fakeBridge.answerCore({ mode: 'foreground', starting: true, running: false, address: '', url: '' })")
+    assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3), "the answer ended the change"
+    assert core_view(page)["status"] == page_text(page, "connect.coreRunning", address="127.0.0.1:8099"), "the event's state stands over the answer's"
+    assert core_view(page)["mode"] == ["foreground"] and core_view(page)["open"] is True
+    # a switch: the event says the LAN is on, the answer taken before it says off
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setLan')", 3)
+    page.evaluate("window.__fakeBridge.coreEvent()")
+    page.evaluate("window.__fakeBridge.answerCore({ mode: 'foreground', lan: false, running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' })")
+    assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+    assert core_view(page)["lanOn"], "the switch shows the event's on, not the answer's off"
+    # nothing is stuck: the next change is sent, and its answer, no event ahead of it, is drawn
+    page.locator("#core-mode-off").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'core.setMode').length === 2", 3)
+    page.evaluate("window.__fakeBridge.answerCore()")
+    core_says(page, "connect.coreStopped")
+    assert core_view(page)["mode"] == ["off"]
+    assert core_calls(page) == [["core.status"], ["core.setMode", "foreground"], ["core.setLan", True], ["core.setMode", "off"]]
+    assert_axe(page, "the server on the phone, after an answer behind an event")
+
+
+def test_connect_core_card_reads_again_when_shown(new_context, case, watch, guard):
+    """The app stops the core of "while the app is open" as the app leaves and starts it as the app returns, which a page that is
+    not shown may not be told of by an event: shown again, the card reads the status anew, and a reading that a newer state
+    overtook is dropped, the newer state standing; a page that is not shown reads nothing."""
+    page = open_connect(new_context, guard, watch, core_config(mode="foreground", **CORE_RUNS))
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    shown = "(v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }"
+    # the core stopped while the page was hidden, and no event came
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '' }); }")
+    page.evaluate(shown, "hidden")
+    page.evaluate(shown, "visible")
+    core_says(page, "connect.coreStopped")
+    assert core_calls(page) == [["core.status"], ["core.status"]], "read at the start and when shown, never while hidden"
+    # a reading that an event overtakes: the reading answers what was true when it was made, the event comes after it
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' }); }")
+    page.evaluate(shown, "hidden")
+    page.evaluate(shown, "visible")
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '', error: 'The port is taken by another app.' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreError", error="The port is taken by another app.")
+    # the third reading was answered, with the state it was made in; the card still says the newer one
+    assert wait_until(page, "window.__fakeBridge.coreAnswered === 3", 3)
+    assert core_view(page)["status"] == page_text(page, "connect.coreError", error="The port is taken by another app."), "the overtaken reading was dropped"
+
+
+def test_connect_core_card_opens_the_phones_server(new_context, case, watch, guard):
+    """While the core runs, the card opens the phone's own server through the list's way: the address the status gives is probed
+    and saved under the name "This phone" (in the page's language) the first time, and opened as a tap opens a server; the next
+    time the saved server is opened, none is added again; where the core does not run there is no way."""
+    config = dict(core_config(mode="foreground", **CORE_RUNS), answers={CORE_URL: {"node": CORE_NODE}})
+    page = open_connect(new_context, guard, watch, config)
+    page.locator("#core-open").wait_for(state="visible")
+    assert page.locator("#core-open").inner_text() == page_text(page, "connect.coreOpen")
+    page.locator("#core-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5)
+    name = page_text(page, "connect.coreName")
+    saved = page.evaluate("window.__fakeBridge.servers")
+    assert [(s["name"], s["lan"], s["node"]) for s in saved] == [(name, CORE_URL, CORE_NODE)], f"added under its name: {saved}"
+    assert bridge_calls(page, "open") == [["open", saved[0]["id"], CORE_URL]], "and opened at its address"
+    assert row(page, name).count() == 1, "it is in the list"
+    assert wait_until(page, "!document.getElementById('core-open').classList.contains('busy')", 3)
+    page.locator("#core-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 2", 5)
+    assert len(page.evaluate("window.__fakeBridge.servers")) == 1 and len(bridge_calls(page, "save")) == 1, "the saved server again, nothing added"
+    assert_axe(page, "the server on the phone, with its way open")
+    # the user's own name for it is kept: the server is found by its address, not by the name
+    page.evaluate("() => { window.__fakeBridge.servers[0].name = 'Pocket'; }")
+    page.locator("#core-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 3", 5)
+    assert len(page.evaluate("window.__fakeBridge.servers")) == 1, "found by its address"
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '' }); window.__fakeBridge.coreEvent(); }")
+    assert wait_until(page, "document.getElementById('core-open').classList.contains('hidden')", 3), "no way to a server that does not run"
+
+
+def test_connect_core_card_adds_the_loopback_alone_unasked(new_context, case, watch, guard):
+    """A new server over plain HTTP is added only where typed (AP AppPages v2.2, Block 31, D57-A), but for the phone's own, which
+    the card adds at the loopback address unasked: an address of another host that the app gave for it would be refused as one
+    found over plain HTTP, nothing added or opened."""
+    away = "http://192.0.2.77:8099/"
+    config = dict(core_config(mode="foreground", running=True, address="192.0.2.77:8099", url=away), answers={away: {"node": CORE_NODE}})
+    page = open_connect(new_context, guard, watch, config)
+    page.locator("#core-open").click()
+    wait_toast(page, page_text(page, "connect.plainFound", address="192.0.2.77:8099"), bad=True)
+    assert page.evaluate("window.__fakeBridge.servers") == [] and not bridge_calls(page, "save") and not bridge_calls(page, "open"), "nothing added"
+    assert page.locator(".float.confirm-box").count() == 0 and page.locator("#move-dialog[open]").count() == 0, "and nothing asked"
+
+
+def test_connect_core_card_absent_without_core(new_context, case, watch, guard):
+    """A bridge without `core`, an app that has not the server built in, shows no card and makes no call of it, whatever else it
+    has; a `core` event the page gets all the same changes nothing."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    assert page.locator("#core-card").is_hidden()
+    page.evaluate("() => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'core', status: { mode: 'permanent', running: true } } }))")
+    assert page.locator("#core-card").is_hidden() and core_calls(page) == []
+    assert_axe(page, "the list without the server on the phone")
+
+
+# The ways the add-on app "Massimo Server", which runs the server, can be not fine (docs/app.md, "The server on the phone's
+# status"), with the text the card says for each and whether it offers its download.
+CORE_ADDON_STATES = (("absent", "connect.coreAbsent", True), ("untrusted", "connect.coreUntrusted", False),
+                     ("update_addon", "connect.coreUpdateAddon", True), ("update_app", "connect.coreUpdateApp", False),
+                     ("unreachable", "connect.coreUnreachable", False))
+
+
+def test_connect_core_card_without_the_addon(new_context, case, watch, guard):
+    """Where the server's add-on app is not fine (absent, not signed as the app, older or newer than it, not answering) the card says
+    which, by name, in place of the state, offers the download where the add-on is to be installed or updated, and shows none of
+    the modes, switches, hints or ways that need it; nothing is sent but the reading of the status."""
+    for addon, key, get in CORE_ADDON_STATES:
+        page = open_connect(new_context, guard, watch, core_config(addon=addon, mode="permanent", **CORE_RUNS))
+        page.locator("#core-card").wait_for(state="visible")
+        core_says(page, key)
+        text = page_text(page, key)
+        assert "Massimo Server" in text, f"{addon}: the add-on is named: {text!r}"
+        neutral(page, "#core-status", text)
+        view = core_view(page)
+        assert [view[k] for k in ("modes", "boot", "lan", "notify", "battery", "lost", "loopback", "open", "setup", "noowner", "forgot")] == [False] * 11, f"{addon}: {view}"
+        assert not page.locator("#core-mode-off").is_visible() and not page.locator("#core-lan-row").is_visible(), "no mode or switch to choose"
+        assert view["get"] == get and page.locator("#core-get").is_visible() == get, f"{addon}: {view}"
+        if get:
+            assert page.locator("#core-get").inner_text() == page_text(page, "connect.coreGet")
+        assert core_calls(page) == [["core.status"]]
+        assert_axe(page, f"the server on the phone, the add-on {addon}")
+        page.context.close()
+
+
+def test_connect_core_card_gets_the_addon(new_context, case, watch, guard):
+    """Get the add-on asks the app to open the download page, a refusal is said in the app's words, an event that says the add-on
+    is there gives the card its modes, and one that says it went takes them back."""
+    page = open_connect(new_context, guard, watch, core_config(addon="absent"))
+    page.locator("#core-get").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.install')", 3)
+    assert wait_until(page, "!document.getElementById('core-get').classList.contains('busy')", 3)
+    assert core_calls(page) == [["core.status"], ["core.install"]]
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { install: 'This build has no download page.' }; }")
+    page.locator("#core-get").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="This build has no download page."), bad=True)
+    page.evaluate("() => { window.__fakeBridge.core.addon = 'ok'; window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreStopped")
+    view = core_view(page)
+    assert view["modes"] and not view["get"] and not view["off"], f"the add-on is there: {view}"
+    page.locator("#core-mode-foreground").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    page.evaluate("() => { window.__fakeBridge.core.addon = 'absent'; window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreAbsent")
+    view = core_view(page)
+    assert not view["modes"] and view["get"] and not view["open"] and not view["lan"], f"and gone again: {view}"
+
+
+def test_connect_core_card_finishes_the_setup(new_context, case, watch, guard):
+    """Always with the add-on's service not on yet (needs_setup) says so beside Finish setting up, which asks the app for the
+    add-on's setup; a refusal is said in the app's words, and an event that brings the service takes the line back."""
+    page = open_connect(new_context, guard, watch, core_config(mode="permanent", needs_setup=True))
+    page.locator("#core-setup-row").wait_for(state="visible")
+    assert page.locator("#core-setup-row p").inner_text() == page_text(page, "connect.coreSetupText")
+    assert "Massimo Server" in page.locator("#core-setup-row p").inner_text()
+    assert page.locator("#core-setup").inner_text() == page_text(page, "connect.coreSetup")
+    view = core_view(page)
+    assert view["modes"] and view["mode"] == ["permanent"] and view["boot"] and not view["get"], f"the rest of the card stands: {view}"
+    assert_axe(page, "the server on the phone, to be set up")
+    page.locator("#core-setup").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setup')", 3)
+    assert wait_until(page, "!document.getElementById('core-setup').classList.contains('busy')", 3)
+    assert core_calls(page) == [["core.status"], ["core.setup"]]
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { setup: 'Massimo Server could not be opened.' }; }")
+    page.locator("#core-setup").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="Massimo Server could not be opened."), bad=True)
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { needs_setup: false, running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert not core_view(page)["setup"] and not page.locator("#core-setup").is_visible(), "set up, nothing to finish"
+    # only Always has a setup to finish
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { mode: 'foreground', needs_setup: true }); window.__fakeBridge.coreEvent(); }")
+    assert wait_until(page, "document.getElementById('core-mode-foreground').checked", 3)
+    assert not core_view(page)["setup"], "the other modes keep nothing of it"
+
+
+PHONE_PASSWORD = "walnut-river-lantern"
+
+
+def phone_dialog(page):
+    """The dialog of the server on the phone, shown: the owner's or the forgotten password's."""
+    box = page.locator("dialog.phone-dialog")
+    box.wait_for(state="visible")
+    return box
+
+
+def core_writes(page):
+    """The calls that write the server on the phone's users, createOwner and setPassword, that the page asked of the app, with their arguments."""
+    return [c for c in bridge_calls(page) if c[0] in ("core.createOwner", "core.setPassword")]
+
+
+def test_connect_core_card_makes_the_owner_first(new_context, case, watch, guard):
+    """A mode that runs the server asks for its owner first, where it has none (AP MobileApp v2.0, Block 7, D205-C): the dialog
+    makes the owner with the app's call, and only then is the mode sent, Always asking its question after. Cancel and Escape
+    make none and leave the mode off; the name and the pair of passwords are checked in the form, what the app refuses is said
+    in the dialog, and no password stays on the page."""
+    page = open_connect(new_context, guard, watch, core_config(owner=False))
+    page.locator("#core-card").wait_for(state="visible")
+    core_says(page, "connect.coreStopped")
+    view = core_view(page)
+    assert not view["noowner"] and not view["forgot"], f"off without an owner: neither line: {view}"
+
+    page.locator("#core-mode-foreground").click()
+    box = phone_dialog(page)
+    assert box.locator("h3").inner_text() == page_text(page, "connect.phoneOwnerTitle")
+    assert page.evaluate("document.activeElement.id") == "phone-owner-name"
+    assert core_view(page)["mode"] == ["foreground"], "the radio shows what the dialog is for"
+    assert page.evaluate("document.getElementById('page-root').inert"), "modal"
+    assert eye_of(page, "phone-owner-password").is_visible(), "the password can be looked at"
+    named_buttons(page, "the server's owner")
+    assert_axe(page, "the server's owner")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    assert wait_until(page, "document.activeElement.id === 'core-mode-off'", 3), "the focus on the mode that stands"
+    assert core_view(page)["mode"] == ["off"]
+    page.locator("#core-mode-foreground").click()
+    box = phone_dialog(page)
+    box.locator(".form-cancel").click()
+    box.wait_for(state="detached")
+    assert core_writes(page) == [] and not bridge_calls(page, "core.setMode"), "and nothing was made or sent"
+    assert core_view(page)["mode"] == ["off"]
+
+    page.locator("#core-mode-permanent").click()
+    box = phone_dialog(page)
+    submit = box.locator("button[type=submit]")
+    assert submit.inner_text() == page_text(page, "connect.phoneOwnerMake")
+    submit.click()
+    assert page.locator("#phone-owner-name-msg").inner_text() == page_text(page, "users.nameBad"), "a name is needed"
+    page.locator("#phone-owner-name").fill("anna b")
+    submit.click()
+    assert page.locator("#phone-owner-name-msg").inner_text() == page_text(page, "users.nameBad")
+    page.locator("#phone-owner-name").fill("anna")
+    page.locator("#phone-owner-password").fill("short")
+    page.locator("#phone-owner-password-again").fill("short")
+    submit.click()
+    assert page.evaluate("document.activeElement.id") == "phone-owner-password", "the rule's refusal, at the first field"
+    page.locator("#phone-owner-password").fill(PHONE_PASSWORD)
+    page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD + "x")
+    submit.click()
+    assert core_writes(page) == [], "nothing was sent while the form refuses"
+    page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD)
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'common' } }; }")
+    submit.click()
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "password.refusedCommon"), 3)
+    assert ok, got
+    assert_axe(page, "the server's owner, refused")
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'bad_name' } }; }")
+    submit.click()
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "users.nameBad"), 3)
+    assert ok, got
+    assert page.evaluate("document.activeElement.id") == "phone-owner-name", "the name is what to change"
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = {}; }")
+    submit.click()
+    box.wait_for(state="detached")
+    question = page.locator(".float.confirm-box")
+    question.wait_for(state="visible")
+    assert question.locator(".confirm-text").inner_text() == page_text(page, "connect.coreAlwaysQuestion"), "then Always asks"
+    assert not bridge_calls(page, "core.setMode"), "nothing sent before the answer"
+    question.locator(".confirm-yes").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert core_writes(page) == [["core.createOwner", "anna", PHONE_PASSWORD]] * 3
+    assert bridge_calls(page, "core.setMode") == [["core.setMode", "permanent"]]
+    view = core_view(page)
+    assert view["forgot"] and not view["noowner"] and view["mode"] == ["permanent"], f"an owner now: {view}"
+    assert PHONE_PASSWORD not in page.content(), "no password stays on the page"
+
+
+def test_connect_core_card_owner_of_a_kept_mode(new_context, case, watch, guard):
+    """A mode kept without an owner offers to make one beside it; an app that answers that there is one already says so, and
+    the card then offers the forgotten password."""
+    page = open_connect(new_context, guard, watch, core_config(owner=False, mode="foreground"))
+    page.locator("#core-noowner-row").wait_for(state="visible")
+    assert page.locator("#core-noowner-row p").inner_text() == page_text(page, "connect.coreNoOwner")
+    assert not core_view(page)["forgot"]
+    assert_axe(page, "the server on the phone without an owner")
+    page.locator("#core-owner").click()
+    box = phone_dialog(page)
+    assert core_view(page)["mode"] == ["foreground"], "the mode stands"
+    page.locator("#phone-owner-name").fill("anna")
+    page.locator("#phone-owner-password").fill(PHONE_PASSWORD)
+    page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD)
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'owner_exists' } }; }")
+    box.locator("button[type=submit]").click()
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.phoneOwnerExists"), 3)
+    assert ok, got
+    box.locator(".form-cancel").click()
+    box.wait_for(state="detached")
+    assert wait_until(page, "!document.getElementById('core-forgot-row').classList.contains('hidden')", 3)
+    assert not core_view(page)["noowner"]
+    assert not bridge_calls(page, "core.setMode"), "the mode was never sent"
+
+
+def test_connect_core_card_forgot_the_password(new_context, case, watch, guard):
+    """Forgot the password (AP MobileApp v2.0, Block 7, D206-C) sets a new password of a user of the phone's server, beside the
+    words that whoever holds the phone unlocked can: the users listed, the second factor turned off only where asked, the
+    one-time code that comes of it shown once and not lost to Escape, and each refusal said in the dialog."""
+    page = open_connect(new_context, guard, watch, core_config(mode="foreground", **CORE_RUNS))
+    row = page.locator("#core-forgot-row")
+    row.wait_for(state="visible")
+    assert row.locator("p").inner_text() == page_text(page, "connect.coreUnlocked")
+    opener = page.locator("#core-forgot")
+    assert opener.inner_text() == page_text(page, "connect.coreForgot")
+
+    def opened():
+        opener.click()
+        box = phone_dialog(page)
+        assert wait_until(page, "document.querySelectorAll('#phone-password-user option').length === 2", 3)
+        return box
+
+    def typed(box, user="bert"):
+        page.locator("#phone-password-user").select_option(user)
+        page.locator("#phone-password").fill(PHONE_PASSWORD)
+        page.locator("#phone-password-again").fill(PHONE_PASSWORD)
+        box.locator("button[type=submit]").click()
+
+    box = opened()
+    assert box.locator("h3").inner_text() == page_text(page, "connect.phonePasswordTitle")
+    assert page.locator("#phone-password-user option").all_inner_texts() == ["anna", "bert"]
+    assert page.locator("#phone-password-user").input_value() == "anna"
+    assert not page.locator("#phone-password-factor").is_checked(), "the second factor stays unless asked"
+    named_buttons(page, "the forgotten password")
+    assert_axe(page, "the forgotten password")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    assert wait_until(page, "document.activeElement.id === 'core-forgot'", 3), "the focus back at its button"
+    assert core_writes(page) == []
+
+    typed(opened())
+    page.locator("dialog.phone-dialog").wait_for(state="detached")
+    wait_toast(page, page_text(page, "connect.phonePasswordDone", name="bert"))
+    assert core_writes(page) == [["core.setPassword", "bert", PHONE_PASSWORD, False]]
+
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { setPassword: { refused: 'no_user' } }; }")
+    box = opened()
+    typed(box)
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.phoneNoUser"), 3)
+    assert ok, got
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { setPassword: { code: 'abcde-fghij', code_expires_at: '2030-01-01T00:00:00Z' } }; }")
+    box.locator("label.switch").click()
+    box.locator("button[type=submit]").click()
+    page.locator(".new-code-value").wait_for()
+    assert page.locator(".new-code-value").inner_text() == "abcde-fghij"
+    assert box.locator(".new-code-text").inner_text() == page_text(page, "connect.phoneCodeText", name="bert")
+    assert_axe(page, "the forgotten password's code")
+    page.keyboard.press("Escape")
+    assert box.is_visible() and page.locator(".new-code-value").is_visible(), "the code shown once is not lost to Escape"
+    assert new_code_shown(page) == "abcde-fghij"
+    box.wait_for(state="detached")
+    assert core_writes(page)[-1] == ["core.setPassword", "bert", PHONE_PASSWORD, True]
+    assert PHONE_PASSWORD not in page.content(), "no password stays on the page"
+
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { users: 'Massimo Server is busy.' }; }")
+    opener.click()
+    box = phone_dialog(page)
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.coreFailed", error="Massimo Server is busy."), 3)
+    assert ok, got
+    assert box.locator("button[type=submit]").is_disabled(), "no user to set it for"
 
 
 def test_server_page_token_from_bridge(new_context, case, watch, guard):
@@ -5773,8 +6426,7 @@ def test_connect_the_state_lines_are_neutral_and_stay(new_context, case, watch, 
     lines of a state: neither green nor red, no × and no end; what they say
     is put anew as the state changes and taken back, the element hidden,
     where there is nothing to say."""
-    config = {"servers": [], "core": {"running": False, "address": "http://127.0.0.1:8099/", "version": "v0.0.0-test"}}
-    page = open_connect(new_context, guard, watch, config, clock=True)
+    page = open_connect(new_context, guard, watch, core_config(), clock=True)
     page.locator("#core-card").wait_for(state="visible")
     stopped = page_text(page, "connect.coreStopped")
     assert wait_until(page, f"document.getElementById('core-status').textContent === {json.dumps(stopped)}", 3), "the status says it is stopped"
@@ -5782,7 +6434,7 @@ def test_connect_the_state_lines_are_neutral_and_stay(new_context, case, watch, 
     pause_clock(page)
     page.clock.run_for(31000)
     neutral(page, "#core-status", stopped)  # no end
-    page.locator("#core-start").click()
+    page.locator("#core-mode-foreground").click()
     page.clock.run_for(100)  # the fake bridge answers by a timer of the page's clock
     running = page_text(page, "connect.coreRunning", address="127.0.0.1:8099")
     assert wait_until(page, f"document.getElementById('core-status').textContent === {json.dumps(running)}", 3), "the new state replaces the old"

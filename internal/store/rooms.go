@@ -29,6 +29,7 @@ var ErrNoRoom = errors.New("store: no such room")
 
 // Room is one live row of rooms.
 type Room struct {
+	ID         int64
 	UUID       string
 	CubeID     int64
 	RoomID     uint8
@@ -41,12 +42,12 @@ type Room struct {
 // rfAddressText is a radio address as the store keeps it.
 var rfAddressText = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
-const roomColumns = `uuid, cube_id, room_id, temp_method, rf_address`
+const roomColumns = `id, uuid, cube_id, room_id, temp_method, rf_address`
 
 func scanRoom(row scanner) (Room, error) {
 	var r Room
 	var id int64
-	if err := row.Scan(&r.UUID, &r.CubeID, &id, &r.TempMethod, &r.RFAddress); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.CubeID, &id, &r.TempMethod, &r.RFAddress); err != nil {
 		return Room{}, err
 	}
 	r.RoomID = uint8(id)

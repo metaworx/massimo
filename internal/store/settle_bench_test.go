@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// fillSettling writes n rows of a Cube as a schema before 0300 has them:
+// fillSettling writes n rows of a Cube as a schema before 0301 has them:
 // a third are holds that ended, one in 100 a failed backup and one in 100
 // one that worked, one in 1000 a failed command nothing settles, the
 // rest states.
@@ -33,7 +33,7 @@ func fillSettling(t testing.TB, db *sql.DB, cube int64, n int, start time.Time, 
 	}
 }
 
-// What migration 0300 and what follows it cost on a log of
+// What migration 0301 and what follows it cost on a log of
 // MASSIMO_STORE_BENCH_ROWS rows (90,000), a third of them warnings: the
 // migration's statements alone, the open that takes them, its copy of the
 // file included, the backfill, and the downgrade, its copy included
@@ -50,7 +50,7 @@ func BenchmarkLogSettled(b *testing.B) {
 		rows = 3000
 	}
 	ctx := context.Background()
-	up, err := fs.ReadFile(embeddedMigrations(), "0300_log_settled.sql")
+	up, err := fs.ReadFile(embeddedMigrations(), "0301_log_settled.sql")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func BenchmarkLogSettled(b *testing.B) {
 	}
 	for b.Loop() {
 		dir := b.TempDir()
-		migrateOnly(b, dir, migrationsUpTo(b, 204), time.Now)
+		migrateOnly(b, dir, migrationsUpTo(b, 300), time.Now)
 		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 		if err != nil {
 			b.Fatal(err)
@@ -110,7 +110,7 @@ func BenchmarkLogSettled(b *testing.B) {
 			b.Fatal(err)
 		}
 		took("downgrade", func() {
-			if _, err := Downgrade(dir, 204, Options{Version: "bench", Logger: quiet()}); err != nil {
+			if _, err := Downgrade(dir, 300, Options{Version: "bench", Logger: quiet()}); err != nil {
 				b.Fatal(err)
 			}
 		})

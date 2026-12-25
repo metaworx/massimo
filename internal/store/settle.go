@@ -4,7 +4,7 @@
 package store
 
 // Whether a warning or an error of the log is settled, on its row
-// (log.settled_by_id, migration 0300; docs/store.md section 9 (d), "The
+// (log.settled_by_id, migration 0301; docs/store.md section 9 (d), "The
 // open alerts"; AP AlertsStored v1.3, Block 1). What settles what is the
 // server's to say, in its Settler; the store applies it in the
 // transaction that writes the settling line, to the rows that were there
@@ -63,7 +63,7 @@ type Settling struct {
 
 // SettledKey is the setting that says how far BackfillSettled is; no
 // API's setting, never restored, and deleted by a restore of the log and
-// by both directions of migration 0300.
+// by both directions of migration 0301.
 const SettledKey = "log.settled"
 
 // settledState is SettledKey's value: the rules the rows up to Through
@@ -87,7 +87,7 @@ var (
 // the tests.
 var backfillStep func()
 
-// openTerm is the WHERE of migration 0300's index of the open rows,
+// openTerm is the WHERE of migration 0301's index of the open rows,
 // log_open, in literals as warnTerm: a warning or an error nothing has
 // settled.
 var openTerm = warnTerm + " AND settled_by_id IS NULL"

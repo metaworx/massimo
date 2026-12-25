@@ -2681,9 +2681,9 @@ export interface Setting {
   applies?: "now" | "restart";
   read_only?: boolean;
   /**
-   * What decides this run's value instead of the setting: -announce or
-   * MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or
-   * -stale-after (the intervals)
+   * What decides this run's value instead of the setting: -announce,
+   * MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll,
+   * -refresh, -discover-interval or -stale-after (the intervals)
    */
   fixed_by?: string;
 }

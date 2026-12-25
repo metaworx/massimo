@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The nightly add-on's name and its icon's background, over main's. -->
+<resources>
+    <string name="server_name" translatable="false">Massimo Server nightly</string>
+    <color name="ic_launcher_background_nightly">#172033</color>
+</resources>

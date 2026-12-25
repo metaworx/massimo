@@ -61,4 +61,11 @@
     <string name="probe_redirect_bad">Cette adresse redirige vers autre chose qu\'un serveur Massimo.</string>
     <string name="new_key_title">Nouvelle clé du serveur</string>
     <string name="new_key_text">%1$s a une nouvelle clé, confirmée par l\'ancienne. Il faudra peut-être vous reconnecter. Un navigateur dans lequel l\'ancien certificat de l\'autorité est installé a besoin du nouveau.</string>
+    <string name="err_no_addon">Massimo Server n\'est pas disponible sur ce téléphone.</string>
+    <string name="err_no_owner">Le serveur de ce téléphone n\'a pas encore de propriétaire.</string>
+    <string name="err_core_not_running">Le serveur de ce téléphone n\'est pas en marche.</string>
+    <string name="err_core_cannot_run">Ce téléphone ne peut pas faire fonctionner le serveur.</string>
+    <string name="err_core_not_kept">Massimo Server n\'a pas pu enregistrer le choix.</string>
+    <string name="err_core_users_failed">Massimo Server n\'a pas pu lire ou modifier les utilisateurs.</string>
+    <string name="err_no_browser">Aucune application de ce téléphone ne peut ouvrir la page de téléchargement.</string>
 </resources>
