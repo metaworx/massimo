@@ -117,7 +117,9 @@ class OriginsTest {
         val second = listOf("proofSecond", "secondFactor", "oneTimeCode")
         // contract version 12: the link that adds a server (AP ServerTrust, Block 10)
         val v12 = listOf("readLink", "followLink", "takeLink", "appLink")
-        for (call in connect + v3 + v7 + v9 + v10 + second + v12) {
+        // version 13: the sign-in by which the password confirms a new server's CA (AP AppPages v2.2, Block 31)
+        val signIn = listOf("signInStart", "signInFinish", "signInDrop", "signInSecond")
+        for (call in connect + v3 + v7 + v9 + v10 + second + v12 + signIn) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }
@@ -135,7 +137,7 @@ class OriginsTest {
 
     @Test
     fun theConnectPagesFragments() {
-        // what connect.js opens at its start: a server's settings by its id, and App settings
+        // what the connect page opens at its start (src/connect/): a server's settings by its id, and App settings
         assertEquals("#settings=0123456789abcdef01234567", Origins.settingsOf("0123456789abcdef01234567"))
         assertEquals("#settings=a%26b%23c", Origins.settingsOf("a&b#c"))
         assertEquals("#app-settings", Origins.APP_SETTINGS)

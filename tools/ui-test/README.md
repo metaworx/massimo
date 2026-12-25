@@ -1342,11 +1342,27 @@ hence `failed_checks_forgotten`.
   a server with a kept login has the sign-in icon, labelled,
   which opens it with `{signIn: true}`,
   and a key refused at a tap is said and gone;
-  an address typed is probed by HTTPS first and added,
+  an address typed is probed by HTTPS first and added;
+  over plain HTTP only where `http://` was typed, after a question,
+  and never from the found list, whose plain rows have the badge "http",
+  as a server reached over plain HTTP has in the list,
+  Info saying there that it is not private;
+  a plain address that redirects to `https://` on the same host is saved
+  as that, typed `http://` or not,
+  and one to another host is said as a redirect;
+  a found row is the name, the badge and the address at the left
+  and Add at the right, the address one line where it fits;
   a private one as the LAN address;
   what is not an address says so and plain HTTP outside the home network is warned of;
-  a self-signed certificate opens the fingerprint sheet,
-  Cancel adds nothing and Trust pins it,
+  a new self-signed one with no box CA opens the comparison,
+  which only the server's link or fingerprint answers, a part or another's
+  refused and nothing the server showed in the page,
+  a new one that a box CA signed opens the sign-in sheet,
+  where the fake bridge carries the two messages of OPAQUE to the test's
+  own server, so that the password opens a real answer
+  (each refusal's words, no other way once the answer opened,
+  the drop of an unfinished start, the sheet held while the check runs,
+  the second factor, the switch, and a link's other way),
   and a changed certificate shows the old and the new fingerprint before the server opens;
   the list's ☰, closed, opens at ArrowDown and Alt+ArrowDown,
   the focus on Add server…;
@@ -1379,6 +1395,9 @@ hence `failed_checks_forgotten`.
   is said in a toast naming the server,
   as is a Save or Sign out that fails while another page than the list is shown,
   and a failed Remove, which has no line;
+  a fingerprint sheet whose part throws or whose dialog does not open
+  ends its ask with nothing trusted, the sheet that waited opening;
+  closed or replaced settings keep no record of a line's failure;
   Sign out of all and Forget all that work take a failure line back
   as the action itself does;
   a browser without the bridge sees the line saying the page is the app's;
@@ -1422,7 +1441,7 @@ hence `failed_checks_forgotten`.
   or where the Sign out fails, its failure in the toast (D51-A);
   behind the password dialog the page's content, the toast in it, is inert
   (AP Dropdowns, Block 20);
-  the lines of the page's own script are result lines (AP UiCleanup, Block 5):
+  the lines of the page's own code are result lines (AP UiCleanup, Block 5):
   a refused save of App settings has a × and stays until it is closed,
   a save that works and leaving App settings take it back,
   the line under the address that is not one has neither × nor end,
@@ -1433,6 +1452,18 @@ hence `failed_checks_forgotten`.
   they close or give way to another's. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.
+- `test_connect_logic.py`, the connect page's logic (`ui/src/connect/`),
+  its functions that touch neither the page nor the bridge,
+  called by name in the page on `fake_bridge.js`,
+  in tables of rows, each its arguments, the `conn` fields it reads
+  and the answer expected, so that a failure names the row:
+  AP ServerTrust's rules first (`plainOutside`, `plainHTTP`, `hasCA`,
+  `probeState`, `rowMenuState`, `caNotGoneOn`, `firstPage`),
+  then the addresses, the servers (`savedAt` among them),
+  a server's settings and the words.
+  The answers are today's, quirks included (AP AppPages v2.1, Block 23;
+  those of the functions the maintenance lines changed, theirs, v2.2, Block 34);
+  they hold the logic through its move into typed modules.
 - `test_notifications.py`, 👤 → Notifications:
   the rules show their defaults, a delay and a switch changed reach the
   owner's preference `notify`, a delay out of bounds is refused, and the page

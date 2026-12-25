@@ -14,8 +14,9 @@
  * the password, chosen at first, and an API key, and the card's ☰ at its
  * end with the version, the language, the mode and in the app Select
  * server; the notice where the address takes no kept key; a form for
- * each way, in the app with Cancel, the password's field with its eye
- * (shared/password.tsx), hidden again at each opening and after a
+ * each way, in the app with Cancel, the password's a part of its own
+ * (shared/signinform.tsx: the name, the password with its eye, the line
+ * and Sign in), the eye hidden again at each opening and after a
  * success; the box that says the login by
  * fingerprint was not kept, the two forms and the box in one place of one
  * height (style.css .login-forms), so that a switch of the way moves
@@ -32,7 +33,8 @@
  * provider read (AP FirstOwner, D23); the version at the foot. The forms
  * are real forms with named fields, for a password manager, and their fields are
  * not controlled (UiParts D210): a draw never sets what they hold, they
- * are read at the submit and emptied at each opening, as askLogin did,
+ * are read at the submit (the password's by its part,
+ * shared/signinform.tsx) and emptied at each opening, as askLogin did,
  * and the password and the key once the card has closed on a sign-in and
  * the page's first reads after it have settled (store.ts settled; AP
  * LooseEnds, D13, D41-A), so that a password manager has taken the
@@ -86,10 +88,10 @@ import { Icon, IconButton } from "../shared/icon";
 import { languageOptions, tParts, useLang } from "../shared/lang";
 import { Dropdown, MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
-import { PasswordInput } from "../shared/password";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, splitVersion, version } from "../shared/server";
+import { SignInForm } from "../shared/signinform";
 import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
@@ -189,14 +191,10 @@ export function Card() {
   const fail = (text: string) => {
     card.said = { text, ok: false };
   };
-  const submitPassword = (ev: Event) => {
-    ev.preventDefault();
-    if (pw.busy || card.working) return; // a second Enter while it signs in; nothing while the fingerprint's prompt is open
+  const submitPassword = (user: string, password: string) => {
     // the opening the password was typed in: an answer once it has ended writes nothing and sets no token (AP
     // LooseEnds, D44)
     const { a, still, take } = opening();
-    const user = (userRef.current?.value || "").trim();
-    const password = passRef.current?.value || "";
     if (!user || !password) return fail(t("login.missing"));
     card.said = null;
     pw.run(() => enter({ a, still, take }, (steps) => signIn(user, password, undefined, steps), "password"));
@@ -367,31 +365,26 @@ export function Card() {
       </div>
       <p id="login-fp-plain" class={"notice small" + hid(!plainHere(st) || owner)} role="note">{t("login.fingerprintPlain")}</p>
       <div class={"login-forms" + hid(owner)}>
-        <form id="login-form" method="post" class={hid(way !== "password" || !!keepFailed || !!code).trim() || undefined} onSubmit={submitPassword}>
-          <p class="muted">{t("login.text")}</p>
-          <p id="login-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{tParts("header.selfSigned", {}, { command: <TlsCommand /> })}</p>
-          <label><span>{t("login.user")}</span> <input ref={userRef} type="text" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
-          <div class="login-field">
-            <label for="login-password">{t("login.password")}</label>
-            <PasswordInput id="login-password" name="password" autocomplete="current-password" inputRef={passRef} reset={opened + succeeded} />
-          </div>
+        {/* card.working keeps the form off while the fingerprint's prompt is open */}
+        <SignInForm hidden={way !== "password" || !!keepFailed || !!code} busy={pw.busy} off={card.working} said={card.said} reset={opened + succeeded}
+          userRef={userRef} passRef={passRef} onSubmit={submitPassword}
+          lead={<>
+            <p class="muted">{t("login.text")}</p>
+            <p id="login-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{tParts("header.selfSigned", {}, { command: <TlsCommand /> })}</p>
+          </>}
+          cancel={<button type="button" id="login-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>}
+          after={<p class="second-other"><button type="button" id="login-forgot" disabled={card.working} onClick={() => {
+            card.said = null;
+            if (nameRef.current) nameRef.current.value = userRef.current?.value || "";
+            chooseWay("code");
+          }}>{t("login.forgot")}</button></p>}>
           <p id="login-rebind" class={"notice small" + hid(!rebind)} role="note">{t("login.rebind")}</p>
           <label id="login-keep-row" class={"switch login-keep" + hid(!offered)}>
             <input type="checkbox" id="login-keep" checked={keep && offered} onChange={(ev) => setKeep(ev.currentTarget.checked)} />
             <span class="slider" aria-hidden="true" />
             <span class="switch-label">{t("login.keepFingerprint")}</span>
           </label>
-          <ResultLine id="login-error" cls="small" role="alert" res={card.said} />
-          <div class="actions">
-            <button type="button" id="login-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>
-            <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>
-          </div>
-          <p class="second-other"><button type="button" id="login-forgot" disabled={card.working} onClick={() => {
-            card.said = null;
-            if (nameRef.current) nameRef.current.value = userRef.current?.value || "";
-            chooseWay("code");
-          }}>{t("login.forgot")}</button></p>
-        </form>
+        </SignInForm>
         <form id="login-code-form" method="post" class={hid(way !== "code" || !!keepFailed || !!code).trim() || undefined} onSubmit={submitCode}>
           <p class="muted">{t("login.codeText")}</p>
           <p class="muted small">{t("login.codeNone")}</p>
