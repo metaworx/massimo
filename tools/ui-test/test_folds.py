@@ -290,8 +290,11 @@ def test_a_guest_role_shows_the_capabilities_it_cannot_hold_off(page, case):
     panel = open_system_panel(page, sel)
     open_fold(page, sel + CAPS)
     why = page.evaluate("() => t('roles.guestCannot')")
+    assert panel.locator(".cap-grid .switch[title='mail'], .cap-grid .switch[title^='mail:']").count() == 0, "mail is the owner's alone: no switch for another role"
     for cap in held["capabilities"]:
         key = cap["key"]
+        if key == "mail":
+            continue
         box = panel.locator(f".cap-grid .switch[title='{key}'] input, .cap-grid .switch[title^='{key}:'] input").first
         if key in held["guest_capabilities"]:
             assert box.is_enabled(), f"{key}: a guest role may hold it"

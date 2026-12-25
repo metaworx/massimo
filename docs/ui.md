@@ -4353,6 +4353,7 @@ settings forms and have none of it.
   `restart` on and off with why where `update` or `reboot` is on,
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
+  `mail`, the owner's alone, has a switch in the owner's fold only,
   **Save**, off while nothing differs from the role, **Reset**,
   and **Add a role…**, an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18); the owner cannot be changed.
@@ -4373,7 +4374,8 @@ settings forms and have none of it.
   the icon is the one chosen under Appearance,
   its tooltip "Needs a second factor".
 - **Capabilities for every role** (with `capabilities`):
-  a capability a row, with a switch that switches it off for every role but the
+  a capability a row (none for `mail`, the owner's alone),
+  with a switch that switches it off for every role but the
   owner, the second factor's icon after the label of one that needs it,
   and in a column headed **needs 2FA** a switch that says so
   (AP SecondFactor v1.14, Block 20): such a capability is off for a session

@@ -49,11 +49,13 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # reads the apartments, and for the Apartments card's room picker the
 # Cubes and each added Cube's rooms, at each showing; since its Block 8
 # the Cubes card's proxy switch reads the settings once more, for
-# proxy.enabled and its fixed_by, at each showing of System settings.
+# proxy.enabled and its fixed_by, at each showing of System settings; since
+# AP Mail's Block 2 it reads the mail settings, for the owner, at each
+# showing.
 SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-targets": 1}
 ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1}
 READS = (
-    ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 3,
+    ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "mail": 1, "providers": 1, "roles": 1, "settings": 3,
                 "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
                "server-backup-targets/kinds": 1}),
@@ -61,7 +63,7 @@ READS = (
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1}),
     ("tiles", ROOMS_SHOWN),
-    ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 3,
+    ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "mail": 1, "providers": 1, "roles": 1, "settings": 3,
                 "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
