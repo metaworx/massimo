@@ -311,7 +311,7 @@ func readKitFunctions(t *testing.T) []string {
 // TestNoHandMadeRequests keeps a request out of a test's own hands where a
 // helper of the kit sends it (AP RequestHelpers v1.0, Block 5): a call of
 // http.NewRequest, http.NewRequestWithContext, http.Get, http.Post or Get on
-// a call of Client, in a test file under cmd, internal, packaging or tools,
+// a call of Client, in a test file under app, cmd, internal, packaging or tools,
 // fails unless the comment directly above it says, in one line or more,
 // "Built by hand, not through <helper>: <reason>", with a helper that
 // exists and a reason that is not empty. The guard cannot tell whether the
