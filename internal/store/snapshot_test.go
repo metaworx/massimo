@@ -7,10 +7,14 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A snapshot taken while a writer writes is whole: it opens as a store,
@@ -96,6 +100,38 @@ func TestSnapshotWhileAWriterWrites(t *testing.T) {
 	if _, err := s.Snapshot(ctx, filepath.Join(filepath.Dir(dst), FileName)); err == nil {
 		t.Fatal("a snapshot over an existing file")
 	}
+}
+
+// A snapshot holds the lines the events writer had not yet written. Where
+// the writer cannot write them, the snapshot is made without them, with a
+// warning.
+func TestSnapshotHoldsPendingEvents(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	log, logged := testkit.LogWatch(nil)
+	s, err := Open(copied(t), Options{Version: "test", Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	startWriter(t, s)
+	s.AddEvent(ev(0, time.Now(), "change", "", 1))
+	sn, err := s.Snapshot(ctx, filepath.Join(t.TempDir(), "snapshot.db"))
+	if err != nil || sn.Counts.Log != 1 {
+		t.Fatalf("%d lines in the snapshot, want the pending one: %v", sn.Counts.Log, err)
+	}
+
+	// a log the writer's insert does not fit, which a snapshot still copies
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE log RENAME COLUMN device TO radio`); err != nil {
+		t.Fatal(err)
+	}
+	from := logged.Mark()
+	s.AddEvent(ev(0, time.Now(), "change", "", 2))
+	sn, err = s.Snapshot(ctx, filepath.Join(t.TempDir(), "snapshot.db"))
+	if err != nil || sn.Counts.Log != 1 {
+		t.Fatalf("a snapshot whose pending line cannot be written: %d lines, %v", sn.Counts.Log, err)
+	}
+	logged.Has(t, from, "the warning of the lines left out", testkit.MsgAt(slog.LevelWarn, "store: snapshot: the log's pending events not written"))
 }
 
 // A node's signature verifies with its public key, this box's as read

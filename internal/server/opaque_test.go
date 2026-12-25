@@ -73,12 +73,31 @@ type loginStarted struct {
 	KE2   string `json:"ke2"`
 	KSF   string `json:"ksf"`
 	V1    bool   `json:"v1"`
+	// NodeID and Check are what confirms the server's CA.
+	NodeID string `json:"node_id"`
+	Check  string `json:"check"`
+	// ke3 is the KE3 the client made, zeros but the first byte where it
+	// could not open the answer.
+	ke3 []byte
 }
 
 // opaqueSignIn runs a sign-in by OPAQUE: the start's status and answer,
 // then the finish's, with a KE3 of zeros where the client could not
 // open the answer.
 func opaqueSignIn(t *testing.T, ts *httptest.Server, name, password, purpose string) (started loginStarted, code int, body string) {
+	t.Helper()
+	started, code, body, finish := opaqueStart(t, ts, name, password, purpose)
+	if code != 200 {
+		return started, code, body
+	}
+	code, body = finish()
+	return started, code, body
+}
+
+// opaqueStart is opaqueSignIn up to its finish, for a test that changes
+// something in between: the start's status and answer, and, for a start
+// answered 200, finish, which sends the KE3 made then.
+func opaqueStart(t *testing.T, ts *httptest.Server, name, password, purpose string) (started loginStarted, code int, body string, finish func() (int, string)) {
 	t.Helper()
 	c := opaqueClient(t)
 	ke1, err := c.GenerateKE1([]byte(password))
@@ -88,7 +107,7 @@ func opaqueSignIn(t *testing.T, ts *httptest.Server, name, password, purpose str
 	start, _ := json.Marshal(map[string]string{"user": name, "ke1": opaqueB64.EncodeToString(ke1.Serialize()), "purpose": purpose})
 	code, body = callAPI(t, ts, "POST", "/api/v1/login/start", "", string(start))
 	if code != 200 {
-		return started, code, body
+		return started, code, body, nil
 	}
 	json.Unmarshal([]byte(body), &started)
 	b, _ := opaqueB64.DecodeString(started.KE2)
@@ -102,8 +121,11 @@ func opaqueSignIn(t *testing.T, ts *httptest.Server, name, password, purpose str
 	} else {
 		ke3[0] = 1 // a KE3 of zeros does not decode; this one is merely wrong
 	}
-	code, body = callAPI(t, ts, "POST", "/api/v1/login/finish", "", `{"login":"`+started.Login+`","ke3":"`+opaqueB64.EncodeToString(ke3)+`"}`)
-	return started, code, body
+	started.ke3 = ke3
+	return started, code, body, func() (int, string) {
+		t.Helper()
+		return callAPI(t, ts, "POST", "/api/v1/login/finish", "", `{"login":"`+started.Login+`","ke3":"`+opaqueB64.EncodeToString(ke3)+`"}`)
+	}
 }
 
 // A user created with a record signs in by OPAQUE and gets a session; a

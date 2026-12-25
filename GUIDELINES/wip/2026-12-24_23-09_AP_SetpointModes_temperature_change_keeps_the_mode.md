@@ -1,0 +1,410 @@
+# AP SetpointModes v1.0: A temperature keeps the mode
+
+## TL;DR
+
+Changing a temperature keeps the room's mode,
+and two thermostats that differ can be made to match again.
+
+- stepper, SET list: always manu → auto stays auto, manu stays manu
+- boost: stepper returns to the mode before it
+- repair of two thermostats: one direction → both
+- week programme tab: **Make them match**
+- warning: held 5 minutes and more → gone once the devices agree
+- Eco, Comfort: Hold switch → sub-float, permanently or until
+- House ECO, COMFORT: "Until auto"
+
+Blocks 1 to 4 go into maint/0.18, blocks 5 and 6 into main for 0.20.
+One pull request each, none merged by the run.
+Nothing has been tried on a real device.
+
+### Blocks
+
+1. Stepper and SET list keep the mode, the server confirms the temperature too
+2. The mode before a boost is remembered and used by the stepper
+3. Two-way repair, Make them match, the badge that opens it
+4. A warning goes once the devices agree
+5. Eco and Comfort sub-floats, the next switch time, no Hold
+6. House ECO and COMFORT until the next switch point
+
+## Discussion
+
+Decisions taken in the EVALs and gates of 2026-12-24:
+
+| Id | Taken |
+|----|-------|
+| D1-B | The stepper in a holiday sends manual, which ends the holiday. |
+| D2-C | The server keeps the mode before a boost; the stepper returns to it. |
+| D3 | The Hold switch goes; the stepper keeps auto whatever it says. |
+| D4-A | House ECO and COMFORT get "until auto", with the time shown. |
+| D5-A | Thermostats in different modes all take the room thermostat's. |
+| D6-B | The two-way repair, and a notice with **Make them match**. |
+| D7-A | The programme fix goes into maint/0.18. |
+| D8-A | A warning goes as soon as the devices agree. |
+| D9-A | "Own week programme" in the problem list opens the notice. |
+| D10 | "Until auto" goes into main after 0.19's freeze: 0.20. |
+| D11-A | A holiday kept by Eco or Comfort is said in a toast. |
+| D12-E | Eco, Comfort each open a sub-float (its entries: Block 5). |
+| D13-C | Only its "Until {date}" keeps the holiday; the tile's AUTO, MANU end it. |
+| D14-A | House: one time where the rooms share it, else a range. |
+| D15-A | The new menu goes into 0.20. |
+
+The manu end of a boost that began in a holiday follows from D1-B.
+
+## Analysis
+
+**Setpoint.** `flushSetpoint` (`internal/server/ui/rooms.js`)
+always sends `{"mode": "manual"}`,
+from the stepper and from SET's list (`chooseSetpoint`).
+So since "web UI: room tiles with stepper, House tile, device list, expert mode".
+The command builder is right: `auto` with a temperature
+holds it to the next switch point (`docs/api-v1.md`).
+But an `auto` write is confirmed by the mode alone
+(`setpointWant`, `internal/server/confirm.go`),
+so it would count as confirmed at once in a room already in auto.
+
+**Boost.** The snapshot already keeps the setpoint from before a boost
+(`StateTimes.boostFrom`, `internal/cubelan/times.go`), not the mode.
+
+**Repair.** `ResendCommands` takes the room's configuration
+over every thermostat, the repaired one included (`RoomAgreement`),
+since "fix(copy): A thermostat put into a room takes the room's state and
+configuration".
+With two thermostats the tie goes to one of them,
+and its repair has nothing to send.
+The week programme tab sends changed days alone.
+
+**Warning.** A configuration repair runs as a structure change,
+so `leftOut` (`internal/server/congruence.go`) holds the device's warnings,
+against raising and clearing, for `mismatchSettle` (5 minutes)
+after its lines are answered;
+a config repair moves no device, so the hold cannot end early.
+The room is also followed (`followedRooms`) until the follow-up ends,
+about six minutes, and a followed room's members are not judged:
+were the hold lifted alone,
+its member warnings would clear although nothing agrees,
+since they are in neither the findings nor the kept keys.
+That path exists today for any followed room without a hold.
+Read from the code; on a fake Cube the programmes agreed within 30 seconds
+and the warning went after about six minutes.
+
+**Next switch.** Nothing computes it.
+`roomorder.ProgramDay` and `ProgramTemp` read the programme,
+`snap.CubeClock` gives the Cube's time,
+and `programOfRoom` the room's programme.
+
+**Release lines.** A staged fragment must sit on the branch's line
+(`GUIDELINES/shared/COMMIT.md` §5.6), and main says 0.19 until the freeze.
+So blocks 5 and 6 write their fragment under `CHANGELOG.d/0.19/`,
+stay drafts, and move it to `CHANGELOG.d/0.20/` once main has been frozen
+and merged into their branches.
+
+## Implementation Plan
+
+For every block:
+
+- A worktree of its own; commits signed, naming `AP SetpointModes v1.0, Block <n>`,
+  `Assisted-by:` last, no `Co-Authored-By`.
+- Pull request titled `merge(SetpointModes/Block-<n>): <headline>`,
+  its body in commit form, its lines checked; never merged by the run.
+- Texts in all six languages of `internal/server/ui/i18n/`.
+- Tests by the kit (`docs/testing.md`, "Which helper do I need?"
+  and "The kit by pattern"; `docs/ui-testing.md`, section 1).
+- Before the push: `make ui`, `make ui-check`, `gofmt -l .`,
+  `go vet` for linux, windows and darwin,
+  the focused tests below at `nice -n 10` with `MASSIMO_ENV_FILE=/dev/null`,
+  `go test -count=1 ./tools/helpers/... ./tools/ui-test/idioms`,
+  and `GUIDELINES/shared/tools/check`.
+  The whole suites are CI's.
+- The touched UI test files run in all four cases, on ports of their own.
+- Nothing is sent to a real Cube.
+
+The plan is committed alone, first, on Block 1's branch.
+Blocks 1, 3 and 4 are all cut from that commit,
+since `commit-msg.py` refuses a message naming a plan
+the branch's index does not hold;
+the same plan commit therefore appears in those pull requests,
+and Blocks 2, 5 and 6 have it through the branch they stand on.
+
+### Block 1: Stepper and SET list keep the mode
+
+Branch `claude/setpointmodes-b1-stepper-keeps-mode`, base `maint/0.18`.
+
+1. `rooms.js`: one function builds the stepper's body.
+   The mode comes first from the tile's own latest write the Cube took
+   (`ui.awaiting.mode`, set by `awaitMembers`), and only then from the room
+   thermostat's state (D5-A), since a device's mode lags its setpoint
+   (`docs/cube-protocol.md`, 0x40).
+   auto → `{"mode": "auto", "temp"}`; anything else, a holiday included,
+   → manual (D1-B; a boost until Block 2).
+   A boost the Cube took ends an earlier wanted mode,
+   though it starts no wait of its own.
+   The Hold switch is ignored (D3).
+   `flushSetpoint` sends it.
+   Limit: another tab does not see the wanted mode,
+   nor does this one once the wait has ended (`AWAIT_MS`).
+2. `chooseSetpoint` sends nothing where every thermostat already shows
+   that body's mode and temperature with no write open.
+3. The result line and `dropPendingSetpoints` name what is sent:
+   in auto, `label.presetAuto` with the temperature.
+   The comment at the MANU button (`Tile.tsx`) is corrected.
+4. `confirm.go`: `auto` with a temperature wants mode and setpoint.
+   At the deadline and at each report before it, a member also meets the
+   setpoint where its `ProgramTemp` differs between the write and now
+   and its setpoint equals `ProgramTemp` now, without `Grace`.
+   No exception where the Cube's clock is unknown.
+   A late confirmation (`confirmed_late`) needs a real mode and setpoint
+   match, without the exception.
+   `auto` without a temperature and `boost` stay mode alone.
+   Limit: a member that took the programme's new temperature at a switch
+   point cannot be told from one that took the write and then switched.
+5. `resend.go`: `changedSince` does not read a switch point as someone's
+   change (it and `resendState` may keep `switchedSince`).
+   A re-send on the programme (`resendState`, `auto` without a temperature)
+   is confirmed only where each member shows its own programme's temperature
+   now, never at once by the mode alone.
+6. `proxyConfirm` calls `setpointWant` already,
+   so a proxy client's `auto` with a temperature follows 4;
+   only its test is new.
+   `roomIntent.shownBy` (`drift.go`) already allows the switch point.
+7. The seam for the tests: `confirm.go` and `resendState` read `time.Now()`,
+   which the drift clock (`roomNow`) does not reach.
+   Pass the Cube's time now, and the write's, into `missingOf`;
+   a test sets `w.at` back under `rt.confirms.mu`
+   and writes a programme with a switch point between the two.
+
+Docs: `docs/ui.md` "Rooms" (stepper, SET);
+`docs/api-v1.md` "Writes confirmed by the devices".
+Fragment: `CHANGELOG.d/0.18/Fixed/claude-setpointmodes-b1-stepper-keeps-mode.md`.
+
+Tests: `internal/server/confirm_test.go`:
+`TestSetpointWant`, its `auto` 19 case changed;
+a write pending, then confirmed by the setpoint;
+an `auto` 19 lost at 05:58 with 17 → 21 at 06:00, the member still on 17,
+and a lost write across midnight with an unchanged temperature:
+both pending, then unconfirmed;
+no `confirmed_late` by the programme alone;
+no `resend_confirmed` for a programme re-send while the fake holds its apply.
+A proxy case (new).
+`tools/ui-test/test_room_marks.py` (the stepper's and SET's bodies in auto,
+manu, holiday, mixed; nothing sent for the value held;
+MANU answered with the state still auto, then a step → manual;
+AUTO answered with the state still manu, then a step → auto),
+`test_room_more.py`, `test_send.py` (its "the stepper sends manual"),
+`test_confirm.py`.
+
+**Verification:** on the fake Cube, holding its apply (`fc.HoldApply`),
+an `auto` write with a new temperature is `pending`,
+then confirmed; in the page the mode stays AUTO.
+
+### Block 2: The mode before a boost
+
+Branch `claude/setpointmodes-b2-mode-before-boost`, base Block 1's branch
+(stacked).
+
+1. `cubelan/times.go`: beside `boostFrom`, keep the mode the device had
+   when its boost began, taken from `before["mode"]` and never from
+   `old.Mode` (an invalid entry reads as auto there).
+   Unknown where no earlier valid state was seen,
+   and for a boost first seen in a greeting.
+   `Snapshot.Times` builds its copy field by field: copy it there too.
+2. `view.Device` gets `mode_before_boost` (read-only, omitted outside a boost
+   and where unknown); no virtual wall thermostat has it.
+   OpenAPI description and `make api-types`.
+3. The stepper's body in a boost: the room thermostat's field `auto` →
+   auto; `manual`, `vacation` or none → manual (D1-B).
+   The write ends the boost, as today.
+4. The field is held in memory only; a server started during a boost
+   does not know it.
+   Limit: MANU and then a boost before the device reported manu
+   can be remembered as auto.
+
+Docs: `docs/api-v1.md` (the device's fields), `docs/ui.md` "Rooms".
+Fragment: `CHANGELOG.d/0.18/Fixed/claude-setpointmodes-b2-mode-before-boost.md`.
+
+Tests: `internal/cubelan/times_test.go`
+(auto, manu, holiday; a boost seen first, and first seen in a greeting;
+boost → invalid entry → boost: unknown; a second boost keeps the first),
+the device view's test, `test_room_marks.py` (stepper in a boost).
+
+**Verification:** on the fake Cube, a boost from auto then the stepper
+leaves the room in auto; from manu, in manu.
+
+### Block 3: Two-way repair and Make them match
+
+Branch `claude/setpointmodes-b3-two-way-repair`, base `maint/0.18`.
+
+1. `cubeio.ResendCommands`: where the room has exactly one other thermostat
+   with a valid state, and it differs, take that one's configuration
+   (`RoomConfig` with the repaired device left out).
+   With two or more others, as today.
+   The report of members that differ stays as it is.
+   The comments of `RoomAgreement` and `buildResend` are rewritten.
+2. In that case of one other thermostat, refuse the repair, preview and run,
+   while a member of the room is followed or has a programme pending
+   (`followedRooms`, `programs.set`), with an error code of its own
+   (`repair_config_pending`): C lines lag one to four minutes,
+   so both directions could be run and the two would swap.
+   Text in six languages; `docs/api-v1.md`'s error table.
+3. The preview names the device it copies from: details key `source`
+   (`from` is taken, a room's id), added to the list in `docs/api-v1.md`.
+   The preview shows no details today, so this line of `shared/repair.tsx`
+   is new.
+   `repair.configHelp` and `err.repair_config_same` are reworded,
+   in six languages.
+4. `Config.tsx`, week programme tab: where the loaded programme says
+   `program_consistent: false`, a notice with **Make them match**.
+   It reads each thermostat's programme, and writes to the room the days
+   on which one differs from the programme shown, with the tag (`If-Match`).
+   After a success it loads the programme again (`reloadProgram`).
+   The button is off while the editor has unsaved edits
+   (Send them or reset them first) and while a write runs.
+   Temperatures are not part of it.
+5. `facts.ts`: the programme finding of a room's problem list gets an
+   action that opens the week programme tab (`openForm`),
+   for a user who may configure.
+   The temperatures finding stays plain.
+
+Docs: `docs/ui.md` (problem list, week programme tab, "Repairs");
+`docs/api-v1.md` (the repair's table row).
+Fragment: `CHANGELOG.d/0.18/Fixed/claude-setpointmodes-b3-two-way-repair.md`.
+
+Tests: `internal/cubeio` (two-way, three unchanged, a dead other),
+`internal/server/repair_api_test.go`:
+B's preview straight after A's run is refused,
+and A's while a room write is pending;
+`errcodes_rooms_test.go` (the new code;
+`repair_config_same` only where they agree),
+`tools/ui-test/test_repair.py`, `test_problem_list.py`,
+`test_rooms.py` (the notice and the badge).
+
+**Verification:** on the fake Cube with two thermostats that differ,
+the repair works from either; **Make them match** leaves
+equal programmes in the C lines after the follow-up,
+not only `program_consistent: true`, which counts pending writes.
+
+### Block 4: A warning goes once the devices agree
+
+Branch `claude/setpointmodes-b4-warning-clears`, base `maint/0.18`.
+
+1. `findMismatches`: a followed room's members are compared too,
+   and it returns, per room and kind, "judged and agreeing" explicitly:
+   the whole room was judged and no member differs in that kind.
+   Absence from the findings and the kept keys is not agreement
+   (fewer than two members gives neither).
+2. In a followed room, or one a structure change holds (`leftOut`),
+   a programme or temperatures finding clears only on "judged and agreeing";
+   no new member finding is raised for it.
+   So one member that agrees does not clear while another still differs.
+   While a structure change's lines are being sent (not yet `ended`)
+   nothing of its is raised or cleared, as today.
+   Room master and C line findings stay held as today.
+3. The check also runs when a structure change's lines are answered,
+   and after each follow-up re-read,
+   once `followUpStep` has taken the device out of `f.devices`.
+   It now runs from more than the event pump:
+   one mutex around the whole check, its events' emits included.
+
+Docs: `docs/api-v1.md` and `docs/ui.md`, where the findings are described.
+Fragment: `CHANGELOG.d/0.18/Fixed/claude-setpointmodes-b4-warning-clears.md`.
+
+Tests: `internal/server/congruence_test.go`
+(`TestMismatchMembers`, `TestMismatchLeftOut` extended:
+a followed room that still differs keeps its warning;
+a half-written one does too;
+agreement clears within the hold; nothing new within it;
+three members A=x B=y C=y, a write of x reaching B first clears nothing),
+a repair case in `repair_api_test.go`.
+Waits by the check's count (`cong.checks`, `waitChecks` on maint/0.18),
+which the extra checks raise.
+The upward merge is expected to conflict at `c.checks++`,
+where main counts differently.
+
+**Verification:** on the fake Cube, after a repair the warning is gone
+long before the follow-up ends,
+and a follow-up of a room that still differs keeps it.
+
+### Block 5: Eco and Comfort sub-floats
+
+Branch `claude/setpointmodes-b5-preset-subfloats`,
+base `main` with Block 2's branch merged into it. **Draft** (D10).
+
+1. `roomorder`: the next time a programme's temperature changes after a
+   time of the Cube's clock, looking a week ahead.
+2. `GET …/rooms/{id}/program` gets `next_switch`, `"YYYY-MM-DD HH:MM"`
+   of the Cube's clock, read-only; omitted where the Cube's time is unknown
+   or the programme never changes.
+   From the room's programme (`programOfRoom`).
+3. More keeps two entries, Eco and Comfort, each with its temperature.
+   Pressing one opens a sub-float (`shared/float.tsx`):
+   - **Permanently (Manu)**: `manual`;
+   - **Until {time} (then Auto)**: `auto` with the temperature;
+   - **Until {date} (then Auto)**, only in a holiday: `vacation` with the
+     holiday's end, then a toast that holiday mode is still on until then.
+4. {time} is the clock time, with the day where it is not today;
+   where unknown, "Until the next switch point (then Auto)".
+5. The Hold switch goes: its part, `ui.hold`, its branch in `presetBody`,
+   `room.hold`, its tests.
+6. What More needs for it: Eco and Comfort are `keepOpen`;
+   `popup.ts` keeps the outer box open only where the new box's button is
+   inside it, and `Float` needs that button's ref, which `MenuItem` does not
+   take yet; `MORE_ITEMS` must not match the sub-float's buttons.
+7. Keys and touch: arrows in the sub-float, Escape back to its entry.
+8. `next_switch` is read when More opens, and again once that time passed;
+   where the read fails, the text without a time.
+
+Docs: `docs/ui.md` "Rooms" (More); `docs/api-v1.md` (the programme).
+Fragment: `CHANGELOG.d/0.19/Changed/claude-setpointmodes-b5-preset-subfloats.md`,
+moved to `0.20` after the freeze.
+
+Tests: `internal/roomorder/state_test.go`
+(midnight, equal neighbours, a constant week),
+a server test of the programme's answer, `tools/ui-test/test_room_more.py`.
+
+**Verification:** in the page each entry sends its body;
+the third shows only in a holiday and raises the toast.
+
+A device may also leave a temporary temperature at a switch point of the same
+temperature, such as midnight; only a real device can say.
+
+### Block 6: House until auto
+
+Branch `claude/setpointmodes-b6-house-until-auto`,
+base Block 5's branch (stacked). **Draft** (D10).
+
+1. `House.tsx`: ECO and COMFORT get a third duration beside
+   "Permanently" and "Until"; MANU and Holiday keep theirs.
+   The default stays "Permanently".
+   `durationOf` falls back to permanent where the mode lacks the chosen
+   duration; the type in `store.ts` is widened.
+2. Its label is "Until {time} (then Auto)": the ticked rooms'
+   `next_switch`, one time where they share it, else "{first}–{last}";
+   none known: "Until the next switch point (then Auto)".
+   It follows the ticks.
+   It is read when the panel opens, and again once a time passed;
+   a read that fails leaves the text without a time.
+3. It sends `auto` with each room's eco or comfort temperature;
+   each result line names that room's time.
+
+Docs: `docs/ui.md` (the House tile).
+Fragment: `CHANGELOG.d/0.19/Added/claude-setpointmodes-b6-house-until-auto.md`,
+moved to `0.20` after the freeze.
+
+Tests: `tools/ui-test/test_send.py` (the panel's bodies; a mode changed
+from ECO with "until auto" to MANU sends permanently),
+`test_room_marks.py` and `test_room_updates.py` where they test the tile.
+
+**Verification:** with two rooms of different programmes the panel shows
+a range, sends `auto` to both and names each time.
+
+## Proposed commit message
+
+    chore(aps): +SetpointModes v1.0, a temperature keeps the mode
+
+    Changing a room's temperature keeps its mode, two thermostats that differ can be made to match again, and Eco and Comfort are offered permanently or until the next switch point.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.0::2026-12-24::All::Six blocks, D1-B to D15-A taken
+    Assisted-by: claude-code:claude-sonnet-5-6
+
+## Change History
+
+- **v1.0** (2026-12-24): first revision, after the EVALs and gates of the day.

@@ -615,25 +615,25 @@ func TestCIReachStep(t *testing.T) {
 }
 
 // TestCIPathFiltersIgnoreDocuments: What to test does not match a markdown
-// document against the path filters of the UI, LAN, macOS, Windows, Android
-// and Backup targets jobs, each document here one of a directory its filter
+// document against the path filters of the UI, LAN, macOS, Windows, Android,
+// App core and Backup targets jobs, each document here one of a directory its filter
 // takes whole, and still matches the files beside them; a document of the web
 // UI's directory counts, as the app's bundle takes what the directory holds.
 func TestCIPathFiltersIgnoreDocuments(t *testing.T) {
 	all := func(v string) map[string]string {
-		return map[string]string{"ui": v, "lan": v, "app": v, "macos": v, "windows": v, "target": v}
+		return map[string]string{"ui": v, "lan": v, "app": v, "core": v, "macos": v, "windows": v, "target": v}
 	}
 	for _, tc := range []struct {
 		name, files string
 		want        map[string]string
 	}{
-		{"documents of every filter's directory", "app/README.md\ntools/app-emulator/README.md\ntools/ui-test/README.md\ntools/lan-test/README.md\n" +
+		{"documents of every filter's directory", "app/README.md\napp/core/NOTES.md\ntools/app-emulator/README.md\ntools/ui-test/README.md\ntools/lan-test/README.md\n" +
 			"tools/target-test/README.md\ntools/workdir/README.md\ntools/uibundle/README.md\ntools/ui-test/notes/x.md\n" +
 			"internal/install/NOTES.md\ninternal/cubelan/NOTES.md\ninternal/serverbackup/NOTES.md\ninternal/announce/NOTES.md\n" +
 			"internal/server/NOTES.md\ndocs/testing.md\npackaging/README.md\nthird_party/preact/README.md", all("false")},
 		{"the files beside them", "app/android/x.kt\ntools/ui-test/test_x.py\ninternal/install/x.go\ninternal/cubelan/x.go\ninternal/serverbackup/x.go", all("true")},
 		{"a document of the web UI's directory", "internal/server/ui/notes.md",
-			map[string]string{"ui": "true", "app": "true", "lan": "false", "macos": "false", "windows": "false", "target": "false"}},
+			map[string]string{"ui": "true", "app": "true", "core": "false", "lan": "false", "macos": "false", "windows": "false", "target": "false"}},
 		{"one of its vendored code, which the app leaves out", "internal/server/ui/vendor/README.md",
 			map[string]string{"ui": "true", "app": "false"}},
 	} {

@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,8 +28,10 @@ const (
 	homeURL   = "https://" + homeName + "/api/v1/login/handover"
 	homePeer  = "10.0.0.5:40000"
 	proxyPeer = "10.0.0.9:40000"
-	// discardURL is the call that ends a token unexchanged.
+	// discardURL is the call that ends a token unexchanged, checkURL the
+	// one that asks whether the exchange would take it.
 	discardURL = homeURL + "/discard"
+	checkURL   = homeURL + "/check"
 )
 
 // handoverServer is a server that announces homeName, with anna signed in
@@ -43,6 +46,24 @@ type handoverServer struct {
 func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 	t.Helper()
 	opts := askingOptions(t, t.TempDir(), "secret")
+	atHomeOf(t, &opts)
+	for _, edit := range edits {
+		edit(&opts)
+	}
+	h := &handoverServer{rig: startServer(t, quiet(), withLog(slog.LevelDebug), withOptions(opts)), st: opts.Store}
+	var err error
+	h.anna, err = h.st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.session = passwordSignIn(t, h.ts, "anna", "placeholder-pass-1")
+	return h
+}
+
+// atHomeOf has a server announce homeName, with a trusted proxy and the
+// box's own addresses, homePeer's network around one of them.
+func atHomeOf(t *testing.T, opts *Options) {
+	t.Helper()
 	lan, err := applink.ParseHosts(homeName)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +74,6 @@ func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 		t.Fatal(err)
 	}
 	opts.TrustedProxies = trusted
-	// the box's own addresses, homePeer's network around one of them
 	opts.hostNets = func() []*net.IPNet {
 		var out []*net.IPNet
 		for _, own := range []string{"127.0.0.1/8", "10.0.0.1/24", "fd00::1/64", "fe80::2/64"} {
@@ -65,16 +85,6 @@ func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 		}
 		return out
 	}
-	for _, edit := range edits {
-		edit(&opts)
-	}
-	h := &handoverServer{rig: startServer(t, quiet(), withLog(slog.LevelDebug), withOptions(opts)), st: opts.Store}
-	h.anna, err = h.st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.session = passwordSignIn(t, h.ts, "anna", "placeholder-pass-1")
-	return h
 }
 
 // token asks for the handover token of a session.
@@ -102,6 +112,7 @@ func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Reque
 	r.RemoteAddr = peer
 	if r.TLS != nil {
 		r.TLS.ServerName = r.URL.Hostname() // httptest keeps the port in it, which SNI has not
+		r.TLS.NegotiatedProtocol = "h2"     // as a browser's handshake ends; atHome refuses none
 	}
 	r.Header.Set("Content-Type", "application/json")
 	if edit != nil {
@@ -112,8 +123,14 @@ func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Reque
 	return rec
 }
 
-// taken is the session an exchange answered.
+// taken is the session an exchange answered for anna.
 func taken(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	return takenBy(t, rec, "anna")
+}
+
+// takenBy is the session an exchange answered for the user name.
+func takenBy(t *testing.T, rec *httptest.ResponseRecorder, name string) string {
 	t.Helper()
 	var out struct {
 		Token string `json:"token"`
@@ -121,7 +138,7 @@ func taken(t *testing.T, rec *httptest.ResponseRecorder) string {
 			Name string `json:"name"`
 		} `json:"user"`
 	}
-	if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || out.Token == "" || out.User.Name != "anna" {
+	if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || out.Token == "" || out.User.Name != name {
 		t.Fatalf("exchange: %d %s", rec.Code, rec.Body.String())
 	}
 	return out.Token
@@ -206,53 +223,71 @@ func TestHandover(t *testing.T) {
 	}
 }
 
+// notHomeCase is one way a request is not from home: its peer and URL, ""
+// for homePeer and homeURL's, an edit of it, and the reason the log gives.
+type notHomeCase struct {
+	name, peer, url, reason string
+	edit                    func(*http.Request)
+}
+
+// notHomeCases are the requests the box does not take for one from home.
+func notHomeCases() []notHomeCase {
+	header := func(name string) notHomeCase {
+		return notHomeCase{name: name, reason: "a header a proxy adds", edit: func(r *http.Request) { r.Header.Set(name, "x") }}
+	}
+	const (
+		own     = "the peer is the box's own address"
+		noHome  = "the peer is no address of the home network"
+		sni     = "the name in SNI is not the Host's"
+		host    = "the Host is no home address of the box"
+		another = "public.example.invalid"
+	)
+	return []notHomeCase{
+		{name: "the box's own address", peer: "10.0.0.1:40000", reason: own},
+		{name: "its own, IPv6", peer: "[fd00::1]:40000", reason: own},
+		{name: "its own link-local", peer: "[fe80::2%eth0]:40000", reason: own},
+		{name: "another name in SNI", reason: sni, edit: func(r *http.Request) { r.TLS.ServerName = another }},
+		{name: "SNI for an address", url: "https://10.0.0.1:62910/api/v1/login/handover", reason: sni,
+			edit: func(r *http.Request) { r.TLS.ServerName = another }},
+		{name: "the loopback", peer: "127.0.0.1:40000", reason: noHome},
+		{name: "the loopback, IPv6", peer: "[::1]:40000", reason: noHome},
+		{name: "a public address", peer: "203.0.113.5:40000", reason: noHome},
+		{name: "a public address, IPv6", peer: "[2001:db8::5]:40000", reason: noHome},
+		{name: "a trusted proxy", peer: proxyPeer, reason: "the peer is a trusted proxy"},
+		{name: "without TLS", reason: "no TLS", edit: func(r *http.Request) { r.TLS = nil }},
+		{name: "another name", url: "https://other.example.invalid:62910/api/v1/login/handover", reason: host},
+		{name: "another port", url: "https://home.example.invalid/api/v1/login/handover", reason: host},
+		{name: "the request's own local", url: "https://10.0.0.1:62910/api/v1/login/handover", reason: host},
+		header("X-Forwarded-For"), header("X-Forwarded-Proto"), header("X-Forwarded-Host"), header("X-Forwarded-Port"),
+		header("X-Real-IP"), header("Forwarded"), header("Cf-Connecting-IP"), header("True-Client-IP"), header("Via"),
+	}
+}
+
+// at is the case's peer and its URL, path after the exchange's.
+func (c notHomeCase) at(path string) (peer, url string) {
+	peer, url = c.peer, c.url
+	if peer == "" {
+		peer = homePeer
+	}
+	if url == "" {
+		url = homeURL
+	}
+	return peer, url + path
+}
+
 // An exchange is taken from the home network alone, straight to the box,
-// under one of its announced addresses; a refused one uses the token up
-// not, and counts nothing.
+// under one of its announced addresses, and so is the check of a token; a
+// refused one uses the token up not, and counts nothing.
 func TestHandoverNotHome(t *testing.T) {
 	t.Parallel()
 	h := newHandoverServer(t)
 	token := h.token(t, h.session)
-	header := func(name string) func(*http.Request) {
-		return func(r *http.Request) { r.Header.Set(name, "x") }
-	}
-	for name, c := range map[string]struct {
-		peer, url string
-		edit      func(*http.Request)
-	}{
-		"the box's own address": {peer: "10.0.0.1:40000"},
-		"its own, IPv6":         {peer: "[fd00::1]:40000"},
-		"its own link-local":    {peer: "[fe80::2%eth0]:40000"},
-		"another name in SNI":   {edit: func(r *http.Request) { r.TLS.ServerName = "public.example.invalid" }},
-		"SNI for an address": {url: "https://10.0.0.1:62910/api/v1/login/handover",
-			edit: func(r *http.Request) { r.TLS.ServerName = "public.example.invalid" }},
-		"the loopback":            {peer: "127.0.0.1:40000"},
-		"the loopback, IPv6":      {peer: "[::1]:40000"},
-		"a public address":        {peer: "203.0.113.5:40000"},
-		"a public address, IPv6":  {peer: "[2001:db8::5]:40000"},
-		"a trusted proxy":         {peer: proxyPeer},
-		"without TLS":             {edit: func(r *http.Request) { r.TLS = nil }},
-		"another name":            {url: "https://other.example.invalid:62910/api/v1/login/handover"},
-		"another port":            {url: "https://home.example.invalid/api/v1/login/handover"},
-		"the request's own local": {url: "https://10.0.0.1:62910/api/v1/login/handover"},
-		"X-Forwarded-For":         {edit: header("X-Forwarded-For")},
-		"X-Forwarded-Proto":       {edit: header("X-Forwarded-Proto")},
-		"X-Forwarded-Host":        {edit: header("X-Forwarded-Host")},
-		"X-Forwarded-Port":        {edit: header("X-Forwarded-Port")},
-		"X-Real-IP":               {edit: header("X-Real-IP")},
-		"Forwarded":               {edit: header("Forwarded")},
-		"Cf-Connecting-IP":        {edit: header("Cf-Connecting-IP")},
-		"True-Client-IP":          {edit: header("True-Client-IP")},
-		"Via":                     {edit: header("Via")},
-	} {
-		if c.peer == "" {
-			c.peer = homePeer
-		}
-		if c.url == "" {
-			c.url = homeURL
-		}
-		if rec := h.exchange(token, c.peer, c.url, c.edit); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
-			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+	for _, c := range notHomeCases() {
+		for _, path := range []string{"/check", ""} {
+			peer, url := c.at(path)
+			if rec := h.exchange(token, peer, url, c.edit); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+				t.Errorf("%s%s: %d %s", c.name, path, rec.Code, rec.Body.String())
+			}
 		}
 	}
 	// still good, from a link-local address, the name in SNI in any case
@@ -263,6 +298,327 @@ func TestHandoverNotHome(t *testing.T) {
 		func(r *http.Request) { r.TLS.ServerName = "" }))
 	if made == "" {
 		t.Error("no session")
+	}
+}
+
+// The check answers 204 for a token the exchange would take, and takes it
+// not: the session and the token stay as they were, the exchange still
+// works, and after it the check answers as a second exchange does. It is
+// audited as the exchange is, and no row or line holds a token.
+func TestHandoverCheck(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	old, ok, err := h.st.TokenByHash(t.Context(), store.HashToken(h.session))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	token := h.token(t, h.session)
+	mark := h.log.Mark()
+	for i := range 3 {
+		if rec := h.exchange(token, homePeer, checkURL, nil); rec.Code != 204 || rec.Body.Len() != 0 {
+			t.Fatalf("check %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if code, _ := callAPI(t, h.ts, "GET", "/api/v1/me", h.session, ""); code != 200 {
+		t.Errorf("the session after the checks: %d", code)
+	}
+	made := taken(t, h.exchange(token, homePeer, homeURL, nil))
+	if rec := h.exchange(token, homePeer, checkURL, nil); rec.Code != 401 || answerCode(rec.Body.String()) != "handover_gone" {
+		t.Errorf("a check of an exchanged one: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rows, err := h.st.AuditList(t.Context(), time.Time{}, 100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, refused := 0, 0
+	for _, row := range rows {
+		if row.Action != "session.handover_check" {
+			continue
+		}
+		if strings.Contains(string(row.Detail), token) || strings.Contains(row.Target, token) {
+			t.Errorf("the audit row holds the token: %s", row.Detail)
+		}
+		var d struct {
+			From int64 `json:"from_token"`
+		}
+		json.Unmarshal(row.Detail, &d)
+		switch row.Result {
+		case store.ResultOK:
+			checked++
+			if d.From != old.ID || row.TokenID != old.ID || row.Remote != "10.0.0.5" || row.Target != "user:anna" {
+				t.Errorf("the row %+v %s", row, row.Detail)
+			}
+		case store.ResultRefused:
+			refused++
+		}
+	}
+	if checked != 3 || refused != 1 {
+		t.Errorf("%d rows of a check that passed, want 3, and %d refused, want 1", checked, refused)
+	}
+	for _, r := range h.log.Since(mark, nil) {
+		for _, secret := range []string{token, made, h.session} {
+			if strings.Contains(r.Line, secret) {
+				t.Errorf("a log line holds a token: %s", r.Msg)
+			}
+		}
+	}
+}
+
+// What the check refuses, the exchange refuses the same way, with the same
+// words: an account that may not be signed in, and a token whose session
+// ended, which counts nothing.
+func TestHandoverCheckRefusesAsTheExchange(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	same := func(what, token string, code int) {
+		t.Helper()
+		c, e := h.exchange(token, homePeer, checkURL, nil), h.exchange(token, homePeer, homeURL, nil)
+		if c.Code != code || e.Code != code || c.Body.String() != e.Body.String() {
+			t.Errorf("%s: the check %d %s, the exchange %d %s", what, c.Code, c.Body.String(), e.Code, e.Body.String())
+		}
+	}
+	ended := h.token(t, h.session)
+	if code, text := callAPI(t, h.ts, "POST", "/api/v1/logout", h.session, ""); code != 200 {
+		t.Fatalf("logout: %d %s", code, text)
+	}
+	for range 30 {
+		same("an ended one", ended, 401)
+	}
+	token := h.token(t, signedIn(t, h.st, "anna"))
+	if _, err := h.st.UpdateUser(t.Context(), "anna", func(u *store.User) error { u.Disabled = true; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	c := h.exchange(token, homePeer, checkURL, nil)
+	same("a disabled account", token, c.Code)
+	if c.Code == 204 {
+		t.Error("the check takes a disabled account's token")
+	}
+}
+
+// A check of a token the box does not know counts against the address as an
+// exchange of one does, and a check that passes lifts nothing: a token held
+// does not buy guesses.
+func TestHandoverCheckCounted(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	locked := false
+	for i := range 30 {
+		if rec := h.exchange("wrong"+strconv.Itoa(i), homePeer, checkURL, nil); rec.Code == 429 {
+			locked = true
+			break
+		} else if rec.Code != 401 || answerCode(rec.Body.String()) != "handover_gone" {
+			t.Fatalf("a wrong one: %d %s", rec.Code, rec.Body.String())
+		}
+		if rec := h.exchange(token, homePeer, checkURL, nil); rec.Code != 204 && rec.Code != 429 {
+			t.Fatalf("the good one: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if !locked {
+		t.Error("wrong tokens between checks that pass lock nothing out")
+	}
+	for _, url := range []string{checkURL, homeURL} {
+		if rec := h.exchange(token, homePeer, url, nil); rec.Code != 429 || rec.Header().Get("Retry-After") == "" {
+			t.Errorf("%s from a locked address: %d %s", url, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// Each refused exchange, check or discard leaves one line that names why and
+// the peer, never the token.
+func TestHandoverRefusalsAreLogged(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	// line is the one line of a refusal the action after mark left
+	line := func(what string, mark testkit.Cursor, peer, reason string) {
+		t.Helper()
+		var said []testkit.Record
+		for _, r := range h.log.Since(mark, nil) {
+			if strings.HasPrefix(r.Msg, "api: handover refused") {
+				said = append(said, r)
+			}
+			if strings.Contains(r.Line, token) {
+				t.Errorf("%s: a line holds the token: %s", what, r.Msg)
+			}
+		}
+		host, _, _ := net.SplitHostPort(peer)
+		if len(said) != 1 || !strings.HasPrefix(said[0].Msg, "api: handover refused, "+reason) || said[0].Attrs["peer"] != host {
+			t.Errorf("%s: want one line %q of %s, got %v", what, reason, host, said)
+		}
+	}
+	for _, c := range notHomeCases() {
+		for _, path := range []string{"/check", "", "/discard"} {
+			peer, url := c.at(path)
+			mark := h.log.Mark()
+			h.exchange(token, peer, url, c.edit)
+			line(c.name+path, mark, peer, c.reason)
+		}
+	}
+	for _, c := range []struct{ what, token, url, reason string }{
+		{"an unknown token", "wrong-token-1", homeURL, "the token is unknown"},
+		{"an unknown token, checked", "wrong-token-2", checkURL, "the token is unknown"},
+	} {
+		mark := h.log.Mark()
+		h.exchange(c.token, homePeer, c.url, nil)
+		line(c.what, mark, homePeer, c.reason)
+	}
+	mark := h.log.Mark()
+	h.exchange(token, homePeer, homeURL, func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader("{")) })
+	line("no token in the body", mark, homePeer, "the body holds no token")
+
+	ended := h.token(t, signedIn(t, h.st, "anna"))
+	taken(t, h.exchange(ended, homePeer, homeURL, nil))
+	mark = h.log.Mark()
+	h.exchange(ended, homePeer, homeURL, nil)
+	line("an ended token", mark, homePeer, "the token has ended")
+
+	disabled := h.token(t, signedIn(t, h.st, "anna"))
+	if _, err := h.st.UpdateUser(t.Context(), "anna", func(u *store.User) error { u.Disabled = true; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	mark = h.log.Mark()
+	h.exchange(disabled, homePeer, checkURL, nil)
+	if n := h.log.Count(mark, func(r testkit.Record) bool { return strings.HasPrefix(r.Msg, "api: handover refused, ") }); n != 1 {
+		t.Errorf("a disabled account: %d lines, %v", n, h.log.Since(mark, nil))
+	}
+
+	for i := range 30 {
+		if h.exchange("guess"+strconv.Itoa(i), "10.0.0.7:40000", homeURL, nil).Code == 429 {
+			break
+		}
+	}
+	mark = h.log.Mark()
+	h.exchange(token, "10.0.0.7:40000", checkURL, nil)
+	line("a locked address", mark, "10.0.0.7:40000", "the address is locked out")
+}
+
+// A refusal is said at warn once in five minutes for an address and a
+// reason, and at debug otherwise: a request needs no sign-in, so it fills
+// no log.
+func TestHandoverRefusalsAreSaidSeldomAtWarn(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	mark := h.log.Mark()
+	count := func(level slog.Level) int {
+		return h.log.Count(mark, func(r testkit.Record) bool {
+			return r.Level == level && strings.HasPrefix(r.Msg, "api: handover refused, ")
+		})
+	}
+	for range 3 {
+		h.exchange("x", "203.0.113.5:40000", homeURL, nil)
+	}
+	if w, d := count(slog.LevelWarn), count(slog.LevelDebug); w != 1 || d != 2 {
+		t.Errorf("one reason: %d at warn, %d at debug", w, d)
+	}
+	h.exchange("x", "203.0.113.5:40000", homeURL, func(r *http.Request) { r.Header.Set("Via", "x") })
+	h.exchange("x", "203.0.113.6:40000", homeURL, nil)
+	if w := count(slog.LevelWarn); w != 3 {
+		t.Errorf("another reason and another address: %d at warn, want 3", w)
+	}
+}
+
+// A handshake that negotiated no protocol is refused as not home, with a log
+// line that names it and the peer, whatever the request is: a proxy that ends
+// TLS may send no ALPN, a browser sends h2 or http/1.1 (the listener offers
+// both, certs.TestConfigNegotiatesALPN). It covers the discard route too, and
+// the other refusals are as they were: a trusted proxy and a request with no
+// TLS get no such line.
+func TestHandoverNoALPN(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	noALPN := func(r *http.Request) { r.TLS.NegotiatedProtocol = "" }
+	mark := h.log.Mark()
+	// said counts the lines that name no ALPN, of any peer and level;
+	// warned those at warn, of the peer given
+	said := func() int {
+		return h.log.Count(mark, func(r testkit.Record) bool { return strings.Contains(r.Msg, "no ALPN") })
+	}
+	warned := func(peer string) int {
+		return h.log.Count(mark, func(r testkit.Record) bool {
+			return r.Level == slog.LevelWarn && strings.Contains(r.Msg, "no ALPN") && r.Attrs["peer"] == peer
+		})
+	}
+	// both routes refuse it; the line is a warning for the first request of
+	// an address, a debug line for the later ones within five minutes, and
+	// another address gets its own warning
+	for i, c := range []struct{ name, peer, url string }{
+		{"the exchange", homePeer, homeURL},
+		{"the discard route", homePeer, discardURL},
+		{"the exchange again", homePeer, homeURL},
+		{"another address, the discard route", "10.0.0.6:40000", discardURL},
+	} {
+		if rec := h.exchange(token, c.peer, c.url, noALPN); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s with no ALPN: %d %s", c.name, rec.Code, rec.Body.String())
+		}
+		if said() != i+1 {
+			t.Errorf("%s: no line that names no ALPN: %v", c.name, h.log.Since(mark, nil))
+		}
+	}
+	if warned("10.0.0.5") != 1 || warned("10.0.0.6") != 1 {
+		t.Errorf("one warning for each address, the rest at debug: %v", h.log.Since(mark, nil))
+	}
+	if n := h.log.Count(mark, func(r testkit.Record) bool {
+		return strings.Contains(r.Msg, "no ALPN") && r.Level == slog.LevelDebug && r.Attrs["peer"] == "10.0.0.5"
+	}); n != 2 {
+		t.Errorf("%d debug lines of the first address, want 2: %v", n, h.log.Since(mark, nil))
+	}
+	// the refusals that came first say nothing of ALPN, whichever the peer
+	before := said()
+	for name, c := range map[string]struct {
+		peer string
+		edit func(*http.Request)
+	}{
+		"a trusted proxy": {peer: proxyPeer, edit: noALPN},
+		"no TLS":          {peer: homePeer, edit: func(r *http.Request) { r.TLS = nil }},
+		"a public peer":   {peer: "203.0.113.5:40000", edit: noALPN},
+	} {
+		if rec := h.exchange(token, c.peer, homeURL, c.edit); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if said() != before {
+		t.Errorf("a refusal that is not the ALPN's names it: %v", h.log.Since(mark, nil))
+	}
+	// the token was used up by none; h2, http/1.1 and the discard pass
+	for _, proto := range []string{"h2", "http/1.1"} {
+		made := taken(t, h.exchange(h.token(t, signedIn(t, h.st, "anna")), homePeer, homeURL,
+			func(r *http.Request) { r.TLS.NegotiatedProtocol = proto }))
+		if made == "" {
+			t.Errorf("%s: no session", proto)
+		}
+	}
+	if rec := h.exchange(token, homePeer, discardURL, func(r *http.Request) { r.TLS.NegotiatedProtocol = "http/1.1" }); rec.Code != 204 {
+		t.Errorf("discard with http/1.1: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 {
+		t.Errorf("the token, discarded, then exchanged: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A refusal of a handover is said at warn once for an address and a reason in
+// five minutes, and at most maxTracked of them are kept, so that no one fills
+// the log or the memory without a sign-in.
+func TestHandoverRefusalsKept(t *testing.T) {
+	t.Parallel()
+	p := plainRefusals{every: handoverLogEvery}
+	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	if !p.due("10.0.0.5", at) || p.due("10.0.0.5", at.Add(handoverLogEvery-time.Second)) {
+		t.Error("an address is said once in the time")
+	}
+	if !p.due("10.0.0.6", at.Add(time.Second)) {
+		t.Error("another address has its own")
+	}
+	if !p.due("10.0.0.5", at.Add(handoverLogEvery)) {
+		t.Error("said again after the time")
+	}
+	for i := range 2 * maxTracked {
+		p.due("192.0.2."+strconv.Itoa(i), at.Add(time.Hour))
+	}
+	if len(p.at) > maxTracked {
+		t.Errorf("%d addresses kept, at most %d", len(p.at), maxTracked)
 	}
 }
 

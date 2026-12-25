@@ -5,6 +5,7 @@ package ch.metaworx.massimo
 
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
@@ -70,6 +71,7 @@ object Addresses {
     fun unreached(e: IOException): BridgeException = when (e) {
         is SocketTimeoutException -> BridgeException(R.string.probe_timeout, code = UNREACHED)
         is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty(), code = UNREACHED)
+        is UnknownHostException -> BridgeException(R.string.probe_no_name, code = UNREACHED)
         else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName, code = UNREACHED)
     }
 

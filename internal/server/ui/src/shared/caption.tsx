@@ -13,7 +13,7 @@
  * rem, weight 600, no line (style.css); its place is the context's. An h4,
  * and an h5 inside a group (the title of a GroupTitle above it, as a
  * repair's name is under the repair box's title), so that no level is
- * skipped. The plain scripts (week-program.js, connect.js) write the same
+ * skipped. The plain scripts (week-program.js, src/connect/infosection.tsx) write the same
  * element and class. It reads no global of the web page: the text is the
  * caller's.
  */

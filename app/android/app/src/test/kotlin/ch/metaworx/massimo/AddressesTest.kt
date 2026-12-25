@@ -125,6 +125,15 @@ class AddressesTest {
         assertNull(Addresses.pick(s.copy(lan = plainLan), { u -> if (u == plainLan) ok(u) else refused(u) }))
     }
 
+    // AP ServerTrust, the owner's finding 2: no internet is said in one plain sentence, not in the resolver's words.
+    @Test
+    fun aNameThatCannotBeLookedUpIsSaidPlainly() {
+        val told = Addresses.unreached(java.net.UnknownHostException("Unable to resolve host \"massimo.example.net\""))
+        assertEquals(R.string.probe_no_name, told.text)
+        assertEquals(Addresses.UNREACHED, told.code)
+        assertEquals(R.string.probe_unreachable, Addresses.unreached(java.io.IOException("refused")).text)
+    }
+
     // AP ServerTrust: the app never asks less of a server than before.
     @Test
     fun aPageOfAServerWithACaIsLoadedOverHttpsAtAProvenAddressAlone() {

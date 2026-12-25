@@ -756,7 +756,8 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	// to its end first, within the upload's limit, as the server would
 	// otherwise close the connection on a large one before the browser
 	// reads the refusal, and the page could not ask.
-	if err := s.asks(r, askGive); err != nil {
+	askedBy, err := s.asksBy(r, askGive)
+	if err != nil {
 		io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxServerBackupUpload))
 		return err
 	}
@@ -780,6 +781,21 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 		return refuse(http.StatusRequestEntityTooLarge, codeServerBackupTooLarge, int64(maxServerBackupUpload))
 	case err != nil:
 		return fail(http.StatusBadRequest, "the upload: %v", err)
+	}
+	// The file may have taken long: whoever sent it is asked again before
+	// it is kept, and the password the ask took must still be theirs.
+	p, ok := s.authorize(w, r, "backup.server", routeUnscoped)
+	if !ok {
+		return nil
+	}
+	if askedBy != nil {
+		stands, err := s.opts.Store.PasswordStands(r.Context(), p.user.ID, *askedBy)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		if !stands {
+			return s.passwordNeeded(r.Context(), p.user)
+		}
 	}
 	by := principalOf(r).userID()
 	var b store.ServerBackup
@@ -1537,7 +1553,7 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 
 // confirmServerBackupKey handles POST …/server-backup-keys/{uuid}/confirm,
 // {"last_six"}: the identity's last six characters typed back make a key
-// made a key.
+// made a key. It asks as the add does.
 func (s *Server) confirmServerBackupKey(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.sbStore()
 	if err != nil {
@@ -1551,6 +1567,11 @@ func (s *Server) confirmServerBackupKey(w http.ResponseWriter, r *http.Request) 
 	}
 	if len(strings.TrimSpace(req.LastSix)) != 6 {
 		return refuse(http.StatusBadRequest, codeServerBackupKeyLastSix)
+	}
+	// From here the key reads every later backup, and a key made waits an
+	// hour: the password that let it be made may be another by now.
+	if err := s.asks(r, askGive); err != nil {
+		return err
 	}
 	keys, err := st.ServerBackupKeys(r.Context())
 	if err != nil {

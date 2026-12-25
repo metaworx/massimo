@@ -2010,8 +2010,8 @@ def copies(page, sel, value, name, keeps_text=False):
     keyboard, it and its icon named name for a screen reader and as the
     tooltip (the text's title, the icon's data-tip), value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
-    each. With keeps_text (the connect page's fingerprints, connect.js
-    fingerprintCopy and connect.tsx Fingerprint), the text has no aria-label: its own text, value
+    each. With keeps_text (the connect page's fingerprints, the shared Fingerprint of
+    ui/src/shared/fingerprint.tsx), the text has no aria-label: its own text, value
     without its breaks, is its accessible name (a button of that name is
     there, which a screen reader reads), name its tooltip only."""
     assert value, f"{sel}: something to copy"
@@ -2418,11 +2418,11 @@ def assert_login_row(page, what):
 
 
 # /me of a viewer signed in, for a test that stubs it: no capability of
-# System settings; read, preferences and notifications, as the role
-# viewer is seeded. viewer1 is a user of every set, a viewer with a
+# System settings; read, preferences, notifications and units.read, as
+# the role viewer is seeded. viewer1 is a user of every set, a viewer with a
 # password, which run.sh adds beside the operator and the guest.
 VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_password": True},
-          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
+          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications", "units.read"], "token": {"kind": "session"}}
 
 
 def stub_me(page, capabilities):

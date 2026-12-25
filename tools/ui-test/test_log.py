@@ -226,6 +226,27 @@ def test_log_words_a_scoped_readers_lines_by_code_and_summary(page, case, reads)
     show_view(page, "tiles")
 
 
+def test_log_says_a_removed_user_started_a_line(page, case, reads):
+    """A line whose user a restore removed before it was written (user_lost)
+    ends in the words for a removed user; a line without a user says
+    nothing of one (AP Apartments v1.5, D68-B)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const send = (ev) => state.events.dispatchEvent(new MessageEvent("change", { data: JSON.stringify(Object.assign({ kind: "change", source: "config",
+        time: new Date().toISOString(), summary: { action: "settings.update" } }, ev)) }));
+      send({});
+      send({ user_lost: true });
+    }""")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-change').length === 2", 5), "the two lines"
+    lines = page.locator("#log-lines .log-line.kind-change .log-text")
+    lost, plain = lines.nth(0).inner_text(), lines.nth(1).inner_text()  # newest first
+    said = {"en": ", by a removed user", "de": ", durch einen entfernten Benutzer"}[case.lang]
+    assert lost == plain + said, f"the line of a removed user: {lost!r}, the line without a user: {plain!r}"
+    show_view(page, "tiles")
+
+
 ROOM_CHECK_HELD_SAYS = {
     "en": {
         "newest": "{room}: manual set 19.0 sent again to its thermostats, as the thermostat changed last has it",

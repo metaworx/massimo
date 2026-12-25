@@ -794,3 +794,40 @@ func TestScopedCounterpartOnlyHouseAlertIs409(t *testing.T) {
 		t.Errorf("the owner settles it: %d %s, want 409 as well", status, code)
 	}
 }
+
+// A line whose user a restore removed while it waited to be written says
+// user_lost to a named reader, in the log and in its alert, and nothing of
+// it to a guest, whether the line is a row of its rooms or one of its own
+// account (AP Apartments v1.5, D68-B).
+func TestScopedLogSaysNothingOfARemovedUser(t *testing.T) {
+	t.Parallel()
+	v, clock, _, key := scopedStreamRig(t)
+	at := clock.Now().Add(-30 * time.Minute)
+	room1 := v.roomRowID(t, "KEQ0000100", 1)
+	// a user id the store does not hold, as a restore leaves a waiting line's
+	const gone = 9999
+	row := v.roomLine(t, "KEQ0000100", at, room1, 0, event{Kind: "unconfirmed", Source: "queue", Level: "warn", userID: gone,
+		Summary: map[string]any{"room": 1, "write": writeSetpoint}})
+	insertLine(t, v.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", userID: gone,
+		Summary: map[string]any{"user": "gina", "remote": "192.0.2.10"}, audit: true})
+	own := storekit.Events(t, v.st, store.EventQuery{Kind: "login_failed", Audit: true, Limit: 1})[0].ID
+	for _, id := range []int64{row, own} {
+		line := lineByID(t, logLinesOf(t, v.ts, "secret", "?level=debug&limit=1000", nil), id)
+		if line["user_lost"] != true || line["by"] != nil || line["effective_user"] != nil || line["real_user"] != nil {
+			t.Errorf("the owner reads %v, want user_lost and no user", line)
+		}
+		guest := lineByID(t, logLinesOf(t, v.ts, key, "?level=debug", nil), id)
+		if _, has := guest["user_lost"]; has {
+			t.Errorf("the guest is told of a removed user: %v", guest)
+		}
+		for reader, want := range map[string]any{"secret": true, key: nil} {
+			alerts, _ := alertsOf(t, v.ts, reader, "?lines=true")
+			i := slices.Index(alertIDs(alerts), id)
+			if i < 0 {
+				t.Errorf("no alert of line %d among %v", id, alertIDs(alerts))
+			} else if got := alerts[i].Line["user_lost"]; got != want {
+				t.Errorf("the alert's line %d says user_lost %v, want %v", id, got, want)
+			}
+		}
+	}
+}

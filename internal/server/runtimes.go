@@ -114,11 +114,15 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	opts := s.opts
 	rt := &runtime{evlog: s.opts.Logger, cfg: c, serial: strings.ToUpper(c.Serial), showHidden: opts.ShowHidden, last: map[cube.RFAddress]*view.State{}, subs: map[chan event]*subscriber{}, epoch: newEpoch(),
 		structure: make(chan struct{}, 1),
+		configs:   make(chan struct{}, 1),
 		follow:    newFollowUp(opts.FollowUpDelays, opts.FollowUpReconnectGap, opts.RefreshInterval > 0, opts.StructureChecks)}
 	rt.battery = &battery.Tracker{DecalcOf: rt.decalcOf}
 	rt.devClocks = newDeviceClocks(rt)
 	rt.confirms.within = cmp.Or(opts.confirmWithin, defaultConfirmWithin)
 	rt.clock = s.checkNow
+	// Not the context of the request that brought it: its end must not cut
+	// the check's reads of the store.
+	rt.judge = func() { s.checkMismatches(context.Background(), rt) }
 	rt.ring = &s.ring
 	rt.resets.hold = rt.errWatch.hold // a flag that keeps coming back (errorwatch.go)
 	copts := cubelan.Options{Addr: addr, PollInterval: max(opts.PollInterval, 0), Hold: opts.CubeHold, Logger: s.partLog("cube", rt), EventLines: true}

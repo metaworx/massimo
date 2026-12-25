@@ -183,7 +183,8 @@ addresses and names, which the documents say stop the start.**
 **7. The public page does not say that its session was moved.**
 D52-A's NOTE argues that a relayed token is seen because "the user would be
 signed out on the public page and see it"
-(`GUIDELINES/wip/2026-12-16_22-44_NOTE_ServerTrust_v1.4_D52-A_the_handover_moves_the_session.md:22`).
+("NOTE ServerTrust v1.4: D52-A, the handover moves the session, and announced LAN
+addresses", folded into AP ServerTrust v1.5).
 The page gets the generic `401 token_wrong` (`internal/server/auth.go:1613`)
 and shows the sign-in card, as after any expiry: the user cannot tell a relay
 from a time-out. Later: a code such as `session_moved` for a session ended by

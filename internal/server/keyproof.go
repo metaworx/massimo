@@ -32,6 +32,7 @@ package server
 // this file's text and the app's to one signature.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -80,6 +81,19 @@ type keyProof struct {
 	d    int64 // the phone's correction, signed; unsigned text, only logged
 	hasD bool
 	sig  []byte
+}
+
+// arrivedKey holds in a request's context when it arrived.
+type arrivedKey struct{}
+
+// proofTime is the time the request's signature is judged at: its arrival,
+// so that the admission asked again once a slow body is read does not
+// refuse the phone clock_off.
+func (s *Server) proofTime(ctx context.Context) time.Time {
+	if at, ok := ctx.Value(arrivedKey{}).(time.Time); ok {
+		return at
+	}
+	return s.proofNow()
 }
 
 // proofNow is the time of the phone's signatures: Options.proofClock's,

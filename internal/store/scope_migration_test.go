@@ -116,7 +116,7 @@ func TestScopeBoundDownDisablesTheScopedUsers(t *testing.T) {
 	exec(`INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, created_at, updated_at, origin) SELECT 's-3', id, 'u-ownerstay', '2026-01-01T15:00', ?, ?, '' FROM apartments`, at, at)
 	exec(`UPDATE users SET scoped = 1 WHERE name = 'ownerstay'`)
 	// a deleted row (a coming stay ended, or a purge), and the flag cleared:
-	// unscoped in 0.20
+	// unscoped in 0.22
 	exec(`INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, created_at, updated_at, deleted_at, origin) SELECT 's-4', id, 'u-ended', '2026-01-01T15:00', ?, ?, ?, '' FROM apartments`, at, at, at)
 	// a live row, the flag cleared by hand
 	exec(`INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, created_at, updated_at, origin) SELECT 's-1', id, 'u-staying', '2026-01-01T15:00', ?, ?, '' FROM apartments`, at, at)
