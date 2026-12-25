@@ -8347,6 +8347,7 @@ components:
       properties:
         duty_cycle_pct: {type: integer, description: Share of the hourly radio budget already used}
         free_memory_slots: {type: integer, description: Free slots for unacknowledged radiograms (about 50)}
+        max_memory_slots: {type: integer, description: "The most free memory slots this Cube has reported, at least 50: its capacity as far as it is known; absent until it has reported"}
         updated_at: {type: string, format: date-time}
     FoundCube:
       type: object
