@@ -318,7 +318,6 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 	return nil
 }
 
-// serve runs the instance until ctx ends or it fails, then says so.
 // localURL is the URL of the API as the device reaches it: the address
 // listened on, but 127.0.0.1 in place of an unspecified host, which a
 // listen on every address gives (0.0.0.0, ::) and no client connects to.
@@ -333,6 +332,7 @@ func localURL(addr string) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
+// serve runs the instance until ctx ends or it fails, then says so.
 func (h *host) serve(ctx context.Context, r *running, inst *serve.Instance) {
 	defer close(r.done)
 	err := func() (err error) {
