@@ -1,0 +1,18 @@
+Massimo Server is an add-on to the Massimo app. It runs the Massimo server on the phone itself, so that you need no computer or Raspberry Pi for it. Massimo is open-source, self-hosted software for eQ-3 MAX! heating systems, made for the time after the vendor's end of life. Massimo is in early development.
+
+You need the Massimo app, signed with the same key as this add-on, as the ones of the same repository are: the add-on does nothing on its own. It is for phones with a 64-bit ARM processor.
+
+In the Massimo app you choose when the server runs:
+- Off, as it is at first: it does not run.
+- While the app is open: it runs while the app is in front.
+- Always, in the background: it runs as long as the phone does, with a notification, and can start when the phone does.
+
+A MAX! Cube takes one client at a time: while the server on the phone holds it, nothing else can.
+
+Other devices can use the server where you allow it; without that, it listens on the phone alone. Other apps on the phone can reach it too and try to sign in; the server runs only once it has an owner, whom you create in the app.
+
+The server keeps its data on the phone, and Android's backups leave it out: losing the phone or removing the add-on loses it. To keep a copy elsewhere, set up a backup target on the server's own pages.
+
+The add-on contains no analytics, no advertising and no tracking.
+
+Massimo is free software under the GNU Affero General Public License, version 3 or later. Website: https://massimo.metaworx.ch. Source code, documents and issues: https://github.com/metaworx/massimo

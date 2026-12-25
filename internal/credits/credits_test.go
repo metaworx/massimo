@@ -104,32 +104,56 @@ func crossTargets(t *testing.T) [][3]string {
 	return out
 }
 
+// coreWalks are the platforms the Makefile binds the core (app/core) for,
+// as GOOS and GOARCH, with the package of golang.org/x/mobile that
+// gomobile's generated code of the platform imports and go list does not
+// see among the core's own imports: Android's binding imports bind/java,
+// iOS's bind/objc. The module is linked into the library for it.
+var coreWalks = [][3]string{
+	{"android", "arm64", "golang.org/x/mobile/bind/java"},
+	{"ios", "arm64", "golang.org/x/mobile/bind/objc"},
+}
+
 // linked are the modules ./cmd/massimo links on every platform of the
-// Makefile's cross, by path, from go list -deps, which reads the modules
-// from the module cache and downloads one missing there where GOPROXY
-// allows; with GOPROXY=off, go mod download fills it.
+// Makefile's cross, and ./app/core with its binding's package on every
+// platform the Makefile binds it for (coreWalks), by path, from go list
+// -deps, which reads the modules from the module cache and downloads one
+// missing there where GOPROXY allows; with GOPROXY=off, go mod download
+// fills it.
 func linked(t *testing.T) map[string]bool {
 	t.Helper()
-	targets := crossTargets(t)
-	outs := make([][]byte, len(targets))
-	errs := make([]error, len(targets))
+	type walk struct {
+		label string
+		env   []string
+		pkgs  []string
+	}
+	var walks []walk
+	for _, tg := range crossTargets(t) {
+		walks = append(walks, walk{strings.Join(tg[:], "/"), []string{"GOOS=" + tg[0], "GOARCH=" + tg[1], "GOARM=" + tg[2], "CGO_ENABLED=0"}, []string{"./cmd/massimo"}})
+	}
+	for _, c := range coreWalks {
+		walks = append(walks, walk{"the core for " + c[0] + "/" + c[1], []string{"GOOS=" + c[0], "GOARCH=" + c[1], "GOARM=", "CGO_ENABLED=1"}, []string{"./app/core", c[2]}})
+	}
+	outs := make([][]byte, len(walks))
+	errs := make([]error, len(walks))
 	var wg sync.WaitGroup
-	for i, tg := range targets {
+	for i, w := range walks {
 		wg.Go(func() {
-			cmd := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}", "./cmd/massimo")
+			args := append([]string{"list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}"}, w.pkgs...)
+			cmd := exec.Command("go", args...)
 			cmd.Dir = root
-			cmd.Env = append(os.Environ(), "GOOS="+tg[0], "GOARCH="+tg[1], "GOARM="+tg[2], "CGO_ENABLED=0")
+			cmd.Env = append(os.Environ(), w.env...)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			outs[i], errs[i] = cmd.Output()
 			if errs[i] != nil {
-				errs[i] = &listError{tg, errs[i], stderr.String()}
+				errs[i] = &listError{w.label, errs[i], stderr.String()}
 			}
 		})
 	}
 	wg.Wait()
 	mods := map[string]bool{}
-	for i := range targets {
+	for i := range walks {
 		if errs[i] != nil {
 			t.Fatal(errs[i])
 		}
@@ -144,13 +168,13 @@ func linked(t *testing.T) map[string]bool {
 
 // listError is go list's failure on a platform.
 type listError struct {
-	target [3]string
+	label  string
 	err    error
 	stderr string
 }
 
 func (e *listError) Error() string {
-	return "go list for " + strings.Join(e.target[:], "/") + ": " + e.err.Error() + "\n" + e.stderr +
+	return "go list for " + e.label + ": " + e.err.Error() + "\n" + e.stderr +
 		"(a module missing from the module cache with GOPROXY=off: go mod download)"
 }
 
@@ -213,8 +237,10 @@ func vendoredProblems(l List, dir string) []string {
 }
 
 // TestEverythingIncludedHasAnEntry checks the list against what the
-// binary includes: every module it links on every platform of the
-// Makefile's cross, whatever its version, every directory of
+// binary and the core include: every module the binary links on every
+// platform of the Makefile's cross and the core on every platform it is
+// bound for (golang.org/x/mobile among them, which the binary does not
+// link), whatever its version, every directory of
 // third_party/ and every file of the UI's vendor/; a module listed that
 // it does not link fails too. tools/credits' TestGeneratedFileCurrent
 // checks the texts.
@@ -370,6 +396,52 @@ func TestBuilt(t *testing.T) {
 	want = []string{"Massimo ", "Go 1.26.8", "example.org/a ", "example.org/fork ", "example.org/copy ", "example.org/elsewhere ", "preact 10.29.0"}
 	if !slices.Equal(got, want) {
 		t.Errorf("versions without build information\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestInfoOr checks the build information a binary without one has from
+// its link (coreModules, which the core's build sets): the running
+// binary's own is taken where there is one, whatever the link says; where
+// there is none the pairs path@version of the link make one, a pair with
+// no path or no version and a stray comma left out, a version as go list
+// writes it (a pseudo-version, +incompatible) as it is, and none where the
+// link names no module; and the versions come out of built as a binary's
+// own do, none for a module the link does not name.
+func TestInfoOr(t *testing.T) {
+	own := &debug.BuildInfo{Deps: []*debug.Module{{Path: "example.org/own", Version: "v1.0.0"}}}
+	if got := infoOr(own, "example.org/a@v1.2.0"); got != own {
+		t.Errorf("infoOr(own, ...) = %v, want the binary's own information", got)
+	}
+	for _, none := range []string{"", ",", "example.org/a", "@v1.0.0", "example.org/a@", "a,b,@,x@"} {
+		if got := infoOr(nil, none); got != nil {
+			t.Errorf("infoOr(nil, %q) = %v, want none", none, got)
+		}
+	}
+	info := infoOr(nil, "example.org/a@v1.2.0,example.org/b@v0.0.0-20261105190815-95be04a983b8,bad,@v1.0.0,example.org/c@,example.org/d@v2.0.0+incompatible,")
+	var got []string
+	for _, d := range info.Deps {
+		got = append(got, d.Path+" "+d.Version)
+		if d.Replace != nil {
+			t.Errorf("%s: a replacement %v, want none: the link names the version that counts", d.Path, d.Replace)
+		}
+	}
+	want := []string{"example.org/a v1.2.0", "example.org/b v0.0.0-20261105190815-95be04a983b8", "example.org/d v2.0.0+incompatible"}
+	if !slices.Equal(got, want) {
+		t.Errorf("modules\n%q\nwant\n%q", got, want)
+	}
+	l := built(List{Entries: []Entry{
+		{Name: "Go", Kind: KindGo},
+		{Name: "example.org/a", Kind: KindModule},
+		{Name: "example.org/d", Kind: KindModule},
+		{Name: "example.org/unnamed", Kind: KindModule},
+	}}, "go1.26.8", info)
+	var versions []string
+	for _, e := range l.Entries {
+		versions = append(versions, e.Name+" "+e.Version)
+	}
+	want = []string{"Go 1.26.8", "example.org/a v1.2.0", "example.org/d v2.0.0+incompatible", "example.org/unnamed "}
+	if !slices.Equal(versions, want) {
+		t.Errorf("versions\n%q\nwant\n%q", versions, want)
 	}
 }
 

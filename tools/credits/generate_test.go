@@ -53,6 +53,47 @@ func TestTargetsAreTheMakefiles(t *testing.T) {
 	}
 }
 
+// TestCoreTargetsAreTheMakefiles checks that the platforms whose modules
+// are listed for the core are those the Makefile binds it for: each
+// gomobile bind of the Makefile names one target (Android's by
+// $(APP_CORE_ANDROID_TARGETS), whose default is android: its ABIs link
+// the same modules, so that one stands for them; iOS's by ios and
+// iossimulator), the list has one platform for each and no other, and the
+// package it adds is the one of golang.org/x/mobile that the binding of
+// that platform imports. A bind for another system fails, so that none is
+// left out unseen.
+func TestCoreTargetsAreTheMakefiles(t *testing.T) {
+	b, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if !regexp.MustCompile(`(?m)^APP_CORE_ANDROID_TARGETS \?= android$`).MatchString(text) {
+		t.Error("the Makefile's APP_CORE_ANDROID_TARGETS does not default to android, the four ABIs")
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`gomobile bind -target (\S+) `).FindAllStringSubmatch(text, -1) {
+		switch m[1] {
+		case "$(APP_CORE_ANDROID_TARGETS)":
+			got = append(got, "android")
+		case "ios,iossimulator":
+			got = append(got, "ios")
+		default:
+			t.Errorf("the Makefile binds the core for %s, which the list of the core's platforms does not know", m[1])
+		}
+	}
+	var listed []string
+	for _, c := range coreTargets {
+		listed = append(listed, c.goos)
+		if want := map[string]string{"android": "golang.org/x/mobile/bind/java", "ios": "golang.org/x/mobile/bind/objc"}[c.goos]; c.bind != want {
+			t.Errorf("%s: the binding's package is %s, want %s", c.goos, c.bind, want)
+		}
+	}
+	if !slices.Equal(got, listed) {
+		t.Errorf("the Makefile binds the core for %v, the list is made for %v", got, listed)
+	}
+}
+
 // TestGeneratedFileCurrent checks that internal/credits/credits.json is
 // what make credits writes for this checkout, texts included, that two
 // runs write the same bytes, and that it names no module's version: a

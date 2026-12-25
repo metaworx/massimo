@@ -60,4 +60,11 @@
     <string name="probe_redirect_bad">Diese Adresse leitet auf etwas weiter, das kein Massimo-Server ist.</string>
     <string name="new_key_title">Neuer Schlüssel des Servers</string>
     <string name="new_key_text">%1$s hat einen neuen Schlüssel, bestätigt durch den alten. Möglicherweise ist eine neue Anmeldung nötig. Ein Browser, in dem das alte CA-Zertifikat installiert ist, braucht das neue.</string>
+    <string name="err_no_addon">Massimo Server ist auf diesem Telefon nicht verfügbar.</string>
+    <string name="err_no_owner">Der Server auf diesem Telefon hat noch keinen Eigentümer.</string>
+    <string name="err_core_not_running">Der Server auf diesem Telefon läuft nicht.</string>
+    <string name="err_core_cannot_run">Dieses Telefon kann den Server nicht ausführen.</string>
+    <string name="err_core_not_kept">Massimo Server konnte die Wahl nicht speichern.</string>
+    <string name="err_core_users_failed">Massimo Server konnte die Benutzer nicht lesen oder ändern.</string>
+    <string name="err_no_browser">Keine App auf diesem Telefon kann die Downloadseite öffnen.</string>
 </resources>

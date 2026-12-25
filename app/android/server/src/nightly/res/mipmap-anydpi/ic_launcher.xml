@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The nightly add-on's icon, the nightly app's (AP MobileApp, D18-A): the mark's one-colour layer in white on
+     the night's dark blue. The layers are make ui-brand's (the app's res-brand/, which this module takes). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background_nightly" />
+    <foreground android:drawable="@drawable/ic_launcher_monochrome" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

@@ -61,4 +61,11 @@
     <string name="probe_redirect_bad">Questo indirizzo reindirizza a qualcosa che non è un server Massimo.</string>
     <string name="new_key_title">Nuova chiave del server</string>
     <string name="new_key_text">%1$s ha una nuova chiave, confermata da quella vecchia. Potrebbe essere necessario accedere di nuovo. Un browser in cui è installato il vecchio certificato della CA ha bisogno di quello nuovo.</string>
+    <string name="err_no_addon">Massimo Server non è disponibile su questo telefono.</string>
+    <string name="err_no_owner">Il server su questo telefono non ha ancora un proprietario.</string>
+    <string name="err_core_not_running">Il server su questo telefono non è in esecuzione.</string>
+    <string name="err_core_cannot_run">Questo telefono non può eseguire il server.</string>
+    <string name="err_core_not_kept">Massimo Server non è riuscito a salvare la scelta.</string>
+    <string name="err_core_users_failed">Massimo Server non è riuscito a leggere o modificare gli utenti.</string>
+    <string name="err_no_browser">Nessuna app di questo telefono può aprire la pagina di download.</string>
 </resources>
