@@ -113,7 +113,8 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     without blocking, where it lacks some of it;
     a plain script of old JavaScript, since a browser too old cannot load the
     parts (the owner, 2026-12-09).
-20. **Long files split, at the end of v0.20** (the owner, 2026-12-10):
+20. **Long files split, at the end of v0.22** (the owner, 2026-12-10;
+    moved with Apartments from v0.20 on 2026-12-25):
     once Apartments and HeatSource have landed, one general cleanup splits
     the source files that have grown long,
     such as `internal/server/repair_api.go` and `internal/server/logalerts.go`.
@@ -157,3 +158,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a user who cannot sign in asks for a code by writing an audit event,
     which an administrator settles by making a one-time code for that user.
     Later, not built; from the retired AP SecondFactor.
+25. **v0.20** (the owner, 2026-12-25):
+    the app's pages on shared parts (AP AppPages)
+    and the mobile app's core (AP MobileApp, Block 1);
+    item 18 is for it too.
+26. **v0.21** (the owner, 2026-12-25), built on the branch `feat/0.21`,
+    before Apartments:
+    all Cubes on one home page (no plan yet), first;
+    the week programmes and settings of all rooms (AP HouseSettings),
+    built after it;
+    the history of a room's setpoint changes (no plan yet).
+27. **v0.22** (the owner, 2026-12-25):
+    apartments, their scopes and guests (AP Apartments),
+    and the pages of v0.21 for a user limited to an apartment;
+    then item 20.
