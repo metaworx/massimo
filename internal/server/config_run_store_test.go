@@ -1069,6 +1069,7 @@ func TestConfigRunHalfADayShown(t *testing.T) {
 			dropped := time.Now()
 			testkit.Eventually(t, "the room "+want, func() bool {
 				// The C lines come with a greeting alone.
+				// Built by hand, not through testkit.Eventually: this paces the reconnects within one.
 				if time.Since(dropped) > time.Second {
 					r.fc.Drop()
 					dropped = time.Now()
