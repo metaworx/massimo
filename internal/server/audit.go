@@ -581,7 +581,7 @@ func redactValue(v any, keys map[string]bool) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, e := range t {
-			if keys[k] {
+			if secretKey(keys, k) {
 				t[k] = "…"
 			} else {
 				t[k] = redactValue(e, keys)
@@ -593,6 +593,17 @@ func redactValue(v any, keys map[string]bool) any {
 		}
 	}
 	return v
+}
+
+// secretKey reports whether k is one of keys, in any case of its letters:
+// encoding/json takes "PassWord" for the field password, so a row does too.
+func secretKey(keys map[string]bool, k string) bool {
+	for key := range keys {
+		if strings.EqualFold(key, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // endAudit writes the row once the answer is out.

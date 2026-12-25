@@ -5451,6 +5451,7 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
 `current_password`, `token`, `code` and `recovery` replaced by `…`
 (and the `pending` of the second step),
+however the field's letters are capitalised,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.
