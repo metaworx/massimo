@@ -677,7 +677,8 @@ func TestPrivacyNote(t *testing.T) {
 // TestIndexPage keeps the home of the host to what it is: a page that says
 // what the app is and where to get it, in both languages, with no script and
 // nothing loaded; a source that is not published is "planned" and has no
-// link, so that no address of a listing that does not exist is written down.
+// link, so that no address of a listing that does not exist is written down;
+// and it promises no notifications while the app has none.
 func TestIndexPage(t *testing.T) {
 	page := read(t, "index.html")
 	if strings.Contains(page, "<script") {
@@ -688,7 +689,7 @@ func TestIndexPage(t *testing.T) {
 		t.Errorf("the home page's policy is %v, want default-src 'none' and no script-src", csp)
 	}
 	for _, want := range []string{`<section id="en">`, `<section id="de" lang="de">`, `name="referrer" content="no-referrer"`,
-		"several servers", "biometrics", "push notifications", "mehrere Server", "Biometrie", "Push-Benachrichtigungen"} {
+		"several servers", "biometrics", "mehrere Server", "Biometrie"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the home page lacks %q", want)
 		}
@@ -696,17 +697,23 @@ func TestIndexPage(t *testing.T) {
 	if strings.Contains(page, "noindex") {
 		t.Error("the home page is kept out of search engines")
 	}
-	// each source, once in each language, as planned and without a link
-	for _, src := range []string{"Google Play", "F-Droid", "own F-Droid repository", "eigene F-Droid-Repository"} {
+	for _, not := range []string{"notification", "Benachrichtigung"} {
+		if strings.Contains(page, not) {
+			t.Errorf("the home page speaks of %q, which the app does not have", not)
+		}
+	}
+	// each source, once in each language: the two listings that do not exist
+	// yet as planned and without a link, the project's repository linked
+	for _, src := range []string{"Google Play", "F-Droid's own catalogue", "own F-Droid repository", "Katalog von F-Droid", "eigene F-Droid-Repository"} {
 		if !strings.Contains(page, src) {
 			t.Errorf("the home page does not name %s", src)
 		}
 	}
-	if n := strings.Count(page, ": planned.") + strings.Count(page, ": geplant."); n != 6 {
-		t.Errorf("%d sources are marked planned, want the three in each language", n)
+	if n := strings.Count(page, ": planned.") + strings.Count(page, ": geplant."); n != 4 {
+		t.Errorf("%d sources are marked planned, want the two in each language", n)
 	}
 	// only these addresses are linked; a listing's address is added with its release
-	allowed := []string{"https://github.com/metaworx/massimo/releases", "https://massimo.metaworx.ch/", "https://github.com/metaworx/massimo", "/privacy.html", "/app-host.css", "#en", "#de"}
+	allowed := []string{"https://github.com/metaworx/massimo/releases", "https://massimo.metaworx.ch/fdroid/", "https://massimo.metaworx.ch/", "https://github.com/metaworx/massimo", "/privacy.html", "/app-host.css", "#en", "#de"}
 	for _, m := range regexp.MustCompile(`(?i)\b(?:href|src)="([^"]*)"`).FindAllStringSubmatch(page, -1) {
 		if !slices.Contains(allowed, m[1]) {
 			t.Errorf("the home page links %s", m[1])
