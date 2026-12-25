@@ -671,6 +671,7 @@ function logOwnText(line: LogLine): string {
   if (line.changes) return logChangesText(line.changes);
   if (line.configChanges) return logConfigText(line.configChanges);
   if (line.listChanges) return logListText(line.listChanges);
+  if (line.summary && line.summary.more !== undefined && line.kind.startsWith("proxy_")) return logProxyMoreText(line.summary);
   if (line.summary) {
     const s = logSummaryText(line.kind, line.summary, line.cubeSerial);
     if (s) return s;
@@ -678,6 +679,15 @@ function logOwnText(line: LogLine): string {
   if (line.state) return logStateText(line.state);
   if (line.cube) return t(line.kind === "cube_gone" ? "log.sum.cubeGone" : "discover.log", { serial: line.cube.serial, address: line.cube.address || "–" });
   return line.text;
+}
+
+/**
+ * logProxyMoreText is the text of a line that counts a proxy's repeated
+ * lines (AP ProxyLimits, Block 1): how many more, and the id of the line
+ * written that they are like, which a line that came in live may lack.
+ */
+function logProxyMoreText(s: Loose): string {
+  return s.like ? tn("log.sum.proxyMore", s.more, { like: s.like }) : tn("log.sum.proxyMoreUnknown", s.more);
 }
 
 /** logKind is the event kind as shown; the class keeps the API's name. */

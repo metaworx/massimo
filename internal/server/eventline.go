@@ -69,6 +69,16 @@ var (
 // eventMessage is an event's line's message: its kind's own, else the
 // kind's words.
 func eventMessage(ev event) string {
+	if more, ok := ev.Summary["more"].(int); ok && ev.Source == "proxy" {
+		text := fmt.Sprintf("proxy: %d more events", more)
+		if more == 1 {
+			text = "proxy: 1 more event"
+		}
+		if like, ok := ev.Summary["like"].(int64); ok {
+			text += fmt.Sprintf(" like #%d", like)
+		}
+		return text
+	}
 	switch ev.Kind {
 	case "command":
 		if state, ok := ev.Summary["state"].(string); ok {

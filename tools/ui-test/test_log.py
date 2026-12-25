@@ -1538,3 +1538,38 @@ def test_log_command_detail(page, case, stream):
     btn.click()
     assert wait_until(page, "!document.querySelector('#log-lines .log-cmd-detail')", 5), "closed again"
     show_view(page, "tiles")
+
+
+PROXY_MORE_SAYS = {
+    "en": {"one": "1 more event like #4711", "more": "3 more events like #4711", "unknown": "2 more events like an earlier one"},
+    "de": {"one": "1 weiteres Ereignis wie #4711", "more": "3 weitere Ereignisse wie #4711",
+           "unknown": "2 weitere Ereignisse wie ein früheres"},
+}
+
+
+def test_log_proxy_repeated_lines(page, case, reads):
+    """A line that counts a proxy client's repeated ones says how many
+    more and like which line, and expert mode shows each line's id
+    (AP ProxyLimits, Block 1; D2-A)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const send = (id, summary) => state.events.dispatchEvent(new MessageEvent("proxy_discarded", { data: JSON.stringify(
+        { kind: "proxy_discarded", source: "proxy", level: "warn", time: new Date().toISOString(), id, summary }) }));
+      send(4711, { remote: "192.0.2.1:50000", line: "s", duty_pct: 81 });
+      send(4712, { remote: "192.0.2.1", line: "s", duty_pct: 81, more: 1, like: 4711 });
+      send(4713, { remote: "192.0.2.1", line: "s", duty_pct: 81, more: 3, like: 4711 });
+      send(4714, { more: 2 });
+    }""")
+    says = PROXY_MORE_SAYS[case.lang]
+    lines = page.locator("#log-lines .log-line.kind-proxy_discarded")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-proxy_discarded').length === 4", 5), "the four lines"
+    texts = lines.locator(".log-text").all_inner_texts()
+    assert texts[:3] == [says["unknown"], says["more"], says["one"]], f"newest first: {texts}"
+    first = page.locator("#log-lines .log-line[data-id='4711'] .log-id")
+    assert first.inner_text() == "#4711" and not first.is_visible(), "the id for expert mode only"
+    page.evaluate("() => { state.settings.expert = true; applySettings(); }")
+    assert first.is_visible(), "the id in expert mode"
+    page.evaluate("() => { state.settings.expert = false; applySettings(); }")
+    show_view(page, "tiles")

@@ -234,6 +234,18 @@ the proxy asks for 60 or 255 seconds, the longest a Cube keeps the mode
 (docs/cube-protocol.md, "Pairing a device, as the original software does it");
 its log names the time a client asked for where it was more.
 
+## The log's repeated lines
+
+Any program on the LAN may connect at any rate,
+so the Cube's log does not get a line for each of a client's events:
+the first is written at once,
+and the equal ones of the next five minutes as one line,
+"3 more events like #4711"
+(`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
+Expert mode shows each line's id;
+a line that came in while the log was open shows it once the log is loaded again.
+The stream and the server's own log get the same lines.
+
 ## Firewall
 
 On a host with ufw, the ports to open on the LAN interface: 62910/tcp (proxy),
