@@ -39,7 +39,7 @@ paths:
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   features:
                     type: object
-                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof, proxy_switch; without a store idempotency, commands, proxy_virtual, integration, key_proof and proxy_switch are left out. A name never changes meaning."
+                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof, proxy_switch, units; without a store idempotency, commands, proxy_virtual, integration, key_proof, proxy_switch and units are left out. A name never changes meaning."
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
@@ -1052,6 +1052,106 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/units:
+    get:
+      summary: The heating units the caller sees
+      x-capability: units.read
+      description: |
+        Every unit the caller sees, each with its names in the caller's
+        language (docs/api-v1.md, "Units"). A unit is never offered back
+        to its source, another integration sees it only where the source's
+        units_to_integrations is on, and a scoped principal reaches no unit
+        route.
+      responses:
+        "200":
+          description: The units
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Unit"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}:
+    get:
+      summary: One heating unit
+      x-capability: units.read
+      description: A unit the caller does not see answers as one that does not exist.
+      parameters: [{name: id, in: path, required: true, description: The unit's uuid, schema: {type: string}}]
+      responses:
+        "200":
+          description: The unit
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Unit"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{source_key}:
+    put:
+      summary: Put a unit's description
+      x-capability: any
+      description: |
+        The source integration's own key alone: a call for one of its
+        users, a key of a user it made and every other key are refused. A
+        new unit, available with no values, or the change of the one the
+        integration has under this key, which keeps its availability and
+        the values that still fit.
+      parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
+      requestBody:
+        required: true
+        description: At most 65536 bytes; a larger body is 400.
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UnitDescription"}
+      responses:
+        "200":
+          description: The unit's id
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitWritten"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{source_key}/state:
+    patch:
+      summary: Patch a unit's state
+      x-capability: any
+      description: |
+        The source integration's own key alone, as for the description.
+        The changed values only; a value its field does not allow, or of no
+        field, refuses the whole patch. It writes no audit row, no command
+        row and no log line.
+      parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
+      requestBody:
+        required: true
+        description: At most 65536 bytes; a larger body is 400.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                values: {type: object, additionalProperties: {}, description: "Field key to value"}
+                available: {type: boolean}
+      responses:
+        "200":
+          description: The unit's id
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitWritten"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/me/preferences:
     get:
       summary: The signed-in user's preferences, by key
@@ -3354,6 +3454,7 @@ paths:
                 name: {type: string, maxLength: 64, description: "Its name as the owner gives it: its own user's display name, which the chain of each of its users begins with"}
                 max_caps: {type: array, items: {type: string}}
                 state: {type: string, enum: [active, disabled]}
+                units_to_integrations: {type: boolean, description: "Whether other integrations see the heating units this one provides"}
       responses:
         "200":
           description: The integration
@@ -8662,6 +8763,7 @@ components:
       name: token
       description: The event stream only, deprecated; the API token itself.
   parameters:
+    unitSourceKey: {name: source_key, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128, pattern: "^[a-z0-9_.:-]+$"}}
     secondFactorConfirmed:
       name: second_factor
       in: query
@@ -10880,6 +10982,134 @@ components:
         actual_temp: {type: number, description: "The room's actual temperature, its virtual wall thermostat's; absent where the room has none"}
         setpoint: {type: number, description: "The room's target temperature"}
         stale: {type: boolean, description: "The room is judged by old values: its Cube is not connected, or a device whose values the rule used is stale (as Device.stale) or has a link error; present when true"}
+    UnitLabels:
+      type: object
+      description: "A source's labels by language; a language that is not one of the six UI languages is dropped"
+      additionalProperties: {type: string, maxLength: 256}
+    UnitValueDescription:
+      type: object
+      description: "A field or an action's parameter as its source describes it"
+      required: [key, type]
+      properties:
+        key: {type: string, maxLength: 128, pattern: "^[a-z0-9_.:-]+$"}
+        type: {type: string, enum: [enum, number, bool, text, date]}
+        unit: {type: string, maxLength: 256, description: "A unit of measure"}
+        min: {type: number}
+        max: {type: number}
+        step: {type: number}
+        options:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [value]
+            properties:
+              value: {type: string, maxLength: 256}
+              labels: {$ref: "#/components/schemas/UnitLabels"}
+        labels: {$ref: "#/components/schemas/UnitLabels"}
+        role: {type: string, enum: [mode, activity, state, fault, fault_text, connection, outside_temp, room_temp, room_target, dhw_temp], description: "A field's alone, each at most once"}
+        group: {type: string, description: "A field's alone: the key of one of the groups"}
+        writable: {type: boolean, description: "A field's alone"}
+    UnitDescription:
+      type: object
+      description: "What a source says of its unit (docs/api-v1.md, \"Units\")"
+      required: [kind, lang]
+      properties:
+        kind: {type: string, maxLength: 128}
+        lang: {type: string, maxLength: 35, description: "The description's own language"}
+        labels: {$ref: "#/components/schemas/UnitLabels"}
+        groups:
+          type: array
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: {type: string, maxLength: 128}
+              labels: {$ref: "#/components/schemas/UnitLabels"}
+        fields: {type: array, maxItems: 200, items: {$ref: "#/components/schemas/UnitValueDescription"}}
+        actions:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: {type: string, maxLength: 128}
+              labels: {$ref: "#/components/schemas/UnitLabels"}
+              confirm: {type: boolean, description: "Ask the user before it runs"}
+              params: {type: array, maxItems: 10, items: {$ref: "#/components/schemas/UnitValueDescription"}}
+    UnitWritten:
+      type: object
+      description: "What a source is answered for a write of its unit"
+      required: [id, source_key, available]
+      properties:
+        id: {type: string, description: "The unit's uuid"}
+        source_key: {type: string}
+        available: {type: boolean}
+    Unit:
+      type: object
+      description: "A heating unit as a consumer reads it, its names in the caller's language"
+      required: [id, kind, label, available, updated_at, groups, fields, actions, values]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        label: {type: string}
+        available: {type: boolean}
+        updated_at: {type: string, format: date-time}
+        groups: {type: array, items: {$ref: "#/components/schemas/UnitGroup"}}
+        fields: {type: array, items: {$ref: "#/components/schemas/UnitField"}}
+        actions: {type: array, items: {$ref: "#/components/schemas/UnitAction"}}
+        values: {type: object, additionalProperties: {}, description: "Field key to the value its source last reported"}
+    UnitGroup:
+      type: object
+      required: [key, label]
+      properties:
+        key: {type: string}
+        label: {type: string}
+    UnitOption:
+      type: object
+      required: [value, label]
+      properties:
+        value: {type: string}
+        label: {type: string}
+    UnitValue:
+      type: object
+      description: "An action's parameter"
+      required: [key, label, type]
+      properties:
+        key: {type: string}
+        label: {type: string}
+        type: {type: string, enum: [enum, number, bool, text, date]}
+        unit: {type: string}
+        min: {type: number}
+        max: {type: number}
+        step: {type: number}
+        options: {type: array, items: {$ref: "#/components/schemas/UnitOption"}}
+    UnitField:
+      type: object
+      required: [key, label, type, writable, control]
+      properties:
+        key: {type: string}
+        label: {type: string}
+        type: {type: string, enum: [enum, number, bool, text, date]}
+        unit: {type: string}
+        min: {type: number}
+        max: {type: number}
+        step: {type: number}
+        options: {type: array, items: {$ref: "#/components/schemas/UnitOption"}}
+        role: {type: string}
+        group: {type: string}
+        writable: {type: boolean}
+        control: {type: boolean, description: "The caller may set it: it holds units.control and the field is writable"}
+    UnitAction:
+      type: object
+      required: [key, label, confirm, control, params]
+      properties:
+        key: {type: string}
+        label: {type: string}
+        confirm: {type: boolean}
+        control: {type: boolean, description: "The caller may run it: it holds units.control"}
+        params: {type: array, items: {$ref: "#/components/schemas/UnitValue"}}
     Confirmation:
       type: object
       description: "A write not confirmed yet: the device, or members of the room, do not show what it set. Present while one is open"
@@ -11210,7 +11440,7 @@ components:
         version: {type: string, maxLength: 32}
     Integration:
       type: object
-      required: [uuid, kind, name, reported_name, state, instance_id, created_at]
+      required: [uuid, kind, name, reported_name, state, instance_id, units_to_integrations, created_at]
       properties:
         uuid: {type: string}
         kind: {type: string}
@@ -11226,6 +11456,7 @@ components:
         url: {type: string}
         version: {type: string}
         max_caps: {type: array, items: {type: string}, description: "The key's maximum, within the role integration"}
+        units_to_integrations: {type: boolean, description: "Other integrations see the heating units this one provides; off by default"}
         request_code: {type: string, description: "A request's short code"}
         request_expires: {type: string, format: date-time, description: "Until when a request waits, or an approved integration may collect its key; absent once collected"}
         request_remote: {type: string, description: The address the request came from}

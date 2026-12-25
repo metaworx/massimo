@@ -176,7 +176,7 @@ func fillRoute(path string) string {
 	if strings.Contains(path, "/apartments/{id}") {
 		path = strings.Replace(path, "{id}", "casa", 1)
 	}
-	r := strings.NewReplacer("{sn}", "KEQ0000100", "{rf}", "0a010d", "{id}", "6", "{name}", "someone", "{key}", "night", "{tid}", "1",
+	r := strings.NewReplacer("{sn}", "KEQ0000100", "{source_key}", "boiler", "{rf}", "0a010d", "{id}", "6", "{name}", "someone", "{key}", "night", "{tid}", "1",
 		"{uuid}", "01a28c24-0000-7000-8000-000000000000", "{lang}", "en", "{target}", "01a28c24-0000-7000-8000-000000000001", "{code}", "NOCODE",
 		"{stay}", "01a28c24-0000-7000-8000-000000000002", "{room_uid}", "01a28c24-0000-7000-8000-000000000003", "{device_uid}", "01a28c24-0000-7000-8000-000000000004")
 	return r.Replace(path)

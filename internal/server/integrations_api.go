@@ -128,6 +128,9 @@ type integrationView struct {
 	// Seen says the last look at the LAN saw its installation id: the
 	// confirmation of a request's.
 	Seen bool `json:"seen,omitempty"`
+	// UnitsToIntegrations says whether other integrations see the units
+	// this one provides (AP HeatSource, D3-A).
+	UnitsToIntegrations bool `json:"units_to_integrations"`
 	// Users are its users, in GET /api/v1/integrations/{uuid} alone.
 	Users []integrationUserView `json:"users,omitempty"`
 }
@@ -136,7 +139,7 @@ type integrationView struct {
 // where it came from.
 func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrationView {
 	v := integrationView{UUID: i.UUID, Kind: i.Kind, Name: store.IntegrationName(i), ReportedName: i.Name, State: i.State, InstanceID: i.InstanceID, PendingInstance: i.PendingInstance,
-		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, KeyIssuedAt: i.KeyIssuedAt, KeyFrom: prefixStrings(i.KeyFrom), CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
+		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, UnitsToIntegrations: i.UnitsToIntegrations, KeyIssuedAt: i.KeyIssuedAt, KeyFrom: prefixStrings(i.KeyFrom), CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
 	if i.State == store.IntegrationPending {
 		v.RequestCode, v.RequestExpires, v.RequestRemote = i.RequestCode, i.RequestExpires, i.RequestRemote
 	} else {
@@ -379,8 +382,8 @@ func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 }
 
 // putIntegration handles PUT /api/v1/integrations/{uuid}: {"name",
-// "max_caps", "state"}, each optional; name is its own user's display
-// name, the integration's name as the owner gives it.
+// "max_caps", "state", "units_to_integrations"}, each optional; name is its
+// own user's display name, the integration's name as the owner gives it.
 func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -390,6 +393,7 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		Name    *string   `json:"name"`
 		MaxCaps *[]string `json:"max_caps"`
 		State   *string   `json:"state"`
+		Units   *bool     `json:"units_to_integrations"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -451,7 +455,9 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	if h := s.opts.writeJudged; h != nil {
 		h()
 	}
+	var unitsWere bool
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
+		unitsWere = i.UnitsToIntegrations
 		if err := mayGive(*i); err != nil {
 			return err
 		}
@@ -470,10 +476,16 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		if req.State != nil {
 			i.State = *req.State
 		}
+		if req.Units != nil {
+			i.UnitsToIntegrations = *req.Units
+		}
 		return nil
 	}, principalOf(r).userID())
 	if err != nil {
 		return integrationFail(err)
+	}
+	if unitsWere != i.UnitsToIntegrations {
+		auditChange(r, "units_to_integrations", unitsWere, i.UnitsToIntegrations)
 	}
 	writeJSON(w, http.StatusOK, s.viewIntegration(r, i))
 	return nil

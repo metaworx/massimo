@@ -48,8 +48,14 @@ func TestParseOnBehalf(t *testing.T) {
 // given and returns its integration and key.
 func registerHA(t *testing.T, st *store.Store, caps []string) (store.Integration, string) {
 	t.Helper()
+	return registerHAAt(t, st, haInstance, caps)
+}
+
+// registerHAAt is registerHA for the installation id instance.
+func registerHAAt(t *testing.T, st *store.Store, instance string, caps []string) (store.Integration, string) {
+	t.Helper()
 	ctx := t.Context()
-	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: haInstance}, "ABCDEF")
+	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: instance}, "ABCDEF")
 	if err != nil {
 		t.Fatal(err)
 	}

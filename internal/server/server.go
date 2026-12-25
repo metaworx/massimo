@@ -12,6 +12,9 @@
 //	POST /api/v1/cubes                               serve a Cube from now on, {"serial":"KEQ0000000"} (cubes_api.go)
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
 //	GET  /api/v1/demand                              the rooms that call for heat, over every Cube (demand.go)
+//	GET  /api/v1/units, /api/v1/units/{id}           the heating units the caller sees (units_api.go)
+//	PUT  /api/v1/units/{source_key}                  a unit's description, by its source integration's own key
+//	PATCH /api/v1/units/{source_key}/state           its state, by the same key
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -2223,6 +2226,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/config", "settings", s.getConfig)
 	s.configRoutes(api)
 	s.repairRoutes(api)
+	s.unitRoutes(api)
 	s.serverBackupRoutes(api)
 	s.newBoxRoutes(api)
 	s.uiRoutes(mux)

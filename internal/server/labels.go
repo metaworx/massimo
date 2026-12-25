@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/units"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -219,6 +220,14 @@ func pick(labels map[string]string, lang, stored string) string {
 		return labels[""]
 	}
 	return stored
+}
+
+// source is the name of an item of a heating unit (AP HeatSource v1.3,
+// "Labels"): the source's label in the caller's language, else in own, the
+// description's language, else raw, the key or value. The owner's labels
+// go in front of it (the plan's Block 7).
+func (l *labelSet) source(labels units.Labels, own, raw string) string {
+	return pick(labels, l.Language(), pick(labels, own, raw))
 }
 
 // room is a room's name by its uid (view.Room.UID).

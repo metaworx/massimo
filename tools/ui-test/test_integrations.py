@@ -88,6 +88,8 @@ def test_register_and_link(page, case):
         users = api_call("GET", f"api/v1/integrations/{uuid}")["users"]
         assert any(u["id"] == subject and u["linked"] and u["user"] == "operator" for u in users), f"linked to the operator: {users}"
 
+        _units_switch(page, case, uuid)
+
         show_view(page, "tiles")
         show_view(page, "system")
         op = page.locator(".user-panel[data-name='operator']")
@@ -101,6 +103,21 @@ def test_register_and_link(page, case):
         cleanup(lambda: undo("the integration user's link",
                              lambda: api_call("PUT", f"api/v1/integrations/{uuid}/users/{subject}", {"user": None})),
                 lambda: case_ended(uuid))
+
+
+def _units_switch(page, case, uuid):
+    """The integration's switch for its heating units (AP HeatSource v1.3,
+    Block 3): off at first, saved at once, on and off again."""
+    switch = page.locator(f"#integration-units-{uuid}")
+    assert not switch.is_checked(), "the units of an integration are not shown to others at first"
+    for on in (True, False):
+        switch.click(force=True)
+        key = "integrations.unitsOn" if on else "integrations.unitsOff"
+        want = page.evaluate("([k, n]) => t(k, {name: n})", [key, f"Casa {case.width} {case.lang}"])
+        assert wait_until(page, f"document.querySelector('#integrations-msg').innerText === {json.dumps(want)}", 5), "said"
+        got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
+        assert got["units_to_integrations"] is on and switch.is_checked() is on, f"stored: {got}"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the switch"
 
 
 @pytest.mark.cases("1100-en", "390-de")
