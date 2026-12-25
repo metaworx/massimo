@@ -171,6 +171,8 @@ func (s *Server) radioBusy() string {
 			return name + ": a write waits for its devices to show it"
 		case rt.restoring() != nil:
 			return name + ": a restore runs"
+		case rt.runs.live() != nil:
+			return name + ": a settings run runs"
 		case rt.client.Inclusion().Active:
 			return name + ": pairing is on"
 		}

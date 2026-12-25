@@ -168,7 +168,7 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	// removal does, so that neither overwrites the other
 	// (lockStructure). The run releases it when it is over.
 	lockCtx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	unlock, err := s.lockForRestore(lockCtx, rt)
+	unlock, err := s.lockForRestore(lockCtx, rt, "restore")
 	cancel()
 	if err != nil {
 		return s.refuseRestore(rt, err)
@@ -189,6 +189,11 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	}
 	if v.RadioCommands > 0 && v.Budget.DutyCyclePct > maxRestoreDutyPct {
 		return s.refuseRestore(rt, refuse(http.StatusConflict, codeRestoreDutyCycle, v.Budget.DutyCyclePct, maxRestoreDutyPct))
+	}
+	// A settings run holds the structure lock for one command at a time:
+	// the restore may get it between two.
+	if rt.runs.live() != nil {
+		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
 	}
 	// A Cube with a row in the store keeps its configuration before the
 	// restore, and the file the restore was sent (docs/store.md 9 (e)).
@@ -506,13 +511,13 @@ const restoreLockPoll = 200 * time.Millisecond
 // restore started while this one waited is refused as running (409
 // restore_running) rather than after the wait: the other restore holds
 // the lock from its plan to its end.
-func (s *Server) lockForRestore(ctx context.Context, rt *runtime) (func(), error) {
+func (s *Server) lockForRestore(ctx context.Context, rt *runtime, what string) (func(), error) {
 	select {
 	case rt.structure <- struct{}{}:
 		return func() { <-rt.structure }, nil
 	default:
 	}
-	s.log.Info("restore waits for the structure lock", "cube", rt.cubeSerial())
+	s.log.Info(what+" waits for the structure lock", "cube", rt.cubeSerial())
 	tick := time.NewTicker(restoreLockPoll)
 	defer tick.Stop()
 	for {

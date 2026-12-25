@@ -235,6 +235,7 @@ func (s *Server) startRuntime(rt *runtime) {
 	rt.runMu.Lock()
 	rt.cancel, rt.done = cancel, done
 	rt.runMu.Unlock()
+	rt.runs.open(ctx)
 	var wg sync.WaitGroup
 	run := func(f func()) {
 		wg.Add(1)
@@ -250,7 +251,9 @@ func (s *Server) startRuntime(rt *runtime) {
 	if s.opts.RefreshInterval > 0 {
 		run(func() { s.refresh(ctx, rt) })
 	}
-	go func() { defer s.wg.Done(); wg.Wait(); close(done) }()
+	// A settings run starts later, by a request: its goroutine is waited
+	// for with the runtime's own.
+	go func() { defer s.wg.Done(); wg.Wait(); rt.runs.close(); close(done) }()
 }
 
 // stopRuntime stops a runtime's goroutines and waits for them.
