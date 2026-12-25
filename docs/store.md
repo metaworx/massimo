@@ -3832,6 +3832,11 @@ has its units marked unavailable in the same transaction,
 and only an active integration's units are written.
 Its units go to other integrations only where
 `units_to_integrations` is on.
+An integration has at most 32 units, counted in the transaction
+that inserts one.
+The delete of a unit by its source removes its row from `units`, and no
+other: `commands.unit_id` and `log.unit_id` of the rows that named it
+become NULL.
 
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,

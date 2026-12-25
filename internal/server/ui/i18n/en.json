@@ -626,6 +626,8 @@
   "err.user_unknown": "there is no user {user}",
   "err.unit_unknown": "no unit {unit}",
   "err.unit_source_only": "only the own key of the integration that provides a unit writes it",
+  "err.unit_body_too_large": "a unit's body holds at most {max} bytes",
+  "err.unit_limit": "an integration provides at most {max} units",
   "err.vwt_address_invalid": "the radio address must be six hex digits, or empty for the room number",
   "err.vwt_address_real": "the radio address is that of {device}, a real device: choose another",
   "err.vwt_address_taken": "the radio address {address} is that of the virtual wall thermostat of the room {room}: choose another",

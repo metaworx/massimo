@@ -628,6 +628,8 @@
   "err.user_unknown": "il n'y a pas d'utilisateur {user}",
   "err.unit_unknown": "il n'y a pas de chauffage {unit}",
   "err.unit_source_only": "seule la clé propre de l'intégration qui fournit un chauffage peut l'écrire",
+  "err.unit_body_too_large": "le contenu pour un chauffage compte au plus {max} octets",
+  "err.unit_limit": "une intégration fournit au plus {max} chauffages",
   "err.vwt_address_invalid": "l'adresse radio doit comporter six chiffres hexadécimaux, ou rester vide pour le numéro de la pièce",
   "err.vwt_address_real": "l'adresse radio est celle de {device}, un appareil réel : choisissez-en une autre",
   "err.vwt_address_taken": "l'adresse radio {address} est celle du thermostat mural virtuel de la pièce {room} : choisissez-en une autre",

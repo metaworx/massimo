@@ -25,6 +25,10 @@ import (
 // ErrNoUnit is a unit the store does not show.
 var ErrNoUnit = errors.New("store: no such unit")
 
+// ErrTooManyUnits is a put of a new source key by an integration that has
+// units.MaxUnits units.
+var ErrTooManyUnits = errors.New("store: the integration has the most units")
+
 // errUnitText is a row of units whose description or state is no JSON of it.
 var errUnitText = errors.New("store: a unit's stored text does not read")
 
@@ -105,6 +109,15 @@ func (s *Store) PutUnit(ctx context.Context, integrationID int64, sourceKey stri
 	have, err := unitByKey(ctx, tx, integrationID, sourceKey)
 	switch {
 	case errors.Is(err, ErrNoUnit):
+		// Counted in the insert's own transaction, which holds the store's
+		// write lock: two puts at once cannot both take the last place.
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM units WHERE integration_id = ? AND deleted_at IS NULL`, integrationID).Scan(&n); err != nil {
+			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		}
+		if n >= units.MaxUnits {
+			return Unit{}, fmt.Errorf("%w: %d", ErrTooManyUnits, n)
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at, updated_by, origin)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), integrationID, sourceKey, d.Kind, string(text), now, now, nullID(by), s.nodeID); err != nil {
 			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
@@ -202,6 +215,37 @@ func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceK
 		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	return out, nil
+}
+
+// DeleteUnit removes the unit an integration has under sourceKey, ErrNoUnit
+// for none, and returns its uuid. The row of units goes, and no other: the
+// command and log rows that named it stay, their unit_id NULL (ON DELETE
+// SET NULL), a log row still waiting to be written among them (clearGone).
+func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey string) (string, error) {
+	if err := s.writable(); err != nil {
+		return "", err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	defer tx.Rollback()
+	if err := integrationActive(ctx, tx, integrationID); err != nil {
+		return "", err
+	}
+	var uuid string
+	err = tx.QueryRowContext(ctx, `DELETE FROM units WHERE integration_id = ? AND source_key = ? AND deleted_at IS NULL RETURNING uuid`,
+		integrationID, sourceKey).Scan(&uuid)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrNoUnit
+	case err != nil:
+		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	return uuid, nil
 }
 
 // integrationActive checks that the integration may write its units.

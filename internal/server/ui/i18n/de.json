@@ -626,6 +626,8 @@
   "err.user_unknown": "es gibt keinen Benutzer {user}",
   "err.unit_unknown": "es gibt kein Heizgerät {unit}",
   "err.unit_source_only": "nur der eigene Schlüssel der Integration, die ein Heizgerät bereitstellt, schreibt es",
+  "err.unit_body_too_large": "der Inhalt für ein Heizgerät hat höchstens {max} Bytes",
+  "err.unit_limit": "eine Integration stellt höchstens {max} Heizgeräte bereit",
   "err.vwt_address_invalid": "die Funkadresse muss aus sechs Hexadezimalziffern bestehen oder für die Raumnummer leer sein",
   "err.vwt_address_real": "die Funkadresse gehört {device}, einem echten Gerät: eine andere wählen",
   "err.vwt_address_taken": "die Funkadresse {address} gehört dem virtuellen Wandthermostat des Raums {room}: eine andere wählen",

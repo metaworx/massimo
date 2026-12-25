@@ -73,6 +73,7 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/discover":                                "discover",
 	"PUT /api/v1/settings":                                       "settings.update",
 	"PUT /api/v1/units/{id}":                                     "unit.describe",
+	"DELETE /api/v1/units/{id}":                                  "unit.delete",
 	"PATCH /api/v1/units/{source_key}/state":                     "", // every change at the source: no row for each
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint":               "setpoint",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint":                 "setpoint",
@@ -288,13 +289,14 @@ var changeLines = map[string]string{
 	// no line yet: it would reach every holder of read before the log is
 	// filtered by who sees the unit (AP HeatSource, D8-A, Block 5)
 	"unit.describe": "",
+	"unit.delete":   "",
 }
 
 // noCommand are the actions that are audited but are no command: they
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"unit.describe": true, "login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"unit.describe": true, "unit.delete": true, "login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
@@ -313,7 +315,7 @@ var noCommand = map[string]bool{"unit.describe": true, "login": true, "login.sta
 // read unless they see the unit. A refusal's message may repeat them, so
 // the row of a refused one keeps the error's code alone, and no error where it
 // has none.
-var unkeptBodies = map[string]bool{"PUT /api/v1/units/{id}": true}
+var unkeptBodies = map[string]bool{"PUT /api/v1/units/{id}": true, "DELETE /api/v1/units/{id}": true}
 
 // bodyBounds are the routes that take less than maxRequestBody: no more
 // than one byte past their bound is read ahead, by which their handler
@@ -321,6 +323,7 @@ var unkeptBodies = map[string]bool{"PUT /api/v1/units/{id}": true}
 var bodyBounds = map[string]int64{
 	"PUT /api/v1/units/{id}":                 units.MaxDescription,
 	"PATCH /api/v1/units/{source_key}/state": units.MaxDescription,
+	"DELETE /api/v1/units/{id}":              units.MaxDescription,
 }
 
 // keptBody is the body of a's request as its row and its log line keep it.

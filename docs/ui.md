@@ -4196,7 +4196,8 @@ settings forms and have none of it.
   **Enabled**, saved at once,
   **Heating units visible to other integrations**, saved at once, off at first
   (`units_to_integrations`; its line says that the integration itself
-  never gets its units back),
+  never gets its units back;
+  switching it on asks for the password),
   its maximum, `restart` held as in a request's,
   with **Save the maximum** and **Reset**,
   its users (read when the panel opens), the system user first,

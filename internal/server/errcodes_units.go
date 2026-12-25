@@ -8,3 +8,10 @@ var (
 	codeUnitUnknown    = errorCode("unit_unknown", "no unit %s", "unit")
 	codeUnitSourceOnly = errorCode("unit_source_only", "only the own key of the integration that provides a unit writes it")
 )
+
+// The bounds: a body over units.MaxDescription (413, as a preference's), and
+// a new unit beyond units.MaxUnits.
+var (
+	codeUnitBodyTooLarge = errorCode("unit_body_too_large", "a unit's body holds at most %d bytes", "max")
+	codeUnitLimit        = errorCode("unit_limit", "an integration provides at most %d units", "max")
+)

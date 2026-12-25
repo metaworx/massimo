@@ -58,6 +58,7 @@ const (
 	MaxParams      = 10  // of an action
 	MaxText        = 256 // bytes of a source label, a unit of measure, an option's value and a text value
 	MaxEcho        = 64  // bytes of a refused text that a refusal repeats
+	MaxUnits       = 32  // units of one integration
 )
 
 // langTag is the shape of the description's own language tag.

@@ -107,7 +107,9 @@ def test_register_and_link(page, case):
 
 def _units_switch(page, case, uuid):
     """The integration's switch for its heating units (AP HeatSource v1.3,
-    Block 3): off at first, saved at once, on and off again."""
+    Block 3): off at first, saved at once, on and off again. Neither asks
+    here: the page's session has just entered the password, which turning
+    it on asks for otherwise (HeatSource.D18-A, internal/server's test)."""
     switch = page.locator(f"#integration-units-{uuid}")
     assert not switch.is_checked(), "the units of an integration are not shown to others at first"
     for on in (True, False):

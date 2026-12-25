@@ -566,7 +566,7 @@ whatever the role holds; an unscoped principal meets none of it.
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (159): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `unscoped` | every other route (160): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -865,7 +865,7 @@ the command line on the box asks nothing either.
 | `POST /api/v1/integrations/{uuid}/approve` | always | – |
 | `POST /api/v1/integrations/{uuid}/refuse` | – | always |
 | `POST /api/v1/integrations/{uuid}/accept-instance` | always | – |
-| `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled | the name; a narrower maximum; disabling |
+| `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled; units_to_integrations turned on | the name; a narrower maximum; disabling; units_to_integrations turned off |
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
@@ -1729,6 +1729,8 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 |------|--------|--------|-----------------|
 | `unit_unknown` | 404 | `unit` | no unit of that id, or one the caller does not see; for a source, no unit under that source key |
 | `unit_source_only` | 403 | – | the write of a unit by anyone but the own key of the integration that provides it |
+| `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
+| `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
 
 **Settings** (see "GET and PUT /api/v1/settings"):
 
@@ -5066,7 +5068,9 @@ a request with its code and the address it came from;
 `max_caps`, `state` (`active`, `disabled`)
 and `units_to_integrations`, off by default,
 whether other integrations see the heating units this one provides
-("Units", below; `GET` gives it too):
+("Units", below; `GET` gives it too);
+turning it on needs `units.read` beside `integrations`
+and asks for the password, turning it off does neither:
 
 ```json
 {"name": "Home"}
@@ -6000,7 +6004,23 @@ the same source key of another integration is another unit.
   It writes no audit row, command or log line.
   A unit that was marked unavailable stays so until a patch says `true`.
 
-Both answer `{"id": "<uuid>", "source_key": "boiler", "available": true}`.
+- `DELETE /api/v1/units/{id}` removes the unit, so that a mistyped key
+  does not count for ever; `404` `unit_unknown` for a key without one.
+  The unit is in no answer any more and its place is free;
+  the same key put again is a new unit, with a new id.
+  It is an audit row (`unit.delete`), no command row and no log line.
+  Command and log rows that named the unit stay, naming none.
+
+The writes of a description and a state answer
+`{"id": "<uuid>", "source_key": "boiler", "available": true}`,
+a delete `{"ok": true}`.
+
+**After a reconnect or a re-enable** a source sends
+its description (`PUT`, which changes nothing where it is the same)
+and then its state with every value and `"available": true`.
+Revoking or disabling marks the units unavailable,
+and they stay so until a state patch says `true`:
+neither the re-enable, nor a description, nor a patch of values alone does.
 
 ```json
 {"kind": "heat_source", "lang": "de", "labels": {"de": "Pelletsheizung"},
@@ -6020,8 +6040,10 @@ Both answer `{"id": "<uuid>", "source_key": "boiler", "available": true}`.
   each at most once.
 - **Types:** `enum`, `number`, `bool`, `text`, `date` (`YYYY-MM-DD`),
   for fields and parameters alike.
-- **Bounds**, each a `400`:
-  a body of 64 KiB at most;
+- **Bounds**, a `400` where none other is named:
+  a body of 64 KiB at most, a larger one `413` `unit_body_too_large`;
+  at most 32 units per integration, a new one beyond `409` `unit_limit`,
+  while a write of one it has always passes;
   the source key and every key 1 to 128 bytes of `a`–`z`, `0`–`9`,
   `_`, `.`, `:` and `-`, but not `.` or `..`;
   no control or format character (but the zero-width joiner)

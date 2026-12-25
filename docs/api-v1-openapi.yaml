@@ -1103,7 +1103,7 @@ paths:
       parameters: [{name: id, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128, pattern: "^[a-z0-9_.:-]+$"}}]
       requestBody:
         required: true
-        description: At most 65536 bytes; a larger body is 400.
+        description: At most 65536 bytes; a larger body is 413.
         content:
           application/json:
             schema: {$ref: "#/components/schemas/UnitDescription"}
@@ -1116,6 +1116,28 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: "A new unit of an integration that has 32 (unit_limit)"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove a unit
+      x-capability: any
+      description: |
+        The source integration's own key alone, as for the put. The unit is
+        in no read any more and its place among the integration's 32 is
+        free; command and log rows that named it stay, naming none.
+      parameters: [{name: id, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128}}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/units/{source_key}/state:
@@ -1130,7 +1152,7 @@ paths:
       parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
       requestBody:
         required: true
-        description: At most 65536 bytes; a larger body is 400.
+        description: At most 65536 bytes; a larger body is 413.
         content:
           application/json:
             schema:
@@ -1149,6 +1171,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/me/preferences:
@@ -3453,7 +3476,7 @@ paths:
                 name: {type: string, maxLength: 64, description: "Its name as the owner gives it: its own user's display name, which the chain of each of its users begins with"}
                 max_caps: {type: array, items: {type: string}}
                 state: {type: string, enum: [active, disabled]}
-                units_to_integrations: {type: boolean, description: "Whether other integrations see the heating units this one provides"}
+                units_to_integrations: {type: boolean, description: "Whether other integrations see the heating units this one provides. Turning it on needs units.read and asks for the password, as a capability added to max_caps does"}
       responses:
         "200":
           description: The integration

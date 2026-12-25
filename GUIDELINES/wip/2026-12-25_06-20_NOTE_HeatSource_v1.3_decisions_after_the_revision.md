@@ -28,4 +28,25 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
 - **Migration blocks** (the release session, 2026-12-25):
   0.21 takes 03xx, Apartments 04xx, this plan's release 05xx.
   On the branch the plan numbers on, and is renumbered at the merge.
-- The next free decision number is D18.
+- **D18-A (Block 3).**
+  Turning `units_to_integrations` on asks for the password and needs `units.read`,
+  because it gives access, as adding to `max_caps` does.
+  Turning it off asks nothing.
+  Rejected: B, leave it without a question.
+- **D19-A (Block 3).**
+  A body over 64 KiB on the unit routes answers `413` with a code,
+  which is what the API does elsewhere.
+  Rejected: B, `400` as the plan says.
+- **D20-A (Block 3).**
+  An integration has at most 32 units, so that it cannot grow the store without end.
+  Rejected: B, a higher cap; C, no cap.
+- The delete route of a source's own unit came with D20-A,
+  so that a mistyped key does not count for ever.
+- **D21-A (Block 3).**
+  A re-enabled integration's units stay unavailable until its state says available,
+  since only the source knows that it reaches the unit again.
+  Rejected: B, available at once.
+- The plan's "a foreign source key refused" is met this way:
+  keys are per integration, so a `PATCH` of a key the caller does not hold answers `404`,
+  and a `PUT` makes the caller's own unit.
+- The next free decision number is D22.

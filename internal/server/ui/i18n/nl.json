@@ -627,6 +627,8 @@
   "err.user_unknown": "er is geen gebruiker {user}",
   "err.unit_unknown": "er is geen toestel {unit}",
   "err.unit_source_only": "alleen de eigen sleutel van de integratie die een toestel levert, mag het schrijven",
+  "err.unit_body_too_large": "de inhoud voor een toestel is hoogstens {max} bytes",
+  "err.unit_limit": "een integratie levert hoogstens {max} toestellen",
   "err.vwt_address_invalid": "het radioadres moet uit zes hexadecimale cijfers bestaan, of leeg zijn voor het ruimtenummer",
   "err.vwt_address_real": "het radioadres is dat van {device}, een echt apparaat: kies een ander",
   "err.vwt_address_taken": "het radioadres {address} is dat van de virtuele wandthermostaat van de ruimte {room}: kies een ander",

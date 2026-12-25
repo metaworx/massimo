@@ -41,6 +41,7 @@ func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *
 	api("GET /api/v1/units/{id}", "units.read", s.getUnit)
 	api("PUT /api/v1/units/{id}", capAny, s.putUnit) // {id}: the source's key
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
+	api("DELETE /api/v1/units/{id}", capAny, s.deleteUnit) // {id}: the source's key
 }
 
 // unitViewer is what unitVisible and unitItemAllowed keep for one
@@ -339,7 +340,7 @@ func unitBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		return nil, fail(http.StatusBadRequest, "a body of more than %d bytes", units.MaxDescription)
+		return nil, refuse(http.StatusRequestEntityTooLarge, codeUnitBodyTooLarge, units.MaxDescription)
 	case err != nil:
 		return nil, fail(http.StatusBadRequest, "bad body: %v", err)
 	}
@@ -355,6 +356,8 @@ func unitFail(err error, sourceKey string) error {
 		return refuse(http.StatusNotFound, codeUnitUnknown, sourceKey)
 	case errors.Is(err, store.ErrNoIntegration):
 		return refuse(http.StatusForbidden, codeIntegrationDisabled)
+	case errors.Is(err, store.ErrTooManyUnits):
+		return refuse(http.StatusConflict, codeUnitLimit, units.MaxUnits)
 	}
 	if refused := storeRefusal(err, err.Error()); refused != nil {
 		return refused
@@ -434,5 +437,31 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
+	return nil
+}
+
+// deleteUnit handles DELETE /api/v1/units/{source key}: the source removes
+// its unit, which is then in no read and counts no more against
+// units.MaxUnits. It writes an audit row, no command row and no log line.
+// The units' stream (the plan's Block 4) is to send its unit_gone from here.
+func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
+	p, err := unitSource(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	key := r.PathValue("id")
+	if !units.ValidKey(key) {
+		return fail(http.StatusBadRequest, "%q is no source key", units.Cut(key, units.MaxEcho))
+	}
+	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key)
+	if err != nil {
+		return unitFail(err, units.Cut(key, units.MaxEcho))
+	}
+	auditTarget(r, "unit:"+uuid)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }

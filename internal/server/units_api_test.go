@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -107,23 +108,29 @@ func TestUnitProviderRoutes(t *testing.T) {
 	}
 
 	long := strings.Repeat("k", units.MaxKey+1)
-	big := `{"kind":"heat_source","lang":"de"` + strings.Repeat(" ", units.MaxDescription) + `}`
 	for _, c := range [][3]string{
 		{"PUT", "/api/v1/units/" + long, unitDesc},
 		{"PUT", "/api/v1/units/Boiler", unitDesc},
 		{"PUT", "/api/v1/units/%2e", unitDesc},
 		{"PUT", "/api/v1/units/%2e%2e", unitDesc},
-		{"PUT", unitPath, big},
 		{"PUT", unitPath, `{"kind":"heat_source"}`},
 		{"PATCH", "/api/v1/units/" + long + "/state", `{}`},
 		{"PATCH", unitPath + "/state", `{"values":{"mode":"Aus"}}`},
 		{"PATCH", unitPath + "/state", `{"values":{"mode":"Heizbetrieb","nothing":1}}`},
 		{"PATCH", unitPath + "/state", `{"state":{}}`},
 		{"PATCH", unitPath + "/state", `{"available":true} {}`},
-		{"PATCH", unitPath + "/state", `{"values":{}` + strings.Repeat(" ", units.MaxDescription) + `}`},
 	} {
 		if code, text := callAPI(t, r.ts, c[0], c[1], key, c[2]); code != 400 || len(text) > 600 {
 			t.Errorf("%s %.60s %.60s: %d %.300s", c[0], c[1], c[2], code, text)
+		}
+	}
+	pad := strings.Repeat(" ", units.MaxDescription)
+	for _, c := range [][3]string{
+		{"PUT", unitPath, `{"kind":"heat_source","lang":"de"` + pad + `}`},
+		{"PATCH", unitPath + "/state", `{"values":{}` + pad + `}`},
+	} {
+		if code, text := callAPI(t, r.ts, c[0], c[1], key, c[2]); code != 413 || answerCode(text) != "unit_body_too_large" {
+			t.Errorf("%s of a long body: %d %.300s", c[0], code, text)
 		}
 	}
 	if got := unitsOf(t, r, owner, nil); got[0].Values["mode"] != "Standby" {
@@ -455,5 +462,104 @@ func TestUnitCallersAndTheHiddenAnswer(t *testing.T) {
 	}
 	if code, _ := callAPI(t, r.ts, "GET", "/api/v1/units/"+u.ID, owner, ""); code != 200 {
 		t.Errorf("the owner: %d", code)
+	}
+}
+
+// The delete is the source's own key's alone: it takes the unit from every
+// read, is an audit row and no command row, and its key put again is a new
+// unit. A new unit beyond the most is 409, one the source has passes.
+func TestUnitDeleteAndLimit(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	if code, text := callAPI(t, r.ts, "DELETE", unitPath, owner, ""); code != 403 || answerCode(text) != "unit_source_only" {
+		t.Errorf("the owner: %d %s", code, text)
+	}
+	for _, c := range [][2]string{{unitPath, other}, {unitPath + "2", key}} {
+		if code, text := callAPI(t, r.ts, "DELETE", c[0], c[1], ""); code != 404 || answerCode(text) != "unit_unknown" {
+			t.Errorf("a key the caller does not hold: %d %s", code, text)
+		}
+	}
+	for n := 1; n < units.MaxUnits; n++ {
+		writtenUnit(t, r, "PUT", fmt.Sprintf("%s%d", unitPath, n), key, unitDesc)
+	}
+	if code, text := callAPI(t, r.ts, "PUT", unitPath+"-more", key, unitDesc); code != 409 || answerCode(text) != "unit_limit" {
+		t.Errorf("one more: %d %s", code, text)
+	}
+	writtenUnit(t, r, "PUT", unitPath, key, unitDesc)
+	writtenUnit(t, r, "PATCH", unitPath+"/state", key, `{"available":true}`)
+	if code, text := callAPI(t, r.ts, "DELETE", unitPath, key, ""); code != 200 {
+		t.Fatalf("delete: %d %s", code, text)
+	}
+	if code, _ := callAPI(t, r.ts, "GET", "/api/v1/units/"+u.ID, owner, ""); code != 404 {
+		t.Errorf("the deleted unit: %d", code)
+	}
+	if again := writtenUnit(t, r, "PUT", unitPath, key, unitDesc); again.ID == u.ID {
+		t.Errorf("the key again is the old unit")
+	}
+	var deleted []auditView
+	for _, row := range auditRows(t, r.ts, "secret", "?limit=1000") {
+		if row.Action == "unit.delete" && row.Result == store.ResultOK {
+			deleted = append(deleted, row)
+		}
+	}
+	if len(deleted) != 1 || deleted[0].Target != "unit:"+u.ID || deleted[0].CommandID != 0 {
+		t.Errorf("the delete's rows: %+v", deleted)
+	}
+}
+
+// Showing an integration's units to others asks for the password and needs
+// units.read; switching it off needs neither.
+func TestUnitsFlagAsks(t *testing.T) {
+	t.Parallel()
+	r, _ := askedServer(t, "secret", newAskClock())
+	i, _ := registerHA(t, r.st, integrationCeiling)
+	if _, err := r.st.AddRole(t.Context(), store.Role{Key: "linker", Capabilities: []string{"read", "integrations"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	owner, _ := keyWithPassword(t, r.st, "boss", store.RoleOwner, "placeholder-pass-1")
+	linker, _ := keyWithPassword(t, r.st, "lina", "linker", "placeholder-pass-1")
+	path := "/api/v1/integrations/" + i.UUID
+	put := func(key, body string, status int, code string) {
+		t.Helper()
+		got, text := callAPI(t, r.ts, "PUT", path, key, body)
+		if got != status || answerCode(text) != code {
+			t.Errorf("%s: %d %s, want %d %s", body, got, text, status, code)
+		}
+	}
+	put(owner, `{"units_to_integrations":true}`, 403, "password_needed")
+	put(linker, `{"units_to_integrations":true}`, 403, "capability_required")
+	if now, _, err := r.st.IntegrationByUUID(t.Context(), i.UUID); err != nil || now.UnitsToIntegrations {
+		t.Fatalf("a refused change wrote: %v %v", now.UnitsToIntegrations, err)
+	}
+	// a session just signed in has entered the password
+	put(passwordSignIn(t, r.ts, "boss", "placeholder-pass-1"), `{"units_to_integrations":true}`, 200, "")
+	put(linker, `{"units_to_integrations":false}`, 200, "")
+}
+
+// A re-enabled integration's units stay unavailable until its state says
+// available: not by a description, nor by values alone (HeatSource.D21-A).
+func TestUnitsAfterAReenable(t *testing.T) {
+	t.Parallel()
+	r, i, key, _ := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	for _, state := range []string{"disabled", "active"} {
+		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"state":"`+state+`"}`); code != 200 {
+			t.Fatalf("%s: %d %s", state, code, text)
+		}
+	}
+	for _, c := range []struct {
+		method, path, body string
+		want               bool
+	}{
+		{"PUT", unitPath, unitDesc, false},
+		{"PUT", unitPath, `{"kind":"heat_source","lang":"de"}`, false},
+		{"PATCH", unitPath + "/state", `{"values":{}}`, false},
+		{"PATCH", unitPath + "/state", `{"available":true}`, true},
+	} {
+		if got := writtenUnit(t, r, c.method, c.path, key, c.body); got.Available != c.want || unitsOf(t, r, owner, nil)[0].Available != c.want {
+			t.Errorf("%s %s: available %v, want %v", c.method, c.body, got.Available, c.want)
+		}
 	}
 }

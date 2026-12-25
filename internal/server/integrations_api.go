@@ -411,19 +411,21 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	if req.Name != nil && (strings.TrimSpace(*req.Name) == "" || len(*req.Name) > maxDisplayName) {
 		return refuse(http.StatusBadRequest, codeIntegrationNameLength, maxDisplayName)
 	}
-	// A capability added to the maximum, or the integration made active
-	// again, gives rights (AP KeyLife v1.3, Block 10); the name, a
+	// A capability added to the maximum, the integration made active again,
+	// or its heating units shown to other integrations (HeatSource.D18-A),
+	// gives rights (AP KeyLife v1.3, Block 10); the name, a
 	// narrower maximum and disabling take them away, unasked. One not found
 	// is the write's 404. Judged on the row read, and again on the row
 	// written, so that a narrower maximum or a disabling made meanwhile is
 	// not undone unasked.
+	shows := func(was store.Integration) bool { return req.Units != nil && *req.Units && !was.UnitsToIntegrations }
 	gives := func(was store.Integration) bool {
-		return req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
+		return shows(was) || req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
 			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
 	}
 	// What is given is what the caller has (D108-C): the capabilities added
 	// to the maximum, and all of it where the integration is made active
-	// again.
+	// again, and units.read where its units are shown to others.
 	mayGive := func(was store.Integration) error {
 		now, before := was.MaxCaps, was.MaxCaps
 		if req.MaxCaps != nil {
@@ -432,10 +434,14 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		if req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled {
 			before = nil
 		}
-		return mayAdd(principalOf(r), addedCaps(before, now))
+		added := addedCaps(before, now)
+		if shows(was) {
+			added = append(added, "units.read")
+		}
+		return mayAdd(principalOf(r), added)
 	}
 	passed := false
-	if req.MaxCaps != nil || req.State != nil {
+	if req.MaxCaps != nil || req.State != nil || req.Units != nil {
 		was, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
 		if err != nil {
 			return integrationFail(err)

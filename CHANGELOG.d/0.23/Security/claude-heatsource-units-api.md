@@ -1,3 +1,3 @@
-- A heating unit is written by its source integration's own key alone,
-  never shown back to it, and shown to other integrations only where the
-  owner switches that on, off by default
+- A heating unit is written by its source's own key alone; showing units
+  to other integrations is off by default, needs `units.read` and asks
+  for the password.

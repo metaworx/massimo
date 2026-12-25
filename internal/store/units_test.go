@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -578,4 +579,62 @@ func TestAdditiveMigration0306Units(t *testing.T) {
 			}
 		}
 	}, []string{"units"})
+}
+
+// An integration has at most units.MaxUnits units: of puts at once for the
+// last place one passes; a put of a key it has passes at the cap; another
+// integration's places are its own; and a delete removes the unit's row
+// alone, frees its place and leaves what named it without a unit.
+func TestUnitCapAndDelete(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	put := func(key string) error {
+		_, err := s.PutUnit(ctx, i.ID, key, []byte(boilerDescription), i.UserID)
+		return err
+	}
+	for n := range units.MaxUnits - 2 {
+		if err := put(fmt.Sprintf("u%d", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errs := make(chan error)
+	for n := range 4 {
+		go func() { errs <- put(fmt.Sprintf("last%d", n)) }()
+	}
+	took := 0
+	for range 4 {
+		switch err := <-errs; {
+		case err == nil:
+			took++
+		case !errors.Is(err, ErrTooManyUnits):
+			t.Error(err)
+		}
+	}
+	if n := len(shown(t, s)); took != 1 || n != units.MaxUnits {
+		t.Fatalf("%d puts took the last place, %d units", took, n)
+	}
+	if err := put("boiler"); err != nil {
+		t.Errorf("a put of a key it has: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO log (uuid, time, kind, source, level, data, unit_id) VALUES ('x', ?, 'change', 'server', 20, '{}', ?)`, s.nowText(), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler"); err == nil {
+		t.Error("another integration removed the unit")
+	}
+	if id, err := s.DeleteUnit(ctx, i.ID, "boiler"); err != nil || id != u.UUID {
+		t.Fatalf("delete: %s %v", id, err)
+	}
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler"); !errors.Is(err, ErrNoUnit) {
+		t.Errorf("a second delete: %v", err)
+	}
+	var rows, orphaned int
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM units WHERE uuid = ?), (SELECT count(*) FROM log WHERE uuid = 'x' AND unit_id IS NULL)`, u.UUID).
+		Scan(&rows, &orphaned); err != nil || rows != 0 || orphaned != 1 {
+		t.Errorf("after the delete: %d rows of the unit, %d log rows without it, %v", rows, orphaned, err)
+	}
+	if err := put("new"); err != nil {
+		t.Errorf("the freed place: %v", err)
+	}
 }

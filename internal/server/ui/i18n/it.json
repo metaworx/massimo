@@ -628,6 +628,8 @@
   "err.user_unknown": "non esiste l'utente {user}",
   "err.unit_unknown": "non esiste l'impianto {unit}",
   "err.unit_source_only": "solo la chiave propria dell'integrazione che fornisce un impianto può scriverlo",
+  "err.unit_body_too_large": "il contenuto per un impianto ha al massimo {max} byte",
+  "err.unit_limit": "un'integrazione fornisce al massimo {max} impianti",
   "err.vwt_address_invalid": "l'indirizzo radio deve avere sei cifre esadecimali, oppure essere vuoto per il numero della stanza",
   "err.vwt_address_real": "l'indirizzo radio è quello di {device}, un dispositivo reale: scegline un altro",
   "err.vwt_address_taken": "l'indirizzo radio {address} è quello del termostato a parete virtuale della stanza {room}: scegline un altro",
