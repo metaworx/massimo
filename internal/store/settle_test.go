@@ -447,9 +447,9 @@ func TestBackfillOtherRules(t *testing.T) {
 // the writer's lines between them, and the marks of what was open below.
 func TestBackfillResumes(t *testing.T) {
 	testkit.Swapping(t)
-	keepChunk, keepPage := backfillChunk, settlePage
-	backfillChunk, settlePage = 2, 2
-	t.Cleanup(func() { backfillChunk, settlePage, backfillStep = keepChunk, keepPage, nil })
+	keepChunk, keepPage, keepLines := backfillChunk, settlePage, backfillPage
+	backfillChunk, settlePage, backfillPage = 2, 2, 2
+	t.Cleanup(func() { backfillChunk, settlePage, backfillPage, backfillStep = keepChunk, keepPage, keepLines, nil })
 	x := unsettling(t)
 	first := x.next()
 	x.write(say(0, "command", failed, settledDoc{Key: "k"}), say(0, "state", worked, settledDoc{}))

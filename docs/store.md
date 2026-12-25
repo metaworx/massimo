@@ -4450,7 +4450,8 @@ and one whose settling line was pruned stays settled.
 - `BackfillSettled` brings the rows from before migration 0301,
   and a restored log's, to the same state:
   the same rules, in id order, up to the newest row there was when it began,
-  at most 5000 ids or about 200 ms a transaction,
+  at most 5000 ids, 100 lines that may settle a row or are open,
+  or, those read, about 200 ms a transaction,
   so that the writer and the reads go on between two.
   The setting `log.settled`, which the API neither takes nor gives,
   says how far it is, in the same transaction:
