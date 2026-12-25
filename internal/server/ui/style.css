@@ -2322,6 +2322,11 @@ massimo-week-program { display: contents; }
    editor and to its two resets, as if their content were the form's and
    the footer's own. */
 .prog-slot, .prog-resets { display: contents; }
+/* The notice over the editor where the room's thermostats have different
+   programmes, with Make them match (ui/src/rooms/Config.tsx). */
+.prog-differs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
+.prog-differs > p:first-child { flex: 1 1 14em; color: var(--warn); }
+.prog-differs > p:last-child:not(:first-child) { flex-basis: 100%; }
 /* a row of a label and its control (components.js fieldRow, and the
    rows of the settings): the label at the left, the control at the
    right on the same line, wrapping under the label where there is no
