@@ -255,8 +255,8 @@ or else asks for its own sign-in.
   logged in and so holding the data key, creates the user with a one-time code;
   the data key travels wrapped under that code;
   the new user sets a password and the client re-wraps.
-  Design.md section 6's time-limited shares for guests work the same way,
-  with the wrap deleted at the end.
+  A guest's stay (design.md section 6) would work the same way,
+  with the wrap deleted at its end.
 - **Revoking** is deleting the user's wrap and rotating: a new data key,
   the content re-encrypted,
   the old key kept wrapped for the remaining users so that old backups

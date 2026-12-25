@@ -519,6 +519,16 @@ A scoped user's second factor is still asked of its role's whole set,
 since its scope can end;
 a session that needs one is limited in what its scope leaves of the marked capabilities.
 
+**Upgrading to 0.22.**
+The built-in `guest` carries the guest flag,
+so a guest that existed before is scoped with no stay
+and sees no room, no Cube and no log line of the house
+until it is given a stay in an apartment.
+An app older than 0.22 can report another user's kept key as revoked
+while a guest's session is held on the same phone,
+though the key stays good:
+update the app before guests use it.
+
 A scope that cannot be read refuses the request,
 `500`, or `401` where the user is gone;
 it is never taken for no scope.

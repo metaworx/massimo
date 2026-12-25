@@ -92,5 +92,14 @@ What Massimo provides for it, and for every other integration:
   which builds its controls with a kit its host gives it,
   so that the card shows Massimo's editor in Home Assistant's look.
 
+A user of the integration that is linked to a Massimo user limited to
+apartments (a guest, say) is limited as that user is:
+the call reaches only what the integration and that user both may,
+and every route under `/api/v1/cubes` answers `404`,
+so such a user finds no Cube
+([api-v1.md](api-v1.md), "A scoped user").
+Its rooms are reached through its apartments' routes alone
+([api-v1.md](api-v1.md), "The apartment's view").
+
 Until it exists, the MAX! integration above covers daily control,
 and Massimo's own web UI the week programmes.

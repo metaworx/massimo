@@ -1336,7 +1336,7 @@ Notes on the tables:
   model of section 6;
   the first migration seeds the six default roles with their sets.
   `users.role_id` replaces the role text;
-  `expires_at` and `invited_by` are for guests.
+  `expires_at` is for guests, `invited_by` records who made a user.
 - Provenance and the audit (decided 2026-11-06):
   every row a user can edit carries `updated_at` and `updated_by` (`users`,
   `roles`, `cubes`, `settings`; `preferences` belong to their user,
@@ -2299,14 +2299,16 @@ to every role and every integration's maximum holding `preferences`,
 switched off where `preferences` was (D11-A, D12-A);
 a guest has neither, so it is told nothing (D10-A).
 
-Guests are users with the role `guest`,
-created by a holder of `guests` with an invitation (a one-time code or link;
-the guest sets a password) and an optional end date,
-after which the user is disabled:
-the time-limited share of design.md section 6 in its simplest form,
+Guests are users of a guest role (the built-in `guest` is one),
+created by a holder of `guests`, with an invitation
+(a one-time code or link, and stays; the guest then sets a password,
+keeps using codes or links a provider) or without one,
+and an optional end date, after which the user is disabled,
 with `users.expires_at` and `users.invited_by` in the schema.
+The time-limited share of design.md section 6 is the stay.
 A holder of `guests` may only create,
-change and remove users whose role is `guest`; everything else needs `users`.
+change and remove users whose role is a guest role;
+everything else needs `users`.
 It reaches regular guests alone, and a call through an integration,
 which holds `guests` where its maximum and its chain do,
 that integration's own users stored as `guest` alone, and creates none;

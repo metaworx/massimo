@@ -1438,7 +1438,7 @@ paths:
       x-capability: users
       x-mode: maker
       description: |
-        With users, any role; with guests alone, the role guest, and
+        With users, any role; with guests alone, a guest role, and
         through an integration none: a new user is a regular one. A scoped
         holder of guests (a maker) makes a user that its scope bounds
         (bound_by_maker); where its own chain of makers is 8 long already,

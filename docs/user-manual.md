@@ -674,6 +674,13 @@ A new role can be made a guest role at once.
 Who may manage guests gives only guest roles, and only those no wider than
 their own.
 
+After an upgrade from a release before 0.22,
+the guests you already had see nothing
+until you give each a stay in an apartment.
+Update the app on phones that a guest signs in on:
+while a guest is signed in, an older app can say that another user's key
+on this phone was revoked, although it still works.
+
 ### Accepting an invitation
 
 Whoever invites you sends a link, or a one-time code and your user name.

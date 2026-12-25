@@ -42,6 +42,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 4. **The store, after stage (e)** (docs/store.md section 9):
    ownership per Cube, `-server` for the commands, secrets in the store,
    the export and import of design.md section 7, the PostgreSQL driver.
+   When that export and import is written,
+   the tables of AP Apartments join it: device lives, apartments,
+   their rooms and stays, labels, and what a scope keeps.
 5. **The UI when the server is gone**:
    a prominent notice, edits blocked, polling until it is back; brief ready.
 7. **TLS, later**, each a plan of its own: UPnP, a local CA,
@@ -108,6 +111,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the page offers neither today (the owner, 2026-11-26;
     moved from v0.18 to v0.19 on 2026-12-09,
     to v0.20 on 2026-12-24).
+    The move question of the device lives (AP Apartments, Block 3)
+    offers the existing rooms only;
+    a new room in it comes with this item.
 19. **A check of the browser at the page's load**:
     test for what the page needs, not for a list of versions, and warn,
     without blocking, where it lacks some of it;
@@ -172,3 +178,11 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     apartments, their scopes and guests (AP Apartments),
     and the pages of v0.21 for a user limited to an apartment;
     then item 20.
+28. **After AP Apartments** (no plan yet):
+    apartment twins of the routes a scoped user holding `configure` lacks,
+    where they are wanted: marking new batteries,
+    and a device's settings and week programme
+    (a guest role never holds `configure`);
+    and, in a plan of its own in `metaworx/massimo-homeassistant`,
+    the integration's entities leaving Home Assistant
+    where Massimo answers `404` for their room.
