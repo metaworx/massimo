@@ -1145,3 +1145,55 @@ func TestProxyDeleteOfSeveralDevices(t *testing.T) {
 		t.Fatalf("the Cube received %q", order)
 	}
 }
+
+// BeforeWrite is called for a client's radio write that is queued, and
+// the function it returns once, after OnWrite, however the write ends: a
+// count of writes under way is empty again. A write answered without the
+// Cube is not counted.
+func TestProxyBeforeWriteEndsWithEveryWrite(t *testing.T) {
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	m, err := cube.ParseLine(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		fake  func(fc *fakecube.Server)
+		setup func(p *Proxy, fc *fakecube.Server, ctx context.Context) context.Context // the write's context
+		calls string
+	}{
+		"taken":     {calls: "before write done"},
+		"discarded": {fake: func(fc *fakecube.Server) { fc.Discard = true }, calls: "before done"},
+		"the Cube away": {setup: func(p *Proxy, fc *fakecube.Server, ctx context.Context) context.Context {
+			fc.Pause()
+			p.opts.ReplyTimeout = 100 * time.Millisecond
+			return ctx
+		}, calls: "before done"},
+		"a queue that runs nothing": {setup: func(p *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+			p.opts.Queue = engine.NewQueue(p.opts.Client, engine.Options{})
+			p.opts.ReplyTimeout = 100 * time.Millisecond
+			return ctx
+		}, calls: "before done"},
+		"a cancelled context": {setup: func(_ *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+			ctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return ctx
+		}, calls: "before done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc, p, _, ctx := setupWith(t, c.fake)
+			var calls []string // passthrough calls them all on this goroutine
+			p.opts.BeforeWrite = func(cube.RadioCommand) func() {
+				calls = append(calls, "before")
+				return func() { calls = append(calls, "done") }
+			}
+			p.opts.OnWrite = func(cube.RadioCommand) { calls = append(calls, "write") }
+			if c.setup != nil {
+				ctx = c.setup(p, fc, ctx)
+			}
+			p.passthrough(ctx, m, "test")
+			if got := strings.Join(calls, " "); got != c.calls {
+				t.Fatalf("called %q, want %q", got, c.calls)
+			}
+		})
+	}
+}
