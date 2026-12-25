@@ -1421,7 +1421,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						rt.last[e.Device] = dv.State
 						ev.Command = rt.sentTo.take(e.Device)
 						s.autoReset(ctx, rt, e.Device, dv, ev.Changes)
-						s.watchErrors(ctx, rt, e.Device, ev.Changes)
+						s.watchErrors(ctx, rt, e.Device, e.Entry)
 					}
 				}
 			}

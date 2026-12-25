@@ -7824,6 +7824,7 @@ in an entry the Cube sent after it answered the reset,
 at the device's report or set again after it was clear,
 with `reset`, the reset's time, and `minutes` since;
 `next_report` where it was the device's first report after it;
+`false` where the server cannot tell, as for a reset sent before a restart;
 `failed_radiogram`;
 and `held`: `true`, the server resets the device by itself no more
 until its flag has stayed clear for a day;
