@@ -998,6 +998,11 @@ func writtenInPlace(line string) bool {
 		return true
 	}
 	for _, f := range wholeFields {
+		// Every alternative below holds the field's name, so a line without it
+		// cannot match, and building the expression for each line is slow.
+		if !strings.Contains(line, f) {
+			continue
+		}
 		q := regexp.QuoteMeta(f)
 		re := regexp.MustCompile(`(?:^|[^\w.$])` + q + `(?:\[[^\]]*\]|\.[\w$]+)+\s*=[^=]|(?:^|[^\w.$])` + q +
 			`\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin|set|delete|clear|add)\(|delete\s+` + q + `\b|Object\.assign\(\s*` + q + `\b`)
