@@ -328,7 +328,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too) |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
@@ -551,7 +551,7 @@ whatever the role holds; an unscoped principal meets none of it.
 |------|--------|-------------------------|
 | `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
-| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
+| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
 | `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
@@ -799,6 +799,7 @@ the command line on the box asks nothing either.
 | Route | Asks | Never |
 |---|---|---|
 | `POST /api/v1/users` | with a password, a record or a one-time code (S); without any, a session | a key used directly, a user without a password |
+| `POST /api/v1/invitations` | always, from a session alone | – |
 | `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
@@ -1647,7 +1648,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `apartment_room_unknown` | 404 | `room` | `PUT …/rooms/{room_uid}` names a room that no live room has, or whose Cube is removed |
 | `apartment_room_absent` | 404 | `room` | `DELETE …/rooms/{room_uid}` names a room the apartment does not hold |
 | `stay_unknown` | 404 | `stay`, `user` | the user has no stay of that id in the apartment |
-| `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment |
+| `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment; from `POST /api/v1/invitations` `params` hold `apartment`, the apartment's key, beside `user` |
 | `stay_past` | 409 | – | a stay that is over is changed or ended without `purge=true` |
 | `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
 | `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
@@ -1655,6 +1656,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
 | `stay_outside_yours` | 400 | – | a scoped maker gives a stay for a user it did not make (or no user has), in an apartment outside its scope, or beyond its own stay there |
 | `scope_chain_too_deep` | 400 | `limit` | a scoped maker whose own chain of makers is `limit` (8) users long, or cannot be followed (a cycle, a missing maker), makes a user |
+| `code_life_bad` | 400 | `min`, `max` | `life` of a one-time code is outside `min` to `max` seconds ("Invitations") |
+| `invitation_role_not_guest` | 400 | `role` | an invitation names a role that carries no guest flag |
+| `invitation_not_guest` | 409 | `user` | an invitation of a user whose role is no guest role |
 | `user_flags_clear_only` | 400 | – | `bound_by_maker` or `scoped` is set to `true`, or either is sent to `POST /api/v1/users` |
 
 A start that is not before its end,
@@ -3042,6 +3046,8 @@ is one refusal, `403 2fa_setup_code_wrong`.
 Since anyone can call it, such a failure counts toward the lockout of the
 address and the name and **never against the code**,
 or anybody could void the code of a user who has nothing else.
+The right code counts one such failure too, as any sign-in that waits for its
+second step does, and the sign-in's success clears it.
 
 The right code answers a pending step, which
 `POST /api/v1/login/second` answers as it does a password's
@@ -3054,6 +3060,7 @@ The steps follow one another:
    Whoever has neither any more asks a manager to reset the factor too;
    the code the reset gives then signs in alone.
 2. **A password**: `{"second": "password", "pending": "…", "expires_at": "…"}`,
+   with `invitation` for a guest ("Invitations"),
    answered with `pending` and one of:
    - `"new_code": true`: no password; the session comes with `setup_code`,
      the next code, which stands in the password's place as this one did.
@@ -3085,6 +3092,113 @@ Else it is **limited** where the user needs a factor (D113-C):
 ("Unlocking a session"), and so does setting a factor up.
 A sign-in by a code sends no password, so it works where the password
 sign-in is off.
+
+### Invitations: POST /api/v1/invitations
+
+An invitation is a guest user made by the maker, with a one-time code in
+place of a password ("Signing in with a one-time code") and its stays
+("Apartments"). There is no table of invitations, no route that looks one up
+and none that redeems one: the guest signs in with the code as anyone does
+(AP Apartments v1.6, Block 15).
+
+The route needs `guests` (mode `maker`);
+a caller that is not scoped needs `apartments` too, as on the stay routes,
+and a scoped one gives stays within its own, to users it made.
+Only a signed-in session may call it:
+an API key used directly, a call through an integration and a server without
+users are `403 2fa_reset_session`, a limited session `403 2fa_full_session`.
+The password is asked once for all of it ("The password asked again"),
+after every refusal below and before anything is written.
+
+```json
+{"name": "anna", "display_name": "Anna", "role": "guest", "life": 604800,
+ "expires_at": null,
+ "apartments": [{"key": "a1", "starts_local": "2027-01-24T15:00",
+                 "ends_local": "2027-01-27T11:00"}]}
+```
+
+- `role` is `guest` when absent, and always a role with the guest flag;
+- `display_name`, `role` and `expires_at`, the account's end, are a new
+  user's alone;
+- `life` is the code's ("One-time codes");
+- `apartments` has at least one entry and at most 50, the dates as a stay's.
+  An entry equal to a stay the user has (the same apartment and the same two
+  dates) is that stay: answered, not refused, so that the same invitation can
+  be sent again.
+
+`201` for a user made, else `200`:
+
+```json
+{"state": "made", "user": {}, "stays": [],
+ "setup_code": "abcde-fghij", "setup_code_expires_at": "2027-01-31T15:00:00Z",
+ "link": "https://app.massimo.metaworx.ch/add#v=1&n=…&invite=abcde-fghij&user=anna",
+ "link_bare": "…&invite=&user=anna",
+ "direct": "https://heating.example.invalid/#invite=abcde-fghij&user=anna",
+ "direct_bare": "https://heating.example.invalid/#invite=&user=anna",
+ "direct_own_ca": false,
+ "qr": "data:image/png;base64,…"}
+```
+
+| `state` | The user | What happens |
+|---|---|---|
+| `made` | no user has the name | the guest is made, with its code and stays |
+| `renewed` | has never signed in: no password, provider, factor, session (an ended one counts) or first sign-in (an API key alone does not change that) | a new code replaces the old one, the stays are added |
+| `existing` | signs in already | the stays alone: no `setup_code…`, only the bare links; its password and sessions stay |
+
+A disabled or ended user stays so; `user` says it.
+`user` is as `POST /api/v1/users` answers it,
+`stays` are the entries' stays, in their order, as the stay routes answer them.
+
+The links are made from the server's own addresses, never the request's host.
+`link` and `link_bare` are the app link ("The link") with the keys `invite`
+and `user`; absent where the server has no CA of its own or no `https`
+address. `direct` and `direct_bare` are its first address with
+`#invite=…&user=…`, absent without one; `direct_own_ca` is true where that
+address is neither the public URL nor a name of the public certificate,
+so that a browser warns there.
+`user` and `invite` are percent-encoded, `+` as `%2B`.
+`qr` is `link` as a QR code, else `direct`, for `existing` the bare one of
+either; absent where there is none.
+The fragment is never sent to a server,
+and a page or scanner that only reads a link redeems nothing.
+
+**Refused**, in this order, with nothing written:
+
+1. `403 capability_required`, `2fa_reset_session`, `2fa_full_session`;
+2. the body: `400` for more than 50 apartments, before anything is read,
+   `user_name_bad`, `user_display_name_long`, `code_life_bad`,
+   `invitation_role_not_guest`, no apartment;
+3. a user the caller may not manage, for a scoped maker one it did not make:
+   `409 user_exists`, whatever that user is;
+4. a user whose role is no guest role: `409 invitation_not_guest`
+   (its stays are added on the apartment's card),
+   and an integration's user: `400 integration_user_unscoped`;
+5. `404 apartment_unknown` (a caller that is not scoped),
+   `400 stay_outside_yours` (a scoped one), `400 stay_local_bad` with `field`
+   as `apartments[1].starts_local`, `409 stay_overlap` with `apartment`
+   beside `user`, `400 scope_chain_too_deep`, and what `POST /api/v1/users`
+   refuses of the role.
+   A refusal of an entry's dates names the entry, as `apartments[1]: …`.
+
+No answer is kept for an `Idempotency-Key`: a retry is a new request,
+which answers `renewed` with another code, and the first is dead.
+
+**Taking it back.** Of an invitation never used: remove the user, whose stays
+go with it, or give a new code; no route deletes a code alone.
+Of a user that signs in already: end its stays.
+A code does not depend on its maker once made;
+the guest's rooms follow the maker through the bound.
+
+**At the sign-in** the password step ("Signing in with a one-time code",
+and the same step after a factor or a reset's code) has, for a user whose
+role carries the guest flag and whose maker still exists,
+`"invitation": {"by": "Olga", "apartments": [{"key": "a1", "name": "…"}]}`:
+`by` the maker's display name, else its login name;
+`apartments` those of the user's current and coming stays, each once, named
+as `GET /api/v1/me/stays` names them; it may be empty.
+Only the holder of the right code is answered it.
+
+The audit has one row, `user.invite`; neither it nor the log holds the code.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -3779,7 +3893,13 @@ with `-revoke-keys`.
 
 A one-time code is ten letters and digits, shown as `xxxxx-xxxxx` and typed
 in any form, good **once** and for **7 days** (AP SecondFactor v1.12,
-Block 14).
+Block 14), or for the `life` asked where it is made
+(`POST /api/v1/users` with `one_time_code`, `POST …/second-factor/code` and
+`POST /api/v1/invitations`; AP Apartments v1.6, D40-A):
+seconds from 3600 (1 hour) to 2592000 (30 days),
+`400 code_life_bad` otherwise, absent or `null` for 7 days.
+A code never outlives its account: it ends with the user's `expires_at` where
+that is sooner, under an hour too, and at no stay's end.
 A user has one at most: a new one replaces it.
 30 wrong codes in a row void it.
 The server keeps only its MAC, and shows it in the one answer that made it:
@@ -3787,7 +3907,7 @@ no log, audit row, notification or later answer holds it.
 A restore expires the codes it brings back.
 
 A reset gives one, and `POST …/second-factor/code` makes one for another
-user, with no body, under the rules of a reset, which are those of setting
+user, with no body or with `life`, under the rules of a reset, which are those of setting
 the user's password: `users`, `passwords`, or `guests` for a guest it reaches,
 each with the rank rule (AP SecondFactor v1.20, Block 31).
 Key only stays `users`' alone, since it takes the factor away
@@ -3806,6 +3926,9 @@ the password is removed and the user's sessions end, API keys staying.
 It is for whoever may set that user's password,
 a holder of `passwords` too, by a signed-in session that is not limited,
 and never for oneself.
+For a user whose role carries the guest flag the answer has `link`,
+`link_bare`, `direct`, `direct_bare`, `direct_own_ca` and `qr` too
+("Invitations").
 A password set afterwards, which a manager still can (D111-B),
 takes the code away; after a reset the sign-in goes on to ask it beside the
 password.
@@ -9712,6 +9835,9 @@ which a browser does not send to the page's host:
 | `name` | the server's name, as it announces itself, 60 characters at most |
 
 An app ignores a key it does not know.
+The link of an invitation has two keys more, `invite` and `user`
+("Invitations"); `v` stays 1, so that an older app adds the server and drops
+them.
 The app also takes the same data as the query of a `massimo:` address.
 
 The app takes `ca` as the confirmation of the server's key:

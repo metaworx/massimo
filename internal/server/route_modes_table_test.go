@@ -84,6 +84,7 @@ var modeTable = []struct {
 		"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}",
 		"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}",
 		"GET /api/v1/users",
+		"POST /api/v1/invitations",
 		"POST /api/v1/users",
 		"DELETE /api/v1/users/{name}",
 		"GET /api/v1/users/{name}",

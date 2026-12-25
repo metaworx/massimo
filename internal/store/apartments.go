@@ -845,26 +845,37 @@ func (s *Store) AddStay(ctx context.Context, ref, name, starts, ends string, by 
 		return Stay{}, err
 	}
 	created := now.UTC().Truncate(time.Millisecond)
-	st := Stay{StartsLocal: d.starts, EndsLocal: d.ends, CreatedAt: created, Zone: a.Zone}
-	lo, hi := st.Range()
-	if err := s.noOverlap(ctx, tx, a.ID, userUUID, "", lo, hi); err != nil {
+	id, err := s.addStayIn(ctx, tx, a, userUUID, d, created, by)
+	if err != nil {
 		return Stay{}, err
-	}
-	id := newUUID()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, ends_local, created_at, created_by, updated_at, updated_by, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, a.ID, userUUID, nullText(d.starts), nullText(d.ends), formatTime(created), nullID(by), formatTime(created), nullID(by), s.nodeID); err != nil {
-		return Stay{}, fmt.Errorf("store: stay: %w", err)
-	}
-	// the user's first stay row flags it scoped for good (D56-A); the row
-	// of the user is not bumped, as the Cubes' tz_rules are not
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET scoped = 1 WHERE uuid = ? AND scoped = 0`, userUUID); err != nil {
-		return Stay{}, fmt.Errorf("store: stay: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return Stay{}, fmt.Errorf("store: stay: %w", err)
 	}
 	return s.readStay(ctx, a.ID, userUUID, id)
+}
+
+// addStayIn writes a stay of the user userUUID in the apartment a within tx,
+// its dates checked already: ErrStayOverlap where it overlaps a stay the
+// user has there. It returns the stay's identifier.
+func (s *Store) addStayIn(ctx context.Context, tx *sql.Tx, a Apartment, userUUID string, d stayDates, created time.Time, by int64) (string, error) {
+	st := Stay{StartsLocal: d.starts, EndsLocal: d.ends, CreatedAt: created, Zone: a.Zone}
+	lo, hi := st.Range()
+	if err := s.noOverlap(ctx, tx, a.ID, userUUID, "", lo, hi); err != nil {
+		return "", err
+	}
+	id := newUUID()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, ends_local, created_at, created_by, updated_at, updated_by, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, a.ID, userUUID, nullText(d.starts), nullText(d.ends), formatTime(created), nullID(by), formatTime(created), nullID(by), s.nodeID); err != nil {
+		return "", fmt.Errorf("store: stay: %w", err)
+	}
+	// the user's first stay row flags it scoped for good (D56-A); the row
+	// of the user is not bumped, as the Cubes' tz_rules are not
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET scoped = 1 WHERE uuid = ? AND scoped = 0`, userUUID); err != nil {
+		return "", fmt.Errorf("store: stay: %w", err)
+	}
+	return id, nil
 }
 
 func (s *Store) readStay(ctx context.Context, apartmentID int64, userUUID, id string) (Stay, error) {

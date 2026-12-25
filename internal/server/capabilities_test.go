@@ -340,6 +340,11 @@ func TestRolesAgainstRoutes(t *testing.T) {
 				// unscoped caller needs apartments, as before a maker held them (9e)
 				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
 			}
+			if r.path == "/api/v1/invitations" && has["guests"] {
+				// an unscoped caller invites with apartments beside guests, as
+				// on the stay routes (stayCapability)
+				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
+			}
 			if r.capability == capOwner {
 				refused = code == 403 && errorOf(text) == ownerOnly && refusalHas(t, text, "capability_owner_only", "null")
 				if want != !refused {

@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 )
 
 // NewPassword is a password chosen and not stored yet: a registration
@@ -55,8 +56,9 @@ func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p N
 }
 
 // AddCodeUser adds a user without a password, with a one-time code in its
-// place, in one transaction, and returns the code, to be shown once.
-func (s *Store) AddCodeUser(ctx context.Context, u User, by int64) (User, string, SetupCode, error) {
+// place, in one transaction, and returns the code, to be shown once. life,
+// one at most, is how long the code is good for (SetupCodeUse.Life).
+func (s *Store) AddCodeUser(ctx context.Context, u User, by int64, life ...time.Duration) (User, string, SetupCode, error) {
 	if err := s.writable(); err != nil {
 		return User{}, "", SetupCode{}, err
 	}
@@ -68,7 +70,7 @@ func (s *Store) AddCodeUser(ctx context.Context, u User, by int64) (User, string
 	var c SetupCode
 	u, err = s.addUser(ctx, u, credential{}, by, false, func(tx *sql.Tx, id int64) error {
 		var err error
-		code, c, err = s.makeSetupCode(ctx, tx, id, SetupCodeUse{ReplacesPassword: true})
+		code, c, err = s.makeSetupCode(ctx, tx, id, SetupCodeUse{ReplacesPassword: true, Life: lifeOf(life)})
 		return err
 	})
 	if err != nil {
@@ -102,7 +104,7 @@ func (s *Store) AddCommandCodeUser(ctx context.Context, u User) (created User, f
 // keys stay, and the code is returned, to be shown once. A user with a
 // factor keeps it. ErrNoUser for no user, ErrIntegrationUser for an
 // integration's.
-func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64) (string, SetupCode, error) {
+func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64, life ...time.Duration) (string, SetupCode, error) {
 	if err := s.writable(); err != nil {
 		return "", SetupCode{}, err
 	}
@@ -115,7 +117,7 @@ func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64) (string,
 	}
 	defer tx.Rollback()
 	// First, as it refuses a user that is not there or an integration's.
-	code, c, err := s.makeSetupCode(ctx, tx, userID, SetupCodeUse{ReplacesPassword: true})
+	code, c, err := s.makeSetupCode(ctx, tx, userID, SetupCodeUse{ReplacesPassword: true, Life: lifeOf(life)})
 	if err != nil {
 		return "", SetupCode{}, err
 	}
@@ -202,4 +204,12 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 		return failed(err)
 	}
 	return written, nil
+}
+
+// lifeOf is the life given to a new code, zero for none.
+func lifeOf(life []time.Duration) time.Duration {
+	if len(life) == 0 {
+		return 0
+	}
+	return life[0]
 }

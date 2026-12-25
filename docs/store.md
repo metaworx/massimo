@@ -3424,8 +3424,10 @@ migration 0201).
   password, and no code of their own (D90-C).
   A new secret waits ten minutes in the server's memory for its first code.
 - **One-time codes** (`setup_codes`, migration 0202), one a user at most,
-  ten characters of base32, good once for 7 days, void after 30 wrong ones in
-  a row.
+  ten characters of base32, good once, void after 30 wrong ones in a row.
+  Each code has its own life, 7 days unless another is asked (1 hour to
+  30 days, `SetupCodeUse.Life`), and ends with its user's `expires_at` where
+  that is sooner.
   The row keeps the code's HMAC-SHA-256 under 32 random bytes of its own,
   sealed under the key file with the row's `uuid` as additional data, so that
   a copy of the file cannot be searched.
@@ -3439,7 +3441,11 @@ migration 0201).
   (`FinishCodeSignIn`, `internal/store/codesignin.go`):
   one code gives one session.
   `at_sign_in` (a reset's) and `replaces_password` say what the sign-in asks;
-  a new code keeps both of the one it replaces.
+  a new code keeps both of the one it replaces, not its life.
+  An invitation (`Invite`, `internal/store/invitations.go`; AP Apartments
+  v1.6, Block 15) writes a guest, its code and its stays in one transaction,
+  or a new code and the stays for a user that has never signed in, or the
+  stays alone; it has no table of its own.
   A code with `replaces_password` is a new user's or one given for a
   forgotten password (`AddCodeUser`, `GivePasswordCode`): the user has no
   password, and signs in with the code at a route of its own, whose failures

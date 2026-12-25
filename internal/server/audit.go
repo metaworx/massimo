@@ -121,6 +121,7 @@ var actions = map[string]string{
 	"POST /api/v1/reboot":                                        "server.reboot",
 	"DELETE /api/v1/reboot":                                      "server.reboot.cancel",
 	"POST /api/v1/users":                                         "user.add",
+	"POST /api/v1/invitations":                                   "user.invite",
 	"PUT /api/v1/users/{name}":                                   "user.update",
 	"DELETE /api/v1/users/{name}":                                "user.remove",
 	"POST /api/v1/users/{name}/tokens":                           "token.add",
@@ -256,7 +257,7 @@ var changeLines = map[string]string{
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
 	"repair.config": "change", "repair.place": "change", "repair.list": "change", "room.wakeup": "change", "device.wakeup": "change",
-	"user.add": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
+	"user.add": "change", "user.invite": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"apartment.add": "change", "apartment.update": "change", "apartment.remove": "change", "apartment.room_add": "change", "apartment.room_remove": "change",
 	"apartment.stay_add": "change", "apartment.stay_update": "change", "apartment.stay_end": "change",
@@ -299,7 +300,9 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	"serverbackup.newbox_restore": true,
 	// a second factor's answers hold its secret, its recovery codes or a
 	// one-time code, shown once: no command row keeps them
-	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true}
+	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true,
+	// an invitation's answer holds its code, in its links and QR code too
+	"user.invite": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a

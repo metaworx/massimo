@@ -2059,6 +2059,7 @@ func (s *Server) routes() {
 	apiSelf("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
 	apiMaker("GET /api/v1/users", "users", s.listUsers)
 	apiMaker("POST /api/v1/users", "users", s.postUser)
+	apiMaker("POST /api/v1/invitations", "guests", s.postInvitation)
 	apiMaker("GET /api/v1/users/{name}", "users", s.getUser)
 	apiMaker("PUT /api/v1/users/{name}", "users", s.putUser)
 	apiMaker("DELETE /api/v1/users/{name}", "users", s.deleteUser)

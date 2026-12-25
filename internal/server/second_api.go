@@ -471,7 +471,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	if p.byCode {
 		// The factor passed, the password is next (D112-A).
 		p.asks, p.tries = asksPassword, 0
-		return secondPassed{next: passwordStep(req.Pending, p)}, nil
+		return secondPassed{next: s.passwordStep(r, req.Pending, p, u)}, nil
 	}
 	s.logins.endSecond(req.Pending)
 	return secondPassed{p: p, u: u, second: p.passedBy}, nil

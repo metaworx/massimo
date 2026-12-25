@@ -8,7 +8,7 @@ package store
 // replacing it under a new uuid, which names that one code. A code is kept
 // as its HMAC-SHA-256 under random bytes of its row's own, which are sealed
 // under opaque.key, so that a copy of massimo.db cannot be searched. It
-// passes once within SetupCodeLife, and is spent only by what it served
+// passes once within its life, and is spent only by what it served
 // (SpendSetupCode), which names the uuid judged: an attempt that fails, or
 // a code replaced meanwhile, spends nothing. A code that expired, or that
 // FactorMaxFailures wrong ones in a row made void, leaves its row, so that
@@ -25,11 +25,18 @@ import (
 	"time"
 )
 
-// SetupCodeLife is how long a one-time code is good for.
-const SetupCodeLife = 7 * 24 * time.Hour
+// SetupCodeLife is how long a one-time code is good for where no other life
+// is asked; SetupCodeMinLife and SetupCodeMaxLife bound the life one may be
+// asked (AP Apartments v1.6, D40-A).
+const (
+	SetupCodeLife    = 7 * 24 * time.Hour
+	SetupCodeMinLife = time.Hour
+	SetupCodeMaxLife = 30 * 24 * time.Hour
+)
 
 // SetupCodeUse says what a user's sign-in asks of its code. A new code
-// keeps both of the one it replaces.
+// keeps AtSignIn and ReplacesPassword of the one it replaces, never its
+// life: each code has its own.
 type SetupCodeUse struct {
 	// AtSignIn: the sign-in asks the password and the code, as after a
 	// reset of the factor.
@@ -37,6 +44,9 @@ type SetupCodeUse struct {
 	// ReplacesPassword: the code signs in in place of a password, as a new
 	// user's or one given for a forgotten password.
 	ReplacesPassword bool
+	// Life is how long a new code is good for, SetupCodeLife where zero. A
+	// code read from the store has none.
+	Life time.Duration
 }
 
 // SetupCode is a user's one-time code, the code itself aside.
@@ -87,8 +97,9 @@ func (s *Store) makeSetupCode(ctx context.Context, tx *sql.Tx, userID int64, use
 	}
 	var integration sql.NullInt64
 	var hasFactor bool
-	err := tx.QueryRowContext(ctx, `SELECT integration_id, EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id) FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`, userID).
-		Scan(&integration, &hasFactor)
+	var accountEnds sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT integration_id, EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), expires_at FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`, userID).
+		Scan(&integration, &hasFactor, &accountEnds)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", SetupCode{}, fmt.Errorf("%w: %d", ErrNoUser, userID)
@@ -118,7 +129,18 @@ func (s *Store) makeSetupCode(ctx context.Context, tx *sql.Tx, userID int64, use
 	key := make([]byte, recoveryKeySize)
 	rand.Read(key)
 	now := s.now()
-	c := SetupCode{SetupCodeUse: use, UUID: newUUID(), UserID: userID, CreatedAt: now, ExpiresAt: now.Add(SetupCodeLife)}
+	life := use.Life
+	if life == 0 {
+		life = SetupCodeLife
+	}
+	// The code ends with the account where that is sooner, however short
+	// that makes it.
+	expires := now.Add(life)
+	if end := parseTime(accountEnds); !end.IsZero() && end.Before(expires) {
+		expires = end
+	}
+	use.Life = 0
+	c := SetupCode{SetupCodeUse: use, UUID: newUUID(), UserID: userID, CreatedAt: now, ExpiresAt: expires}
 	sealed, err := s.sealSecret(c.UUID, string(key))
 	if err != nil {
 		return failed(err)

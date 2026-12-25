@@ -260,6 +260,12 @@ export interface UserCreate {
    * password
    */
   one_time_code?: boolean;
+  /**
+   * With one_time_code: how long the code is good for, in seconds; 604800 (7
+   * days) when null or absent. The code ends with the account where that is
+   * sooner. Without one_time_code, 400
+   */
+  life?: number | null;
 }
 
 export interface UserChange {
@@ -566,8 +572,8 @@ export interface InvitationCreate {
    */
   expires_at?: string | null;
   /**
-   * The stays to add, at least one. One equal to a stay the user has already is
-   * that stay.
+   * The stays to add, at least one and at most 50. One equal to a stay the user
+   * has already is that stay.
    */
   apartments: ({
     /** The apartment's key or uid */

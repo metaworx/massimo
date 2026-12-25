@@ -55,6 +55,9 @@ type userRequest struct {
 	// OneTimeCode gives a new user a one-time code in place of a password
 	// (POST only).
 	OneTimeCode bool `json:"one_time_code,omitempty"`
+	// Life is how long that code is good for, in seconds (POST only, with
+	// one_time_code; codeLife).
+	Life *int64 `json:"life,omitempty"`
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
@@ -865,23 +868,8 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		if u.Role == "" {
 			u.Role = store.RoleViewer
 		}
-		// A new user is regular: no maximum, and its role's set is asked
-		// of an integration's user alone (mayAssign).
-		if a, r := s.accessOf(ctx, p, ""), (store.Role{Key: u.Role}); !a.mayAssign(r, u, nil) {
-			switch {
-			case !a.mayAdd() && a.guests:
-				return throughIntegration()
-			case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
-				return a.assignFail(r, u)
-			}
-			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
-		}
-		// A user made by a scoped one is scoped (P4), and an owner never is.
-		// Defense in depth: the rank rule above refuses the role owner to a
-		// scoped maker first (403 role_owner_only), as the owner role is none
-		// it outranks.
-		if u.Role == store.RoleOwner && p.scoped() {
-			return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+		if err := s.mayNewUser(ctx, p, u); err != nil {
+			return err
 		}
 	}
 	if req.OneTimeCode {
@@ -893,6 +881,12 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		if err := signedInOnly(p); err != nil {
 			return err
 		}
+	} else if req.Life != nil {
+		return fail(http.StatusBadRequest, "life is the one-time code's: it goes with one_time_code")
+	}
+	life, err := codeLife(req.Life)
+	if err != nil {
+		return err
 	}
 	auditTarget(r, "user:"+store.NormalName(u.Name))
 	if password != "" {
@@ -928,7 +922,7 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	var code string
 	switch {
 	case req.OneTimeCode:
-		created, code, _, err = st.AddCodeUser(ctx, u, by)
+		created, code, _, err = st.AddCodeUser(ctx, u, by, life)
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
 		// when the request came, so the store counts the users again as
@@ -980,6 +974,30 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("user added", "user", created.Name, "role", created.Role, "remote", s.clientIP(r))
 	}
 	writeJSON(w, http.StatusCreated, out)
+	return nil
+}
+
+// mayNewUser refuses the new user u, its role set, to a principal that may
+// not make it: POST /api/v1/users and POST /api/v1/invitations share it.
+func (s *Server) mayNewUser(ctx context.Context, p *principal, u store.User) error {
+	// A new user is regular: no maximum, and its role's set is asked
+	// of an integration's user alone (mayAssign).
+	if a, r := s.accessOf(ctx, p, ""), (store.Role{Key: u.Role}); !a.mayAssign(r, u, nil) {
+		switch {
+		case !a.mayAdd() && a.guests:
+			return throughIntegration()
+		case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
+			return a.assignFail(r, u)
+		}
+		return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
+	}
+	// A user made by a scoped one is scoped (P4), and an owner never is.
+	// Defense in depth: the rank rule above refuses the role owner to a
+	// scoped maker first (403 role_owner_only), as the owner role is none
+	// it outranks.
+	if u.Role == store.RoleOwner && p.scoped() {
+		return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+	}
 	return nil
 }
 
@@ -1080,6 +1098,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
+	}
+	if req.Life != nil {
+		return fail(http.StatusBadRequest, "life goes with a new one-time code: POST /api/v1/users/{name}/second-factor/code")
 	}
 	// end_others goes with one's own new password alone, and is refused
 	// before anything is written, never ignored (AP ServerTrust, D70-A).

@@ -103,13 +103,19 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusOK, map[string]any{"second": "code", "pending": id, "expires_at": p.expires, "recovery_left": left})
 		return nil
 	}
-	writeJSON(w, http.StatusOK, passwordStep(id, p))
+	writeJSON(w, http.StatusOK, s.passwordStep(r, id, p, u))
 	return nil
 }
 
-// passwordStep is the answer of the step that asks a new password.
-func passwordStep(id string, p *pendingSecond) map[string]any {
-	return map[string]any{"second": "password", "pending": id, "expires_at": p.expires}
+// passwordStep is the answer of the step that asks the user u a new
+// password, whichever sign-in reaches it: for a guest, with who invited it
+// (invitationOf).
+func (s *Server) passwordStep(r *http.Request, id string, p *pendingSecond, u store.User) map[string]any {
+	out := map[string]any{"second": "password", "pending": id, "expires_at": p.expires}
+	if inv := s.invitationOf(r, u); inv != nil {
+		out["invitation"] = inv
+	}
+	return out
 }
 
 // passPassword takes the answer to the step that asks a new password:

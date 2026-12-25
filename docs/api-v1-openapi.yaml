@@ -1452,6 +1452,61 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+  /api/v1/invitations:
+    post:
+      summary: Invite a guest by a one-time code
+      x-capability: guests
+      x-mode: maker
+      description: |
+        Makes a guest with a one-time code in place of a password and its
+        stays, all or nothing. A user that has not signed in yet (no
+        password, provider, factor, session or first sign-in) gets a new code and the
+        stays; one that signs in already gets the stays alone. By a signed-in
+        session, asked for the password; never with an API key, through an
+        integration or on an open server (403 2fa_reset_session), or with a
+        limited session (403 2fa_full_session). A caller that is not scoped
+        needs apartments besides guests; a scoped one gives stays within its
+        own, to users it made. Refused, and nothing written, in this order:
+        the caller; the body (more than 50 apartments, before anything is
+        read; user_name_bad, code_life_bad, invitation_role_not_guest, no
+        apartment); a user the caller may not manage (409 user_exists,
+        whatever that user is); a user that is no guest (409
+        invitation_not_guest), or an integration's (400
+        integration_user_unscoped); the stays (apartment_unknown,
+        stay_outside_yours, stay_local_bad, stay_overlap with apartment,
+        scope_chain_too_deep) and what POST /api/v1/users refuses of the role.
+      parameters: [{$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InvitationCreate"}
+      responses:
+        "200":
+          description: A user that existed, renewed or existing
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvitationMade"}
+        "201":
+          description: The guest was made
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvitationMade"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such apartment (apartment_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The name is taken, the user is no guest, or a stay overlaps
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStoreOrBusy"}
   /api/v1/users/{name}:
     get:
       summary: One user
@@ -1776,7 +1831,7 @@ paths:
       x-capability: users
       x-mode: maker
       description: |
-        Makes a new one-time code, good once and for 7 days, in place of any
+        Makes a new one-time code, good once and for 7 days or the life asked, in place of any
         the user had, by a holder of users who outranks the user, from a
         session and asked for the password; never with an API key (403
         2fa_reset_session), a limited session (403 2fa_full_session) or for
@@ -1784,7 +1839,9 @@ paths:
         With replaces_password the code stands in place of the password,
         which is removed, and the user's sessions end, API keys staying;
         whoever may set that password may do it, passwords sufficing, and
-        the user may have a factor.
+        the user may have a factor. For a user whose role carries the guest
+        flag the answer of replaces_password has the links and the QR code of
+        an invitation too.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
@@ -1794,16 +1851,19 @@ paths:
               additionalProperties: false
               properties:
                 replaces_password: {type: boolean, description: The code takes the password's place}
+                life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "How long the code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner"}
       responses:
         "200":
           description: The code, shown once
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  setup_code: {type: string, example: abcde-fghij}
-                  setup_code_expires_at: {type: string, format: date-time}
+                allOf:
+                  - {$ref: "#/components/schemas/InvitationLinks"}
+                  - type: object
+                    properties:
+                      setup_code: {type: string, example: abcde-fghij}
+                      setup_code_expires_at: {type: string, format: date-time}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
@@ -2647,16 +2707,19 @@ paths:
               additionalProperties: false
               properties:
                 replaces_password: {type: boolean, description: The code takes the password's place}
+                life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "How long the code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner"}
       responses:
         "200":
           description: The code, shown once
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  setup_code: {type: string, example: abcde-fghij}
-                  setup_code_expires_at: {type: string, format: date-time}
+                allOf:
+                  - {$ref: "#/components/schemas/InvitationLinks"}
+                  - type: object
+                    properties:
+                      setup_code: {type: string, example: abcde-fghij}
+                      setup_code_expires_at: {type: string, format: date-time}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
@@ -9207,6 +9270,7 @@ components:
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         one_time_code: {type: boolean, description: "In place of password and record: the user gets a one-time code, answered in setup_code, signs in with it (POST /api/v1/login/code) and then chooses a password"}
+        life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "With one_time_code: how long the code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner. Without one_time_code, 400"}
     UserChange:
       type: object
       properties:
@@ -9407,7 +9471,7 @@ components:
         expires_at: {type: string, format: date-time, nullable: true, description: "The account's end, as in POST /api/v1/users; for a new user alone"}
         apartments:
           type: array
-          description: The stays to add, at least one. One equal to a stay the user has already is that stay.
+          description: The stays to add, at least one and at most 50. One equal to a stay the user has already is that stay.
           items:
             type: object
             additionalProperties: false
