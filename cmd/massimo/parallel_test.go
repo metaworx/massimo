@@ -32,6 +32,7 @@ var serialTests = map[string]string{
 	"TestConfigViewHidesSecrets":            "sets MASSIMO_API_TOKEN, a Cube's key and MASSIMO_LISTEN",
 	"TestDataDir":                           "sets MASSIMO_DATA",
 	"TestInstallChecksTheFileAlone":         "clears the Cube variables, sets a Cube's variables and MASSIMO_HSTS, which install's checks must not read",
+	"TestMailOff":                           "clears the Cube variables, sets MASSIMO_DATA",
 	"TestNoEnv":                             "sets MASSIMO_ENV_FILE, as -no-env does",
 	"TestReloadAppliesTheRebootSwitch":      "unsets settings variables (unsetForTest)",
 	"TestReloadWarnsOfARefusedSetting":      "unsets settings variables (unsetForTest), clears the Cube variables, sets MASSIMO_HSTS and reloads a settings file into the environment",
