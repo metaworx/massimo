@@ -6108,10 +6108,14 @@ a thermostat in boost and one whose entry is out of date;
 a room while one of its windows is open (its thermostats then hold their own
 window-open temperature),
 while a structure change of Massimo's concerns it (see "Structure changes read back"),
-while a command to it waits or runs in the queue and while a write to it is open
-or not confirmed, its `confirmation` set (see "Writes confirmed by the devices":
+while a command to it waits or runs in the queue, while a write to it is open
+and while a setpoint to it is not confirmed
+(see "Writes confirmed by the devices":
 a room setpoint not confirmed is sent once more there);
 a difference not yet reported then starts again.
+A write of the settings, a week programme, a key lock or a display
+that is not confirmed does not leave the room out,
+though its `confirmation` stays.
 
 - **Thermostats that disagree:**
   they differ in mode, setpoint or `until`,
