@@ -900,10 +900,13 @@ func TestEventsPrunePlan(t *testing.T) {
 	by := testSettler()
 	for name, by := range map[string]*Settler{"without a settler": nil, "with the settler": &by} {
 		for _, cube := range []int64{a.ID, 0} {
-			query, args := pruneWalk(cube, formatTime(time.Now()), by)
+			query, args := pruneWalk(cube, "", formatTime(time.Now()), by)
 			plan := queryPlan(t, s, query, args...)
-			if !strings.Contains(plan, "USING COVERING INDEX log_cube_time (cube_id=? AND time<?)") ||
-				by != nil && !strings.Contains(plan, "SEARCH log USING INDEX log_open (cube_id=?)") ||
+			walk := "USING COVERING INDEX log_cube_time (cube_id=? AND time>? AND time<?)"
+			if by != nil { // whether a row is spared is on the row
+				walk = "USING INDEX log_cube_time (cube_id=? AND time>? AND time<?)"
+			}
+			if !strings.Contains(plan, walk) || strings.Contains(plan, "log_open") ||
 				strings.Contains(plan, "SCAN") || strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "CORRELATED") {
 				t.Errorf("%s, cube %d: %s", name, cube, plan)
 			} else {

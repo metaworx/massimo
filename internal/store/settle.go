@@ -41,9 +41,13 @@ type Settler struct {
 	Ends  func(alert Event) (time.Time, error)
 	// NotByHand are the kinds no person settles: a line that names a row
 	// (Settling.Line) settles none of them, and the prune takes them open
-	// as settled. It spares the open rows of every other kind, whatever
-	// their age, until somebody settles them.
+	// as settled. It spares the open rows of every other kind but ByAge,
+	// whatever their age, until somebody settles them.
 	NotByHand []string
+	// ByAge are kinds a person settles whose rows the prune takes by their
+	// age all the same: those that anybody on the network has written, who
+	// would else fill the store with rows that never go.
+	ByAge []string
 }
 
 // Settling is what one line of the log settles, of the same Cube's rows,
@@ -90,17 +94,76 @@ var backfillStep func()
 
 // openTerm is the WHERE of migration 0301's index of the open rows,
 // log_open, in literals as warnTerm: a warning or an error nothing has
-// settled.
-var openTerm = warnTerm + " AND settled_by_id IS NULL"
+// settled. The + is the index's too: without it SQLite may take level >= 4
+// for a range of the index in place of the one level a read names. The index has the open rows of a Cube by openGroup, each
+// group's in the order of the ids, with the device: a read names the
+// groups it wants, and what is open of the others costs it nothing.
+var openTerm = "+" + warnTerm + " AND settled_by_id IS NULL"
 
 // fromOpen is the FROM of a read of the open rows alone. The index is
 // named, since SQLite would take a kind's or a user's for as good.
 const fromOpen = " FROM log INDEXED BY log_open WHERE "
 
-// openKind is a kind of row of a Cube, or of the server for cube 0.
-type openKind struct {
-	cube int64
-	kind string
+// openGroup are the open rows of a Cube, or of the server for cube 0,
+// that log_open has together, in the order of their ids.
+type openGroup struct {
+	cube       int64
+	kind       string
+	visibility string
+	level      int
+}
+
+// openGroupsQuery lists a Cube's groups of open rows by log_open, three
+// seeks for each at most, however many rows they have: after a group comes
+// the next level of its kind and visibility, else the next visibility of
+// its kind, else the next kind.
+func openGroupsQuery(cube int64) (string, []any) {
+	open := fromOpen + cubeTerm(cube) + ` AND ` + openTerm
+	return `WITH RECURSIVE g(kind, visibility, level) AS (
+		SELECT * FROM (SELECT kind, visibility, level` + open + ` ORDER BY kind, visibility, level LIMIT 1)
+		UNION ALL
+		SELECT l.kind, l.visibility, l.level FROM g CROSS JOIN log l WHERE l.id = coalesce(
+			(SELECT id` + open + ` AND kind = g.kind AND visibility = g.visibility AND level > g.level ORDER BY level LIMIT 1),
+			(SELECT id` + open + ` AND kind = g.kind AND visibility > g.visibility ORDER BY visibility, level LIMIT 1),
+			(SELECT id` + open + ` AND kind > g.kind ORDER BY kind, visibility, level LIMIT 1)))
+		SELECT kind, visibility, level FROM g`, slices.Concat(cubeArgs(cube), cubeArgs(cube), cubeArgs(cube), cubeArgs(cube))
+}
+
+// readOpenGroups reads the groups of a Cube's open rows that want, where
+// given, takes.
+func readOpenGroups(ctx context.Context, db rowsQueryer, cube int64, want func(openGroup) bool) ([]openGroup, error) {
+	query, args := openGroupsQuery(cube)
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []openGroup
+	for rows.Next() {
+		g := openGroup{cube: cube}
+		if err := rows.Scan(&g.kind, &g.visibility, &g.level); err != nil {
+			return nil, err
+		}
+		if want == nil || want(g) {
+			out = append(out, g)
+		}
+	}
+	return out, rows.Err()
+}
+
+// openRowsQuery is a page of the open rows of a Cube's groups, one at
+// least, that term with its args takes, in the order (ASC, DESC) of their
+// ids: of each group the first limit ids by log_open, of those the first
+// limit, and their rows.
+func openRowsQuery(cube int64, groups []openGroup, term string, args []any, order string, limit int) (string, []any) {
+	page := ` ORDER BY id ` + order + ` LIMIT ?`
+	var walks []string
+	var all []any
+	for _, g := range groups {
+		walks = append(walks, `SELECT id FROM (SELECT id`+fromOpen+cubeTerm(cube)+` AND kind = ? AND visibility = ? AND level = ? AND `+openTerm+term+page+`)`)
+		all = append(append(append(all, cubeArgs(cube, g.kind, g.visibility, g.level)...), args...), limit)
+	}
+	return `SELECT ` + eventColumns + ` FROM log WHERE id IN (SELECT id FROM (` + strings.Join(walks, ` UNION ALL `) + `)` + page + `) ORDER BY id ` + order, append(all, limit)
 }
 
 // settleState is the store's settling: its Settler and what it knows of
@@ -114,12 +177,12 @@ type settleState struct {
 	// resets counts the restores of the log, so that a backfill that ends
 	// as one commits does not call the restored rows done.
 	resets int
-	// open are the kinds that may have an open row, nil where not read:
+	// open are the groups that may have an open row, nil where not read:
 	// most lines of a settling kind settle nothing, and one whose kinds
-	// are not here reads nothing. One too many costs a read; version is
+	// have none here reads nothing. One too many costs a read; version is
 	// the file's data_version they hold for, which another connection's
 	// commit moves.
-	open    map[openKind]bool
+	open    map[openGroup]bool
 	version int64
 }
 
@@ -128,14 +191,17 @@ var ErrSettlerSet = errors.New("store: settler: there is one already")
 
 // SetSettler gives the store the rules of what settles a row, once,
 // before the first line is written; a second is refused. Without one (the
-// command line) a row is written open and settles nothing.
+// command line) a row is written open and settles nothing. Where it
+// cannot read how far the backfill is, the store has the rules all the
+// same, so that no line is written without them, and is not settled until
+// BackfillSettled, which reads it again, is through.
 func (s *Store) SetSettler(ctx context.Context, by Settler) error {
 	if by.Rules < 1 || by.Settles == nil || len(by.Timed) > 0 && by.Ends == nil {
 		return errors.New("store: settler: no rules")
 	}
 	st, newest, err := s.settledState(ctx)
 	if err != nil {
-		return err
+		s.log.Warn("store: how far the log's alerts are settled is not read; the backfill looks again", "error", err)
 	}
 	w := &s.settle
 	w.mu.Lock()
@@ -143,7 +209,7 @@ func (s *Store) SetSettler(ctx context.Context, by Settler) error {
 	if w.by != nil {
 		return ErrSettlerSet
 	}
-	w.by, w.done = &by, newest == 0 || st.Done && st.Rules == by.Rules
+	w.by, w.done = &by, err == nil && (newest == 0 || st.Done && st.Rules == by.Rules)
 	return nil
 }
 
@@ -187,7 +253,7 @@ func (s *Store) logReplaced() {
 
 // openKinds are the marks of settleState.open within tx, read where they
 // are not known or another connection has written since.
-func (s *Store) openKinds(ctx context.Context, tx *sql.Tx) (map[openKind]bool, error) {
+func (s *Store) openKinds(ctx context.Context, tx *sql.Tx) (map[openGroup]bool, error) {
 	var version int64
 	if err := tx.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version); err != nil {
 		return nil, err
@@ -201,7 +267,7 @@ func (s *Store) openKinds(ctx context.Context, tx *sql.Tx) (map[openKind]bool, e
 	w.mu.Unlock()
 	if open == nil {
 		var err error
-		if open, err = readOpenKinds(ctx, tx, openTerm); err != nil {
+		if open, err = readOpenKinds(ctx, tx); err != nil {
 			return nil, err
 		}
 		w.mu.Lock()
@@ -211,23 +277,24 @@ func (s *Store) openKinds(ctx context.Context, tx *sql.Tx) (map[openKind]bool, e
 	return open, nil
 }
 
-// readOpenKinds reads the kinds of the open rows that term, which holds
-// openTerm, selects.
-func readOpenKinds(ctx context.Context, tx *sql.Tx, term string, args ...any) (map[openKind]bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT coalesce(cube_id, 0), kind`+fromOpen+term, args...)
+// readOpenKinds reads the groups that have open rows, every Cube's and the
+// server's.
+func readOpenKinds(ctx context.Context, tx *sql.Tx) (map[openGroup]bool, error) {
+	cubes, err := readCubeIDs(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := map[openKind]bool{}
-	for rows.Next() {
-		var k openKind
-		if err := rows.Scan(&k.cube, &k.kind); err != nil {
+	out := map[openGroup]bool{}
+	for _, cube := range append(cubes, 0) {
+		groups, err := readOpenGroups(ctx, tx, cube, nil)
+		if err != nil {
 			return nil, err
 		}
-		out[k] = true
+		for _, g := range groups {
+			out[g] = true
+		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // forgetOpenKinds has the marks read again at the next batch: after one
@@ -241,7 +308,7 @@ func (s *Store) forgetOpenKinds() {
 // settleLine applies the rules to a line written, in its transaction: the
 // open rows it settles take its id, then a warning or an error is open
 // itself. Its error is SQL's; a row the rules cannot read is passed over.
-func (s *Store) settleLine(ctx context.Context, tx *sql.Tx, by *Settler, line Event, open map[openKind]bool) error {
+func (s *Store) settleLine(ctx context.Context, tx *sql.Tx, by *Settler, line Event, open map[openGroup]bool) error {
 	if slices.Contains(by.Kinds, line.Kind) {
 		what, err := by.Settles(line)
 		if err != nil {
@@ -260,7 +327,7 @@ func (s *Store) settleLine(ctx context.Context, tx *sql.Tx, by *Settler, line Ev
 		}
 	}
 	if line.Level >= LevelWarn {
-		open[openKind{line.CubeID, line.Kind}] = true
+		open[openGroup{line.CubeID, line.Kind, line.Visibility, line.Level}] = true
 	}
 	return nil
 }
@@ -268,23 +335,23 @@ func (s *Store) settleLine(ctx context.Context, tx *sql.Tx, by *Settler, line Ev
 // settleOpen settles the open rows of what's kinds that match. It reads
 // nothing where none of them is marked open, and takes the mark of a kind
 // that has no open row left.
-func (s *Store) settleOpen(ctx context.Context, tx *sql.Tx, line Event, what Settling, open map[openKind]bool) error {
-	var kinds []string
-	for _, k := range what.Kinds {
-		if open[openKind{line.CubeID, k}] {
-			kinds = append(kinds, k)
+func (s *Store) settleOpen(ctx context.Context, tx *sql.Tx, line Event, what Settling, open map[openGroup]bool) error {
+	var groups []openGroup
+	for g := range open {
+		if g.cube == line.CubeID && slices.Contains(what.Kinds, g.kind) {
+			groups = append(groups, g)
 		}
 	}
-	if len(kinds) == 0 {
+	if len(groups) == 0 {
 		return nil
 	}
 	var device *string
 	if what.SameDevice {
 		device = &line.Device
 	}
-	left := map[string]bool{}
+	left := map[openGroup]bool{}
 	for below := line.ID; ; {
-		query, args := settleQuery(line.CubeID, below, kinds, device)
+		query, args := settleQuery(line.CubeID, below, groups, device)
 		page, err := readEvents(ctx, tx, query, args...)
 		if err != nil {
 			return err
@@ -299,7 +366,7 @@ func (s *Store) settleOpen(ctx context.Context, tx *sql.Tx, line Event, what Set
 				}
 			}
 			if !ok {
-				left[alert.Kind] = true
+				left[openGroup{alert.CubeID, alert.Kind, alert.Visibility, alert.Level}] = true
 			} else if err := setSettled(ctx, tx, alert.ID, line.ID); err != nil {
 				return err
 			}
@@ -309,24 +376,23 @@ func (s *Store) settleOpen(ctx context.Context, tx *sql.Tx, line Event, what Set
 		}
 	}
 	if !what.SameDevice {
-		for _, k := range kinds {
-			if !left[k] {
-				delete(open, openKind{line.CubeID, k})
+		for _, g := range groups {
+			if !left[g] {
+				delete(open, g)
 			}
 		}
 	}
 	return nil
 }
 
-// settleQuery is a page of a Cube's open rows of kinds below an id, of
-// one device ("" for the rows of none) where given, newest first.
-func settleQuery(cube, below int64, kinds []string, device *string) (string, []any) {
-	term, args := "", append(cubeArgs(cube, below), texts(kinds)...)
+// settleQuery is a page of the open rows of a Cube's groups below an id,
+// of one device ("" for the rows of none) where given, newest first.
+func settleQuery(cube, below int64, groups []openGroup, device *string) (string, []any) {
+	term, args := " AND id < ?", []any{below}
 	if device != nil {
-		term, args = " AND device = ?", append(args, *device)
+		term, args = term+" AND device = ?", append(args, *device)
 	}
-	return `SELECT ` + eventColumns + fromOpen + cubeTerm(cube) + ` AND ` + openTerm + ` AND id < ? AND kind IN (` + marks(len(kinds)) + `)` + term +
-		` ORDER BY id DESC LIMIT ?`, append(args, settlePage)
+	return openRowsQuery(cube, groups, term, args, "DESC", settlePage)
 }
 
 func setSettled(ctx context.Context, tx *sql.Tx, id, by int64) error {
@@ -362,7 +428,7 @@ func (s *Store) settleEnded(ctx context.Context, now time.Time, between func() b
 		return nil
 	}
 	s.forgetOpenKinds()
-	cubes, err := s.cubeIDs(ctx)
+	cubes, err := readCubeIDs(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("store: settle ended: %w", err)
 	}
@@ -383,11 +449,10 @@ func (s *Store) settleEnded(ctx context.Context, now time.Time, between func() b
 	return nil
 }
 
-// endedQuery is a page of a Cube's open rows of the timed kinds above an
-// id, oldest first.
-func endedQuery(cube, after int64, timed []string) (string, []any) {
-	return `SELECT ` + eventColumns + fromOpen + cubeTerm(cube) + ` AND ` + openTerm + ` AND id > ? AND kind IN (` + marks(len(timed)) + `) ORDER BY id LIMIT ?`,
-		append(append(cubeArgs(cube, after), texts(timed)...), settlePage)
+// endedQuery is a page of the open rows of a Cube's groups, of the timed
+// kinds, above an id, oldest first.
+func endedQuery(cube, after int64, groups []openGroup) (string, []any) {
+	return openRowsQuery(cube, groups, " AND id > ?", []any{after}, "ASC", settlePage)
 }
 
 // settleEndedPage reads the next page of a Cube's open rows of the timed
@@ -398,7 +463,11 @@ func (s *Store) settleEndedPage(ctx context.Context, by *Settler, cube int64, no
 		return 0, err
 	}
 	defer tx.Rollback()
-	query, args := endedQuery(cube, *after, by.Timed)
+	groups, err := readOpenGroups(ctx, tx, cube, func(g openGroup) bool { return slices.Contains(by.Timed, g.kind) })
+	if err != nil || len(groups) == 0 {
+		return 0, err
+	}
+	query, args := endedQuery(cube, *after, groups)
 	page, err := readEvents(ctx, tx, query, args...)
 	if err != nil {
 		return 0, err
@@ -447,7 +516,7 @@ func (s *Store) BackfillSettled(ctx context.Context) error {
 		return err
 	}
 	began := time.Now()
-	var open map[openKind]bool
+	var open map[openGroup]bool
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -468,9 +537,10 @@ func (s *Store) BackfillSettled(ctx context.Context) error {
 }
 
 // backfillNext is one transaction of the backfill. open are its own marks
-// of the kinds with an open row at or below where it is: the writer's
-// speak for the rows above as well.
-func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openKind]bool) (settledState, error) {
+// of the groups with an open row at or below where it is, and where it
+// goes on from an earlier run those of the rows above too, one too many
+// costing a read.
+func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openGroup]bool) (settledState, error) {
 	// Short, and never cut by the caller's end, which BackfillSettled asks
 	// for between two (beginHeld says why).
 	ctx = context.WithoutCancel(ctx)
@@ -495,8 +565,11 @@ func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openKin
 		}
 	}
 	if *open == nil {
-		if *open, err = readOpenKinds(ctx, tx, openTerm+" AND id <= ?", st.Through); err != nil {
-			return st, err
+		*open = map[openGroup]bool{}
+		if st.Through > 0 {
+			if *open, err = readOpenKinds(ctx, tx); err != nil {
+				return st, err
+			}
 		}
 	}
 	upTo := min(st.Through+int64(backfillChunk), st.End)
@@ -565,24 +638,20 @@ func (s *Store) OpenEvent(ctx context.Context, id int64) (Event, bool, error) {
 
 // OpenLevel is the highest level of the open rows of the Cubes of cubes
 // and the server's, with audit those of the audit's visibility too, the
-// kinds of but left out; 0 where there is none.
+// kinds of but left out; 0 where there is none. It reads the groups, and
+// so no more where many rows are open.
 func (s *Store) OpenLevel(ctx context.Context, cubes []int64, audit bool, but []string) (int, error) {
 	worst := 0
 	for _, cube := range append(slices.Clone(cubes), 0) {
-		query, args := openLevelQuery(cube, audit, but)
-		var level int
-		if err := s.db.QueryRowContext(ctx, query, args...).Scan(&level); err != nil {
+		groups, err := readOpenGroups(ctx, s.db, cube, func(g openGroup) bool {
+			return (audit || g.visibility == VisibilityRead) && !slices.Contains(but, g.kind)
+		})
+		if err != nil {
 			return 0, fmt.Errorf("store: open level: %w", err)
 		}
-		worst = max(worst, level)
+		for _, g := range groups {
+			worst = max(worst, g.level)
+		}
 	}
 	return worst, nil
-}
-
-func openLevelQuery(cube int64, audit bool, but []string) (string, []any) {
-	where := cubeTerm(cube) + ` AND ` + openTerm + ` AND kind NOT IN (` + marks(len(but)) + `)`
-	if !audit {
-		where += ` AND visibility = '` + VisibilityRead + `'`
-	}
-	return `SELECT coalesce(max(+level), 0)` + fromOpen + where, cubeArgs(cube, texts(but)...)
 }

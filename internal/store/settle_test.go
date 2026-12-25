@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,6 +84,7 @@ func testSettler() Settler {
 			return time.Parse(time.RFC3339, d.Ends)
 		},
 		NotByHand: []string{"backup", "hold", "slots"},
+		ByAge:     []string{"login_failed"},
 	}
 }
 
@@ -505,6 +507,139 @@ func TestPruneSparesWhatAPersonSettles(t *testing.T) {
 	}
 }
 
+// The prune takes the open rows of the kinds anybody can have written
+// (ByAge) by their age, beside others a person settles, which it spares
+// in chunks of rows of the same few times; the marks of what is open that
+// the prune leaves behind settle nothing wrong.
+func TestPruneTakesByAgeWhatAnybodyWrites(t *testing.T) {
+	testkit.Swapping(t)
+	keep := pruneChunk
+	pruneChunk = 7
+	t.Cleanup(func() { pruneChunk = keep })
+	x := newSettling(t)
+	n := x.next()
+	want := map[int64]int64{}
+	var batch []Event
+	for i := range int64(60) {
+		kind := "login_failed"
+		if i%3 == 0 {
+			kind, want[n+i] = "second_factor_reset", 0
+		}
+		e := say(0, kind, failed, settledDoc{})
+		e.Visibility, e.Time = VisibilityAudit, time.Now().AddDate(0, 0, -60).Add(time.Duration(i/20)*time.Hour)
+		batch = append(batch, e)
+	}
+	recent := say(0, "login_failed", failed, settledDoc{})
+	want[n+60] = 0
+	x.write(append(batch, recent)...)
+	if removed, err := x.PruneEvents(t.Context(), time.Now()); err != nil || removed != 40 {
+		t.Fatalf("pruned %d (%v), want the 40 old failed sign-ins", removed, err)
+	}
+	x.want("the prune", want)
+	x.write(say(0, "settled", worked, settledDoc{Line: n + 1}), say(0, "settled", worked, settledDoc{Line: n + 60}), say(0, "settled", worked, settledDoc{Line: n}))
+	want[n+60], want[n] = n+62, n+63
+	x.want("a pruned one and the others by hand", want)
+}
+
+// The groups of the open rows are every kind, visibility and level that
+// has one, and a page of them is what a read of every row says, whatever
+// it asks for.
+func TestOpenGroupsAreTheOpenRows(t *testing.T) {
+	t.Parallel()
+	x := newSettling(t)
+	rnd := rand.New(rand.NewPCG(1, 2))
+	var batch []Event
+	for range 400 {
+		e := say([]int64{x.a, x.b, 0}[rnd.IntN(3)], []string{"open_setup", "login_failed", "reset", "zone"}[rnd.IntN(4)], []int{LevelInfo, LevelWarn, LevelError}[rnd.IntN(3)], settledDoc{})
+		e.Visibility, e.Device = []string{VisibilityRead, VisibilityAudit}[rnd.IntN(2)], []string{"", "0a0101"}[rnd.IntN(2)]
+		batch = append(batch, e)
+	}
+	x.write(batch...)
+	if _, err := x.db.Exec(`UPDATE log SET settled_by_id = 1 WHERE id % 3 = 0 OR kind = 'reset' AND level = 8`); err != nil {
+		t.Fatal(err)
+	}
+	all := x.events(EventQuery{CubeIDs: []int64{x.a, x.b}, Server: true, Audit: true})
+	level := func(n int) *int { return &n }
+	mid := all[len(all)/2].ID
+	for name, q := range map[string]EventQuery{
+		"all": {Audit: true}, "without the audit's": {}, "with one kind of the audit's": {AuditKinds: []string{"login_failed"}}, "a kind": {Audit: true, Kind: "zone"},
+		"errors": {Audit: true, MinLevel: level(LevelError)}, "before": {Audit: true, BeforeID: mid}, "after": {AfterID: mid}, "forward": {Audit: true, AfterID: mid, Forward: true},
+		"a device": {Audit: true, Device: "0a0101"}, "none": {Kind: "nothing"}, "before their time": {Audit: true, Before: time.Unix(0, 0)},
+	} {
+		for _, limit := range []int{5, 1000} {
+			q := q
+			q.CubeIDs, q.Server, q.Open, q.Limit = []int64{x.a, x.b}, true, true, limit
+			var want []int64
+			for _, e := range all {
+				if e.Level >= LevelWarn && e.SettledByID == 0 && (q.Audit || e.Visibility == VisibilityRead || slices.Contains(q.AuditKinds, e.Kind)) && (q.Kind == "" || e.Kind == q.Kind) &&
+					(q.MinLevel == nil || e.Level >= *q.MinLevel) && (q.BeforeID == 0 || e.ID < q.BeforeID) && e.ID > q.AfterID && (q.Device == "" || e.Device == q.Device) && q.Before.IsZero() {
+					want = append(want, e.ID)
+				}
+			}
+			if q.Forward {
+				slices.Reverse(want)
+			}
+			var got []int64
+			for _, e := range x.events(q) {
+				got = append(got, e.ID)
+			}
+			if want = want[:min(limit, len(want))]; !slices.Equal(got, want) {
+				t.Errorf("%s, at most %d: %v, want %v", name, limit, got, want)
+			}
+		}
+	}
+	for _, cube := range []int64{x.a, x.b, 0} {
+		groups, err := readOpenGroups(t.Context(), x.db, cube, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[openGroup]bool{}
+		for _, e := range all {
+			if e.CubeID == cube && e.Level >= LevelWarn && e.SettledByID == 0 {
+				want[openGroup{cube, e.Kind, e.Visibility, e.Level}] = true
+			}
+		}
+		if len(groups) != len(want) || slices.ContainsFunc(groups, func(g openGroup) bool { return !want[g] }) || len(want) < 12 {
+			t.Errorf("cube %d: the groups %v, want %v, 12 at least", cube, groups, want)
+		}
+	}
+}
+
+func (x settling) events(q EventQuery) []Event {
+	x.t.Helper()
+	page, err := x.Events(x.t.Context(), q)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return page
+}
+
+// A settler set while the store cannot be read is there all the same: the
+// lines written then settle, and the store is not settled before the
+// backfill has looked, though it was through before.
+func TestSetSettlerWithoutTheState(t *testing.T) {
+	t.Parallel()
+	x := newSettling(t)
+	x.write(say(x.a, "backup", worked, settledDoc{}))
+	x.backfill()
+	y := settling{Store: reopen(t, x.Store, ""), t: t, a: x.a, b: x.b}
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := y.SetSettler(done, testSettler()); err != nil {
+		t.Fatal(err)
+	}
+	if y.AlertsSettled() {
+		t.Error("settled, though the state was not read")
+	}
+	n := y.next()
+	y.write(say(y.a, "backup", failed, settledDoc{}), say(y.a, "backup", worked, settledDoc{}))
+	y.want("written before the backfill", map[int64]int64{n: n + 1})
+	y.backfill()
+	if !y.AlertsSettled() {
+		t.Error("not settled after the backfill")
+	}
+}
+
 // The worst level of the open rows, by the Cubes, the visibility and the
 // kinds left out; and a page of them with one kind of the audit's alone.
 func TestOpenLevel(t *testing.T) {
@@ -538,9 +673,10 @@ func TestOpenLevel(t *testing.T) {
 	}
 }
 
-// The reads of the settling walk log_open, in the order of the ids with
-// no sort, on 100,000 open rows (3000 under -short), and the backfill the
-// table by its ids; a line whose kinds have no open row reads nothing.
+// The reads of the settling go to their kinds' rows in log_open, in the
+// order of the ids, on 100,000 open rows (3000 under -short), and list
+// the groups by a seek for each; the backfill walks the table by its ids;
+// a line whose kinds have no open row reads nothing.
 func TestSettlingPlans(t *testing.T) {
 	t.Parallel()
 	x := newSettling(t)
@@ -559,20 +695,33 @@ func TestSettlingPlans(t *testing.T) {
 	by, device := testSettler(), "0a0101"
 	at := x.next()
 	for _, cube := range []int64{x.a, 0} {
-		for name, build := range map[string]func() (string, []any){
-			"a page of open rows": func() (string, []any) { return eventsQuery(EventQuery{Open: true}, cube, 1000) },
-			"a page of a kind": func() (string, []any) {
-				return eventsQuery(EventQuery{Open: true, Kind: "hold", BeforeID: at}, cube, 1000)
-			},
-			"the settler's read":         func() (string, []any) { return settleQuery(cube, at, []string{"backup"}, nil) },
-			"the settler's, of a device": func() (string, []any) { return settleQuery(cube, at, []string{"backup"}, &device) },
-			"the daily pass":             func() (string, []any) { return endedQuery(cube, 0, by.Timed) },
-			"the worst level":            func() (string, []any) { return openLevelQuery(cube, true, by.Timed) },
+		groups := []openGroup{{cube, "hold", VisibilityRead, LevelWarn}, {cube, "login_failed", VisibilityAudit, LevelWarn}}
+		for name, c := range map[string]struct {
+			bound string // of the walk's ids
+			build func() (string, []any)
+		}{
+			"a page of open rows": {"", func() (string, []any) { return openQuery(EventQuery{}, cube, groups, 1000) }},
+			"its next page":       {" AND id<?", func() (string, []any) { return openQuery(EventQuery{BeforeID: at}, cube, groups, 1000) }},
+			"a page after a line, by its newest row": {" AND id>? AND id<?", func() (string, []any) {
+				return openQuery(pageBound(EventQuery{AfterID: 1}, at), cube, groups, 1000)
+			}},
+			"the settler's read":         {" AND id<?", func() (string, []any) { return settleQuery(cube, at, groups, nil) }},
+			"the settler's, of a device": {" AND id<?", func() (string, []any) { return settleQuery(cube, at, groups, &device) }},
+			"the daily pass":             {" AND id>?", func() (string, []any) { return endedQuery(cube, 0, groups) }},
 		} {
-			query, args := build()
-			if plan := queryPlan(t, x.Store, query, args...); !strings.Contains(plan, "SEARCH log USING INDEX log_open (cube_id=?") || strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN") {
+			query, args := c.build()
+			plan := queryPlan(t, x.Store, query, args...)
+			walk := "SEARCH log USING INDEX log_open (cube_id=? AND kind=? AND visibility=? AND level=?" + c.bound + ")"
+			if strings.Count(plan, walk) != len(groups) || !strings.Contains(plan, "SEARCH log USING INTEGER PRIMARY KEY (rowid=?)") || strings.Contains(plan, "SCAN log") || strings.Contains(plan, walk+"; USE TEMP") {
 				t.Errorf("%s of cube %d: %s", name, cube, plan)
 			}
+		}
+		query, args := openGroupsQuery(cube)
+		plan := queryPlan(t, x.Store, query, args...)
+		seeks := strings.Count(plan, "SEARCH log USING INDEX log_open (cube_id=?")
+		if seeks != 4 || !strings.Contains(plan, "log_open (cube_id=? AND kind=? AND visibility=? AND level>?)") || !strings.Contains(plan, "log_open (cube_id=? AND kind=? AND visibility>?)") ||
+			!strings.Contains(plan, "log_open (cube_id=? AND kind>?)") || !strings.Contains(plan, "SEARCH l USING INTEGER PRIMARY KEY (rowid=?)") || strings.Contains(plan, "SCAN log") || strings.Contains(plan, "TEMP B-TREE") {
+			t.Errorf("the groups of cube %d: %s", cube, plan)
 		}
 	}
 	query, args := backfillQuery(0, 5000, by.Kinds)
@@ -604,11 +753,11 @@ func TestSettlingPlans(t *testing.T) {
 	if err := x.settleLine(done, tx, &by, line, open); err != nil {
 		t.Errorf("a line whose kinds have no open row read the store: %v", err)
 	}
-	open[openKind{x.a, "backup"}] = true
+	open[openGroup{x.a, "backup", VisibilityRead, LevelWarn}] = true
 	if err := x.settleLine(done, tx, &by, line, open); !errors.Is(err, context.Canceled) {
 		t.Errorf("a line whose kind is marked open read nothing: %v", err)
 	}
-	open[openKind{x.a, "command"}] = true
+	open[openGroup{x.a, "command", VisibilityRead, LevelWarn}] = true
 	for ok, want := range map[bool]error{false: nil, true: context.Canceled} {
 		line := say(x.a, "command", worked, settledDoc{OK: ok})
 		line.ID, line.Device = at, device

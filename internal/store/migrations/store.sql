@@ -223,7 +223,7 @@ CREATE INDEX log_cube_time ON log (cube_id, time);
 
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 
-CREATE INDEX log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND settled_by_id IS NULL;
+CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 
 CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 
