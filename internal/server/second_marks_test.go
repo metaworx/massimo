@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -500,5 +501,32 @@ func TestUnitsControlFollowsSetpoint(t *testing.T) {
 				t.Errorf("holds %v, units.control wanted %v", me.Capabilities, c.control)
 			}
 		})
+	}
+}
+
+// A mark of units.control limits a session, never an API key (AP
+// HeatSource; docs/api-v1.md, "Authentication"): an operator's session
+// without its factor has it withheld, and a call through an integration
+// for one of its users keeps it.
+func TestMarkedUnitsControlKeepsIntegrationCall(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	_, key := registerHA(t, r.st, []string{"read", "setpoint", "units.control", "units.read"})
+	requireFactor(t, r.st, "units.control")
+	u, err := r.st.AddUser(t.Context(), store.User{Name: "otto", Role: store.RoleOperator}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := r.me(t, r.session(t, u, false))
+	if slices.Contains(me.Capabilities, "units.control") || strings.Join(me.Withheld, " ") != "units.control" {
+		t.Errorf("the session: holds %v, withheld %v", me.Capabilities, me.Withheld)
+	}
+	rec := sendFromWith(r.s, "GET", "/api/v1/me", lan, key, "", as(haAnna, LevelControl))
+	var through meView
+	if err := json.Unmarshal(rec.Body.Bytes(), &through); err != nil || rec.Code != 200 {
+		t.Fatalf("through the integration: %d %s", rec.Code, rec.Body.String())
+	}
+	if !slices.Contains(through.Capabilities, "units.control") || len(through.Withheld) != 0 {
+		t.Errorf("through the integration: holds %v, withheld %v", through.Capabilities, through.Withheld)
 	}
 }

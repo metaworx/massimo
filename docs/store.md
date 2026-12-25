@@ -1991,13 +1991,14 @@ whatever its row says, since a restore can bring back one that says so.
 The down part, `0306_units.down.sql`, drops the table and the three columns,
 taking the file back to 305;
 it loses the units, and which commands and log rows were a unit's.
-`0307_units_capabilities.sql` (AP HeatSource, Block 2, D9-A)
+`0307_units_capabilities.sql` (AP HeatSource v1.3, Block 2,
+HeatSource.D9-A)
 adds the capability `units.read` to every role that holds `read`
 and `units.control` to every role that holds `setpoint`
 and is no guest role,
 and both, by the same rules, to every integration's maximum (section 6);
 what is switched off for every role, or asks for a second factor,
-comes along (D17-A), from `read` to `units.read` and from `setpoint`
+comes along (HeatSource.D17-A), from `read` to `units.read` and from `setpoint`
 to `units.control`, with its time and user
 (`capabilities_disabled`, `capabilities_second_factor`), guest roles or not,
 so that the upgrade fails closed; no version changes.
@@ -2014,6 +2015,27 @@ so there they are taken out through the API alone;
 a guest role's capabilities save on the page, which leaves them out.
 A scoped holder of `guests` cannot manage guests there,
 since its scope keeps neither and the guest role holds `units.read`.
+Refused there too, for want of `units.*` in that binary's own list
+of capabilities, which is where the owner's come from
+(a regular user holds what their role's set in the file names):
+enabling a disabled role that holds them;
+enabling a disabled integration again,
+or attaching to one, without naming a maximum,
+and accepting an instance, where the integration's maximum holds them
+(403 `capability_required`);
+and giving an integration's user, as a holder of `integrations`
+without `users`, a role that holds them (403 `role_beyond_integration`;
+the list of assignable roles on the old page
+omits such roles for every caller).
+The remedy is to take `units.*` out of the role's set
+or the integration's maximum through the API first;
+that write passes, since it adds nothing.
+After a rollback and a second upgrade the migration does not run again,
+the file staying at its version:
+a switch-off, a second-factor mark or a removal of `setpoint`
+made under the old binary is not followed by `units.control`,
+nor one of `read` by `units.read`,
+so the administrator checks both capabilities afterwards.
 The down part removes both from the roles, the maxima,
 the switch-offs and the second-factor marks;
 it runs in a downgrade below 305 alone,
@@ -2294,7 +2316,7 @@ The default roles, as seeded.
 
 **Switched off, or in need of a second factor:**
 the upgrade gave `units.read` what `read` had of either,
-and `units.control` what `setpoint` had (migration 0307, D17-A);
+and `units.control` what `setpoint` had (migration 0307, HeatSource.D17-A);
 afterwards each is switched and marked on its own.
 
 **A role made after the upgrade** gets neither by itself,
@@ -2353,7 +2375,8 @@ preferences, notifications and `units.control` (a guest role holds only
 `read`, `setpoint`, `lock`, `preferences`, `notifications`, `guests`,
 `units.read` and `units.control`;
 see "A guest role holds a fixed set", below);
-`viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
+`viewer` reads, sees the heating units, keeps its settings
+and is notified; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,
 and the ceiling of every call through an integration ("Integrations", below).
