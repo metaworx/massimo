@@ -178,7 +178,7 @@ func (r *outboxRig) recipients() string {
 func (r *outboxRig) mailLines(t *testing.T) string {
 	t.Helper()
 	var out []string
-	evs := storekit.Events(t, r.st, store.EventQuery{Server: true, Kind: kindMail, Limit: 100})
+	evs := storekit.Events(t, r.st, store.EventQuery{Server: true, Kind: "mail", Limit: 100})
 	slices.Reverse(evs)
 	for _, e := range evs {
 		var data struct {
