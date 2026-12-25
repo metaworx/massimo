@@ -3490,6 +3490,8 @@ and it is offered for adding under no other address (AP MobileApp v2.3).
   which saves it at the loopback address where it is not saved yet and opens it,
   as the card's button does.
   **Cancel** adds nothing.
+  One that shows a CA other than the loopback's is another server's,
+  whatever `node` it gives, and is added as any server's.
   One opening runs at a time,
   so that the button and a second question of this kind save it once.
 - **When it judges.**
@@ -3530,6 +3532,24 @@ and it is offered for adding under no other address (AP MobileApp v2.3).
   Where it does not, as for one reached by a public name
   under a certificate the system trusts,
   the entry stays as it is and is opened where it answers.
+  Where the move is refused, the page reads the list again
+  and judges the entry once more,
+  since the app may have learned its CA meanwhile,
+  as for a certificate renewed under it;
+  and the address is saved onto the entry as the list holds it
+  once the loopback answered,
+  only while its `node`, `lan` and `fp` are unchanged.
+  The entry is the one with the loopback's `node`:
+  a second box restored with the whole identity, users and key,
+  counts as the same server, and its entry is taken over.
+  The exception is an entry under a CA other than the loopback's
+  (`ca_fingerprint`),
+  as of a server whose backup was restored on the phone
+  without its users and key:
+  that is another server, neither moved nor opened as this phone's,
+  and the page says so (`connect.ownOther`).
+  The app keeps one entry of a `node` with a CA,
+  so this phone's server is added once that entry is removed.
 - **Other devices** add it as any server, and another server on the same phone
   that the add-on does not run, at another port, is added as before.
 

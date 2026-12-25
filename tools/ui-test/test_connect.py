@@ -2774,6 +2774,9 @@ OWN_STALE = "https://192.168.1.7:8099/"  # an address the phone had before: noth
 OWN_STALE_PLAIN = "http://192.168.1.7:8099/"
 OWN_ELSEWHERE = "https://192.168.1.50:8099/"  # the server moved to another box
 OWN_BOX = {"node": CORE_NODE, "fingerprint": "SHA256:" + ":".join(["C3"] * 32), "self_signed": True, "ca": OWN_CA}
+# another server with the phone's node under its own CA, as one whose backup the phone's was restored from without its key
+PI_CA = "SHA256:" + "f" * 43
+PI_BOX = dict(OWN_BOX, ca=PI_CA, fingerprint="SHA256:" + ":".join(["D4"] * 32))
 
 
 def own_config(servers=(), core=None, **config):
@@ -3077,6 +3080,69 @@ def test_connect_core_server_entry_at_the_loopback_is_not_moved_back(new_context
     wait_state(page, "Kitchen", STATE[case.lang]["offline"])
     hear(page, "Phone", "192.168.1.50", CORE_NODE)
     assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {OWN_ELSEWHERE!r}", 5), "followed to where it answers"
+
+
+@pytest.mark.parametrize("way", ["card", "link", "typed"])
+def test_connect_core_server_entry_of_another_server_is_left(new_context, case, watch, guard, way):
+    """An entry of the phone's node under another CA is another server's: the button, a link and a typed address of the phone's
+    server neither move nor open it, ask nothing, and say that it is to be removed first, as the app keeps one entry of a node with
+    a CA."""
+    config = own_config(servers=[old_entry(lan=OWN_ELSEWHERE, ca=PI_CA)], pending=[own_link()] if way == "link" else [])
+    config["answers"][OWN_ELSEWHERE] = PI_BOX
+    page = open_connect(new_context, guard, watch, config)
+    if way == "card":
+        wait_state(page, "Kitchen", STATE[case.lang]["lan"])
+        page.locator("#core-open").click()
+    elif way == "typed":
+        open_add(page)
+        add_typed(page, OWN_LAN)
+    wait_toast(page, page_text(page, "connect.ownOther", name="Kitchen"), bad=True)
+    assert page.locator("#move-dialog").is_hidden() and page.locator("#link-dialog").is_hidden(), "nothing asked"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "trust") == []
+
+
+def test_connect_core_server_of_another_ca_is_not_the_phones(new_context, case, watch, guard):
+    """A link that names another CA than the phone's server shows is another server's, whatever node it names: it goes on as any
+    server's, to the link's own question."""
+    pi = a_link(node=CORE_NODE, ca=PI_CA, name="Pi", addresses=(OWN_ELSEWHERE,))
+    config = own_config(pending=[pi])
+    config["answers"][OWN_ELSEWHERE] = PI_BOX
+    page = open_connect(new_context, guard, watch, config)
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert page.locator("#move-dialog").is_hidden(), "not asked to open the phone's own"
+
+
+def test_connect_core_server_entry_changed_while_it_is_asked_keeps_the_change(new_context, case, watch, guard):
+    """The entry is saved as the list has it once the loopback answered: a name and a choice changed while it was asked stay."""
+    page = open_connect(new_context, guard, watch, own_config(servers=[old_entry(lan=OWN_STALE, ca=OWN_CA)]))
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    assert probe_started(page, OWN_LOOPBACK_TLS)
+    before = probes_started(page, OWN_LOOPBACK_TLS)
+    page.evaluate("window.__fakeBridgeConfig.holdProbe = true")
+    page.locator("#core-open").click()
+    assert probe_started(page, OWN_LOOPBACK_TLS, before), "the entry is asked for at the loopback"
+    page.evaluate("() => { conn.servers = conn.servers.map((s) => ({ ...s, name: 'Pocket', ask: 'return' })); }")
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    saved = [(c[1]["name"], c[1]["ask"], c[1]["lan"]) for c in bridge_calls(page, "save")]
+    assert saved == [("Pocket", "return", OWN_LOOPBACK_TLS)], f"the address alone changed: {saved}"
+
+
+@pytest.mark.parametrize("ca", [OWN_CA, PI_CA], ids=["own", "another"])
+def test_connect_core_server_entry_whose_ca_the_app_just_learned(new_context, case, watch, guard, ca):
+    """An entry pinned to a certificate that was renewed since is refused by the record the page holds, which lacks the CA the app
+    has learned meanwhile: the list is read again and the entry judged once more, moved under the phone's CA and left as another
+    server's under another."""
+    old = old_entry(lan=OWN_STALE, fp="SHA256:" + ":".join(["E5"] * 32))
+    page = open_connect(new_context, guard, watch, own_config(servers=[old]))
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    page.evaluate("(ca) => { window.__fakeBridge.servers[0].ca_fingerprint = ca; }", ca)
+    page.locator("#core-open").click()
+    if ca == OWN_CA:
+        assert_old_entry_opened(page, OWN_LOOPBACK_TLS)
+    else:
+        wait_toast(page, page_text(page, "connect.ownOther", name="Kitchen"), bad=True)
+        assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == []
 
 
 def test_connect_core_server_link_as_the_app_comes_back(new_context, case, watch, guard):

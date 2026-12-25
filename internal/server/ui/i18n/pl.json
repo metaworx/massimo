@@ -3427,6 +3427,7 @@
   "connect.ownTitle": "Serwer tego telefonu",
   "connect.ownText": "To serwer działający na tym telefonie. Aplikacja otwiera go jako „{name}” i nie dodaje go pod żadnym innym adresem.",
   "connect.ownYes": "Otwórz",
+  "connect.ownOther": "{name} to inny serwer o tej samej tożsamości co serwer tego telefonu, a lista przechowuje tylko jeden z nich. Aby otworzyć serwer tego telefonu, najpierw usuń {name}.",
   "connect.coreAbsent": "Serwer to aplikacja dodatkowa, Massimo Server. Zainstaluj ją, aby uruchomić serwer na tym telefonie.",
   "connect.coreUntrusted": "Massimo Server na tym telefonie nie jest podpisany tak jak ta aplikacja, więc aplikacja go nie używa. Aby go używać, usuń go i zainstaluj obie aplikacje z tego samego źródła. Usunięcie Massimo Server oznacza utratę serwera na tym telefonie ze wszystkim, co w nim jest.",
   "connect.coreUpdateAddon": "Massimo Server na tym telefonie jest starszy, niż wymaga ta aplikacja. Zaktualizuj go.",

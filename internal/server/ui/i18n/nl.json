@@ -3309,6 +3309,7 @@
   "connect.ownTitle": "De server van deze telefoon",
   "connect.ownText": "Dat is de server die op deze telefoon draait. De app opent hem als ‘{name}’ en voegt hem onder geen ander adres toe.",
   "connect.ownYes": "Openen",
+  "connect.ownOther": "{name} is een andere server met dezelfde identiteit als die van deze telefoon, en de lijst houdt maar een van de twee. Verwijder eerst {name} om de server van deze telefoon te openen.",
   "connect.coreAbsent": "De server is een extra app, Massimo Server. Installeer die om de server op deze telefoon te draaien.",
   "connect.coreUntrusted": "Massimo Server op deze telefoon is niet ondertekend zoals deze app, daarom gebruikt de app hem niet. Wil je hem gebruiken, verwijder hem dan en installeer beide uit dezelfde bron. Door Massimo Server te verwijderen verlies je de server op deze telefoon met alles erin.",
   "connect.coreUpdateAddon": "Massimo Server op deze telefoon is ouder dan deze app nodig heeft. Werk hem bij.",

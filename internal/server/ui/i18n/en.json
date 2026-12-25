@@ -3308,6 +3308,7 @@
   "connect.ownTitle": "This phone's own server",
   "connect.ownText": "That is the server running on this phone. The app opens it as “{name}” and adds it under no other address.",
   "connect.ownYes": "Open",
+  "connect.ownOther": "{name} is another server, with the same identity as this phone's, and the list keeps only one of the two. To open this phone's server, remove {name} first.",
   "connect.coreAbsent": "The server is an add-on app, Massimo Server. Install it to run the server on this phone.",
   "connect.coreUntrusted": "Massimo Server on this phone is not signed as this app is, so the app does not use it. To use it, remove it and install both from the same source. Removing Massimo Server loses the server on this phone with everything in it.",
   "connect.coreUpdateAddon": "Massimo Server on this phone is older than this app needs. Update it.",

@@ -3310,6 +3310,7 @@
   "connect.ownTitle": "Il server di questo telefono",
   "connect.ownText": "È il server in esecuzione su questo telefono. L'app lo apre come «{name}» e non lo aggiunge sotto nessun altro indirizzo.",
   "connect.ownYes": "Apri",
+  "connect.ownOther": "{name} è un altro server, con la stessa identità di quello di questo telefono, e l'elenco ne tiene solo uno dei due. Per aprire il server di questo telefono, rimuovi prima {name}.",
   "connect.coreAbsent": "Il server è un'app aggiuntiva, Massimo Server. Installala per eseguire il server su questo telefono.",
   "connect.coreUntrusted": "Massimo Server su questo telefono non è firmato come questa app, quindi l'app non lo usa. Per usarlo, rimuovilo e installa entrambi dalla stessa fonte. Rimuovendo Massimo Server si perde il server su questo telefono, con tutto ciò che contiene.",
   "connect.coreUpdateAddon": "Massimo Server su questo telefono è più vecchio di quanto serva a questa app. Aggiornalo.",

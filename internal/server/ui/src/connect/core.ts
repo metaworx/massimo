@@ -18,9 +18,9 @@ import { shownName } from "./list";
 import { probed } from "./login";
 import { askSheet, moveableLan } from "./move";
 import { openServer } from "./open";
-import { keepServer, probeServer } from "./probe";
+import { keepServer, loadServers, probeServer } from "./probe";
 import { inSheets } from "./queue";
-import { $, conn, say } from "./state";
+import { $, conn, say, serverById } from "./state";
 import type { CoreCalls, CoreStatus, ProbeResult, Server } from "./types";
 
 // CORE_MODES are the modes the core runs in, the app's `mode` (docs/app.md,
@@ -183,17 +183,29 @@ async function signed<T>(work: Promise<T>): Promise<T> {
 /**
  * openOwn is what becomes of a server to add that turns out to be the phone's own, by the node or the CA that one of shows
  * names: it is never added at another address (AP MobileApp v2.3). Null, and the add goes on, where it is not, and where the
- * server does not run. Else the user is told why and asked to open it as the list has it, "This phone" where it has not
- * (openCore), and the answer says whether it was opened. turn is told as the question's turn comes; followed says that the add
- * is of a link another app sent, whose wait a message shows (signed).
+ * server does not run; where shows name CAs and none is the phone's, it is another server, whatever node it gives. Else the
+ * user is told why and asked to open it as the list has it, "This phone" where it has not (openCore), and the answer says
+ * whether it was opened; false with a message and no question where the list's entry of its node is another server's
+ * (otherBox). turn is told as the question's or that message's turn comes; followed says that the add is of a link another app
+ * sent, whose wait a message shows (signed).
  */
 export async function openOwn(shows: ({ node?: string; ca?: string } | null | undefined)[], { turn, followed }: { turn?: () => void; followed?: boolean } = {}): Promise<boolean | null> {
   const asked = () => (followed ? signed(ownServer()) : ownServer());
   const mine = await asked();
   if (!mine || !shows.some((x) => x?.node === mine.node || (!!mine.ca && x?.ca === mine.ca))) return null;
+  // another CA than the loopback's is another server's, one restored from the same backup without its key among them
+  const cas = shows.map((x) => x?.ca).filter(Boolean);
+  if (mine.ca && cas.length && !cas.includes(mine.ca)) return null;
   // the entry that openCore opens: at the loopback, else the one of the server's node at another address (ownEntry)
   const url = card.status.peek()!.url;
-  const saved = conn.servers.find((s) => s.lan === url || s.remote === url) || conn.servers.find((s) => s.node === mine.node);
+  const atLoopback = conn.servers.find((s) => s.lan === url || s.remote === url);
+  const other = !atLoopback && otherBox(mine);
+  if (other) {
+    if (turn) turn();
+    sayOtherBox(other);
+    return false;
+  }
+  const saved = atLoopback || conn.servers.find((s) => s.node === mine.node);
   const name = saved ? shownName(saved) : t("connect.coreName");
   const what = { title: t("connect.ownTitle"), text: t("connect.ownText", { name }), yes: t("connect.ownYes"), no: t("action.cancel") };
   const answer = await inSheets("move-dialog", () => {
@@ -203,6 +215,20 @@ export async function openOwn(shows: ({ node?: string; ca?: string } | null | un
   if (answer !== "yes") return false;
   // the server may have stopped, or be starting anew, while the question was open
   return (await asked()) ? openCore() : false;
+}
+
+// otherBox is the entry with the node the loopback answered with and another CA than it showed: another server with that
+// identity, as one whose backup was restored on the phone without its users and key. It is neither moved nor opened as the
+// phone's own, and as the app keeps one entry of a node with a CA, the phone's own is not added beside it (AP MobileApp
+// v2.4, D211-A).
+function otherBox(mine: typeof own | null): Server | undefined {
+  if (!mine?.ca) return undefined;
+  return conn.servers.find((s) => s.node === mine.node && !!s.ca_fingerprint && s.ca_fingerprint !== mine.ca);
+}
+
+// sayOtherBox says that the entry s stands in the way of the phone's own server.
+function sayOtherBox(s: Server) {
+  say(t("connect.ownOther", { name: shownName(s) }), { kind: "error" });
 }
 
 // redraw draws the card again from what it holds, so that a control the user changed shows what stands.
@@ -358,7 +384,8 @@ export async function coreOpenOnPhone(name: "install" | "setup") {
  * that server at another address, brought to the loopback (ownEntry), else the server added at it first, as the Add card adds
  * an address typed, named "This phone", with no question about its plain HTTP at the loopback (addServer's own); then opened
  * as a tap in the list opens it. Nothing here the list's own path does not do. It resolves whether the server is in the list
- * and was opened that way. One opening runs at a time, which every ask gets.
+ * and was opened that way; where the list's entry of its node is another server's, it says so (otherBox). One opening runs at
+ * a time, which every ask gets.
  */
 export function openCore(): Promise<boolean> {
   opening ||= openPhone().finally(() => {
@@ -369,20 +396,39 @@ export function openCore(): Promise<boolean> {
 
 // ownEntry is the entry of the phone's own server kept at another address than the core gives, as one added at its address on
 // the network (v0.20.0-alpha.1 allowed that; AP MobileApp v2.4, D211-A): the one with the node that the loopback answered
-// with. Its LAN address becomes the loopback, so that it is reached on any network or none: over TLS, under its CA or its
-// pinned certificate, plain for one kept plain without either, and only where the rules of a changed LAN address allow it
-// (moveableLan: the same node, the pin held, no plain HTTP for a server with a CA); elsewise it stays as it is. It is probed
-// for the opening. null where there is none.
-async function ownEntry(): Promise<Server | null> {
-  const mine = await ownServer();
+// with. Its LAN address becomes the loopback where toLoopback allows it, else it stays as it is; it is probed for the opening.
+// null where there is none, or another server's (otherBox).
+async function ownEntry(mine: typeof own): Promise<Server | null> {
   const url = card.status.peek()?.url;
-  let s = mine && conn.servers.find((x) => x.node === mine.node);
+  const listed = () => (otherBox(mine) ? undefined : conn.servers.find((x) => x.node === mine.node));
+  let s = listed();
   if (!s || !url) return null;
-  const plain = !hasCA(s) && !s.fp && plainHTTP(s.lan || s.remote);
-  const to = plain ? url : url.replace("http:", "https:");
-  if (s.lan !== to && (await moveableLan(s, to))) s = keepServer(await conn.bridge!.save(Object.assign({}, s, { lan: to })));
+  if (!(await toLoopback(s, url))) {
+    // the app may have learned the server's CA as it was asked, as for a certificate renewed under it, which the page's record
+    // lacks: tried once more with the list as it is now
+    await loadServers();
+    s = listed();
+    if (s) await toLoopback(s, url);
+  }
+  s = listed();
+  if (!s) return null;
   await probeServer(s);
   return s;
+}
+
+// toLoopback saves the loopback, the core's url, as s's LAN address, so that it is reached on any network or none: over TLS,
+// under its CA or its pinned certificate, plain for one kept plain without either. False where the rules of a changed LAN
+// address refuse it (moveableLan: the same node, the pin held, no plain HTTP for a server with a CA). That takes a while, so
+// what is saved is the entry as the list has it then, and only while its node, LAN address and pin are as they were.
+async function toLoopback(s: Server, url: string): Promise<boolean> {
+  const plain = !hasCA(s) && !s.fp && plainHTTP(s.lan || s.remote);
+  const to = plain ? url : url.replace("http:", "https:");
+  if (s.lan === to) return true;
+  if (!(await moveableLan(s, to))) return false;
+  const now = serverById(s.id);
+  const unchanged = !!now && now.node === s.node && now.lan === s.lan && now.fp === s.fp && !(plain && hasCA(now));
+  if (unchanged) keepServer(await conn.bridge!.save(Object.assign({}, now, { lan: to })));
+  return true;
 }
 
 // openPhone is openCore's one opening.
@@ -390,11 +436,19 @@ async function openPhone(): Promise<boolean> {
   const url = card.status.peek()?.url;
   if (!url) return false;
   let s: Server | null | undefined = conn.servers.find((x) => x.lan === url || x.remote === url);
-  try {
-    s = s || (await ownEntry());
-  } catch (e: any) {
-    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
-    return false;
+  if (!s) {
+    const mine = await ownServer();
+    try {
+      s = mine && (await ownEntry(mine));
+    } catch (e: any) {
+      say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
+      return false;
+    }
+    const other = !s && otherBox(mine);
+    if (other) {
+      sayOtherBox(other);
+      return false;
+    }
   }
   if (!s) {
     if (!(await addServer([url], { name: t("connect.coreName"), own: true }))) return false;
