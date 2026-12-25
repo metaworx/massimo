@@ -2971,7 +2971,11 @@ paths:
         Cube is listed once, at its own address where a massimo proxy
         answers for it too; one configured by serial only keeps its
         address while that answers, else takes the proxy's, else its
-        own, at most one move a run.
+        own, at most one move a run. After a run that went through, the
+        server dials every served Cube that is not connected, at once or
+        after the dial already in flight, whether it answered or not; a
+        held connection is left as it is.
+        The answer does not wait for those connections.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       responses:
         "200":

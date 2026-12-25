@@ -295,6 +295,17 @@ func (c *Client) wakeDial() {
 	}
 }
 
+// DialNow ends Run's wait before its next dial, for a search for Cubes
+// that was asked for (internal/server, postDiscover): a Cube that is
+// back is connected at once, not after the rest of the backoff. A
+// connected Cube and a held connection (hold.go) stay as they are.
+func (c *Client) DialNow() {
+	if c.online.Load() || c.held.Load() {
+		return
+	}
+	c.wakeDial()
+}
+
 // Snapshot returns the client's view of the Cube.
 func (c *Client) Snapshot() *Snapshot { return c.snap }
 
@@ -476,10 +487,12 @@ func (c *Client) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(backoff):
+			if backoff < time.Minute {
+				backoff *= 2
+			}
 		case <-c.wake:
-		}
-		if backoff < time.Minute {
-			backoff *= 2
+			// A wake is no attempt of the backoff's own: it does not
+			// push the next one further out.
 		}
 	}
 }

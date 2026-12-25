@@ -47,7 +47,11 @@ export function outcomeOf(of: object, made: Outcome): Outcome {
   return made;
 }
 
-/** Cancelled is an action the person called off while it ran, at a question it asked: nothing was changed, and nothing is said. */
+/**
+ * Cancelled is an action with nothing to say: the person called it off while
+ * it ran, at a question it asked, and nothing was changed; or what it acted
+ * on is gone meanwhile.
+ */
 export class Cancelled extends Error {}
 
 /** A region's runner of actions (actionRunner). */
