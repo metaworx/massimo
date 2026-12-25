@@ -1,4 +1,4 @@
-# AP AlertsStored v1.1: Open alerts kept on the row
+# AP AlertsStored v1.2: Open alerts kept on the row
 
 ## TL;DR
 
@@ -16,10 +16,14 @@ and the list reads only the open rows.
   a partial index on the open rows; no scan limit
 - timed alerts (`ends`), the person's settle and who may settle or see an
   alert stay as they are
-- a migration with a down part, a backfill that runs the current rules once
-- ships in 0.20, not in 0.19 nor in a maintenance branch (D1-A to D4-A taken)
-- nothing is built before the owner says `EXEC`; the whole Go suite is CI's
-- open: D5 (the migration's number)
+- a migration with a down part, `min_reader` raised;
+  a backfill that runs the current rules once
+- release 0.20 → 0.21, pull requests into `feat/0.21`;
+  the migration: the next free number of 0.21's block, 04xx (D5-B)
+- `PLAN++`:
+  built and committed locally;
+  no push and no pull request before the owner's word
+- open: D6 (Block 1's number while 04xx cannot be loaded)
 
 ### Blocks
 
@@ -39,37 +43,111 @@ It can, by the code (Analysis).
 The owner has said what is wanted (the list must not forget an open alert),
 not how; the options below are the plan's.
 
-### Decided at v1.1
+### Decided
 
-The owner, 2026-12-17: D1-A, D2-A, D3-A and D4-A, as recommended below.
-Release (the owner, 2026-12-20): 0.20.
-The change touches the store, so it is no fix for 0.17, 0.18 or the 0.19 line,
-and nothing of it goes to a maintenance branch.
-Its migration then belongs to 0.20, not to 0.19's block (02xx) that v1.0 named;
-the rule is D5, new.
+| Id | Taken | By the owner on |
+|----|-------|-----------------|
+| D1-A | The state on the log's row, `settled_by_id`, written with the settling line. | 2026-12-17 |
+| D2-A | `settleScan` goes too. | 2026-12-17 |
+| D3-A | The migration raises `min_reader` and has a down part. | 2026-12-17 |
+| D4-A | The answer pages: `limit`, `before`, `more`. | 2026-12-17 |
+| D5-B | The migration takes the next free number of its release's block. | 2026-12-20 |
+| Release | 0.21, on the branch `feat/0.21`; it replaces 0.20. | 2026-12-25 |
+| Process | Plan and plan review by Fable, build and code review by Opus. | 2026-12-25 |
+| Run | `PLAN++`: the blocks are built and committed locally, nothing is pushed. | 2026-12-25 |
 
-- **D5.
-  Which number does the migration take?**
+**The release.**
+v1.1 named 0.20 (the owner, 2026-12-20).
+The owner, 2026-12-25: 0.21, built on `feat/0.21`.
+Every pull request of this plan goes into `feat/0.21`,
+and nothing of 0.21 goes to `main` before 0.20 is frozen.
+The change touches the store,
+so nothing of it goes to a maintenance branch either, as before.
+
+**D5-B, the migration's number.**
+The owner, 2026-12-20:
+"just say the next open numbers of the release it will be built for".
+The migration takes the next free number of its release's block,
+read when Block 1 is built and again before its pull request.
+The blocks are one per release line: 01xx for 0.18, 02xx for 0.19,
+03xx for 0.20, 04xx for 0.21; Apartments (0.22) moves from 03xx to 05xx.
+This plan's migration is therefore one of 04xx,
+written below as `<N>`: 0400 if it is the first there, else the next.
+D5-A, a fixed 0400, is not taken:
+AP SetpointHistory's Block 2 names 0400 too,
+and "whoever adds a migration second takes the next number" (its text).
+
+**The process.**
+The owner, 2026-12-25: the plan is written by a Fable sub-agent
+and reviewed by a Fable sub-agent;
+each block is built by an Opus sub-agent and its code reviewed by another.
+It replaces "built by Sonnet, reviewed by Opus" of v1.1.
+
+**The run.**
+The owner said `PLAN++`: once this revision is reviewed,
+Blocks 1 to 3 are built in order and committed locally, signed,
+each on its branch.
+No branch is pushed and no pull request is opened until the owner says so;
+the plan's retirement is not part of the run.
+
+### Open
+
+- **D6.
+  Which number does Block 1 build with, while 04xx cannot be loaded?**
+  `nextVersion` (`internal/store/migrate.go`) takes the last number plus 1
+  or the next multiple of 100 above it (`nextBlock`).
+  `origin/feat/0.21` and `origin/main` end at 0204, and 0.20 has no migration:
+  0300 would load, 0400 and 0401 are refused, and so every store test fails.
+  AP SetpointHistory's D11-A (taken) lifts that:
+  "feat(store): A migration block starts at any later multiple of 100",
+  the first commit of its Block 2,
+  which is on that plan's branch (`claude/setpointhistory-b2-store`,
+  local and not pushed on 2026-12-25) and not yet on `feat/0.21`.
+  No branch but Apartments' (0.22, to be renumbered) holds a 03xx,
+  and none holds a 04xx (read on 2026-12-25).
   - **A (recommended).**
-    The 0.20 migrations start a block of their own after Apartments' 03xx: 04xx,
-    and this plan's migration is the first, 0400.
-    The blocks so far are one per release line (01xx for 0.18, 02xx for 0.19,
-    03xx for Apartments), and a block of its own keeps 0.20's numbers apart
-    from branches that are still open on the lower ones.
+    Block 1's branch merges AP SetpointHistory's Block 2 branch as it then
+    stands, for the rule alone,
+    and takes the next free number of 04xx it finds there:
+    0400 while that branch has no migration, 0401 once it has its 0400.
+    The number is **provisional**.
+    Before Block 1's pull request the branch merges `origin/feat/0.21`
+    and the migration is renumbered to the next free number there:
+    the two file names, `-- min_reader`, `store.sql`,
+    the documents, the tests and the fragment, in one commit.
+    Why: the build starts now, under the rule 0.21 will have,
+    and a provisional 0400 left as it was collides with the other plan's 0400,
+    which the loader refuses ("both are version"), so it cannot be forgotten.
+    The pull request is opened once the rule is on `feat/0.21`,
+    so that it carries no commit of another plan.
+    It is safe while nothing is pushed, released or deployed:
+    only the builder's test stores ever hold the provisional number.
   - B.
-    The next free number after the highest on `main` when Block 1 is built.
+    Provisional 0300, which today's rule loads, renumbered as under A.
+    It needs no commit of another plan,
+    but a 0300 left in by mistake still loads once 04xx exists,
+    and would ship in 0.21 under 0.20's number.
   - C.
-    Another block, which the owner names.
-  - The rule of the blocks is written in no tracked document but plans (AP
-    MobileApp and AP SecondFactor mention it in passing); `docs/store.md`
-    names only "0.19's block".
-  - Block 1 waits for the answer to D5 and for `EXEC`.
+    Block 1 waits until AP SetpointHistory's Block 2 is merged into `feat/0.21`,
+    and takes the number after its 0400.
+    No renumbering, and no date: Blocks 2 and 3 wait with it.
+  - D.
+    This plan changes `nextVersion` itself, in Block 1.
+    Two plans then change the same lines, and the second merge conflicts.
+  - Until the owner answers, the run builds under D6-A:
+    it writes nothing a renumbering does not undo.
+    Under every option the final number is D5-B's.
+  - The store's data are not at stake before the pull request:
+    a store that has taken a migration keeps its number for good,
+    so the number is fixed when Block 1 is pushed for others to run,
+    not earlier.
 
 ### Asked at v1.0
 
-Asked at v1.0 and taken at v1.1 (D1-A, D2-A, D3-A, D4-A):
-
-Each with its recommendation first.
+Asked at v1.0 and taken at v1.1 (D1-A, D2-A, D3-A, D4-A),
+each with its recommendation first.
+D5 was asked at v1.1, with a fixed 0400 as A,
+the next free number as B and another block as C; B is taken, above.
 
 - **D1.
   Where does the open or settled state of an alert live?**
@@ -116,7 +194,7 @@ Each with its recommendation first.
     The migration raises `min_reader` to its own number,
     as 0201 and 0202 did where an older binary would write what this one reads
     wrongly:
-    a binary for 203 writes warnings and settling lines without the state,
+    a binary for 204 writes warnings and settling lines without the state,
     and the rows it wrote would then be open for ever in the new binary's list.
     It comes with a down part (the rule after 0201:
     every migration above 201 has one) that drops the index and the column
@@ -183,6 +261,25 @@ Each with its recommendation first.
   derivation with another limit and another cause; they stay,
   and a later plan may take them.
 
+- **D4-A beside `after` and `seen`** (found at v1.2; the route has both).
+  `after` leaves out the alerts up to an id,
+  and without `seen=true` the alerts the reader has marked seen are left out.
+  A page is counted on the alerts the answer carries, after both:
+  the server reads open rows on until it has `limit` of them or the rows end,
+  and `more` says that an older one would follow.
+  `level` stays what it is today, the worst of the alerts the request selects,
+  now over all of them and not over the page alone.
+  The flags of the devices (`flagAlerts`) are of now and few:
+  they go with the first page, the one without `before`.
+- **D3-A in 0.21.**
+  `min_reader` never falls from one migration to the next (`loadMigrations`
+  refuses it),
+  so every migration numbered after this one declares at least `<N>`,
+  AP SetpointHistory's and AP HouseSettings' among them where they come later;
+  their "`min_reader` unchanged" then means `<N>`, not 202.
+  A binary of 0.20 refuses a file of 0.21 and names `massimo store downgrade`,
+  as D3-A meant for 0.20.
+
 ### Not in this plan
 
 - The log page's own search over the lines it has loaded, and what the log
@@ -192,8 +289,66 @@ Each with its recommendation first.
 ## Analysis
 
 Read on `origin/main` of 2026-12-17, "merge(UiCleanup/Block-9):
-Every icon-only button shows its name in a tooltip (#778)".
+Every icon-only button shows its name in a tooltip (#778)",
+and read again on `origin/feat/0.21` of 2026-12-25,
+"chore(aps): SetpointHistory v1.1, measured last",
+which holds `main` to "merge(MobileApp/Block-1):
+The server as a library for the phone apps, bound for Android and iOS (#905)".
 Paths are under `internal/` unless they say otherwise.
+
+### What moved between the two readings
+
+`server/logalerts.go` is unchanged: `settleRules`, `unsettled`, `logAlerts`,
+`settlingLines`, `namedLines`, `ownAlerts`, `openAmong`,
+the three constants and `getLogAlerts` are as v1.0 read them,
+and their callers outside the file are `login_api.go` (`ownAlerts`,
+`factorResetsOf` and `lastFactorResetOf`, for `GET /api/v1/me`)
+and `setupcode_signin.go` (`factorResetsOf`).
+What differs:
+
+- **A new kind, `login_pending`**
+  (AP SecondFactor, Block 33): a sign-in that waits for its second step.
+  It is below warn, of the audit, and no rule names it in `by`:
+  it is no alert and settles nothing.
+  `login` gained a field (`second`) and no level.
+  No settle rule was added or changed.
+- **The writer** (`store/events.go`):
+  `StartEvents` registers the writer before it returns (`server.go`, in `Run`,
+  before the listeners and the Cubes start),
+  and what was queued before `Run` is written at that first flush.
+  `insertEvents` is the transaction now, and `writeEvents` wraps it:
+  a row the store refuses for a constraint (`refusedRow`) is dropped alone
+  and the rest of the batch is written; any other failure drops the batch.
+  The writer also flushes before every server backup.
+  For this plan: the settler is not called for a refused row,
+  which has no id; a failure of the settler is no constraint,
+  so it drops the batch, as planned;
+  and the settler and the backfill come before `StartEvents`,
+  so that the lines queued before `Run` are settled as they are written.
+- **`InsertEvent`** still goes through `writeEvents`,
+  for three lines of the command line (`cmd/massimo/user.go`): a `change`,
+  an `open_setup` and a factor reset.
+  None is named in a `by`.
+- **The log's rows have one writer**, the `INSERT` of `insertEvents`;
+  a restore copies the table (`scopeTables`, `log` under `history`),
+  and pruning deletes by time.
+  Nothing else writes or updates a row of `log`.
+- **A restore** now ends every handover token (`endAllHandovers`);
+  nothing of it touches the log.
+- **AP ConfigWrites, Block 4** ("fix(api): A repair or copy the device took
+  ends the older write it replaced") ends writes in the server's memory
+  (`confirm_config.go`); it writes no log line of another kind or level,
+  and the rules of `command` and `unconfirmed` read as before.
+- **The store** is at 0204 (`0204_session_handover.sql`, additive,
+  `min_reader` 202); 0.20 has no migration.
+- **`GET /api/v1/log/alerts` has `after`, `seen` and `lines`**,
+  which v1.1's D4-A did not name ("What is settled").
+  The web UI reads it in `ui/src/log/alerts.ts` (`?seen=true`),
+  and `ui/src/chrome/` shows the count.
+- **The line.**
+  `packaging/line` on `feat/0.21` says 0.20 until #906 is merged (AP
+  SetpointHistory, D12-A, taken: 0.21);
+  a fragment is `CHANGELOG.d/0.21/<Heading>/<slug>.md` after it.
 
 ### How the list is worked out today
 
@@ -253,9 +408,10 @@ What the code already has that the plan uses:
   becomes one function, `settles(alert, later)`, which the write-time settler
   and the backfill share, and `unsettled` itself goes to the tests as the
   oracle of an equivalence test (below).
-- The writer (`store.writeEvents`) already writes a batch in one transaction,
-  row by row, and a failure drops the batch whole: a settle in that
-  transaction is committed or lost with its line.
+- The writer (`store.insertEvents`) already writes a batch in one transaction,
+  row by row: a settle in that transaction is committed or lost with its line.
+  A row refused for a constraint is dropped alone ("What moved between the two
+  readings"), any other failure drops the batch.
   The command line's `InsertEvent` goes through the same function with no
   server; the lines it writes (a user made, an open setup,
   a factor reset) are of kinds no rule names in `by`,
@@ -269,12 +425,14 @@ What the code already has that the plan uses:
 indexes on `cube_id`, `(cube_id, time)`, `(cube_id, kind)`, `(cube_id, source)`,
 `(cube_id, serial)`, the partial `log_cube_warn` (`cube_id`, `level >= 4`), the
 users and the command.
-The last migration on `main` when this was read is 0203,
-the fourth of 0.19's block (02xx). 0202 is the last that raised `min_reader` (to
-202); 0203 is additive and keeps it.
+The last migration on `feat/0.21` and on `main` is 0204,
+the fifth of 0.19's block (02xx). 0202 is the last that raised `min_reader` (to
+202); 0203 and 0204 are additive and keep it.
 The rules of the next migration are `docs/store.md`, "Migrations": a migration
 that only adds keeps `min_reader`, one that changes a meaning raises it, and
 every migration above 201 has a down part.
+Its number is one of 04xx (D5-B), which the loader takes only with
+AP SetpointHistory's rule (D6).
 
 The design, which Block 1 builds:
 
@@ -295,8 +453,9 @@ The design, which Block 1 builds:
   settler's kind filter too slow.
 - **The settler.**
   The server hands the store a `Settler` (`Store.SetSettler`,
-  before the writer starts) that `writeEvents` calls inside the batch's
-  transaction after each insert, with the new row's id, the row,
+  before `StartEvents`) that `insertEvents` calls inside the batch's
+  transaction after each insert that was not refused, with the new row's id,
+  the row,
   and a small handle to read the open rows of a Cube (or the server's) of given
   kinds and to mark rows settled by an id.
   For a new line L it settles,
@@ -311,7 +470,7 @@ The design, which Block 1 builds:
   After the migration, and at a start where the watermark settings row says
   the rows past it are not done, the server applies the same rules to the
   existing rows in id order, in chunks, each its own transaction, advancing the
-  watermark `log.settled_through`; it runs before the writer starts and before
+  watermark `log.settled_through`; it runs before `StartEvents` and before
   the server answers its first request, and a kill leaves it where it was.
   It is the write-time rule applied to old rows, so an equivalence test holds
   it against the oracle (`unsettled`, with no scan limit) on generated logs.
@@ -323,8 +482,9 @@ The design, which Block 1 builds:
 
 `logAlerts` reads `EventQuery{Open: true}` (the literal terms above),
 for the Cubes of `cubes` and the server, with the reader's visibility,
-newest first, paged by D4;
-the `lines=true` answer and the `seen` marks work on the rows as before.
+newest first, paged by D4; the `lines=true` answer,
+`after` and the `seen` marks work on the rows as before,
+and a page counts the alerts left after them ("What is settled").
 `ends` is checked on each open row at the read.
 `ownAlerts`, `openAmong` and the rest of the named kinds read the open rows of
 their kinds in place of `settlingLines`.
@@ -332,26 +492,47 @@ their kinds in place of `settlingLines`.
 
 ## Implementation Plan
 
-Nothing is built before the owner says `EXEC`,
-and the plan's own text is `PLAN+`'s.
-Each block is one pull request into `main`, built by a Sonnet sub-agent on a
-branch from `origin/main`, with the blocks it needs merged, and reviewed by an
-Opus sub-agent before the push.
-Commits are signed, cite `AP AlertsStored v<X.Y>, Block <n>` and end with
-`Assisted-by:` alone.
-Locally the focused Go tests run at `nice -n 10` with
-`MASSIMO_ENV_FILE=/dev/null`, plus `gofmt -l .`, `go vet` for linux,
-windows and darwin, and `GUIDELINES/shared/tools/check`; the whole Go suite,
-the race run and the cross builds are CI's.
-Each new test is seen failing before its change.
-A shipped-code commit carries its CHANGELOG fragment
-(`CHANGELOG.d/<line>/<Heading>/<slug>.md`,
-one bullet of at most 3 lines wrapped at 73),
-so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
-The migration's number is open (D5; 0400 under D5-A, written below as `<N>`),
-and it is of 0.20's block.
-A fragment goes under the release line `main` has when the block is built,
-0.20 (`CHANGELOG.d/<line>/`).
+The owner said `PLAN++` (Discussion, "The run"):
+after the review of this revision the blocks are built in order and committed
+locally.
+Nothing is pushed and no pull request is opened before the owner's word.
+
+- **Who.**
+  Each block is built by an Opus sub-agent in a worktree and on a branch of its
+  own,
+  and its code is reviewed by another Opus sub-agent before its last commit;
+  this plan is reviewed by a Fable sub-agent first.
+  No agent writes into another session's worktree.
+- **Where.**
+  Each block is one pull request into `feat/0.21`, once the owner says so;
+  `origin/feat/0.21` is merged in before it, never a rebase.
+  The plan's own commits are on `claude/alertsstored-021`,
+  cut from `origin/feat/0.21`, and Block 1's branch starts there,
+  so that they reach `feat/0.21` with Block 1.
+- **Commits** are signed, cite `AP AlertsStored v<X.Y>, Block <n>` and end
+  with `Assisted-by:` alone, no `Co-Authored-By`.
+- **Tests.**
+  The author reads `docs/testing.md` first and takes the kit's helpers.
+  Each new test is seen failing before its change.
+  Locally the focused Go tests run at `nice -n 10` with
+  `MASSIMO_ENV_FILE=/dev/null`, plus `gofmt -l .`, `go vet` for linux,
+  windows and darwin,
+  `go test ./tools/helpers/...` and `GUIDELINES/shared/tools/check`;
+  for Block 2's UI change `make ui-check` and its one touched UI test file.
+  The whole Go suite, the race run, the UI suite and the cross builds are CI's,
+  by a draft pull request or a manual run once the owner allows a push:
+  a push to `feat/0.21` runs none.
+- **CHANGELOG.**
+  A shipped-code commit carries its fragment,
+  `CHANGELOG.d/0.21/<Heading>/<slug>.md`,
+  one bullet of at most 3 lines wrapped at 73,
+  so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
+  The line is 0.21 once `packaging/line` on `feat/0.21` says so (#906,
+  AP SetpointHistory's D12-A);
+  Block 1's branch merges that commit where `feat/0.21` lacks it,
+  since `changelog.sh check --staged` asks for the branch's line.
+- **The migration's number** is `<N>` below:
+  the next free number of 04xx (D5-B), provisional until the pull request (D6).
 
 ### Block 1: Store
 
@@ -359,17 +540,24 @@ A fragment goes under the release line `main` has when the block is built,
   written in the transaction of the line that settles it,
   and existing rows are brought to the same state (D1-A, D3).
 - **Store** (`internal/store/`):
+  - The base: `claude/alertsstored-021` with, where `feat/0.21` lacks them,
+    #906's commit (the line) and AP SetpointHistory's Block 2 branch
+    (the rule that loads 04xx), merged, not copied (D6-A).
+    This plan does not change `nextVersion`.
   - `migrations/<N>_log_settled.sql`:
     `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`,
-    `-- min_reader: <N>` under D3-A (`202` under B or C);
+    `-- min_reader: <N>` (D3-A);
     `<N>_log_settled.down.sql` drops the index and the column,
     and its header names what it loses;
-    `migrations/store.sql` follows (`TestStoreSQL`).
+    `migrations/store.sql` follows (`TestStoreSQL`, `-update`).
+    A migration numbered after it declares `min_reader` `<N>` or more.
   - `events.go`:
     `Event.SettledByID`; `EventQuery.Open` (the literal terms of the partial
     index); `SetSettler` and the `Settler` type;
-    `writeEvents` calls it after each insert, in the transaction,
-    and a failure of the settler fails the batch as a failed insert does.
+    `insertEvents` calls it after each insert that was not refused,
+    in the transaction;
+    a failure of the settler fails the batch as a failed insert does,
+    and a refused row (`refusedRow`) is dropped alone, unsettled, as today.
   - A backfill entry (`BackfillSettled`) that walks the rows in id order from
     the watermark `log.settled_through`, in chunks of a transaction each,
     with the settler;
@@ -389,6 +577,7 @@ A fragment goes under the release line `main` has when the block is built,
     `downgrade_test.go`);
   - a settling line's row and the settle of the rows it names commit together,
     and a failed batch leaves neither;
+    a batch with a refused row writes and settles the others;
   - a row written with no settler is open; `InsertEvent` of the command line's
     kinds leaves every row open and settles nothing;
   - the query plan of the open read uses `log_open` on a log of 100 000 open
@@ -396,7 +585,15 @@ A fragment goes under the release line `main` has when the block is built,
   - the backfill is resumable (a stop in the middle, a second run finishes),
     and does nothing on a log it has done;
   - a restore of `history` from a backup before the column,
-    and from one after it, leaves the right state.
+    and from one after it, leaves the right state;
+  - the released stores still migrate (`TestMigratesReleasedStores`),
+    and `tools/store-fixture/make.sh` logs a warning and the line that settles
+    it, so that a later release's dump has a value in the column.
+- **Before the pull request**
+  (D6-A): `origin/feat/0.21` merged,
+  `<N>` renumbered to the next free number there, in the file names,
+  `-- min_reader`, `store.sql`, the documents, the tests and the fragment;
+  the store's tests run again.
 - **Documents:**
   `docs/store.md` (section 5's `log` table,
   "Migrations" for <N> with its `min_reader` and its down part,
@@ -417,19 +614,24 @@ A fragment goes under the release line `main` has when the block is built,
     `settles(alert, later)` extracted from `unsettled`,
     which moves to `logalerts_test.go` as the oracle;
     the server's settler (`settleOnWrite`) built from `settleRules`,
-    `bySettle` and `settledBy`, handed to the store before the writer starts;
-    the backfill run at start before the first request is answered.
+    `bySettle` and `settledBy`;
+    in `Run` (`server.go`) it is handed to the store and the backfill runs,
+    both before `StartEvents`, so before the lines queued before `Run` are
+    written and before the first request is answered.
   - `logAlerts`, `ownAlerts`, `openAmong`,
     `lastFactorResetOf` read the open rows of their kinds (`storedLog` with
     `open`), `namedLines` reads to the end in pages; `settlingLines`,
     `alertScan` and `settleScan` are removed, `flagScan` stays;
     `ends` is checked on each open row.
   - `getLogAlerts`:
-    `limit`, `before` and `more` of D4-A,
-    the worst `level` over all the reader's open alerts.
-- **UI** (`internal/server/ui/`), if D4-A is taken: the log's alert view says
-  "and older ones" where `more` is set; the text key in the six language files;
-  the types (`api.d.ts`) follow the OpenAPI schema.
+    `limit`, `before` and `more` of D4-A beside `after`, `seen` and `lines`;
+    a page counts the alerts left after `after` and `seen`,
+    `level` is the worst of all the request selects,
+    and the devices' flags go with the first page ("What is settled").
+- **UI** (`internal/server/ui/src/log/alerts.ts`, a part):
+  the log's alert view says "and older ones" where `more` is set;
+  the text key in the six language files;
+  the types (`api.d.ts`, `make api-types`) follow the OpenAPI schema.
 - **Tests:**
   - the flood: 5000 settled warnings (a `backup` failed, then ok,
     each pair) and then one old open alert of another kind is still listed;
@@ -444,7 +646,9 @@ A fragment goes under the release line `main` has when the block is built,
     `TestAlertsSettledByOrder` (a clock set back), `TestSettledSettles`, the
     factor-reset tests of Block 32;
   - timed alerts end by themselves; `limit`,
-    `before` and `more` page the open alerts, and the level counts all of them;
+    `before` and `more` page the open alerts, with `after` and with and
+    without `seen=true`, and the level counts all of them;
+  - a `login_pending` line is no alert and settles nothing;
   - a UI test of "and older ones", in the four cases.
 - **Documents:**
   `docs/api-v1.md` ("GET /api/v1/log/alerts": `limit`, `before`, `more`),
@@ -477,32 +681,41 @@ A fragment goes under the release line `main` has when the block is built,
 
 | Order | Block | Base |
 |---|---|---|
-| 1 | 1 | `origin/main` |
-| 2 | 2 | `origin/main` with Block 1 |
-| 3 | 3 | `origin/main` with Block 2 |
+| 1 | 1 | `claude/alertsstored-021` with #906's commit and the block rule (D6-A) |
+| 2 | 2 | Block 1's branch |
+| 3 | 3 | Block 2's branch |
 
 No release is cut between Blocks 1 and 2 without the owner's word: Block 1
 raises `min_reader` (D3-A) and nothing reads the state until Block 2.
-The SecondFactor plan's Block 33 changes the sign-in lines of the log only; the
-two plans share no file but `docs/api-v1.md` and the language files, and
-whichever merges second merges `main`.
+
+### Neighbouring plans on `feat/0.21`
+
+| Plan | Shares | What follows |
+|------|--------|--------------|
+| AP SetpointHistory, Block 2 | `store/events.go` (the `INSERT`, `Event`, `EventQuery`, `eventsQuery`), `store.sql`, `server/log.go`, `docs/store.md`, 04xx; its D11-A and D12-A | whoever merges second merges `feat/0.21` and takes the next number; its migration after this one declares `min_reader` `<N>` |
+| AP HouseSettings, Block 3 | `store/restore.go`, `store.sql`, `server/log.go`, 04xx | the same |
+| The home page of all Cubes | the header's log count, perhaps | none known; read again before Block 2's pull request |
+| AP Apartments (0.22) | `log.room_id`, and which log lines a scoped user or a guest sees | the open read takes the reader's visibility as `Events` gives it; Apartments' merge of `feat/0.21` applies its scopes to the alert list |
 
 ### Open points
 
-D5 only, with its recommendation above.
-The settings row `log.settled_through` and the name of the migration are
-proposals a builder may improve, and says so in the pull request.
+- D6, with its recommendation above; the run builds under D6-A meanwhile.
+- The owner's word for the first push and the pull requests.
+- `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
+  the roadmap is the coordinating session's.
+- The settings row `log.settled_through` and the name of the migration are
+  proposals a builder may improve, and says so in the pull request.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.1`
+The plan: `chore(aps): +AlertsStored v1.2`
 
 Block 1:
 
 ```text
 feat(store): The log row says whether a warning is settled
 
-AP AlertsStored v1.1, Block 1, D1-A and D3-A: whether a warning or an error
+AP AlertsStored v1.2, Block 1, D1-A and D3-A: whether a warning or an error
 is settled was worked out at every read from the newest thousand lines. The
 row now keeps the id of the line that settled it, set in the transaction
 that writes that line, and a backfill brings the existing rows to the same
@@ -515,7 +728,7 @@ Key changes:
   the open rows can be read by their index
 - internal/store/restore.go: a restore of history brings the state with it
 
-Assisted-by: claude-code:claude-sonnet-5-5
+Assisted-by: claude-code:claude-opus-5-6
 ```
 
 ## Change History
@@ -528,3 +741,13 @@ Assisted-by: claude-code:claude-sonnet-5-5
   nothing to a maintenance branch (2026-12-20).
   The migration's number is open: D5 asked, 0400 recommended.
   Nothing is built before the owner answers D5 and says `EXEC`.
+- v1.2 (2026-12-25): by `PLAN++`.
+  Release 0.21 on `feat/0.21`, replacing 0.20 (the owner, 2026-12-25);
+  D5-B taken (2026-12-20): the next free number of the release's block, 04xx;
+  plan and plan review by Fable, build and code review by Opus.
+  The Analysis read again on `origin/feat/0.21`:
+  the writer's `insertEvents` and `StartEvents`, `login_pending`, 0204,
+  `after` and `seen` beside D4-A's paging, the line 0.21.
+  D6 asked: 04xx does not load on `feat/0.21` yet,
+  a provisional number recommended, renumbered before the pull request.
+  The blocks are built and committed locally; nothing is pushed.
