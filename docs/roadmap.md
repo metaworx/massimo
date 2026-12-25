@@ -36,9 +36,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 5. **The UI when the server is gone**:
    a prominent notice, edits blocked, polling until it is back; brief ready.
 7. **TLS, later**, each a plan of its own: UPnP,
-   a Pebble job in CI so that a test reaches an ACME server;
-   the DNS hooks checking for `curl` and `jq`,
-   which the Debian package does not name (HookDeps).
+   a Pebble job in CI so that a test reaches an ACME server.
 8. **Translations**:
    a native speaker's review of FR, IT, NL and PL;
    the server's error texts in the UI's language.
