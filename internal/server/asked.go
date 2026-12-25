@@ -174,13 +174,17 @@ func (a *ask) fits(changed []string, st askedState) bool {
 }
 
 // show marks what st shows of a, and reports whether that is all of it.
-func (a *ask) show(st askedState) (all bool) {
+// A field an older ask of older still wants another value of is not
+// marked: the device is on its way there, and back.
+func (a *ask) show(st askedState, older []*ask) (all bool) {
 	all = true
 	for _, f := range askedFields {
 		if !a.asks(f) || a.shown[f] {
 			continue
 		}
-		if !a.matches(f, st) {
+		if !a.matches(f, st) || slices.ContainsFunc(older, func(b *ask) bool {
+			return b.asks(f) && !b.shown[f] && !b.matches(f, st)
+		}) {
 			all = false
 			continue
 		}
@@ -227,15 +231,30 @@ func (r *askedRecord) keepLocked(rf cube.RFAddress, asks []*ask) {
 	r.by[rf] = asks
 }
 
-func (r *askedRecord) add(rf cube.RFAddress, a *ask) {
+// add keeps a, unless the device shows all it asks already by st, its
+// state at the send where known: it can show no change for it then.
+func (r *askedRecord) add(rf cube.RFAddress, a *ask, st *askedState) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a.at = r.clock()
-	asks := append(r.liveLocked(rf), a)
+	live := r.liveLocked(rf)
+	if st != nil && a.show(*st, live) {
+		return false
+	}
+	asks := append(live, a)
 	if n := len(asks) - askedPerDevice; n > 0 {
 		asks = slices.Delete(asks, 0, n)
 	}
 	r.keepLocked(rf, asks)
+	return true
+}
+
+// forgetAll drops the record: its rows' ids are of a store that is not
+// the server's any more.
+func (r *askedRecord) forgetAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.by = nil
 }
 
 // takeBack removes an ask of a line the Cube discarded.
@@ -259,7 +278,9 @@ func (r *askedRecord) forget(rf cube.RFAddress) {
 // older than the one that takes it can claim nothing any more. What st
 // shows is then spent for every ask, and an ask is over once all it
 // asked is shown, or the setpoint goes elsewhere after it showed it or
-// claimed a change.
+// claimed a change. The same value asked again after another one, all
+// before the device answers, gives the first report to the newest
+// request, and the ones between lose their source.
 func (r *askedRecord) claim(rf cube.RFAddress, changed []string, st askedState) (askedBy, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -292,8 +313,13 @@ func (r *askedRecord) claim(rf cube.RFAddress, changed []string, st askedState) 
 		asks = append(older, asks[i:]...)
 	}
 	// Every ask, so that none claims later what is shown now.
-	asks = slices.DeleteFunc(asks, func(a *ask) bool { return a.show(st) })
-	r.keepLocked(rf, asks)
+	kept := asks[:0]
+	for _, a := range asks {
+		if !a.show(st, kept) {
+			kept = append(kept, a)
+		}
+	}
+	r.keepLocked(rf, kept)
 	return who, got != nil
 }
 
@@ -330,12 +356,13 @@ func (rt *runtime) onRadio(cmd engine.Command, l cube.Message) func(*cube.SendRe
 	var all []added
 	for _, rf := range rt.askedDevices(rc) {
 		for _, a := range rt.asksOf(rc, rf, who) {
-			// A device that shows it already can show no change for it.
-			if st, ok := rt.stateNow(rf); ok && a.show(st) {
-				continue
+			var now *askedState
+			if st, ok := rt.stateNow(rf); ok {
+				now = &st
 			}
-			rt.asked.add(rf, a)
-			all = append(all, added{rf, a})
+			if rt.asked.add(rf, a, now) {
+				all = append(all, added{rf, a})
+			}
 		}
 	}
 	if len(all) == 0 {

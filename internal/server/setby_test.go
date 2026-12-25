@@ -9,6 +9,7 @@ package server
 // setpoint first and the mode later, as a device reports them.
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strconv"
@@ -503,7 +504,7 @@ func TestSetByAHolidaysEnd(t *testing.T) {
 		user  int64
 	}{{other, 0}, {asked, 1}} {
 		r := &askedRecord{}
-		r.add(1, &ask{askedBy: askedBy{by: setByUser, userID: 1}, mode: &mode, temp: &temp, until: &asked})
+		r.add(1, &ask{askedBy: askedBy{by: setByUser, userID: 1}, mode: &mode, temp: &temp, until: &asked}, nil)
 		who, _ := r.claim(1, changed, askedState{mode: mode, setpoint: &temp, until: &c.until})
 		if who.userID != c.user {
 			t.Errorf("until %+v: user %d, want %d", c.until, who.userID, c.user)
@@ -530,6 +531,77 @@ func TestSetByForgetsARemovedDevice(t *testing.T) {
 	testkit.Eventually(t, "the removed device's record gone", func() bool { return kept() == 0 })
 }
 
+// A second request made while the first is on its way keeps its source,
+// though it asks what the device shows at its send.
+func TestSetByARequestBehindAnother(t *testing.T) {
+	t.Parallel()
+	type shows struct {
+		mode     string
+		setpoint float64
+	}
+	for name, c := range map[string]struct {
+		before        shows
+		first, second string
+		between       bool // the first's setpoint is shown before the second is sent
+		reports       []shows
+	}{
+		"up and back": {before: shows{"manual", 22}, first: `{"mode":"manual","temp":22.5}`, second: `{"mode":"manual","temp":22}`,
+			reports: []shows{{"", 22.5}, {"", 22}}},
+		"auto before the mode": {first: `{"mode":"manual","temp":22}`, second: `{"mode":"auto"}`, between: true,
+			reports: []shows{{"manual", 0}, {"auto", 21}}},
+		"manual then auto": {first: `{"mode":"manual","temp":22}`, second: `{"mode":"auto","temp":19}`,
+			reports: []shows{{"", 22}, {"manual", 0}, {"", 19}, {"auto", 0}}},
+		"auto then manual": {before: shows{"manual", 0}, first: `{"mode":"auto","temp":22}`, second: `{"mode":"manual","temp":19}`,
+			reports: []shows{{"", 22}, {"auto", 0}, {"manual", 19}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := byRig(t, sbDevices, radiatorDay(t, evening...))
+			anna := userToken(t, r.st, "anna", "owner")
+			const rf = 0x0a0204
+			if c.before != (shows{}) {
+				stateOf(t, r, anna, rf, c.before.mode, c.before.setpoint)
+			}
+			putAs(t, r, anna, "/devices/0a0204/setpoint", c.first)
+			if c.between {
+				isBy(t, stateOf(t, r, anna, rf, "", 22), setByUser, "anna")
+			}
+			putAs(t, r, anna, "/devices/0a0204/setpoint", c.second)
+			for _, s := range c.reports {
+				isBy(t, stateOf(t, r, anna, rf, s.mode, s.setpoint), setByUser, "anna")
+			}
+		})
+	}
+}
+
+// A restore of the server's store that the server goes on from forgets
+// the requests: the rows they name may be gone.
+func TestSetByForgottenOnARestore(t *testing.T) {
+	t.Parallel()
+	r, keyFile := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	if code != 201 {
+		t.Fatalf("a backup: %d %s", code, text)
+	}
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	json.Unmarshal([]byte(text), &made)
+	temp := 22.0
+	r.rt.asked.add(0x0a010a, &ask{askedBy: askedBy{by: setByUser, userID: 7, commandID: 7}, temp: &temp}, nil)
+	body, _ := json.Marshal(map[string]any{"key_file": string(keyFile), "scopes": []string{"settings"}})
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", "secret", string(body)); code != 200 {
+		t.Fatalf("restore: %d %s", code, text)
+	}
+	r.rt.asked.mu.Lock()
+	defer r.rt.asked.mu.Unlock()
+	if len(r.rt.asked.by) != 0 {
+		t.Errorf("kept after the restore: %v", r.rt.asked.by)
+	}
+}
+
 // The record: a line sent and not answered stays and a discarded one is
 // taken back, a request ages out, a device keeps only the newest, a
 // value the device shows already is not asked, and a mode's report keeps
@@ -548,18 +620,18 @@ func TestSetByTheRecord(t *testing.T) {
 		return who.userID
 	}
 	r := &askedRecord{now: clock.Now}
-	r.add(1, of(1))
+	r.add(1, of(1), nil)
 	clock.Add(askedKept)
 	if got := claim(r, both); got != 1 {
 		t.Errorf("within its time: user %d", got)
 	}
-	r.add(1, of(1))
+	r.add(1, of(1), nil)
 	clock.Add(askedKept + time.Second)
 	if got := claim(r, both); got != 0 || len(r.by) != 0 {
 		t.Errorf("past its time: user %d, %v", got, r.by)
 	}
 	for i := range askedPerDevice + 3 {
-		r.add(1, of(int64(i+1)))
+		r.add(1, of(int64(i+1)), nil)
 	}
 	if n := len(r.by[1]); n != askedPerDevice {
 		t.Errorf("%d kept", n)
@@ -569,21 +641,21 @@ func TestSetByTheRecord(t *testing.T) {
 	r = &askedRecord{now: clock.Now}
 	already := of(1)
 	already.shown = map[string]bool{fieldMode: true}
-	r.add(1, already)
+	r.add(1, already, nil)
 	if got := claim(r, []string{fieldMode}); got != 0 {
 		t.Errorf("a field shown already: user %d", got)
 	}
 	// The setpoint's row claims the older; a newer request then does not
 	// take the mode's row from it.
 	r = &askedRecord{now: clock.Now}
-	r.add(1, of(1))
+	r.add(1, of(1), nil)
 	before := askedState{mode: cube.ModeAuto, setpoint: &t22} // the mode not reported yet
 	if who, _ := r.claim(1, []string{fieldSetpoint}, before); who.userID != 1 {
 		t.Errorf("the setpoint: user %d", who.userID)
 	}
 	newer := of(2)
 	newer.shown = map[string]bool{fieldSetpoint: true}
-	r.add(1, newer)
+	r.add(1, newer, nil)
 	if got := claim(r, []string{fieldMode}); got != 1 {
 		t.Errorf("the mode after it: user %d, want 1", got)
 	}
@@ -634,8 +706,23 @@ func TestSetByWhatALineLeaves(t *testing.T) {
 	if kept() != 1 {
 		t.Errorf("never written: %d kept", kept())
 	}
-	if done := r.rt.onRadio(engine.Command{}, line(20, cube.ModeAuto)); done != nil || kept() != 1 {
-		t.Errorf("shown already: %d kept", kept())
+	// A line for what the device shows asks nothing, unless an older one
+	// still pending moves it away first.
+	other := func() int {
+		r.rt.asked.mu.Lock()
+		defer r.rt.asked.mu.Unlock()
+		return len(r.rt.asked.by[0x0a0201])
+	}
+	shown, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0201, RoomID: 1, Room: true}, 20, cube.ModeAuto, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := r.rt.onRadio(engine.Command{}, shown); done != nil || other() != 0 {
+		t.Errorf("shown already: %d kept", other())
+	}
+	r.rt.onRadio(engine.Command{}, line(20, cube.ModeAuto))
+	if kept() != 2 {
+		t.Errorf("back to what is shown: %d kept", kept())
 	}
 	// A line to one device of a room, its room not flagged, reaches the
 	// others through their links.
@@ -644,11 +731,11 @@ func TestSetByWhatALineLeaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.rt.onRadio(engine.Command{}, direct)
-	if kept() != 2 {
+	if kept() != 3 {
 		t.Errorf("a device of a room: %d kept", kept())
 	}
 	r.rt.onRadio(engine.Command{}, line(22.5, cube.ModeManual))(nil, cubelan.ErrNotConnected)
-	if kept() != 3 {
+	if kept() != 4 {
 		t.Errorf("not connected while waiting: %d kept", kept())
 	}
 }

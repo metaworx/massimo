@@ -966,11 +966,15 @@ func (c *Client) write(m cube.Message) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	_, err := conn.Write([]byte(m.Wire()))
+	n, err := conn.Write([]byte(m.Wire()))
 	if err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", ErrNotConnected, err)
+	err = fmt.Errorf("%w: %w", ErrNotConnected, err)
+	if n == 0 {
+		return &unsentError{err} // no byte of the line left
+	}
+	return err
 }
 
 // replyType says which message type answers a command. Commands without a
