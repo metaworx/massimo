@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.cert.X509Certificate
 import java.util.Date
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
@@ -324,6 +325,38 @@ class ServerApi(
     }
 
     /**
+     * firstLoginStart starts a sign-in (`POST /api/v1/login/start`) at an
+     * address the app trusts nothing of yet: the name and [ke1] go out only
+     * where [accept] passed the handshake's chain ([Asker.first]), which is
+     * answered beside the server's answer. [Failed] carries the status alone.
+     */
+    fun firstLoginStart(base: String, user: String, ke1: String, accept: (Array<X509Certificate>) -> Unit): Pair<JSONObject, Array<X509Certificate>> {
+        if (stopped()) throw StoppedIO()
+        val (code, text, chain) = asker.first(base, "api/v1/login/start", JSONObject().put("user", user).put("ke1", ke1), accept)
+        if (code != HttpURLConnection.HTTP_OK) throw Failed(code, "status $code")
+        return JSONObject(text) to chain
+    }
+
+    /** loginStart is [firstLoginStart] at an address of the server of [pin], over that pin. */
+    fun loginStart(base: String, pin: Pin, user: String, ke1: String): JSONObject =
+        request("POST", base, "api/v1/login/start", pin, null, JSONObject().put("user", user).put("ke1", ke1), HttpURLConnection.HTTP_OK)
+
+    /**
+     * loginFinish ends a sign-in with [ke3] (`POST /api/v1/login/finish`) over
+     * [pin]: [Proved.Proof] holds the session's token here, [Proved.Step] the
+     * pending second step.
+     */
+    fun loginFinish(base: String, pin: Pin, login: String, ke3: String): Proved =
+        proved(base, request("POST", base, "api/v1/login/finish", pin, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK), "token")
+
+    /** loginSecond is [proofSecond] for a sign-in's pending step: the session's token, or a further step. */
+    fun loginSecond(base: String, pin: Pin, pending: String, code: String): Proved =
+        proved(base, request("POST", base, "api/v1/login/second", pin, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK), "token")
+
+    /** node is the `node_id` of `GET /healthz` at [base], over [pin]. */
+    fun node(base: String, pin: Pin): String = ServerStore.str(request("GET", base, "healthz", pin, null, null, HttpURLConnection.HTTP_OK), "node_id")
+
+    /**
      * proofStart starts a proof of [user]'s password by OPAQUE
      * (`POST /api/v1/login/start` with the purpose `proof`, without
      * `Authorization`) with [ke1], the connect page's: the page runs the
@@ -383,8 +416,8 @@ class ServerApi(
     // [Proofs.offsetMs] is Date - (clock + skewMs), so a test phone's simulated wrong clock still shows the note; the bridge's `off` adds skewMs back only because its page counts by the real Date.now().
     // proved is an answer of the proof's end: the pending step it holds, else the proof. The step carries `skew`, the server's
     // clock less the phone's at [base] in ms as the answers' Date noted it (AP AppPages, Block 13 (D25-A)): the step's note of a
-    // clock that differs, as the server's page shows it.
-    private fun proved(base: String, o: JSONObject): Proved {
+    // clock that differs, as the server's page shows it. [field] is what the end gives, a sign-in's `token`.
+    private fun proved(base: String, o: JSONObject, field: String = "proof"): Proved {
         val second = ServerStore.str(o, "second")
         val pending = ServerStore.str(o, "pending")
         if (second.isNotEmpty() && pending.isNotEmpty()) {
@@ -393,8 +426,8 @@ class ServerApi(
             step.put("skew", proofs.offsetMs(base))
             return Proved.Step(step)
         }
-        val proof = ServerStore.str(o, "proof")
-        if (proof.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
+        val proof = ServerStore.str(o, field)
+        if (proof.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no $field in the answer")
         return Proved.Proof(proof)
     }
 

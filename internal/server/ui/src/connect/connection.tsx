@@ -2,32 +2,31 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/connection.tsx
+ * @file internal/server/ui/src/connect/connection.tsx
  *
  * A server's settings on the apps' connect page (AP AppPages v1.1,
  * Block 8): the row of tabs, Connection, Login and Info, and Connection's
  * form, drawn by the shared parts, TextField, Select, Switch, FormFooter
  * and Tabs, with a draft of each field against what the app keeps
- * (useDraft). The plain script (connect.js) builds the panel's head and
- * the sections of Login and Info, makes a host element and calls
- * MassimoParts.connection(host, options), which gives it a handle: what
- * the app keeps now (kept), whether the fields differ from it (differs),
+ * (useDraft). The panel (settingspanel.tsx, AP AppPages v2.1, Block 27) draws the
+ * head, these tabs and Connection (Connection), the Login section and Info as one
+ * part, and gives the page's modules the handle of this form (handleOf, conn.form):
+ * what the app keeps now (kept), whether the fields differ from it (differs),
  * what they hold (values), the line under them (say), the tab shown
- * (show) and Login's dot (left). The plain script reaches the page's
+ * (show), Login's dot (left) and taking the panel off (destroy). The page's modules reach the page's
  * elements by the classes and ids it always did: .server-tab[data-tab],
  * .server-section[data-section] with the class hidden and
  * .server-connection. Remove server is no part of the panel: the row's ⋯
- * asks it (AP AppPages v1.2, Block 12; src/serverhead.tsx).
+ * asks it (AP AppPages v1.2, Block 12; src/connect/serverhead.tsx).
  */
 
-import { render } from "preact";
+import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { type Signal, signal } from "@preact/signals";
-import { ResultLine } from "./shared/badge";
-import { FormFooter, Select, Switch, TextField, useDraft } from "./shared/field";
-import { Sign } from "./shared/icon";
-import { Tabs } from "./shared/tabs";
-import { register } from "./shared/region";
+import { ResultLine } from "../shared/badge";
+import { FormFooter, Select, Switch, TextField, useDraft } from "../shared/field";
+import { Sign } from "../shared/icon";
+import { Tabs } from "../shared/tabs";
 
 /** What the app keeps of a server, as Connection's fields show it. */
 export interface Kept {
@@ -39,7 +38,7 @@ export interface Kept {
   push: boolean;
 }
 
-/** What MassimoParts.connection is given. */
+/** What Connection's form is given (the panel's options, settingspanel.tsx, extend them). */
 export interface ConnectionOptions {
   /** What the app keeps now. */
   kept: Kept;
@@ -51,7 +50,7 @@ export interface ConnectionOptions {
   n: number;
   /** The tab shown first: connection, login or info. */
   tab: string;
-  /** A tab was picked: the plain script shows its section (show). */
+  /** A tab was picked: the page's modules show its section (show). */
   pick: (key: string) => void;
   /** Save was pressed with the values valid to send: it settles when the answer is in, Save turning until then. */
   save: () => Promise<void>;
@@ -85,8 +84,8 @@ const trim = (v: string) => v.trim();
 const WORDS = { text: "connect.keptMeanwhile", take: "connect.takeKept" };
 const onOff = (v: boolean) => t(v ? "kept.on" : "kept.off");
 
-/** The signals the plain script's handle writes and Panel reads. */
-interface Core {
+/** The signals the page's handle writes and Connection reads. */
+export interface Core {
   o: ConnectionOptions;
   kept: Signal<Kept>;
   section: Signal<string>;
@@ -98,7 +97,8 @@ interface Core {
   reset: () => void;
 }
 
-function Panel({ c }: { c: Core }) {
+/** Connection is the row of tabs and Connection's form, with what the panel puts above the form (the take-on, before). */
+export function Connection({ c, before }: { c: Core; before?: ComponentChildren }) {
   const o = c.o;
   const kept = c.kept.value;
   const name = useDraft(kept.name, trim);
@@ -151,6 +151,7 @@ function Panel({ c }: { c: Core }) {
         tabCls="page-link server-tab" currentCls="current" labelCls="page-link-label" />
       <div id={sectionId(o.n, "connection")} class={"server-section" + (shown === "connection" ? "" : " hidden")} data-section="connection" role="tabpanel"
         aria-labelledby={tabId(o.n, "connection")}>
+        {before}
         <form class="server-connection" onSubmit={(ev) => {
           ev.preventDefault();
           void submit();
@@ -172,9 +173,9 @@ function Panel({ c }: { c: Core }) {
   );
 }
 
-/** connection draws a panel's tabs and Connection into host and gives its handle. */
-function connection(host: HTMLElement, o: ConnectionOptions): ConnectionHandle {
-  const c: Core = {
+/** newCore makes the signals of a panel's form, from its options. */
+export function newCore(o: ConnectionOptions): Core {
+  return {
     o,
     kept: signal(o.kept),
     section: signal(o.tab),
@@ -183,7 +184,10 @@ function connection(host: HTMLElement, o: ConnectionOptions): ConnectionHandle {
     now: { differs: false, values: o.kept },
     reset: () => {},
   };
-  render(<Panel c={c} />, host);
+}
+
+/** handleOf is the handle of a panel's form (conn.form); destroy takes the whole panel off, the form's tabs and section with it. */
+export function handleOf(c: Core, destroy: () => void): ConnectionHandle {
   return {
     kept: (k) => {
       if (JSON.stringify(k) !== JSON.stringify(c.kept.peek())) c.kept.value = k;
@@ -199,8 +203,6 @@ function connection(host: HTMLElement, o: ConnectionOptions): ConnectionHandle {
     left: (on) => {
       c.dot.value = on;
     },
-    destroy: () => render(null, host),
+    destroy,
   };
 }
-
-register("connection", connection);

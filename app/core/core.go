@@ -38,7 +38,8 @@
 //
 //	running  whether the server runs
 //	address  the address the API listens on, "" while it does not run
-//	url      the URL of the API, "" while it does not run
+//	url      the URL of the API on this device, "" while it does not run:
+//	         the address, but 127.0.0.1 where that is every address
 //	version  the version the server was given (the options' version)
 //	cubes    the Cubes the store holds, each {serial, name, address,
 //	         configured}, [] while the server does not run
@@ -142,6 +143,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -326,7 +328,7 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 	}
 	r := &running{
 		address: inst.Addr(),
-		url:     "http://" + inst.Addr(),
+		url:     localURL(inst.Addr()),
 		dataDir: dataDir,
 		store:   inst.Store(),
 		cancel:  cancel,
@@ -347,6 +349,20 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 	h.mu.Unlock()
 	go h.serve(ctx, r, inst)
 	return nil
+}
+
+// localURL is the URL of the API as the device reaches it: the address
+// listened on, but 127.0.0.1 in place of an unspecified host, which a
+// listen on every address gives (0.0.0.0, ::) and no client connects to.
+func localURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // serve runs the instance until ctx ends or it fails, then says so.

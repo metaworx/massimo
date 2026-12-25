@@ -5282,24 +5282,178 @@ it carries no property of a part made for a test.
 
 `make ui` makes a second bundle for the apps' connect page,
 `ui/connect-parts.js`, from `ui/src/connect.tsx` (AP Dropdowns v1.2, Block 6):
-shared parts alone, no region and none of the page's data,
+the page's own code, below, and the shared parts it draws with,
+no region of the web page and none of its data,
 the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
+The connect page's own code is that bundle too: typed modules under
+`ui/src/connect/`, a section a module (AP AppPages v2.1, Block 23, which moved
+the script `connect.js` there; every function kept its name, body and calls):
+`state.ts` (the model `conn`, the bridge, Back's state and the messages;
+`conn`'s data fields are signals underneath since Block 24, made by `shared/adopt.ts`'
+`adopt`, which `shared/data.ts` uses for `state` too, and written whole like the
+web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
+`addresses.ts`, `probe.ts`, `move.ts`,
+`list.ts` (the list's logic; its drawing is
+the part `serverlist.tsx`) and `open.ts`, `settings.ts`
+(a server's settings: opening, closing, saving, the take-on; its panel is the part
+`settingspanel.tsx`), `login.ts` (its Login
+section's logic: the keys and sessions left, Show in My profile, Store login;
+the section's drawing is the part `loginsection.tsx`), `password.ts`
+(the password asked again and its proof), `signout.ts`
+(sign out and forget), `info.ts` (its Info section's logic: the time, the probe seen,
+the link asked; the drawing is the part `infosection.tsx`), `remove.ts`, `pages.ts`
+(the page links), `app.ts` (the app's appearance, ☰ and version), `back.ts`,
+`trust.ts` (the question whether to trust a certificate), `add.ts` (adding a
+server), `link.ts` (the link that adds one), `found.ts` (discovery), `core.ts`
+(the server on the phone), `fragment.ts` (what the page's address says) and
+`start.ts` (the page's start), beside the three parts the page already had;
+and, since AP AppPages v2.2, Block 34, `queue.ts` (the sheets' queue),
+`remote.ts` (the question of a public address) and `failures.ts`
+(where a failure of an action from a server's settings is said, and taken back).
+The page's four sheets are parts since AP AppPages v2.1, Block 25
+(`sheets.tsx`): the fingerprint sheet (`#fp-dialog`), the move sheet
+(`#move-dialog`), the question of a link (`#link-dialog`) and, since AP AppPages
+v2.2, Block 31, the sign-in that confirms a new server (`#signin-dialog`,
+its content `signin.tsx`: the shared `SignInForm` and `StepForm`,
+or the comparison), each a modal
+`<dialog>` drawn from its signals into `#sheets` of `connect.html` (`mountSheets`,
+at the page's start, by `mounter` of `shared/region.ts`), with the ids, classes
+and texts they had as markup.
+`askTrust`, `askLink` and `askMove` stay promises in `trust.ts`, `link.ts` and
+`move.ts`, and `askRemote` (`remote.ts`) asks in the move sheet, with words of its own
+(`askSheet` of `move.ts`),
+as the Add form's question of plain HTTP does (`add.ts`, its answer amber).
+One sheet is asked at a time, through the queue (`inSheets` of `queue.ts`;
+docs/app.md, "One sheet at a time"): at its turn an ask sets its sheet's signals,
+the part opens the dialog in the drawing that shows it
+(the focus on Cancel, Not now on the move sheet) and resolves the promise from its buttons
+or from the dialog's own `close` event (Escape, Back),
+which also tells the app what is open (`syncBack`);
+the fingerprint sheet and the link's resolve true at Trust and Add and false else,
+the move sheet `"yes"` or `"no"` for the button pressed and `""` for Escape or Back.
+A sheet whose part throws while it draws, or whose dialog does not open,
+rejects its ask, shows nothing and draws anew at its next one
+(`Sheet.fail` and the boundary `Guard` of `sheets.tsx`), and the next that waits opens.
+Each dialog's content lies on a `.sheet-card`, with the frames and the line of what waits
+in its `.sheet-waiting` (`SheetWait`).
+`back.ts` reads `sheetOpen` and the queue and closes the open sheet with `closeSheet`.
+The fingerprints in the sheet and in Info are the one shared `Fingerprint` part.
+A server's Login section is a part since AP AppPages v2.1, Block 26
+(`loginsection.tsx`), which follows the data it draws from
+(`servers`, `probes`, `can`; AP AppPages v2.2, Block 35),
+patched in place as they are written.
+Its ids, classes, texts and order are those `fillLogin` drew: `.server-session`
+with Sign out, `.server-login-kept` with Forget login and the bound, unbound
+or old line, `.server-clock-off`, `.server-store-login`, `.server-key-left` with
+`.server-key-show`, `.server-session-left` and `.server-login-none`.
+Its buttons call the logic as before (`signOut`, `turnOff`, `storeLogin`,
+`showInProfile`) with the element, which the logic turns while it works; the part
+sets only whether it is off and its title.
+A server's settings panel is one part since Block 27 (`settingspanel.tsx`,
+`MassimoParts.settingsPanel`): its head, the tabs and Connection's form
+(`connection.tsx`), the Login section and Info (`infosection.tsx`),
+drawn into the element `settings.ts` makes
+(`settingsPanel`), which gives the handle of Connection's form (`conn.form`);
+`destroy` takes the whole panel off, the Login section's line let go of with it.
+Its parts follow the signals they read (Block 35): an element that stays
+is patched in place, so that the focus, an open question
+and a line's text stay through a redraw;
+only the link's fold is made anew for another session or address.
+Info's fact lists are the shared `KvList`
+(`factList` of `infosection.tsx` makes its facts,
+which `MassimoParts.facts` uses too, for the link's body).
+The list of servers is a part since Block 28 (`serverlist.tsx`): its rows,
+`li.server-row[data-id]` each with its head's slot `.server-head`,
+which `serverHead` draws, mounted into the emptied `#server-list` of `connect.html`
+(`mountList`, at the page's start, by `mounter`; a list that is not empty is an error,
+as is a page without the element)
+and drawn by `drawList`, which `renderServers` of `list.ts` calls
+with what it worked out of `servers` and `probes` then
+(`rowState`, in the order of `byName`).
+`followList` (Block 35) calls `renderServers` at each write of `servers`
+and `probes`, in the write's own task,
+so that what follows a write finds its rows (the focus on a server added);
+`followMenu` does the same for the ☰.
+The logic calls `renderServers` itself only for what is no signal:
+the open panel (`toggleSettings`) and the sign-outs that run (`signout.ts`),
+whose ⋯ is drawn in a task of its own.
+A row is kept by its server's id and made anew where there is none,
+its head (`serverHead`) made with it and destroyed with it while the row still stands,
+so that the focus goes on as the row goes.
+The rows are drawn in the order they were made in and placed in the order of the names
+by the steps the hand-drawn list took (each after the one before it, a row in its place
+not touched, a new row last until it is placed),
+so that the focus is lost where a row is moved, and only there, as it was.
+Rows that go in one drawing are taken before it, in the page's order, each with its head's
+hand-over made while the rows beside it still stand, as the hand-drawn loop took them
+(the unmount that follows finds them gone).
+The open settings panel is no child of the part:
+`settle` (`list.ts`) puts its element at its row's end and takes it from any other row
+as the row is drawn, and calls `fillFacts` there.
+`<template id="tpl-server">` is gone from `connect.html`.
+The cards of the page are parts since Block 29 (`cards.ts`): the Add card
+(`addcard.tsx`, with the servers found, `foundlist.tsx`, and the Add form, `addform.tsx`),
+App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`,
+its state and calls in `core.ts`; its two dialogs, the server's first owner
+and a forgotten password, are parts of `coredialogs.tsx` drawn into `#phone-ask`,
+AP MobileApp v2.0, Block 7).
+Each is drawn into its section of `connect.html`, which stays in the skeleton
+with its `hidden` class (`#add`, `#app-card`, `#core-card`; `showPage` shows
+and hides them), by `mounter` once at the page's start (`mountCards`, after the
+list; a section that is not empty is an error, as is a page without it),
+and `TestUIPage` holds the five mounts to the page's ids.
+The ids and classes, the order and the texts are the markup's;
+a text is `t()`'s at its drawing, no `data-i18n` (a part carries none),
+so that a language set after the page's start is followed only where the card is drawn again:
+the Add card as the found list or the search changes,
+the server on the phone at each status,
+App settings not (it is drawn once), which the app never does, the page being loaded anew.
+The Add form is a child of the Add card, drawn again with it,
+its texts worked out again (`t()`) and only its elements kept; App settings is drawn once.
+What stays is patched in place, the focus staying but where its row itself moves:
+the Add form's elements and App settings are the page's for as long
+as it lives, so that what is typed, its caret and its focus, a busy submit or select
+and the lines' classes stay where the logic puts them (`showResult`, `warnPlain`,
+`whileBusy`); the logic reaches the elements through `addEls` and `appEls`,
+the ids standing in no markup.
+The Add card follows `conn`'s found list and search state,
+and the server on the phone what `card` of `core.ts` keeps: the status
+(`showCore`), the value a call is saving and the redraws asked
+(AP AppPages v2.2, Block 35):
+a found row is kept by its address, which the list holds one entry of
+(`found.ts`: one entry an address and a server, a saved server's gone;
+AP AppPages v2.2, Block 32, D43-A), and made anew where there is none,
+new rows last and none moved;
+a row's name and address are written at each drawing (`showWhere`),
+and its Add adds the entry the list holds for the row's address at the tap,
+with the name and the node last heard;
+the state lines say a state through `plainState`,
+the search's button turns busy (`setBusy`),
+and the server on the phone's two buttons beside its state, which `whileBusy` turns,
+are hidden by a class set on the element (`classList`),
+which a part's own `class` would take the busy class with.
+`<template id="tpl-found">` and `fromTemplate` of `components.js` are gone.
+The entry starts the page as the document is read (`DOMContentLoaded`).
+The modules call each other by import; only the names the UI tests and the
+Android tests read by name are on `window`, each at the end of its module and
+all listed in the entry's header (`ui/src/connect.tsx`).
+That page's `window.MassimoParts` holds seventeen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
-a `Question` under an element the page's script names (with its `no` label and
-`focusNo`); `facts`, Info's rows drawn
-into an element of the page (docs/app.md, Info, AP AppPages, Block 9);
+a `Question` under an element the page's modules name (with its `no` label and
+`focusNo`); `facts`, the rows of the link's body
+(`askAppLink` of `info.ts`, through `infoFacts`) drawn into an element of the page
+(docs/app.md, Info, AP AppPages, Block 9);
 `pageLinks`, the list's row of page links (Servers, Add server and Settings;
 AP AppPages v1.1, Block 11);
 `takeOn`, the form of the take-on of another server, the shared `TypedConfirm`
 (AP AppPages v1.1, Block 7);
 `menu`, the list's ☰, the shared `Dropdown`, `MenuItem` and `VersionRow`
-(`ui/src/listmenu.tsx`, AP AppPages v1.1, Block 6; docs/app.md, "The list's ☰");
+(`ui/src/connect/listmenu.tsx`, AP AppPages v1.1, Block 6; docs/app.md, "The list's ☰");
 `serverHead`, a server's row head, the shared `RowHead` (`main` `"button"`)
-with the ⋯'s `Dots` and `MenuItem`s and `useHandover` (`ui/src/serverhead.tsx`,
+with the ⋯'s `Dots` and `MenuItem`s and `useHandover` (`ui/src/connect/serverhead.tsx`,
 AP AppPages v1.2, Block 12; Block 14, D27-D; docs/app.md, the servers of
 the list): the handle it returns has `show(state)` (the name, the address, the
 badges and what the ⋯ holds), `button()`
@@ -5323,15 +5477,19 @@ and a listener of the stack, which the page's Back reads
 (the web page registers `closeTop` too, AP AppPages v1.4, Block 15: the app's
 Back on a server's page runs `MassimoParts.closeTop()` in the page shown,
 which answers `true` for a held box and leaves it open); and
-`connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
-Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
-`FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
+`settingsPanel` (AP AppPages v1.1, Block 8; v2.1, Block 27), a server's settings
+panel: its head, tabs and Connection's form, drawn by `Tabs`, `TextField`, `Select`,
+`Switch` and `FormFooter` with a `useDraft` of each field (`ui/src/connect/connection.tsx`),
+the Login section and Info (`ui/src/connect/settingspanel.tsx`,
 docs/app.md, "A server's settings"); `toast`, the messages at the page's
 foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
 page that its script owns, as `showResult` hands it over (`shared/result.tsx`
 `resultIn`, AP UiCleanup, Block 5; "Signs, texts and buttons"); and
 `resultOut`, which lets go of such a line's element where it leaves the page
-(`resultOut`, a server's settings closed).
+(`resultOut`, a server's settings closed); and `phoneOwner` and `phonePassword`
+(AP MobileApp v2.0, Block 7), the dialogs of the server on the phone,
+`PageModal`s drawn into `#phone-ask` (`ui/src/connect/coredialogs.tsx`,
+docs/app.md, "Run the server on this phone").
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
 `tabs.tsx`, `badge.tsx`, `menupages.ts`, `me.ts` and their imports,
@@ -5400,12 +5558,21 @@ with what the parts call alone.
 The page's data are signals (UiParts D123-A).
 `app.js`' `state` and `theme.js`' `themeState` stay the plain objects the plain
 scripts read and write, and `shared/data.ts`, imported first by the bundle,
-makes their fields signals underneath as `parts.js` loads, before `init` runs:
+makes their fields signals underneath as `parts.js` loads, before `init` runs
+(`shared/adopt.ts`' `adopt` does it,
+which the connect page's model `conn` uses too for its data fields,
+as `connect/state.ts` starts: `conn.servers`, `probes`, `probeSeq`,
+`seen`, `heard`, `found`, `app`, `panels` and the flags and texts beside them,
+its handles plain):
 a plain write is an assignment, as before,
 and a part that reads a field in its drawing is drawn again when it is written.
 A field is written whole, never in place (`TestStateWrittenWhole`,
-which reads the written name alone), by the places the table names,
-each of them:
+which reads the written name alone: `state`, `themeState`,
+the log's and `conn`'s fields; assignments of any kind, `++` and `--`,
+brackets in brackets and a `window.` before the name;
+a property of an item taken through `find`, `for … of`
+or a local name it does not see), by the places the table names,
+each of them (the table is of the web page's; `conn`'s are in `connect/`):
 
 | Field | Written by | A part reads it as |
 |---|---|---|
@@ -5552,11 +5719,11 @@ another's (`theme.js` after `app.js`, `config.js` after `week-program.js`,
 `go test ./internal/server` refuses a top-level name that two scripts declare,
 and a script embedded that the page does not load
 (but those of `uiScriptsOffPage` in `ui_test.go`).
-The connect page (`connect.html`, `connect.js`) loads `i18n.js`, `components.js`,
-its bundle `connect-parts.js` ("The parts") and its own script, and no `parts.js`:
-what it builds again and again is a `<template>` of its own,
-which the script clones with `fromTemplate`, fills with `textContent`
-and wires with `addEventListener`; no script uses `innerHTML`.
+The connect page (`connect.html`) loads `i18n.js`, `components.js`
+and its bundle `connect-parts.js` ("The parts"),
+and no `parts.js` and no script of its own:
+what it draws, it draws as parts (the list, the cards, the sheets, a server's settings);
+no script uses `innerHTML`.
 
 ### The stream
 
@@ -5884,7 +6051,8 @@ for one that stands under a group's title, a repair's name under the repair
 box's title; where it stands, `style.css` gives it its place by the context
 (`.config-body .caption`, `.choices-head .caption`) and never another look.
 The plain scripts write the same element and class, `h4.caption`
-(`week-program.js` and the app's `connect.js`, which cannot import a part):
+(`week-program.js`, which cannot import a part),
+as the app's connect page's Info does (`ui/src/connect/infosection.tsx`):
 a plain script's title takes one of the four levels and its class too,
 and `tools/ui-test/test_headings.py` fails on a heading of none.
 What stays what it is: a fold's summary, a panel's name (`.server-panel-title`,
@@ -5899,6 +6067,7 @@ caption inside takes the caption's look.
 | Part or helper | File | For | Properties or arguments |
 |---|---|---|---|
 | `register`, `mounter` | `region.ts` | a region's functions as `MassimoParts.<name>`; its root drawn once into the page's container | `name`, `fns`; `id`, `root` |
+| `adopt` | `adopt.ts` | the fields of a plain object made signals underneath, each from its plain value: a write is an assignment, a read tracks (`state`, `themeState` and the like in `data.ts`, the connect page's `conn` in `connect/state.ts`) | the object; the names of its fields |
 | `live`, `liveMap` | `live.ts` | objects whose properties are signals, for what a region keeps per place; the plain code reads and writes them as before | `init`; `make`, then `of(key)`, `forget(key)` (what it was kept for is gone), `clear()` |
 | `lang`, `useLang`, `languageChanged`, `tParts`, `joinParts`, `languageOptions` | `lang.ts` | the page's language as a signal, raised by `applyLanguage` (`MassimoParts.language`, `languageChanged`); a text with parts in it (`tNodes`); parts joined with " · ", the empty ones left out; the choices of the language, from the browser first (My settings, the sign-in's ☰) | `key`, `texts`, `parts`; `parts`, `lead` (" · " before the first too) |
 | `PageLinks`, `PageLink` | `pagelinks.tsx` | the row of page links (AP AppPages v1.1, Block 11; the page-switch of `chrome/Bar.tsx` before): a button per page with its icon and its name (`.page-link-label`), the page shown filled and `aria-current`, a click on it opening nothing, all as wide as the longest name among those shown (`--tab-name`, measured while the row is shown); the icon alone below 900 px but for the page shown (style.css). The settings pages of a server's page (`chrome/Bar.tsx`) and the app's list (`connect.tsx`, `MassimoParts.pageLinks`, Servers, Add server and Settings) draw it; it takes no global of the web page | `pages` (`view`, `icon`, `key`, `needs`), `current`, `onPick`, `shown`, `watch` |
@@ -5957,7 +6126,7 @@ caption inside takes the caption's look.
 | `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
 | `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
 | `PileFrames` | `pileframes.tsx` | the layer behind a front element and its two frames, a frame with a kind's left mark for each element hidden behind it (`.toast-shadow`, `.toast-strip`); `PileFront` and `SheetWait` draw it, and the layout (steps `--s1`, `--s2`, the layer's place) is the caller's CSS | `behind` |
-| `SheetWait` | `sheetwait.tsx` | what the connect page's open sheet shows while others wait behind it (AP AppPages v2.2, Block 33): `PileFrames` for each that waits, two at most, behind the sheet's opaque card (`.sheet-card`, in the dialog's flow), so that only their 6 and 12 px steps show, above it and to its right, in 12 px of the dialog's own padding that the dialog takes as a sheet joins (12 px wider where its maximum width allows, else the text column is 12 px narrower); they pulse once as an ask joins the queue and not where less motion is asked for; and a line that says how many, a polite status that is in the tree while it is empty; the page's script owns the queue and gives `MassimoParts.sheetWaiting(host, n, text, joined)` the count, the text and the number of asks that have joined | `n`, `text`, `joined` |
+| `SheetWait` | `sheetwait.tsx` | what the connect page's open sheet shows while others wait behind it (AP AppPages v2.2, Block 33): `PileFrames` for each that waits, two at most, behind the sheet's opaque card (`.sheet-card`, in the dialog's flow), so that only their 6 and 12 px steps show, above it and to its right, in 12 px of the dialog's own padding that the dialog takes as a sheet joins (12 px wider where its maximum width allows, else the text column is 12 px narrower); they pulse once as an ask joins the queue and not where less motion is asked for; and a line that says how many, a polite status that is in the tree while it is empty; the page's queue (`ui/src/connect/queue.ts`) gives the sheets' part (`sheets.tsx`), which draws it into each sheet, the id of the open sheet, the count and the number of asks that have joined; `sheets.tsx` makes the text (AP AppPages v2.2, Block 34) | `n`, `text`, `joined` |
 | `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the help **?**, the counts per kind, "send to the back" or Clear all, and the toggle | – |
 | `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
 | `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |
@@ -6005,6 +6174,7 @@ caption inside takes the caption's look.
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown` and on `popup.ts`'s stack then (`joinDialog`), so that the app's Back closes it as Escape does, a `held` one staying, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
 | `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `PageModal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`, the bodies of `password`, `provider` and `none` leading with one line of their own, `p.password-ask-lead`, "This change requires your authorization." (`passwordAsk.lead`), outside the `p.password-ask-text` under it, which holds its one key's text alone, and the bodies of `first` and `code` and the second step's form drawing none (AP Dropdowns v1.4, Block 16): `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), kept in the field, masked by the submit's capture listener and selected (a wrong password, or the one whose code's step ended; AP AppPages v1.4, Block 16), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; the focus on the field of `password`, `first` and `code` as the box is drawn (a layout effect, not a frame later); Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; what it asks of its page goes through a host (`host.ts`, "How the page is built"); `MassimoParts.askPassword`, on the web page and, with the page's own host, on the apps' connect page | `params` (`{ user, way }`), `host` (the connect page's) |
 | `askCode` | `passwordask.tsx` | the code of a second factor asked in the same dialog (`dialog.password-ask`, AP SecondFactor v1.4, Block 6), for a sign-in with no place of its own for it, the current password of one's own change (`currentPassword` of `login.js`): `MassimoParts.askCode`, answering what the code gave, null for Cancel, Escape and a sign-out | `step` (the pending step) |
+| `SignInForm` | `signinform.tsx` | the password way's form of the sign-in card (AP AppPages v2.2, Block 31): `form#login-form` with the name and the password with its eye, the line that says how it went, a state or what went wrong, and Sign in, its ids `login-user`, `login-password` and `login-error`; fields not controlled, read at the submit (the name trimmed), a submit while busy or off doing nothing, as last drawn, the caller's `useBusy` stopping a second one in the same task; the buttons given in its slots are `type="button"`; it knows nothing of sessions and reaches no state of its page: its caller empties the fields through the refs it holds and gives the focus | `hidden`, `busy`, `off`, `said`, `reset` (hides the eye), `userRef`, `passRef`, `onSubmit(user, password)`; `lead`, `cancel`, `after`, the children |
 | `StepForm`, `codeWait`, `stepTitle` | `second.tsx` | the steps of a sign-in (AP SecondFactor v1.14, Blocks 6 and 18): `codeWait` makes the wait for a pending step, which follows the server from step to step and settles once, passed with the server's last answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it, or one held while codes show, ended at the server; `StepForm` is the form of the step: the factor's code or a recovery code in one field (`autocomplete="one-time-code"`), the one-time code after a reset, a new password or one-time codes, or the setup of a factor, now or later, with the reset that led there; then the recovery codes and the new one-time code until each is kept; the sign-in card's (`signin/`) and the password dialog's; `stepTitle` is the title a step has of its own | `wait`, `id` (the first field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
 | `Secret`, `RecoveryCodes`, `Enrol` | `factor.tsx` | a new secret of a second factor, as a QR code, as text that copies and as an `otpauth` link; the recovery codes, shown once, with Copy and I have kept them; and `Enrol`, the secret with the field for its first code and the choice to end the other sessions and keys (My profile's `Factor`, `StepForm`'s setup, the unlock dialog) | `secret`, `id`, `top` (the line above, for the focus); `codes`, `endFailed`, `done`; `id`, `secret`, `send`, `onCancel` |
 | `NewCode` | `setupcode.tsx` | a one-time code shown the one time the server gives it, with the time it ends, Copy and I have kept it | `code`, `until`, `text` (whose it is, in place of the line for one's own), `done` |
@@ -6044,7 +6214,8 @@ caption inside takes the caption's look.
 | `toServerSettings`, `toAppSettings` | `app.ts` | to this server's settings and to the app's on the app's own page (`appServerSettings` and `appAppSettings` of `login.js`, contract version 5): ☰'s two entries before Select server | |
 | `app`, `readApp`, `appKeyId`, `signInRevoked` | `app.ts` | the app's status of the login by fingerprint, a signal read again at each opening of the sign-in, a fingerprint refused, the first owner's form and My profile shown (`login.status`), null in a browser; its key of this device's id, 0 for none; the ids of what the last sign-in's `setToken` revoked, `[]` in a browser (`tokenAnswer` of `login.js`) | `st` (the status) |
 | `KvList`, `CountList` | `kv.tsx` | a list of facts, a name and its value each (a text, or a node that draws itself: Info's fingerprint, which copies itself), every fact given, the caller leaving out those it does not show, a fact's value in the monospaced font or with a class of its own (`.server-version`, which the tests read); a list of counts by name, sorted, in columns | `facts` (`[name, value, mono, cls]`); `counts` |
-| `Copy`, `CopyIcon`, `CopyPair`, `copyHandlers` | `copy.tsx` | a text that copies itself, a copy icon (`copyEl`, `copyIcon`); something with its copy icon after it, a text or a link (an address served: an integration's, System info's) | `text`, `value` (what it copies, where it is not the text), `label` (named "Copy …"), `name` (its whole name in its place: the server's version, a suggested password's Copy the password, the key just made's Copy the key), `icon`, `quiet` (the text hidden from a screen reader inside it, the name alone told, given only with `name`: a suggested password), `cls`, `id`, `foot` (the bubble at the window's foot, where the copy closes the menu its control is in: a ☰'s version row, AP MobileApp, D115-D), `after` (told of the control once the copy has started: the version row's, which closes its menu); `get`, `label`, `foot`, `after`; `get`, `label`, `foot`, `after`, what it follows as children; `copyHandlers(get, { foot, after })` the click, Enter and Space handlers alone, for a text that is its own name (the connect page's Info fingerprint, `connect.tsx`) |
+| `Fingerprint` | `fingerprint.tsx` | a certificate's fingerprint as the bare text a user compares (AP AppPages v2.1, Block 25): its lines break after a colon only, it copies its colon form on a tap, Enter or Space, with its copy icon (`CopyPair`) beside it; its own text is its accessible name (no `aria-label`), its title and its icon's name are `name`. The connect page's fingerprint sheet (`sheets.tsx`) and Info's facts (`infosection.tsx`, through `factList`) draw it | `fp`, `name`, `cls` (a class of its element: `ca-key`, `cert-fp-old`), `id` |
+| `Copy`, `CopyIcon`, `CopyPair`, `copyHandlers` | `copy.tsx` | a text that copies itself, a copy icon (`copyEl`, `copyIcon`); something with its copy icon after it, a text or a link (an address served: an integration's, System info's) | `text`, `value` (what it copies, where it is not the text), `label` (named "Copy …"), `name` (its whole name in its place: the server's version, a suggested password's Copy the password, the key just made's Copy the key), `icon`, `quiet` (the text hidden from a screen reader inside it, the name alone told, given only with `name`: a suggested password), `cls`, `id`, `foot` (the bubble at the window's foot, where the copy closes the menu its control is in: a ☰'s version row, AP MobileApp, D115-D), `after` (told of the control once the copy has started: the version row's, which closes its menu); `get`, `label`, `foot`, `after`; `get`, `label`, `foot`, `after`, what it follows as children; `copyHandlers(get, { foot, after })` the click, Enter and Space handlers alone, for a text that is its own name (`Fingerprint`) |
 | `TypedConfirm` | `typedconfirm.tsx` | the body of a form that asks for an id to be typed before it goes on (AP AppPages v1.1, Block 7, D7-A), out of the sign-in card's keep-open step: the warning (`.notice`, a note), what going on means, the id as a `Copy` with its icon, a wide `Field` to enter it into, the line under it (`hint`) while what is typed is not the id, `aria-invalid` and a description naming the warning and the line, then the buttons: the `before` ones, and the confirming submit button, off until `matches(value)` holds (and turning while `busy`). It draws no form, holds nothing and reads nothing of the page it is on (`make ui`'s guard checks that for the app's connect page): the caller draws the `<form noValidate>`, keeps what is typed (`value`, `setValue`) and does what the button does in its submit handler, which checks `matches` again so that Enter with another id sends nothing. The sign-in card's `KeepOpen` takes it with `sameAddress` of `signin/store.ts` and keeps its own `askLogin` call; the app's take-on takes it through `MassimoParts.takeOn` (`connect.tsx`, docs/app.md) with the id of the server answering and the spaces at its ends aside | `name` (the prefix of its elements' classes: `name-warning`, `name-id`, `name-input`, `name-confirm`; the line under the field is the `Field`'s `.field-hint`), `ids` (`warning`, `text`, `origin`, `field`, `hint`, `confirm`, where the page names them), `warning`, `text`, `shown` (the id), `copyLabel` (the copy's name, "Copy …" with the id where not given), `enter`, `differs`, `confirm`, `value`, `setValue`, `matches`, `busy`, `type` (`"url"` for an address), `msg` (the line of what the request said, after the field), `before`, `warnRef`, `fieldRef` (the focus, which the caller asks for) |
 | `TlsCommand`, `TLS_COMMAND` | `tlscommand.tsx` | the command that prints the server's certificate, `massimo tls show`, as code with its copy icon, for the `{command}` of `header.selfSigned` (the header's line, the sign-in card, the first owner's card; AP MobileApp v1.7, D194-D) | none |
 | `Link` | `link.tsx` | a link in a tab of its own, the text alone for a url that is not http(s) | `url`, `text`, `cls` |
@@ -6875,9 +7046,10 @@ comments are left out, so that prose may name them.
 served at `/ui/connect.html` as it is, not assembled:
 its markup, its templates and `<base href="../">`,
 so that its URLs resolve as those of the page at `/`;
-it loads `i18n.js`, `components.js` and its own `connect.js`, not `app.js`.
-`go test ./internal/server` checks the ids `connect.js` looks up against
-it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.
+it loads `i18n.js`, `components.js` and its bundle `connect-parts.js`, not `app.js`.
+`go test ./internal/server` checks the ids and templates its modules look up
+(`ui/src/connect.tsx` and `ui/src/connect/`, read as sources, the bundle being
+minified) against it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.
 
 One file is not the project's: `ui/vendor/opaque.js`,
 `@serenity-kit/opaque` as published, the OPAQUE client in WebAssembly,

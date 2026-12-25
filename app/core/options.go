@@ -94,6 +94,10 @@ func (o options) version() string {
 	return defaultVersion
 }
 
+// fixedByApp is what the settings name as having decided a value that the
+// app's options give (fixed_by).
+const fixedByApp = "the app"
+
 // config is the server's configuration for the options, over dataDir and
 // listen: no proxy and no announcement unless the options ask, and the
 // store's settings and the server's defaults for what they leave out. The
@@ -111,6 +115,10 @@ func (o options) config(dataDir, listen string) serve.Config {
 			On:      o.Announce,
 			Name:    o.Name,
 			Version: o.version(),
+			// The options decide, not the store's setting: the settings
+			// show the announcement as fixed, instead of a choice that no
+			// start of the core reads.
+			FixedBy: fixedByApp,
 		},
 		TLS: serve.TLS{RenewForAddress: true},
 	}

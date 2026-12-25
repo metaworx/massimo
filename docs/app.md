@@ -15,9 +15,37 @@ whose contract is this document.
 
 ## The connect page
 
-`internal/server/ui/connect.html` with `connect.js`,
+`internal/server/ui/connect.html` with its bundle `connect-parts.js`,
+made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
+(typed modules, AP AppPages v2.1, Block 23),
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
+The page's model `conn` keeps its data (the servers, their probes, the panels open, …)
+in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place
+(a server's session too: the list is written with the item replaced by a copy);
+its handles to elements and objects stay plain.
+`TestStateWrittenWhole` reads a field's writes by the name `conn.<field>`:
+a property of an item taken from a field, through `find`, `serverById` or `for … of`,
+it does not see, so that review holds those.
+Its four sheets, the fingerprint sheet, the move sheet, the question of a link
+and the sign-in that confirms a new server,
+are parts drawn from signals into `#sheets` (AP AppPages v2.1, Block 25,
+`ui/src/connect/sheets.tsx`), with the ids they had as markup (`#fp-dialog`,
+`#move-dialog`, `#link-dialog`, their titles, texts and buttons;
+`#signin-dialog` since AP AppPages v2.2, Block 31);
+they exist once the page has started, as the bridge is found,
+and draw a tick after the module asks (`askTrust`, `askLink`, `askMove`).
+Its cards are parts too (AP AppPages v2.1, Block 29, `ui/src/connect/cards.ts`):
+the Add card, with the servers found and the Add form (`addcard.tsx`),
+App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`),
+drawn into the sections `#add`, `#app-card` and `#core-card` of `connect.html`
+(their elements exist once the page has started, as the sheets' do;
+`#core-card`'s `aria-labelledby="core-h"` names `#core-h`, which the part draws),
+with the ids, classes and texts the markup had
+(`#add-form`, `#add-address`, `#add-warn`, `#add-msg`, `#found-list`,
+`#found-state`, `#search-btn`, `#app-appearance`, `#app-msg`,
+`#core-status`, `#core-stop`, `#core-start`);
+`#probe-btn` stays in the skeleton.
 A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 
@@ -49,8 +77,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   a server answers at one of its addresses with another `node`,
   which a tap says in the toast and does not open;
   AP MobileApp v1.7, D164-C),
-  "not private" where the address found is one of plain HTTP,
-  the home network's included
+  the amber badge "http" where the address found is one of plain HTTP,
+  the home network's included, and where no address answers
+  and every saved address is plain (AP AppPages v2.2, Block 31, D57-A):
+  its tooltip, and its name for a screen reader, say that the connection is not private;
+  a probe still running keeps what the last one found
   (a server without a CA alone: one with a CA is never reached there,
   "The server's CA"),
   and, in green,
@@ -58,7 +89,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the app asking for the fingerprint first where a login is kept,
   as `open`'s rule says (below), a long press opens the row's ⋯;
   a row is the shared list row's head (AP AppPages, Block 14, D27-D;
-  `MassimoParts.serverHead` of `ui/src/serverhead.tsx`, which draws `RowHead`,
+  `MassimoParts.serverHead` of `ui/src/connect/serverhead.tsx`, which draws `RowHead`,
   below): one button (`button.server-open`) with the servers icon (decorative,
   `aria-hidden`, so that a screen reader reads the name first), the name
   (`.server-name`) and the badges after it on its line, and the address under
@@ -136,10 +167,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
-  then the fingerprint sheet for a certificate the phone cannot check, its
-  own or one the box's CA signed ("The server's CA"), each
-  fingerprint on it with a copy icon, its "Copied" shown in the sheet
-  (`showBubble` places the bubble in an open modal dialog);
+  then, for a certificate of the box's CA that the phone cannot check,
+  the sign-in that confirms the server ("The sign-in at a new server"),
+  and for a certificate of the server's own the comparison in the same sheet;
   the address's field takes no focus,
   so that a phone's keyboard stays closed until the field is touched;
   the field also takes the link that adds a server,
@@ -200,8 +230,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     (Connection the tab shown, the list the page shown),
     else in a toast naming the server;
     the tabs and the form are drawn by the shared parts
-    (`MassimoParts.connection` of `ui/src/connection.tsx`, AP AppPages v1.1,
-    Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
+    (`ui/src/connect/connection.tsx`, AP AppPages v1.1, Block 8: `Tabs`,
+    `TextField`, `Select`, `Switch`, `FormFooter`; the panel part, below),
     each field a draft of what is kept (`useDraft`): a field the user has not
     changed takes what is kept where it changed meanwhile (a name discovery
     heard, a LAN address found again), no change of the user's; a field the
@@ -282,14 +312,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     while a key or a session is left there;
   - **Info**, no form, in parts, each under its heading (AP MobileApp v1.7,
     D163-A; the Certificate section before it), their facts drawn by the
-    shared list `KvList` through `MassimoParts.facts` of the apps' bundle
-    (AP AppPages, Block 9), each value in an element of its class
+    shared list `KvList` (Info is a part, `ui/src/connect/infosection.tsx`,
+    AP AppPages v2.1, Block 27), each value in an element of its class
     (`.server-version`, `.server-node`, `.cert-subject`, `.cert-fp`, …):
     - **Server**:
       the version the last probe found the server at (the probe's `version`),
       and its id, the `node` saved for it,
       which the server's Maintenance shows as its node;
-      where the address found is one of plain HTTP,
+      wherever the server's row has the badge "http" (the address found plain,
+      or no answer and every saved address plain; another server answering too),
       a line that it is not private;
       where it does not answer, the id saved,
       and that the version is unknown until the server answers;
@@ -337,16 +368,18 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
   disabled until that call has answered or failed;
-- **One sheet at a time** (AP AppPages v2.2, Block 33): the three sheets,
-  the fingerprint sheet, the move sheet and the question of a link,
-  are asked in one queue (`connect.js`, `sheets`).
+- **One sheet at a time** (AP AppPages v2.2, Block 33): the four sheets,
+  the fingerprint sheet, the move sheet, the question of a link and the sign-in,
+  are asked in one queue (`ui/src/connect/queue.ts`, `sheets`).
   A sheet asked while another is asked or open waits, in the order asked,
   and opens when the open one has closed, whichever way
   (its buttons, Escape, Back); its ask settles as it always did,
   and every ask's promise settles, so that a link's flow never stays stuck.
-  The move sheet keeps its rule and never queues:
+  The question of a move keeps its rule and never queues:
   it is not asked while another sheet is asked, open or waiting,
   and asked again at a later discovery.
+  The question of plain HTTP for a new server, which the move sheet asks too,
+  waits its turn like any other.
   The open sheet shows what waits:
   a frame behind it for each, two at most, as the message pile's front card
   has them (`PileFrames`): the sheet is an opaque card (`.sheet-card`, in the
@@ -362,7 +395,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   appears under its buttons, a polite status
   that is in the page's tree while it is empty,
   so that a screen reader hears one that joins
-  (`MassimoParts.sheetWaiting`, `SheetWait` of `src/shared/sheetwait.tsx`;
+  (`SheetWait` of `ui/src/shared/sheetwait.tsx`,
+  which the sheets' part draws into each sheet, `ui/src/connect/sheets.tsx`;
   the keys `connect.sheetWaits.*`).
   Nothing waiting, a sheet is as it always was.
   The frames pulse once as an ask joins the queue, and not at all where
@@ -374,7 +408,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: a floating box (a question, the ☰, the password's
   dialog, a box of the shared parts), a dialog (the fingerprint sheet, the
-  move sheet and the link's question, a sheet that waits included), a panel (a server's
+  move sheet and the link's question, a sheet that waits included: parts of the page,
+  `ui/src/connect/sheets.tsx`), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
   server while none is);
@@ -386,7 +421,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   with something open Back never leaves the app, and with nothing open it does.
   The page closes the top layer at each `back` and tells its state again:
   the sheet that is open, as its Cancel does (the fingerprint sheet's, the
-  move sheet's Not now, the link's), the next that waits then opening
+  move sheet's Not now, the link's, the sign-in's, which is held while the app
+  checks the server), the next that waits then opening
   ("One sheet at a time"), before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
@@ -437,7 +473,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the app's own origin serving `GET` alone (`Origins.appServes`),
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
-- **"Run the server on this phone"** (version 13; AP MobileApp v2.0, Block 7),
+- **"Run the server on this phone"** (within version 13; AP MobileApp v2.0, Block 7),
   a card where the bridge has `core` and none without it:
   the server on the phone runs in an add-on app of its own, **Massimo Server**,
   and `core` is there where that app is installed,
@@ -479,7 +515,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   - **the server's owner** (D205-C), who is made here:
     a mode that runs the server, chosen while the status's `owner` is `false`,
     first opens the dialog "The server's owner"
-    (`MassimoParts.phoneOwner`, `ui/src/connectphone.tsx`:
+    (`MassimoParts.phoneOwner`, `ui/src/connect/coredialogs.tsx`:
     a name and the password twice, checked as the web page's forms check them,
     `core.createOwner`),
     and sends the mode once one is made, `permanent` asking its question after;
@@ -520,7 +556,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     opens the saved server whose address is `url`,
     or first adds it through the Add card's own path
     (`probe`, then `save`), named "This phone" in the app's language, and
-    opens it as a tap in the list does; no call of its own. The server's
+    opens it as a tap in the list does; no call of its own. It is added with
+    no question about plain HTTP ("Plain HTTP, for a new server"). The server's
     address is `http://127.0.0.1:8099/`, plain HTTP, where the app keeps no
     login (the key is refused to every plain address, the loopback too): the
     sign-in there is the password's, and the notices of plain HTTP apply
@@ -543,13 +580,13 @@ the language is the phone's, as `auto` is in a browser.
 
 ### A confirmation on the connect page
 
-The page loads `ui/connect-parts.js` before `connect.js`:
-the web UI's floating box and its confirmation
-(`ui/src/shared/`, docs/ui.md, "How the page is built"),
+The page's code is one bundle, `ui/connect-parts.js`:
+its own modules (`ui/src/connect/`) and the web UI's floating box and its
+confirmation (`ui/src/shared/`, docs/ui.md, "How the page is built"),
 bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page,
 and by the app's Gradle build, which runs the bundler before it copies the files
 (AP Dropdowns v1.2, Block 6).
-The page's script reaches it as `window.MassimoParts.confirm(from, question)`:
+The page's modules reach it as `window.MassimoParts.confirm(from, question)`:
 a box under `from`, an element of the page, which stays where it is,
 its right edge with that of `from`, with Cancel and the action.
 The action gets the focus where that is on `from`,
@@ -601,7 +638,7 @@ each a warning, from the element that asked:
 Sign out of one server asks nothing.
 The question of a Forget login lives beside its button, or beside the row's ⋯
 where it was asked from there: a redraw of the Login section that removes the
-button takes the box with it.
+button (the part draws it from the page's model) takes the box with it.
 
 The handle holds three entries more, which Back reads (AP AppPages v1.1,
 Block 3; "Back" above): `MassimoParts.open()`, the number of boxes open that
@@ -629,7 +666,7 @@ Drawn again with another `node` the form keeps what is typed;
 
 Another entry, `toast`, is the messages at the page's foot (`shared/toast.ts`;
 AP UiCleanup): the list is drawn into the page's `#toasts`,
-and the script reaches it through `showToast` of `components.js`
+and the page's modules reach it through `showToast` of `components.js`
 (docs/ui.md, "Toasts").
 
 Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
@@ -657,12 +694,13 @@ eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 ### The list's ☰
 
 `MassimoParts.menu(host, actions)` (AP AppPages v1.1, Block 6;
-`ui/src/listmenu.tsx`) draws the list's ☰ into `host`, an element of the
+`ui/src/connect/listmenu.tsx`) draws the list's ☰ into `host`, an element of the
 header at the logo's right (`#list-menu`), with the shared `Dropdown`,
 `MenuItem` and `VersionRow` (docs/ui.md), and returns a handle: `show(state)`
 says what it holds, `{version, signOutAll, forgetAll, exit}`, the app's
 version (`""` for none) and which entries do something now; the page tells
-it at each `renderMenu`.
+it at each `renderMenu`, which `followMenu` calls as the version or the servers
+are written.
 `actions` are what the entries call (`signOutAll`, `forgetAll`, `exit`); the
 two that ask do it in the shared box under the ☰'s summary
 (`MassimoParts.confirm`).
@@ -679,12 +717,18 @@ the questions are asked from.
 
 ### A server's settings
 
-`MassimoParts.connection(host, options)`
-(AP AppPages v1.1, Block 8; `ui/src/connection.tsx`)
-draws a server's settings' row of tabs and Connection's form into `host`,
-an element the page's script made and put in the panel
-with its head, Login and Info:
+`MassimoParts.settingsPanel(host, options)`
+(AP AppPages v2.1, Block 27; `ui/src/connect/settingspanel.tsx`)
+draws a server's settings panel into `host`, the panel's element
+(`div.panel.server-panel`, which the page makes with its focus and its
+`aria-label`), and gives the handle of Connection's form (`conn.form`).
+The panel is one part, which follows the page's model it draws from
+(`servers`, `probes`; AP AppPages v2.2, Block 35); a server that is gone
+from the list leaves the panel as it was last drawn:
 
+- **the head**, `.server-panel-head`, with the server's name
+  (`.server-panel-title`) and the labelled ✕ (`.server-close`), which closes the
+  panel as Back does;
 - **the tabs** are `Tabs`: the classes `page-link server-tab`, `current` for
   the one shown, `data-tab`, the ids `server-tab-<n>-<key>` and the
   `aria-controls` of their section; Connection's carries the "changed here"
@@ -695,22 +739,51 @@ with its head, Login and Info:
   `.server-connection`: `TextField`s for the name and the two addresses, a
   `Switch` for Open at start and one for notifications where the app has push,
   a `Select` for when the fingerprint is asked, the line `.server-msg`,
-  `FormFooter` with Cancel and Save;
-- **the options** are `kept` (what the app keeps now), `asks`, `push`, `n`
-  (the panel's number), `tab` (the tab shown first: the panel opens at a tab
-  given, the way in of a row's menu), `pick(key)`, `save()`;
+  `FormFooter` with Cancel and Save (`connection.tsx`, AP AppPages v1.1, Block 8);
+  above the form the take-on of another server (`.server-take-on-host`, while
+  one answers at the server's addresses and the app can take it on);
+- **Login** and **Info**, below;
+- **the options** are Connection's (`kept`, what the app keeps now; `asks`;
+  `push`; `n`, the panel's number; `tab`, the tab shown first: the panel opens
+  at a tab given, the way in of a row's menu; `pick(key)`; `save()`) and the
+  panel's: `id` (the server's), `take(typed, taken)` and `close()`;
 - **the handle** it returns has `kept(k)` (the app keeps these now: a field not
   changed follows them), `differs()`, `values()` (the fields, the texts
-  trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
+  trimmed), `say(text, ok)`, `show(key)` (the tab and section shown: the part
+  hides and shows the sections as it draws), `left(on)` and `destroy()`, which
+  takes the whole panel off the element.
 
-The page's script keeps the sections of Login and Info.
+What stays is patched in place as the data changes, so that a field being
+typed in keeps its value, caret and focus, the focus stays on a button and an
+open question stays open through a redraw (the focus is lost only where the
+row itself moves in the list); only the link's fold is made anew
+for another session or address (it asks the server as it opens, once, until
+the server has answered); a Certificate waiting for a probe keeps what was
+drawn; the take-on's form stays while another server answers, with what is
+typed in it.
+
+The Login section is a part too (AP AppPages v2.1, Block 26;
+`ui/src/connect/loginsection.tsx`), which the panel part draws into the
+section's `.server-facts`; it is drawn from the page's model (`servers`,
+`probes`, `can`) and follows it, with the same classes and texts:
+`.server-session` and Sign out, `.server-login-kept` and
+Forget login, Store login, the clock note, `.server-key-left` with
+`.server-key-show`, `.server-session-left`; the section's line `.server-msg`
+is the part's, written by `showResult` and let go of with the panel.
+Info is the part `ui/src/connect/infosection.tsx` (Block 27): the Server's facts
+(`.server-node-facts`), the Certificate (`.server-certificate`, with `.cert-ca`),
+and the link's fold (`.server-app-link`), their lists the shared `KvList`.
+The page's modules (`settings.ts`) keep the logic: opening and closing the
+panel (`toggleSettings`, `showSection`), saving (`saveSettings`, which takes the
+draft through the handle), what the form is told of what is kept (`fillFacts`),
+the take-on (`takeOn`) and the link asked of the server (`askAppLink`).
 
 ### A server's row
 
 A server's row draws the shared list row's head (`RowHead` of
 `ui/src/shared/listrow.tsx`, AP Dropdowns v1.5, Block 19; docs/ui.md;
 AP AppPages, Block 14, D27-D):
-`MassimoParts.serverHead(host, actions)` of `ui/src/serverhead.tsx` draws
+`MassimoParts.serverHead(host, actions)` of `ui/src/connect/serverhead.tsx` draws
 `RowHead` with `main` `"button"` as elements, for
 the ⋯'s items keep their icons, `busy` and the hand-over of the row; the page
 gives it the name, the address (`""` where it is the name) and the badges as
@@ -720,6 +793,10 @@ decorative (`aria-hidden="true"`, no role, `title` or `aria-label`;
 AP Dropdowns v1.5, Block 19, D60-A):
 the button's name begins with the server's name, not with a word for the
 icon, and axe finds no image without a name.
+The list is a part (`ui/src/connect/serverlist.tsx`, AP AppPages v2.1, Block 28)
+drawn into the empty `#server-list` of `connect.html`: `renderServers` hands it the
+servers in the order of their names and what each row's head holds, and it keeps
+a row by its server's id; the page has no `<template>` for the row.
 The row stays `li.server-row` with `div.server-head` for the head and the
 settings panel after it, and the Android tests read the classes they read
 before: `.server-row`, `button.server-open`, `.server-menu-btn` and
@@ -729,10 +806,11 @@ and the styles.
 **What cannot work together** is said on the row before the server is opened
 (AP AppPages v1.4, Block 22, D30-A): the probe's `app_min` above the app's
 number (`massimo.version`) puts the badge "Update the app" (warn) beside the
-state's, and a feature the app needs (`APP_NEEDS` of `connect.js`, empty until
-the app starts to need one) that `features` lacks puts "This server is too old
-for this app"; Server info says the same in a line (`.server-app-old`,
-`.server-too-old`, the missing features named).
+state's, and a feature the app needs (`APP_NEEDS` of
+`ui/src/connect/probe.ts`, empty until the app starts to need one) that
+`features` lacks puts "This server is too old for this app";
+Server info says the same in a line (`.server-app-old`, `.server-too-old`,
+the missing features named).
 Only a server that answered says it, and a tap still opens the server: the
 message never blocks.
 The server's own page says it too, in the app alone, from the `min` of the
@@ -878,8 +956,12 @@ the page sees only what follows.
   number (AP AppPages v1.4, Block 18).
   The probe result's `app_min` and `features` came within version 12 with no
   new number (AP AppPages v1.4, Block 22).
-  Version 13 (AP MobileApp v2.0, Block 7) adds on the connect page the server on
-  the phone: `core.status()`, `core.setMode(mode)`, `core.setLan(on)`,
+  Version 13 (AP AppPages v2.2, Block 31) adds on the connect page
+  `signInStart`, `signInFinish`, `signInDrop` and `signInSecond`
+  ("The password confirms the server").
+  Within version 13 (AP MobileApp v2.0, Block 7; no new number, version 13 being
+  unreleased) the connect page also has the server on the phone:
+  `core.status()`, `core.setMode(mode)`, `core.setLan(on)`,
   `core.setBoot(on)`, `core.users()`, `core.createOwner(name, password)`,
   `core.setPassword(name, password, secondFactorOff)`, `core.install()` and
   `core.setup()`, which replace the `core.start()` and `core.stop()` this table
@@ -950,7 +1032,7 @@ the page sees only what follows.
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with what the app trusts of it, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended`, `held`, the server's CA, pinned or learned, and the redirect targets trusted, as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: the new node is trusted anew, and a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
-| `core.status()` | the server on the phone's status | version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below. The server runs in the add-on app Massimo Server: the `core` object is there, on the connect page alone, where that app is installed, or where the app's flavour is not `play` and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`; else it is absent and the page shows no card. The page reads the status at its start and each time it is shown again, and follows the event `core` between |
+| `core.status()` | the server on the phone's status | within version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below. The server runs in the add-on app Massimo Server: the `core` object is there, on the connect page alone, where that app is installed, or where the app's flavour is not `play` and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`; else it is absent and the page shows no card. The page reads the status at its start and each time it is shown again, and follows the event `core` between |
 | `core.setMode(mode)` | the status | keeps `mode`, `off`, `foreground` or `permanent`, and applies it: `off` runs nothing, `foreground` runs the core while the app is in front, `permanent` runs it around the clock in a service; any other `mode` rejects with the `code` `err_bad_call`, where `addon` is not `ok` every `setMode` rejects with `err_no_addon`, and `foreground` and `permanent` reject with `err_no_owner` while `owner` is `false`, nothing changed. `permanent` also opens Massimo Server's setup, as `core.setup()` does, and resolves once it is opened, not once the user has answered; the answers show in `needs_setup`, `notifications` and `battery` of the status and in the event `core` |
 | `core.setLan(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether other devices may connect, and restarts a core that runs; rejects with `err_no_addon` where `addon` is not `ok` |
 | `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone; rejects with `err_no_addon` where `addon` is not `ok` |
@@ -1017,7 +1099,7 @@ the page sees only what follows.
 | `appearance` | `system`, as the phone (the default), `light` or `dark`; the app takes it for itself (Android: AppCompat's night mode, which the theme's `android:isLightTheme` for day and for night hands on to the WebView's `prefers-color-scheme`), so the connect page and every server's page whose own appearance is "as the system" follow it; the connect page also sets it on itself (`data-theme`), and opens App settings again where the app loaded it anew for the change |
 
 **The server on the phone's status**
-(version 13; AP MobileApp v2.0, Block 7) is an object, each call's answer
+(within version 13; AP MobileApp v2.0, Block 7) is an object, each call's answer
 and the event `core`'s `status`:
 
 | Field | |
@@ -1059,6 +1141,10 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
 | `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
 | `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
+| `signInStart(url, user, ke1, node, ca)` | `{handle, ke2, ksf}` | version 13: the first request of a sign-in at a server not saved yet ("The password confirms the server"): `url` an `https://` address, `ke1` OPAQUE's first message, `node` the server id a link or an announcement named and `ca` a link's CA fingerprint, both `""` for none |
+| `signInFinish(handle, ke3, name, addresses)` | `{server, user}`, `{server, step}` or `{server, failed: true}` | version 13: checks the server, saves it as `name` with its CA pinned and `url` and the link's `addresses`, and only then sends `ke3` |
+| `signInDrop(handle)` | `null` | version 13: ends a sign-in not gone on with, as where KE2 did not open; a handle no longer good is no error |
+| `signInSecond(id, url, pending, code)` | `{user}`, `{step}` or `{failed: true}` | version 13: the second factor's `code` for the pending step of `signInFinish`, at the saved server `id`; the app keeps the session |
 
 ### The calls of a server's page
 
@@ -1142,7 +1228,7 @@ A server's page, whose sign-in the WebView sends itself,
 calls `codeTaken` and `codeWasTaken`;
 for an app before them it keeps its own record in the page's memory,
 as a browser does.
-The calls come within contract version 12, which is unreleased: no new number.
+The calls came within contract version 12, with no new number.
 
 ### The events
 
@@ -1157,7 +1243,7 @@ on the page the event is for, `detail.type` naming it:
 | `refresh` | | the list pulled down at its top (version 7; Android, the WebView in a `SwipeRefreshLayout`, on while the connect page is shown, its spinner stopping as the event is sent); the page probes every server again as ↻ does, ↻ turning meanwhile |
 | `back` | | the system's Back (version 10; Android, the back callback, on while the list is shown and the page says something is open): the page closes its top layer and tells its state again ("Back"); the adapter never goes back in the WebView's history for it |
 | `link` | | an intent brought a link (version 12); the page takes it with `takeLink` |
-| `core` | `status`, as `core.status()` | version 13: any field of the server on the phone's status changed: Massimo Server was installed, removed or updated or stopped answering (`addon`), its service started or stopped (`needs_setup`), the core started or stopped, by a call or by itself, the mode, `lan` or `boot` changed, the user answered the notification permission or the battery dialog; the page draws the status given, a later one replacing it; the adapter sends it for every change, the page reading the status again as well when it is shown again, since the core of the mode "while the app is open" stops and starts as the app leaves and returns |
+| `core` | `status`, as `core.status()` | within version 13: any field of the server on the phone's status changed: Massimo Server was installed, removed or updated or stopped answering (`addon`), its service started or stopped (`needs_setup`), the core started or stopped, by a call or by itself, the mode, `lan` or `boot` changed, the user answered the notification permission or the battery dialog; the page draws the status given, a later one replacing it; the adapter sends it for every change, the page reading the status again as well when it is shown again, since the core of the mode "while the app is open" stops and starts as the app leaves and returns |
 | `notification` | | Block 11 |
 
 An unknown `type` is ignored by the page.
@@ -1176,30 +1262,28 @@ An unknown `type` is ignored by the page.
   - a link whose node a saved server has changes nothing of that server
     and says so, naming the address it is saved at, without a question,
     as does an address that turns out to answer with a saved server's node;
-  - after **Add**, the addresses are probed;
-    no fingerprint is compared where one answers with the link's node id,
-    over a certificate the phone trusts
-    or under a CA whose key is the link's `ca`,
-    which the app then pins;
-    any other answer is added as an address typed is,
-    with the trust question, and takes nothing from the link but the addresses;
-  - where the answer is over a certificate the phone trusts, the public
-    address typically, and the link has a `ca`, the app asks that address for
-    its signed answer (`linkKey`, "A learned key only narrows") before
-    anything is saved, and compares the CA key the answer carries with the
-    link's `ca`: the link's `ca` is a confirmation of that key, as the sheet
-    of a first time is.
-    A key that is another's, or an address that proves nothing, adds
-    nothing and says so (`connect.link.caOther`, `connect.link.unproven`; a
-    public address that gives no signed answer, a proxy that blocks it
-    included, refuses the add of a link that carries a `ca`);
-    a key that is the link's is pinned as one the user confirmed, and the
-    link's other addresses are saved beside it, so that the server is
-    reached at home by the box's own address as one added there is.
-    An address that is not asked (plain, or written as a number) leaves the
-    link's `ca` unused, and a link without one asks nothing;
-  - a link's other addresses are saved beside the verified one
-    only where a CA is pinned, which every later request checks;
+  - a link adds a server only where its `ca` is proven (D55-A):
+    at an address that answers with the link's node id, either a box CA
+    of that fingerprint signed the certificate shown, or, where the phone
+    trusts the certificate, the public address typically,
+    the app asks that address for its signed answer
+    (`linkKey`, "A learned key only narrows") and the CA key it carries
+    is the link's.
+    Nothing is saved before that, and no fingerprint is compared:
+    the sign-in that confirms the server follows, at a proven address,
+    and its "I sign in another way" saves the server as the link says,
+    after a sentence that says that only the link says it is the user's,
+    the CA key pinned as one the user confirmed;
+  - a link never reaches the trust question: one without `ca`,
+    and one not proven at any address, is refused (`connect.link.unshown`;
+    `connect.link.caOther` where an address shows another CA key;
+    a public address that gives no signed answer, a proxy that blocks it
+    included, proves nothing), and one with no address that answers
+    says so (`connect.noAnswer`);
+  - the link's other addresses are saved beside the proven ones,
+    which the pinned CA then checks at every request,
+    so that the server is reached at home by the box's own address;
+    a plain address proves nothing and is never saved (D57-A);
   - an address is taken only of printable ASCII, at a port there is,
     and never the phone's own (a loopback address or `localhost`);
     a name keeps no character that hides, reorders or draws nothing,
@@ -1229,24 +1313,92 @@ An unknown `type` is ignored by the page.
   the same way; the app requests no other host for an intent.
   All of a following takes 15 seconds at most,
   whatever each answer does.
+- **The sign-in at a new server** (AP AppPages v2.2, Block 31, D55-A;
+  "The password confirms the server", `ui/src/connect/signin.tsx`).
+  A server not in the list that shows a box CA the phone does not trust,
+  typed, found or reached by a redirect (both addresses named, without their
+  paths, which are the server's words, and not where only the path changed),
+  gets a sheet with the sign-in's form, the switch "Keep the login by
+  fingerprint" where the phone has a strong biometric, "I sign in another way"
+  and Cancel.
+  The page shows nothing the server says before the app's check has passed:
+  each refusal is a text of the page's own, by its code, with the address,
+  but for the certificate's dates and a failed save, which are the app's words.
+  It drops a start it does not finish, holds the sheet while the check runs,
+  and empties the password field after each try and at every close.
+  A stretching above `m=65536,t=4,p=4` is refused before any of it runs.
+  "I sign in another way" is offered only until the password has opened the
+  server's answer.
+  On a link the server's answer is judged: opened or not, the link's node and
+  CA key get no other way again for one day.
+  Each further judged try starts the day anew.
+  A password that only opened the answer lifts nothing,
+  since a server in the middle can pass that exchange on:
+  where `signInFinish` refuses, the block stays.
+  The block is lifted when `signInFinish` added the server,
+  asked by the link, by its address or from the found list:
+  for the node and `ca_fingerprint` of the server it answers,
+  and for a link its own node and CA key.
+  A sign-in that added another server, and a server added by the comparison,
+  lift nothing.
+  "Only the link says…" reads the block again at its Add and refuses a blocked
+  link, another of the server judged meanwhile.
+  The page keeps the ids, each with the time of its block, in `localStorage`
+  as `massimo.barred`, on the phone, over the app's closing.
+  The web view writes that storage a few seconds late,
+  as measured in Chromium, not on Android:
+  a block set just before the app is killed can be lost,
+  while one set before Back is kept.
+  A clock set forward past the day ends the block;
+  one set back neither ends it early nor makes it last more than a day from
+  then, since a time later than the clock shows counts as now.
+  An answer that comes after its sheet was closed changes no other sheet and is
+  not told; only where a held sheet was closed all the same (Escape twice) are
+  `check_failed`, `other_server` and `save_failed` said as a message.
+  After `check_failed` the focus is on Cancel.
+  A `listed` names the saved server, by the `id` in the refusal's `params`,
+  and closes the sheet.
+  While a link came meanwhile or another sheet waits, the server added is shown
+  and said, and its page is not opened.
+  A user with a second factor gives its code in the same sheet;
+  a factor to set up, or a sign-in that failed after the check, is said,
+  the server staying added and its page opened.
+  **The comparison** (D56-A) stands in the same sheet where no check can be made
+  of a server typed or found: no box CA, no users, a stretching above the
+  ceiling, or "I sign in another way".
+  One field takes the server's link or a fingerprint `massimo tls show`
+  prints, of the box CA key or of the certificate, the certificate's with its
+  separators or without, in any case, a box CA key's in its own case, each
+  whole.
+  Only that text answers it: a scanned code or an opened link is a link add of
+  its own.
+  The page shows, logs and writes to the document nothing of what the server
+  showed, before a mismatch or after it, and offers no Trust.
+  On a match the server is pinned and saved, and its own page signs in.
+  The Trust sheet stays for a saved server, and asks about a redirect that did
+  not move the address for good, a new server's too, where the phone trusts the
+  target's certificate or the server has just been compared.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;
   `host` alone as `https://host/`, `http://host/`, `https://host:8099/`
   and `http://host:8099/`.
-  The first answer in that order wins, an untrusted certificate being an answer.
+  The first answer in that order wins, an untrusted certificate being an answer;
+  for a new server, a plain answer counts only as "Plain HTTP, for a new server"
+  says below.
   An address in the private ranges (RFC 1918, loopback, link-local,
   IPv6 unique local, a `.local` name) becomes the server's `lan`,
   any other its `remote`.
 - **A certificate the phone does not trust**, self-signed or signed by the
   server's own CA, comes back `trusted: false` with its fingerprint,
   and with `ca` where the box's CA signed it:
-  the sheet shows the CA key's fingerprint where there is one, else the
-  certificate's,
+  a new server is confirmed by the password, or compared
+  ("The sign-in at a new server").
+  For a saved server with none pinned, the sheet shows the CA key's fingerprint
+  where there is one, else the certificate's,
   the user compares it with the server's log or `massimo tls show`
   ("box CA key"),
-  and Trust probes again with the certificate's fingerprint,
-  saves the server and `trust`s it.
+  and Trust `trust`s the certificate.
   A saved server without a CA that shows another certificate shows the old
   and the new fingerprint and opens only once the new one is trusted the same
   way.
@@ -1255,20 +1407,49 @@ An unknown `type` is ignored by the page.
   the row says the certificate changed and its info shows the old and the new
   fingerprint as information, and a tap says the error
   (`connect.caOther`) and opens nothing ("**No question for a server with a CA**").
-  Where a redirect led there (`moved_to`), the sheet names both addresses.
+  Where a redirect led there (`moved_to`), the sheet names both addresses,
+  as every text of a redirect does, without their paths,
+  and names none where only the path changed.
   A new server is added at that address only where it moved for good
   (`moved_for_good`) on the same host; else at the address typed,
   and unless it moved so, the page asks first, naming both:
-  on the sheet of the target's certificate, or, where the phone trusts that
-  one, about the redirect, whose certificate is then trusted for that target.
+  above the sign-in or the comparison, or, where the phone trusts that
+  target's certificate, about the redirect, whose certificate is then trusted
+  for that target.
 - **Plain HTTP** is allowed for a server without a CA;
   the page warns for an `http://` address outside the private ranges,
   where anyone on the way can read the token and change the page,
-  and marks such a server "not private" on its row and in Info.
+  and marks such a server with the badge "http" on its row
+  and as not private in Info.
   For a `node` that a saved server with a CA has,
   Add takes no `http://` answer: where `https://` does not answer,
   the step down to `http://` is refused, the toast says why,
   and nothing is added.
+- **Plain HTTP, for a new server** (AP AppPages v2.2, Block 31, D57-A).
+  A new server is added over plain HTTP only where the user typed `http://`
+  in front of its address, and after a question:
+  "Add the server at {address} without encryption?",
+  on the question sheet, the focus on Cancel,
+  which adds nothing and leaves what was typed.
+  It is asked once the address answered, before anything is saved,
+  and, where a typed `http://` redirects, after the redirect's own questions,
+  only where the address saved is plain.
+  Its answer that goes on is amber, as one that goes against advice.
+  Without the typed `http://`, a plain answer adds nothing:
+  the toast says that the server answers only without encryption
+  and to type its address with `http://` in front.
+  An `https://` answer later in the order wins over such a one.
+  One plain answer goes on: a redirect to `https://` on the same host,
+  with the target's checks and questions, and the `https://` address is saved,
+  where `http://` was typed too, since nothing then goes unencrypted.
+  Without the typed `http://` a redirect to another host is not followed,
+  and the toast says where it leads (`connect.fpMoved`).
+  The found list and a pasted link never count as typed.
+  One server is added over plain HTTP unasked: the server on this phone, by
+  **Open this phone's server**, at the loopback address the add-on gives
+  (`127.0.0.1`), which never leaves the phone (AP MobileApp v2.0, Block 7).
+  Saved servers, their settings and their probes are unchanged,
+  as is Add at an address that answers with a saved server's `node`.
 - **A server's name.**
   A server added from discovery is named as discovery heard it;
   one added by its address is named by its host and port (`192.168.1.20:8099`,
@@ -1277,8 +1458,17 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  A row is two columns, a badge on it or not (AP AppPages v2.2, Block 31,
+  D58-A): the text at the left and **Add** at the right, centred on the row's
+  height; in the text the name, the badge beside it (below a long name),
+  and the address on a line of its own, which breaks only where it is wider
+  than the column.
   The found list holds one entry an address and one a server:
   what is heard replaces the entry with its node or its address,
+  but an announcement without TLS never replaces one with TLS of the same node,
+  while one with TLS replaces one without
+  (a row of a server announced without TLS has the badge "http",
+  and its Add takes no plain answer, "Plain HTTP, for a new server");
   and an entry left at that address by an older announcement goes, as one does
   where a saved server is heard there, by its address or its node;
   a row's **Add** adds the entry the list holds at the tap, with the name and
@@ -1337,7 +1527,7 @@ An unknown `type` is ignored by the page.
   **Not now**, Escape and Back change nothing,
   and the same address is not asked again for that server
   until the page loads again (kept in the page, not stored).
-  One sheet shows at a time, and the move sheet none while another sheet is
+  One sheet shows at a time, and the question of a move none while another sheet is
   asked, open or waiting ("One sheet at a time");
   a move that comes meanwhile is dropped,
   and asked at the server's next probe (a `network` event, ↻, a search).
@@ -1618,8 +1808,8 @@ and no trust of the user's replaces the CA for it.
   learned ("The link that adds a server"); a key whose fingerprint is another's
   is refused there, so that a certificate for the public name held at that
   asking plants nothing. An address the app does not ask (plain, or written as
-  a number) still adds the server, and learns its key at the first asking as
-  before.
+  a number) proves a link's `ca` only by a box CA's signature; a server added
+  by its address learns its key at the first asking as before.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
@@ -1701,6 +1891,102 @@ and no trust of the user's replaces the CA for it.
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that
 rewrites `Host`.
+
+### The password confirms the server
+
+A server the app trusts nothing of yet is added by signing in at it
+(AP AppPages v2.2, Block 31, D55-A).
+The connect page runs OPAQUE (docs/api-v1.md, "The sign-in by OPAQUE"):
+it hands the app KE1, gets KE2 and `ksf`, and hands back KE3.
+The app (`SignIn.kt`) compares and pins: no argument names a key to pin,
+and no answer of a call holds the CA's key, its fingerprint
+or words of the server's before the check has passed.
+
+**Where the name goes.**
+`signInStart` sends `user` and `ke1` to `url` only
+
+- where the handshake shows a box CA that signed the server's certificate,
+  within its dates, and where `ca` is given, one of that fingerprint; or
+- where `linkKey` proved the key of `ca` for `node` at this very `url`
+  while the process runs, as behind a public certificate or a proxy.
+
+Otherwise the handshake fails, and nothing is sent.
+No redirect is followed, and plain HTTP is refused.
+
+**Where KE3 goes.**
+`signInFinish` sends it only after all of the following, in this order:
+
+1. the answer's `check` (docs/api-v1.md, "The server check") is the one
+   of the CA key of that handshake, or of the key `linkKey` proved,
+   compared in constant time; a `check` or `node_id` not there is a wrong one;
+2. the answer's `node_id` is a server id, is `node` where one was given,
+   and is what `/healthz` answers over that key;
+3. no server of that `node_id` is kept: a listed one stays as it is;
+4. the server is saved with the CA key pinned, and with the fingerprint
+   of the certificate where the CA signed the one shown, in one write.
+
+KE3 then goes over that pin alone.
+The addresses are `url` and the link's `addresses`, the plain ones left out,
+a private one as `lan` and another as `remote`, the first of each.
+Where `login/finish` then fails, the server stays saved and pinned,
+and the answer is `{server, failed: true}`.
+The session is kept as `setToken` keeps one; the page never gets the token.
+`{server, user}` names the user signed in, and `server` is as `save` answers.
+`{server, step}` is a second factor's pending step, with `second`, `pending`,
+`expires_at`, `recovery_left` and `skew` as `proofSecond` has them.
+
+**The handle** is good once, for a minute, and one sign-in runs at a time.
+The page gone or loaded anew drops it.
+Every end of a started sign-in before the finish's request sends the server
+64 zero bytes as KE3, over the same trust,
+which opens nothing and lets the address go.
+No call waits for the server's answer to that longer than 3 s;
+the request runs to its end behind the call.
+A drop, or a page gone, does not stop a `signInFinish` already running.
+
+**Arguments and answers.**
+`url` ends in `/`; one that does not is refused.
+`ksf` is `m=<digits>,t=<digits>,p=<digits>`
+and `ke2` 427 characters of base64url;
+an answer of another form is refused (`unreached`),
+so that neither carries words of the server's.
+`step.second` is one of docs/api-v1.md's:
+`signInSecond` answers `totp` alone,
+and `setup_code` and `enrol` go on at the server's page.
+A `user` of `""` is signed in, the name not read.
+A server removed from the list while the finish runs gets no session,
+and the answer is `{server, failed: true}`.
+
+**The codes.**
+A refusal rejects with an error whose `code` is one of these.
+Its message is the code itself, for the page to show its own text,
+except `cert_dates`, which carries the app's,
+and `save_failed`, whose message is the phone's reason,
+for the page's "Not saved: {error}".
+
+| Code | From | When |
+|---|---|---|
+| `no_box_ca` | start | no box CA signed the certificate shown, and `linkKey` proved none at `url`: for **Add** the page goes on by comparing, for a link it refuses ("The link that adds a server") |
+| `ca_other` | start | the box CA's key is not the one of `ca`, or changed between two handshakes |
+| `cert_dates` | start | the certificate is outside its dates |
+| `no_users` | start | the server has no user yet (`409`) |
+| `busy` | start | a sign-in is under way here, or the server holds or locks out the address (`429`) |
+| `unreached` | start, finish | no answer, or one that is none of a sign-in |
+| `expired` | start, finish | the handle is not good any more, or the page was loaded anew meanwhile |
+| `check_failed` | finish | `check` or `node_id` is missing, or `check` differs |
+| `other_server` | finish | `node_id` is not the one announced or linked, or not `/healthz`'s |
+| `listed` | finish | the server is in the list already; `params` is `{id}`, the saved server's |
+| `save_failed` | finish | the store could not be written: nothing is kept |
+
+A `url` that is no address rejects with `err_bad_address`'s text,
+and a plain one, or an argument missing or too long, as any bad call does,
+both without a `code`.
+`signInSecond` rejects as `proofSecond` does, with the server's `code`
+(`2fa_wrong`, `2fa_not_started` and the others of docs/api-v1.md).
+
+**Its limits** are those of `check` (docs/api-v1.md, "The server check"):
+any server that holds a record of the same password can make one
+for its own CA, whatever node id it names.
 
 ### The way at home
 
@@ -2726,6 +3012,9 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
+  `address` is what the server listens on;
+  `url` is that address as the device reaches it,
+  with `127.0.0.1` where the server listens on every address.
 - `Events`, which `SetEvents` registers, is what the add-on implements:
   `OnStatus(json)` with `Status`'s JSON whenever the server has started or stopped,
   and `OnNotification(json)`, the server's local deliverer (`internal/push`):
@@ -2747,6 +3036,8 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   and for the three intervals the store's setting,
   but not for `proxy` and `announce`:
   with none given there is no proxy and no announcement, whatever the store holds.
+  The web UI's System settings therefore show the announcement as set by the app
+  and offer no choice.
   The proxy is always given to the server (`off` where the options give none),
   so the server takes it as fixed by the command line:
   a proxy address changed in the web UI is stored and takes effect at no start of the core.

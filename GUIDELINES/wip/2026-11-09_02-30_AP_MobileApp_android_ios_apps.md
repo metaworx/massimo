@@ -1,27 +1,28 @@
-# AP MobileApp v2.1: the Android and iOS apps
+# AP MobileApp v2.2: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
 a client of a server or a server itself.
-v2.1 records the server as an add-on app, and Blocks 23 and 24 as done.
+v2.2 records the server as an add-on app, Blocks 23 and 24 as done,
+and which release takes what.
 
 - on `main`: the Android client, its login bound to the phone, a signed APK on every
   release, our own F-Droid repositories
-- built, on branches: the core (1) and the server on the phone (7), for 0.20,
-  which goes out with AP AppPages; AP Apartments follows in 0.21 (D209-A)
+- built, on branches: the core (1) and the server on the phone (7),
+  both for 0.20 with AP AppPages; AP Apartments in 0.22 (D210-D)
 - that server → an add-on app, "Massimo Server" (D204-J):
   off (default), while the app is open, or always
 - its owner made and passwords reset in the app (D205-C, D206-C)
 - its certificate follows the phone's LAN address (D207-A, D208-A)
-- next: Block 1's pull request, then Block 7's, after AP AppPages
+- next: Block 1's pull request, then Block 7's
 - then: F-Droid's own (5), Play (6), push (11)
 - iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
 
 ### Blocks
 
 1. Core: `app/core` bound by gomobile, the Makefile targets, a test
-   (built, not merged)
+   (built; for 0.20)
 2. Connect: the connect page and the bridge contract (done)
 3. Shell: the Android app in client mode (done)
 4. Release: the CI job, reproducibility, signing, the version file (done)
@@ -29,7 +30,7 @@ v2.1 records the server as an add-on app, and Blocks 23 and 24 as done.
    the owner's developer verification
 6. Play: the listing, Data safety, the signing key, the closed test
 7. Local: the server on the phone, as the add-on app "Massimo Server"
-   (built, not merged)
+   (built, not merged; for 0.20)
 8. Login: the login by fingerprint (done)
 9. iOS: the Swift shell, the same bridge, the App Store (item 17)
 10. Documents: the README's section on the apps, `docs/app.md` complete
@@ -129,10 +130,16 @@ and Blocks 1 and 7 land in 0.20 only.
 - **D208-A** (2026-12-24). A running server looks for such an address every 30 s.
   Not taken: the hourly certificate check (B), Android's event for a changed
   network (C), at the next start alone (D).
-- **D209-A** (2026-12-25). 0.20 goes out with AP AppPages and the add-on and does
-  not wait for AP Apartments, which ships in 0.21.
-  Blocks 1 and 7 need nothing of it: they add no store migration.
-  Not taken: Apartments in 0.20, as decided on 2026-12-09 (B).
+- **D209-A** (2026-12-25), replaced by D210-D the same day: 0.20 with the add-on,
+  AP Apartments in 0.21.
+- **D210-D** (2026-12-25). The owner's release plan:
+  0.20 takes AP AppPages, Block 1 and the add-on (Block 7);
+  0.21 the Cube programmes and settings, the setpoint history and all Cubes on
+  one page; AP Apartments 0.22.
+  0.20 is frozen once Blocks 1 and 7 are on `main`.
+  First answered as the add-on in 0.21 (D210-A), which the owner corrected the
+  same night: 0.20 was meant.
+  Not taken: the add-on with no release named (B), D209-A (C).
 
 ### Decided with v2.0
 
@@ -217,7 +224,7 @@ no limit of its minors but 99, which is what the size limit is for.
 
 A line for each decision that something outside this plan cites,
 with the rule as it holds today.
-The next free number is D210.
+The next free number is D211.
 Another plan's decision has that plan's name before it.
 
 #### The app and its stores
@@ -563,8 +570,8 @@ To do, each with its place:
 - the phone checks of the repositories: the link and the QR code,
   an update of a phone installed from GitHub, NeoStore and Droid-ify (Block 23),
   and the rolling repository (Block 24);
-- the add-on's card and dialogs move to the connect page's TSX once AP AppPages
-  is on `main` (Block 7);
+- the add-on's card and dialogs are rebuilt on the connect page's TSX,
+  AP AppPages being on `main` since #902 (Block 7);
 - the privacy page's new paragraphs and the add-on's store texts are read by the
   owner before a release carries them;
 - whether the announcement's retry and its joining of a later interface,
@@ -651,10 +658,11 @@ and the owner's own server's audit after D101-A's Forget all.
 One pull request per block, a session for each or the session "Android app";
 a Sonnet builder, an Opus reader before the push, CI the test (the owner, 2026-12-10).
 
-- **Blocks 1 and 7** are built, their CI green by runs started by hand:
-  Block 1 on `claude/mobile-core`, both on `claude/mobile-local`.
-  Their pull requests go into `main` for 0.20 on the owner's word,
-  Block 1's first; Block 7's after AP AppPages, with its card in TSX.
+- **Blocks 1 and 7** are built: Block 1 on `claude/mobile-core`,
+  both on `claude/mobile-local`.
+  Block 1's pull request goes into `main` for 0.20;
+  Block 7's follows it, with its card in TSX (D210-D).
+  The merge is the owner's.
 - **This revision's commit** rides with Block 1's pull request.
 - **Blocks 5 and 6** wait on the owner's accounts; 5 uses Block 23's texts.
 - **Block 11** after 7, or before it without the core's own notifications.
@@ -671,7 +679,8 @@ loaded from the server the user chose or, with Block 7, from the one on the phon
 Massimo Server's.
 The adapter is native, small, and does what a page cannot.
 The two talk through one object, `window.massimo`,
-whose contract is `docs/app.md`, at version 12 on `main` and 13 with Block 7:
+whose contract is `docs/app.md`, at version 13 on `main` (AP AppPages),
+within which Block 7 adds `core.*`:
 every call a Promise over the platform's message channel,
 the adapter checking each message's origin,
 so that the connect page gets the server list and a server's page only what is its own.
@@ -694,8 +703,9 @@ Two groups are not on `main`:
   a public address vouches for itself by a signed answer;
   a link adds a server.
   For Blocks 7 and 9 that replaces v1.7's rule of a certificate pinned at first use.
-- **AP AppPages** (its 0.20 work not on `main` yet): `connect.js` gives way to TSX,
-  and the old card of the server on the phone moves with it.
+- **AP AppPages** (0.20, on `main` since #902): `connect.js` is gone, the connect
+  page is typed modules in `ui/src/connect/`, and the old card of the server on
+  the phone moved with it; its contract version is 13.
 - **AP AppPages** (0.19, on `main`).
   The connect page takes the server page's shared parts where it has a twin
   (`connect-parts.js`), and Back is told over the bridge what is open.
@@ -1045,7 +1055,7 @@ a pull request per block.
 
 ### Block 1: Core
 
-Built on `claude/mobile-core`, not merged.
+Built on `claude/mobile-core`; for 0.20 (D210-D).
 
 1. `app/core/core.go`: `Start`, `Stop`, `Status`, the `Events` interface,
    the recover in every entry point; `core_test.go`.
@@ -1118,7 +1128,7 @@ production approved.
 ### Block 7: Local
 
 Built on `claude/mobile-local`, not merged, as the owner's words of 2026-12-21
-and D204-J to D208-A have it.
+and D204-J to D208-A have it; for 0.20 (D210-D).
 How it behaves is `docs/app.md`, "The server on the phone".
 
 1. `app/android/server`, the add-on "Massimo Server", and `app/android/link`,
@@ -1130,8 +1140,8 @@ How it behaves is `docs/app.md`, "The server on the phone".
 4. Other devices: TLS with the phone's own CA, the link,
    a certificate that follows the address (D207-A, D208-A).
 5. The add-on's APK on the releases and in both F-Droid repositories.
-6. Still to do: `main` merged in; the card and the dialogs in TSX after
-   AP AppPages; the pull request.
+6. Still to do: the card and the dialogs on AP AppPages' page;
+   the pull request, after Block 1's.
 
 The changelog fragments are on the branch, `CHANGELOG.d/0.20/`.
 
@@ -1270,16 +1280,14 @@ with a key of its own, the nightly suggested and a devel app at every push to
 The revision's registration, a commit of its own in Block 1's pull request:
 
 ```
-chore(aps): +MobileApp v2.1
+chore(aps): +MobileApp v2.2
 
-AP MobileApp v2.1 records the server on the phone as an add-on app of its own, with its three modes, its owner made in the app and its certificate that follows the phone's address, Blocks 23 and 24 as done, and 0.20 without AP Apartments.
+AP MobileApp v2.2 records the owner's release plan: 0.20 takes AP AppPages, the core (Block 1) and the server add-on (Block 7), and AP Apartments follows in 0.22 (D210-D, replacing D209-A).
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.1: D202-B to D209-A; Blocks 1 and 7 built and not merged; Block 7 rewritten for the add-on; Blocks 23 and 24 done; the Analysis, the open points and who runs it brought up to date.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.2: D210-D; Blocks 1 and 7 for 0.20, AP Apartments in 0.22; AP AppPages on main.
 
-The owner asked on 2026-12-21 for a server on the phone that is optional, always on or only while the app is open, and decided on 2026-12-23 that it is an app of its own (D204-J), so that the app stays small and asks for none of a server's permissions. On 2026-12-25 the owner moved AP Apartments to 0.21 (D209-A).
-
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.1::2026-12-25::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::the server as an add-on app, Blocks 23 and 24 done
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.2::2026-12-25::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::which release takes what
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1293,6 +1301,11 @@ Blocks 1 and 7 are committed on their branches;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
+
+- v2.2 (2026-12-25): after the owner's `EXEC`, "add-on in 0.21", corrected the
+  same night by the owner: "i meant 0.20".
+  D210-D replaces D209-A: 0.20 takes AP AppPages and Blocks 1 and 7,
+  0.22 AP Apartments. No NOTE to fold.
 
 - v2.1 (2026-12-25): after the owner's `PLAN++` of 2026-12-25.
   Records the three modes, D202-B to D209-A with the server as an add-on app,

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/connectphone.tsx
+ * @file internal/server/ui/src/connect/coredialogs.tsx
  *
  * The two dialogs of the server on the phone (AP MobileApp v2.0, Block 7;
  * D205-C, D206-C), which the card of the connect page opens: the server's
@@ -15,23 +15,20 @@
 
 import { type RefObject, render, type VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ResultLine, useError } from "./shared/badge";
-import { useCreatePassword } from "./shared/createpassword";
-import { PageModal } from "./shared/dialog";
-import { FormFooter, Select, Switch } from "./shared/field";
-import { useLang } from "./shared/lang";
-import { NewPassword, type PasswordAnswer, passwordSaid, reveal } from "./shared/password";
-import { useBusy } from "./shared/question";
-import { register } from "./shared/region";
-import { NewCode } from "./shared/setupcode";
-import { UserNameField, useNameCheck } from "./shared/username";
+import { ResultLine, useError } from "../shared/badge";
+import { useCreatePassword } from "../shared/createpassword";
+import { PageModal } from "../shared/dialog";
+import { FormFooter, Select, Switch } from "../shared/field";
+import { useLang } from "../shared/lang";
+import { NewPassword, type PasswordAnswer, passwordSaid, reveal } from "../shared/password";
+import { useBusy } from "../shared/question";
+import { register } from "../shared/region";
+import { NewCode } from "../shared/setupcode";
+import { UserNameField, useNameCheck } from "../shared/username";
+import type { CoreCalls } from "./types";
 
-/** The app's calls on the users of the server on the phone (docs/app.md, "The bridge"). */
-export interface PhoneCalls {
-  users(): Promise<string[]>;
-  createOwner(name: string, password: string): Promise<{ refused?: string }>;
-  setPassword(name: string, password: string, secondFactorOff: boolean): Promise<{ refused?: string; code?: string; code_expires_at?: string }>;
-}
+/** The app's calls on the users of the server on the phone. */
+type PhoneCalls = Pick<CoreCalls, "users" | "createOwner" | "setPassword">;
 
 /** The refusals that are the password rule's, said in its words. */
 const RULES: readonly string[] = ["too_short", "too_long", "common", "context"];

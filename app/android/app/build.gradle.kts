@@ -95,9 +95,14 @@ android {
         getByName("main") {
             res.directories.add("src/main/res-brand")
         }
-        // the helpers the two modules' JVM tests share (app/android/testing)
+        // The kit: the helpers the two modules' JVM tests share (app/android/testing), and what the JVM tests and the
+        // emulator tests share, the made certificates (src/sharedTest).
         getByName("test") {
             kotlin.directories.add("../testing/kotlin")
+            kotlin.directories.add("src/sharedTest/kotlin")
+        }
+        getByName("androidTest") {
+            kotlin.directories.add("src/sharedTest/kotlin")
         }
     }
 
@@ -124,10 +129,13 @@ android {
 
 // MakeUi runs the web UI's bundler, what make ui runs, so that the app
 // carries bundles made from the sources in front of it and never ones left
-// from an earlier build: the shared floating box and its confirmation,
-// which the connect page loads as connect-parts.js, are made from
-// src/shared/ and src/connect.tsx, and git keeps neither (AP Dropdowns
-// v1.2, Block 6). It runs whatever has changed, as the bundler
+// from an earlier build: the connect page's own code and the shared
+// floating box and its confirmation, which the page loads as
+// connect-parts.js, are made from src/connect.tsx, src/connect/ and
+// src/shared/, and git keeps neither (AP Dropdowns v1.2, Block 6; AP
+// AppPages v2.1, Block 23). The task declares no inputs or outputs, so it
+// runs at every build, and the list names what the bundle is made from, not
+// a Gradle input. It runs whatever has changed, as the bundler
 // leaves a bundle that would not change as it is. The bundler is the one
 // of the checkout the UI is taken from (-Pmassimo.ui, below), a module of
 // its own (tools/uibundle/go.mod) that names the Go it needs; where Go is

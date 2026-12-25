@@ -355,15 +355,15 @@ vet: ui
 # The race detector on the packages whose goroutines meet: the server, the
 # store, the Cube client, the proxy, the server's wiring, its
 # announcement, its notification rules, the command queue, the Cube's
-# writes of more than one step and the certificates (the contract's test
-# gate). The detector slows the tests down, so their waits are twice as
+# writes of more than one step, the certificates (the contract's test gate)
+# and the server as a library, app/core. The detector slows the tests down, so their waits are twice as
 # long (MASSIMO_TEST_SCALE, docs/testing.md). -count=1 runs them again
 # where the cache holds a pass; -timeout 30m, three times Go's default,
 # since internal/server took up to 988 s under load (AP
 # TestInfrastructure, D14-A). TESTFLAGS adds flags to this target and to
 # test-armv6, as CI's -json, which packaging/go-test-report.sh reads.
 TESTFLAGS ?=
-RACEPKGS = ./internal/server ./internal/store ./internal/cubelan ./internal/proxy ./internal/serve ./internal/announce ./internal/notify ./internal/engine ./internal/cubeio ./internal/certs
+RACEPKGS = ./internal/server ./internal/store ./internal/cubelan ./internal/proxy ./internal/serve ./internal/announce ./internal/notify ./internal/engine ./internal/cubeio ./internal/certs ./app/core
 
 # -race turns on checkptr too, which checks each conversion of an
 # unsafe.Pointer to a typed pointer, and its arithmetic, as the code runs; in modernc.org/sqlite, SQLite's C translated to Go,

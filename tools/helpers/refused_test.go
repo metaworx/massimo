@@ -256,7 +256,7 @@ func deadAddressesIn(file string, src []byte) ([]deadAddress, error) {
 	return out, nil
 }
 
-// readDeadAddresses reads every test file under cmd, internal, packaging
+// readDeadAddresses reads every test file under app, cmd, internal, packaging
 // and tools (every build tag; eachGoFile skips a directory of another
 // module or of no code of the project's own) for the dead addresses it makes.
 func readDeadAddresses(t *testing.T) []deadAddress {

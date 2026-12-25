@@ -9,7 +9,7 @@ import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
  * CoreCalls are the connect page's `core.*` calls (docs/app.md, "The server on
- * the phone"; contract version 13), as the bridge makes them over the
+ * the phone"; within contract version 13), as the bridge makes them over the
  * [AddonClient]: what each takes is checked here, so that a page that asks
  * for a mode that is none, or a switch that is no boolean, is refused as any
  * call the app does not know (`err_bad_call`) and changes nothing.
