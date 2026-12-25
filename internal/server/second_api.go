@@ -350,7 +350,14 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req loginSecondRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.valid() {
+	err := json.NewDecoder(r.Body).Decode(&req)
+	// A confirm code is nothing without the step it is held under: who
+	// followed a leaked way back has no step (AP Apartments v1.6, Block 18,
+	// D72-A).
+	if err == nil && req.Pending == "" && req.Confirm != "" {
+		return refuse(http.StatusNotFound, codeIdentityLinkUnknown)
+	}
+	if err != nil || !req.valid() {
 		return fail(http.StatusBadRequest, "body must have \"pending\" and one answer: \"code\", \"skip\", \"new_code\", \"request\", \"record\", \"password\", \"provider\", \"resume\" or \"confirm\"")
 	}
 	passed, err := s.passSecond(w, r, req)

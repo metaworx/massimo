@@ -9,7 +9,7 @@ package server
 // an account at one of them in the password's place.
 //
 //	POST /api/v1/login/second   {pending, provider, redirect}  → {url}
-//	GET  /api/v1/login/oidc/callback                           → 303, #invite-back=…
+//	GET  /api/v1/login/oidc/callback                           → 303, #invite-back=<confirm> or #invite-back-error=<reason>
 //	POST /api/v1/login/second   {pending, resume}              → the step again
 //	POST /api/v1/login/second   {pending, confirm}             → {account, step}
 //	POST /api/v1/login/second   {pending, confirm, link}       → the end, as a password's
@@ -19,8 +19,10 @@ package server
 // under the step, in memory. The account is stored only at the step's end,
 // in one transaction with the code spent and the session made
 // (store.FinishCodeSignIn). The pending id and the confirm code are secrets
-// for minutes: they travel in the fragment of the way back and go into no
-// log line, audit row or error text.
+// for minutes: they go into no log line, audit row or error text. The way
+// back carries the confirm code alone (D72-A): the tab that started keeps
+// the step's id, so that a leaked address of the provider's is worth
+// nothing to who follows it.
 
 import (
 	"crypto/subtle"
@@ -167,22 +169,22 @@ func (s *Server) heldStepAccount(r *http.Request, p *pendingSecond, confirm stri
 }
 
 // oidcStepCallback is the callback of a sign-in that a pending step started:
-// the account is held under the step and the page sent back with the step's
-// id and the account's confirm code, or the reason there is none. It is no
-// sign-in: no user is looked up by it and nothing counts against the
-// address.
+// the account is held under the step and the page sent back with the
+// account's confirm code, or the reason there is none, and never with the
+// step's id. It is no sign-in: no user is looked up by it and nothing counts
+// against the address.
 func (s *Server) oidcStepCallback(w http.ResponseWriter, r *http.Request, started *oidcStarted) error {
 	ctx := r.Context()
 	q := r.URL.Query()
 	ip := s.clientIP(r)
-	back := func(tail string) error {
+	back := func(fragment string) error {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, started.redirect+"#invite-back="+started.step+tail, http.StatusSeeOther)
+		http.Redirect(w, r, started.redirect+fragment, http.StatusSeeOther)
 		return nil
 	}
 	refused := func(reason string, err error) error {
 		s.log.Warn("api: OpenID Connect link at the sign-in refused", "provider", started.provider, "remote", ip, "reason", reason, "error", err)
-		return back("&error=" + reason)
+		return back("#invite-back-error=" + reason)
 	}
 	if e := q.Get("error"); e != "" {
 		return refused(oidcDenied, fmt.Errorf("the provider answered %s", cutBytes(e, providerErrorLog)))
@@ -202,7 +204,7 @@ func (s *Server) oidcStepCallback(w http.ResponseWriter, r *http.Request, starte
 	if reason != "" {
 		return refused(reason, err)
 	}
-	return back("&confirm=" + code)
+	return back("#invite-back=" + code)
 }
 
 // holdStepAccount keeps the account of the claims under the step that

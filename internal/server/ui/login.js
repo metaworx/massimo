@@ -241,6 +241,7 @@ function takeMe(me) {
   applyCaps();
   followScope(); // app.js: the timer for the instant the scope may change, and the user's stays
   if (me && pageStarted && invited) takeInvitation(); // an invitation that waited for who is in
+  if (me) providerBack = null; // a way back from a provider is for a sign-in, and someone is in (boot.js)
   if (me) updateDue(); // header.js: for who may install updates, once who is in is known (AP Apartments v1.5, Block 10, part 10a)
 }
 
@@ -407,6 +408,14 @@ async function renderLoginProviders() {
 async function startProvider(key) {
   const started = await apiRequest("POST", "api/v1/login/oidc/" + encodeURIComponent(key), { redirect: pageBase() }, { auth: false });
   return started.url;
+}
+
+// takeProviderBack hands the way back from a provider (boot.js providerBack)
+// to the sign-in's card, once; null for none.
+function takeProviderBack() {
+  const back = providerBack;
+  providerBack = null;
+  return back;
 }
 
 // --- an invitation in the address ---------------------------------------
@@ -722,6 +731,8 @@ function askLogin(on) {
       MassimoParts.signIn.providerStep(oidcStep);
       oidcStep = null;
     }
+    const back = owner ? null : takeProviderBack();
+    if (back) MassimoParts.signIn.providerBack(back);
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
     // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
     // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
@@ -780,6 +791,7 @@ async function finishSignIn(ask, me) {
   if (ask.closed) return false;
   if (who && !ask.owner) takeMe(who);
   signInMe = who ? { token: state.token, me: who } : null;
+  takeStep(); // boot.js: signed in, no way back is waited for
   ask.done(true);
   if (!startWaits) {
     afterLogin(!who && !ask.owner);
@@ -1007,6 +1019,8 @@ function notSentSaid() {
 // is forgotten.
 async function logout(toAccept = false) {
   if (!toAccept) invited = null; // a sign-out of the user's own leaves no invitation for the card it opens
+  providerBack = null;
+  takeStep(); // boot.js
   accepting = toAccept;
   try {
     await signOut(toAccept);
@@ -1477,8 +1491,12 @@ function initLogin() {
     flushPreferences();
     keepHeld();
   });
-  window.addEventListener("pageshow", () => {
+  window.addEventListener("pageshow", (ev) => {
     leavingPage = false;
+    // Back from a provider, the page restored from the back-forward cache: the
+    // step's id is taken as at a load (boot.js), and the step read again
+    const id = ev.persisted ? takeStep() : null;
+    if (id) MassimoParts.signIn.providerReturned(id); // ui/src/signin/store.ts
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;

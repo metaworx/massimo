@@ -20,6 +20,11 @@ import type { Passed, Step } from "../shared/second";
 declare global {
   /** The invitation the address held (boot.js), handed over once: the user's name and the code, "" for a code to be typed, null for a user who signs in by password; null for none. */
   function takeInvited(): { user: string; code: string | null } | null;
+  /** Whether this browser can keep a step's id across the way to a provider and back (boot.js, sessionStorage). */
+  function keepsStep(): boolean;
+  /** Keeps the step's id for the way back, or answers false; and takes (reads and removes) what is kept, null for none. */
+  function keepStep(id: string): boolean;
+  function takeStep(): string | null;
   /** A link of the own account come back from a provider (oidcReturn), for My profile to show or say why there is none; null for none, set back to null once taken. */
   let oidcLinked: { confirm?: string; error?: string } | null;
   /** Whether the settings follow the one signed in: a user with the capability preferences. */

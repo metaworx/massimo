@@ -416,6 +416,7 @@ The server may ask other steps in the same place (docs/api-v1.md,
   Where the server says who invited the user (below), the step says it first:
   "Olga invited you to:" and the apartments, or "Olga invited you." where the
   list is empty.
+  An account at a provider may take the password's place (below).
 - **The setup** of a factor, for a user who needs one and has none:
   why, the new secret as My profile shows it,
   the app's first code with **End my other sessions and keys**,
@@ -434,6 +435,53 @@ Where the server turned the factor on and could not sign the user in,
 the card returns to the password and says so.
 A sign-in through a provider shows the same steps in the card
 where the server asks them.
+
+**A provider at the password step.** The password step offers
+**Sign in with Nextcloud**, one button for each enabled provider,
+above **Use one-time codes instead**
+(AP Apartments v1.6, Block 18; docs/api-v1.md, "A provider at the password step").
+Pressing one leaves for the provider and comes back to the card.
+Back, the card asks
+**Link anna@example.com at Nextcloud to the user anna?**, with the e-mail
+and the name the provider says, and the account it would replace;
+**Link** stores it and signs in, **Cancel** returns to the password.
+Nothing is stored before **Link**, and every value of the provider is shown as
+text.
+After the way back the step names the user it signs in, and the question does
+too.
+Where it failed, the step says why (refused at the provider, not in the
+admitted groups, the account another user's, the provider gone, or the sign-in
+did not work), that coming back does not use up the one-time code, and offers
+the providers' buttons, **Choose a password**, **New code**
+and **Back**. A single provider's button says **Retry** where it is known to
+be the one that failed (the groups, the account another user's); after a
+refusal at the provider or a sign-in that did not work it shows the name,
+since that provider may be gone. Who invited the user stays on the card.
+Where the server or the network fails at the way back, the step is kept in
+memory and **Retry** reads it again.
+
+**Where the step's id is.** The server's way back carries the account's confirm
+code, never the step's id (D72-A), so that a leaked address of the provider's
+is worth nothing: who follows it has no step. The page keeps the id in the
+tab's `sessionStorage`, under the one key `massimo-invite-step`, with no code,
+password or name, written right before it leaves, and read and removed at the
+next load of the page (also where the browser shows it again from its
+back-forward cache), after which it is in memory only. A sign-in, a sign-out
+and **Back** leave none behind. The `#invite-back` fragment is taken out of the
+address and the history at once.
+
+- Back pressed at the provider: the step is read again; a step that is gone
+  says to start again with the code, which coming back does not use up.
+- A way back in another tab or browser, or a leaked link: nothing is sent, and
+  the card says the same.
+- An invitation's link opened in the tab wins over a step kept, which is
+  dropped.
+- A tab closed on the way: the code is entered again.
+- A browser that keeps no `sessionStorage` shows one sentence in place of the
+  buttons. In the app there are none, since the provider would send the way
+  back to the phone's browser: one sentence says to open the server in a
+  browser to use one.
+
 A server without users asks whoever opens its page from the local network
 to create the owner, in the sign-in card,
 at each load of the page (AP FirstOwner);

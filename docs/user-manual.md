@@ -727,6 +727,16 @@ Whoever invites you sends a link, or a one-time code and your user name.
 - **With a name and code:** on the sign-in card choose **OTP** and type both.
 - The card then says who invited you and to which apartments, and asks you to
   choose a password, or to keep using one-time codes.
+- **Or use an account you have already:** where the server has a sign-in
+  provider, the same step has **Sign in with** *Nextcloud* (or its name).
+  You sign in there, come back and confirm **Link** for that account; from
+  then on you sign in with it, without a password of this server.
+  Stay in the same browser tab: a tab closed on the way, or another browser,
+  starts again with your code, which coming back from a provider does not use
+  up.
+  If it does not work, the card says why and offers to try again, to choose
+  a password or to get a new code. The app offers no provider: open the server
+  in a browser to use one.
 - If someone else is signed in on the device, the page first asks
   **Sign out and accept the invitation?**
 - If the code no longer works, ask the person who invited you for a new one.

@@ -96,7 +96,7 @@ import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
 import { ServerLine } from "./Server";
-import { askCodeHere, askFocus, card, chooseWay, keepChosen, type Opening, opening, type Way } from "./store";
+import { askCodeHere, askFocus, card, chooseWay, keepChosen, type Opening, opening, providerBack, type Way } from "./store";
 import type { Passed, Step } from "../shared/second";
 
 /** The ways to sign in by a form, their data-way and their name's key, in the row's order after the fingerprint. */
@@ -222,6 +222,7 @@ export function Card() {
     const code = (codeRef.current?.value || "").trim();
     if (!user || !code) return fail(t("login.codeMissing"));
     card.said = null;
+    card.retry = null;
     pw.run(() => enter(o, (steps) => signInWithCode(user, code, steps), "code"));
   };
   // a sign-in by a form of the card, from its first request to the card closed: the steps the server asks are asked in
@@ -406,6 +407,7 @@ export function Card() {
           <label><span>{t("login.user")}</span> <input ref={nameRef} type="text" id="login-code-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
           <label><span>{t("code.label")}</span> <input ref={codeRef} type="text" id="login-one-time" class="mono" name="setup_code" autocomplete="off" autocapitalize="none" spellcheck={false} /></label>
           <ResultLine id="login-code-error" cls="small" role="alert" res={way === "code" ? card.said : null} />
+          {card.retry && <button type="button" id="login-return-retry" disabled={card.working} onClick={() => card.retry && providerBack(card.retry)}>{t("second.retry")}</button>}
           <div class="actions">
             <button type="button" id="login-code-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>
             <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>

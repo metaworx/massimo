@@ -37,7 +37,7 @@ import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
 import { askChoose, keepCode } from "./Unlock";
-import { asksOwner, card, closed, forgetCard, invite, open, providerStep, settled, toSignIn, type Way } from "./store";
+import { asksOwner, card, closed, forgetCard, invite, open, providerBack, providerLost, providerReturned, providerStep, settled, toSignIn, type Way, type WayBack } from "./store";
 import type { Step } from "../shared/second";
 
 mounter("login-dialog", () => <Card />)();
@@ -78,6 +78,18 @@ const signIn = register("signIn", {
   /** providerStep takes the step a provider's sign-in came back with, which the card just opened asks (login.js askLogin). */
   providerStep(step: Step): void {
     providerStep(step);
+  },
+  /** providerBack goes on after the way back from a provider at the password step, in the card just opened (login.js askLogin). */
+  providerBack(back: WayBack): void {
+    providerBack(back);
+  },
+  /** providerLost takes a way back that reached a page already running (boot.js). */
+  providerLost(): void {
+    providerLost();
+  },
+  /** providerReturned reads the step again, the page restored from the back-forward cache (login.js initLogin). */
+  providerReturned(pending: string): void {
+    providerReturned(pending);
   },
   /** invite takes an invitation opened while the card shows (login.js invitationArrived). */
   invite(): void {

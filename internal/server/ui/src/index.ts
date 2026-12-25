@@ -263,6 +263,17 @@ setWebHost({
     return enabled.filter((p) => ids.some((i) => i.provider === p.key));
   },
   startProvider: (key) => startProvider(key),
+  startAtStep: async (pending, key) =>
+    (await apiRequest<{ url: string }>("POST", "api/v1/login/second", { pending, provider: key, redirect: pageBase() }, { auth: false })).url,
+  keepsStep: () => keepsStep(),
+  leaveForStep: (pending, url) => {
+    if (!keepStep(pending)) return false;
+    location.assign(url);
+    return true;
+  },
+  forgetStep: () => {
+    takeStep();
+  },
 });
 register("language", languageChanged);
 register("icons", iconsChanged);

@@ -391,8 +391,10 @@ paths:
         POST /api/v1/login/oidc/{key} answers, at most five times a step
         (409 2fa_provider_starts); the first start keeps the step for
         eleven minutes from then. The provider's callback sends the page
-        back with #invite-back=<pending>&confirm=<code>, or
-        &error=<reason> (taken, group, denied, failed). resume answers the
+        back with #invite-back=<confirm code>, or
+        #invite-back-error=<reason> (taken, group, denied, failed), never
+        with the pending id, which the tab that started keeps. A confirm
+        code without its pending id is 404 identity_link_unknown. resume answers the
         step again with the user's name; confirm the account held, with the
         step again; and confirm with link links it and ends the step as a
         password does. An account another user has by then is 409
@@ -538,8 +540,8 @@ paths:
         provider admits) or disabled.
         A refusal counts as a failed sign-in of the address.
         A sign-in that a password step started (POST /api/v1/login/second
-        with provider) goes back with #invite-back=<pending>&confirm=<code>
-        or &error=<reason> instead, and is no sign-in.
+        with provider) goes back with #invite-back=<confirm code> or
+        #invite-back-error=<reason> instead, and is no sign-in.
       security: []
       parameters:
         - {name: code, in: query, schema: {type: string}}
@@ -9640,7 +9642,7 @@ components:
         provider: {type: string, description: "At that step: the key of a provider to sign in at, with redirect"}
         redirect: {type: string, description: "With provider: the page's address, as in OIDCStart"}
         resume: {type: boolean, description: "At that step: answer it again, with the user's name"}
-        confirm: {type: string, description: "At that step: the code of #invite-back=…&confirm=…; answers the account held"}
+        confirm: {type: string, description: "At that step: the code of #invite-back=…; answers the account held"}
         link: {type: boolean, description: "With confirm: link that account and end the step"}
         end_others: {type: boolean, description: "With the first code of a setup step: end the user's other sessions and API keys"}
     SecondFactor:

@@ -3150,8 +3150,8 @@ with these bodies of `POST /api/v1/login/second`:
 - **The callback** looks no user up, binds no e-mail, makes no session and
   counts nothing against the address.
   It sends the browser to the page with
-  `#invite-back=<pending>&confirm=<code>`, or with
-  `#invite-back=<pending>&error=<reason>`:
+  `#invite-back=<confirm code>`, or with
+  `#invite-back-error=<reason>`:
   `denied`, `failed` (the step is gone, is asked from another address,
   started another flow since, or the provider's answer did not do),
   `group` (in none of the groups the provider admits)
@@ -3162,7 +3162,12 @@ with these bodies of `POST /api/v1/login/second`:
   a provider gone or switched off `404 provider_unknown`:
   nothing is written, the code stays good,
   and the step asks its password again.
-  A confirm code the step does not hold is `404 identity_link_unknown`.
+  A confirm code the step does not hold, or one without its `pending`,
+  is `404 identity_link_unknown` and spends nothing.
+- **The way back never names the step** (D72-A):
+  the tab that started keeps `pending`, so that who follows a leaked
+  provider's address has no step.
+  A tab closed on the way leaves the one-time code to start again with.
 - A guest whose role needs a second factor is led on to setting one up,
   and the account is linked when that step ends.
 

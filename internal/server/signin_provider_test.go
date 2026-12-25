@@ -51,12 +51,17 @@ func (r providerRig) start(t *testing.T, step secondAnswer) string {
 	return a.text
 }
 
-// back reads a callback's fragment, which must be the step's way back.
+// back reads a callback's fragment, which must be the way back: the confirm
+// code (invite-back) or the reason (invite-back-error), one of the two, and
+// never the step's id, in no address of it (D72-A).
 func back(t *testing.T, step secondAnswer, run oidcRun) url.Values {
 	t.Helper()
 	v, err := url.ParseQuery(run.fragment)
-	if err != nil || run.status != 303 || run.cache != "no-store" || v.Get("invite-back") != step.Pending {
+	if err != nil || run.status != 303 || run.cache != "no-store" || len(v) != 1 || v.Get("invite-back") == "" && v.Get("invite-back-error") == "" {
 		t.Fatalf("the way back: %+v %v", run, err)
+	}
+	if strings.Contains(run.fragment, step.Pending) {
+		t.Errorf("the way back holds the step's id: %s", run.fragment)
 	}
 	return v
 }
@@ -66,10 +71,10 @@ func back(t *testing.T, step secondAnswer, run oidcRun) url.Values {
 func (r providerRig) held(t *testing.T, step secondAnswer, claims map[string]any) string {
 	t.Helper()
 	v := back(t, step, r.idp.grant(t, r.ts, r.start(t, step), claims))
-	if v.Get("error") != "" || v.Get("confirm") == "" {
+	if v.Get("invite-back") == "" {
 		t.Fatalf("no confirmation: %v", v)
 	}
-	return v.Get("confirm")
+	return v.Get("invite-back")
 }
 
 func (r providerRig) link(t *testing.T, step secondAnswer, confirm string) secondAnswer {
@@ -165,8 +170,7 @@ func TestProviderAtThePasswordStep(t *testing.T) {
 	}
 }
 
-// Each way a sign-in at a provider goes wrong sends the step's id back with
-// the reason, counts nothing and leaves the code good.
+// Each way a sign-in at a provider goes wrong sends the reason back, counts nothing and leaves the code good.
 func TestProviderAtThePasswordStepRefused(t *testing.T) {
 	t.Parallel()
 	r := newProviderRig(t, func(o *Options) { o.AuthFailures = 3 })
@@ -192,7 +196,7 @@ func TestProviderAtThePasswordStepRefused(t *testing.T) {
 			return r.idp.grant(t, r.ts, r.start(t, step), map[string]any{"sub": "bert-sub", "groups": family})
 		},
 	} {
-		if v := back(t, step, run()); v.Get("error") != reason || v.Get("confirm") != "" {
+		if v := back(t, step, run()); v.Get("invite-back-error") != reason || v.Get("invite-back") != "" {
 			t.Errorf("%s: %v", reason, v)
 		}
 	}
@@ -230,14 +234,14 @@ func TestProviderStartsOfAStep(t *testing.T) {
 		t.Errorf("moved again: %v", got)
 	}
 	// the older flow comes back after a newer one started
-	if v := back(t, step, r.idp.grant(t, r.ts, first, claims)); v.Get("error") != "failed" {
+	if v := back(t, step, r.idp.grant(t, r.ts, first, claims)); v.Get("invite-back-error") != "failed" {
 		t.Errorf("the older flow: %v", v)
 	}
 	third := r.start(t, step)
 	if a := r.link(t, step, confirmed); a.status != 404 || a.Token != "" {
 		t.Errorf("the account held before a new start: %d %s", a.status, a.text)
 	}
-	if v := back(t, step, r.idp.grant(t, r.ts, third, claims)); v.Get("confirm") == "" {
+	if v := back(t, step, r.idp.grant(t, r.ts, third, claims)); v.Get("invite-back") == "" {
 		t.Errorf("the newest flow: %v", v)
 	}
 	if run := callback(t, r.ts, "code=x&state="+stateOf(t, third)); run.status != 400 {
@@ -259,7 +263,7 @@ func TestProviderStepGone(t *testing.T) {
 	step := r.passwordStepWith(t, "anna", code)
 	answer := r.start(t, step)
 	r.clock.step(providerStepTTL)
-	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "a1"})); v.Get("error") != "failed" {
+	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "a1"})); v.Get("invite-back-error") != "failed" {
 		t.Errorf("expired: %v", v)
 	}
 	wantRefused(t, "resume when gone", r.choose(t, step, map[string]any{"resume": true}), 401, "2fa_not_started")
@@ -306,7 +310,7 @@ func TestProviderStepRequests(t *testing.T) {
 	}
 	// a callback that comes from another address holds nothing
 	v := back(t, step, r.idp.grantFrom(t, r.ts, r.start(t, step), map[string]any{"sub": "a1"}, "192.0.2.9"))
-	if v.Get("error") != "failed" || v.Get("confirm") != "" {
+	if v.Get("invite-back-error") != "failed" || v.Get("invite-back") != "" {
 		t.Errorf("called back from another address: %v", v)
 	}
 	r.untouched(t, "anna", code)
@@ -321,7 +325,7 @@ func TestProviderStepRequests(t *testing.T) {
 	}
 	answer := r.start(t, step)
 	off(false)
-	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "a1"})); v.Get("error") != "failed" {
+	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "a1"})); v.Get("invite-back-error") != "failed" {
 		t.Errorf("switched off: %v", v)
 	}
 	off(true)
@@ -386,6 +390,33 @@ func TestProviderThenSettingAFactorUp(t *testing.T) {
 	}
 }
 
+// The confirm code alone is worth nothing: without the step's id, or with
+// another step's, it is refused and spends nothing (D72-A).
+func TestProviderConfirmNeedsItsStep(t *testing.T) {
+	t.Parallel()
+	r := newProviderRig(t)
+	_, code := r.newCodeUser(t, "anna", store.RoleViewer)
+	step := r.passwordStepWith(t, "anna", code)
+	_, other := r.newCodeUser(t, "bea", store.RoleViewer)
+	second := r.passwordStepWith(t, "bea", other)
+	confirm := r.held(t, step, map[string]any{"sub": "a1"})
+
+	for what, body := range map[string]string{
+		"a look without a step": `{"confirm":"` + confirm + `"}`,
+		"a link without a step": `{"confirm":"` + confirm + `","link":true}`,
+	} {
+		status, text := callAPI(t, r.ts, "POST", "/api/v1/login/second", "", body)
+		if status != 404 || !strings.Contains(text, `"identity_link_unknown"`) {
+			t.Errorf("%s: %d %s", what, status, text)
+		}
+	}
+	wantRefused(t, "another step's look", r.choose(t, second, map[string]any{"confirm": confirm}), 404, "identity_link_unknown")
+	wantRefused(t, "another step's link", r.link(t, second, confirm), 404, "identity_link_unknown")
+	r.untouched(t, "anna", code)
+	r.untouched(t, "bea", other)
+	r.wantSession(t, "its own step", r.link(t, step, confirm), false)
+}
+
 // stateOf is the state of the authorization URL a start answered.
 func stateOf(t *testing.T, answer string) string {
 	t.Helper()
@@ -434,7 +465,7 @@ func TestProviderStepMovedOn(t *testing.T) {
 	step := r.passwordStepWith(t, "anna", code)
 	answer := r.start(t, step)
 	wantSetup(t, "after the password", r.choose(t, step, typed))
-	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "a1"})); v.Get("error") != "failed" || v.Get("confirm") != "" {
+	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "a1"})); v.Get("invite-back-error") != "failed" || v.Get("invite-back") != "" {
 		t.Errorf("at the set-up: %v", v)
 	}
 
@@ -444,7 +475,7 @@ func TestProviderStepMovedOn(t *testing.T) {
 	if status, text := callAPI(t, r.ts, "PUT", "/api/v1/users/bea", r.owner, `{"disabled":true}`); status != 200 {
 		t.Fatalf("disable: %d %s", status, text)
 	}
-	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "b1"})); v.Get("error") != "failed" || v.Get("confirm") != "" {
+	if v := back(t, step, r.idp.grant(t, r.ts, answer, map[string]any{"sub": "b1"})); v.Get("invite-back-error") != "failed" || v.Get("invite-back") != "" {
 		t.Errorf("disabled meanwhile: %v", v)
 	}
 }
@@ -665,7 +696,7 @@ func TestProviderFailedStart(t *testing.T) {
 	// a flow from before a failed start stays outdated
 	older := r.start(t, step)
 	fail()
-	if v := back(t, step, r.idp.grant(t, r.ts, older, map[string]any{"sub": "a1"})); v.Get("error") != "failed" || v.Get("confirm") != "" {
+	if v := back(t, step, r.idp.grant(t, r.ts, older, map[string]any{"sub": "a1"})); v.Get("invite-back-error") != "failed" || v.Get("invite-back") != "" {
 		t.Errorf("the flow from before the failed start: %v", v)
 	}
 }

@@ -37,7 +37,9 @@ import { live } from "../shared/live";
 import type { Outcome } from "../shared/action";
 import { firstOwnerOf, me } from "../shared/me";
 import { keptOpen, takeAsker } from "../shared/owner";
-import { type CodeWait, codeWait, type Passed, type Step } from "../shared/second";
+import { type CodeWait, codeWait, failedBack, type Passed, passing, type ProviderBack, readAgain, type Step } from "../shared/second";
+import { webHost } from "../shared/host";
+import type { SecondPasswordStep, SecondStepAccount } from "../api";
 import { session, stillSession } from "../shared/session";
 
 /** A way to sign in, by the button's data-way: the name and the password, or an API key; and code, the name and a one-time code, which the password's form leads to. */
@@ -76,6 +78,7 @@ export const card = live({
   waysOff: false,
   focus: { n: 0, on: "way" as FocusOn },
   forgot: 0,
+  retry: null as WayBack | null,
   prefill: null as { user: string; code: string | null } | null,
 });
 
@@ -131,11 +134,13 @@ function dropCode(): void {
  * place, and answers what its code gave, null where Back was pressed or
  * the card was closed or opened anew (shared/second.tsx codeWait).
  */
-export function askCodeHere(step: Step): Promise<Passed | null> {
+export function askCodeHere(step: Step, back: ProviderBack | null = null): Promise<Passed | null> {
   dropCode();
   const { wait, answer } = codeWait(step);
+  wait.back.value = back;
   card.code = wait;
   return answer.finally(() => {
+    wait.host.forgetStep?.(); // signed in, left, or gone: no way back is waited for
     if (card.code === wait) card.code = null;
   });
 }
@@ -143,11 +148,11 @@ export function askCodeHere(step: Step): Promise<Passed | null> {
 /**
  * providerStep asks the step a provider's sign-in came back with, in the
  * card of the opening that is the card's now, and signs in with what it
- * gives.
+ * gives; back is what the way back from a provider left for it.
  */
-export function providerStep(step: Step): void {
+export function providerStep(step: Step, back: ProviderBack | null = null): void {
   const { a, still, take } = opening();
-  askCodeHere(step).then(
+  askCodeHere(step, back).then(
     async (got) => {
       if (!got) return;
       if (!still() || !a) {
@@ -162,6 +167,86 @@ export function providerStep(step: Step): void {
       if (still()) card.said = { text: e.message, ok: false };
     },
   );
+}
+
+/** A way back from a provider at the password step, as boot.js read it: pending the step's id this tab kept, confirm or error what the address said; no pending, a way back this tab has no step for. */
+export interface WayBack {
+  pending?: string;
+  confirm?: string;
+  error?: string;
+}
+
+/** invitations counts those the card shown took (invite), so that a step being read meanwhile is shown over none. */
+let invitations = 0;
+
+/** lost says on the one-time code's way that this window has no step to go on with. */
+function lost(): void {
+  card.way = "code";
+  card.said = { text: t("login.providerLost"), ok: false };
+  askFocus("way");
+}
+
+/** providerLost takes a way back that reached a page already running, which keeps no step of it: said where the card shows its ways. */
+export function providerLost(): void {
+  if (card.shown && !card.owner && !card.code) lost();
+}
+
+/**
+ * providerBack goes on after the way to a provider, in the card just opened:
+ * with the step's id kept, the account held is asked for, or the step read
+ * again; without, nothing is sent. The card's ways are off meanwhile.
+ */
+export async function providerBack(back: WayBack): Promise<void> {
+  card.retry = null;
+  if (!back.pending) {
+    lost();
+    return;
+  }
+  card.way = "code";
+  card.said = null;
+  const pending = back.pending;
+  const { still: same } = opening();
+  const since = invitations;
+  const still = () => same() && since === invitations;
+  const host = webHost();
+  const ask = <T>(body: Record<string, unknown>) => host.send({ pending, ...body }) as Promise<unknown> as Promise<T>;
+  card.working = true;
+  let step: SecondPasswordStep;
+  let left: ProviderBack | null = null;
+  try {
+    try {
+      if (back.confirm) {
+        const held = await ask<SecondStepAccount>({ confirm: back.confirm });
+        step = held.step;
+        left = { account: held.account, confirm: back.confirm };
+      } else {
+        step = await ask<SecondPasswordStep>({ resume: true });
+        if (back.error) left = failedBack(back.error);
+      }
+    } catch (e) {
+      // an account no more held, or a provider gone meanwhile: the step is still the password's
+      const code = (e as { code?: string }).code;
+      if (!back.confirm || (code !== "identity_link_unknown" && code !== "provider_unknown")) throw e;
+      step = await ask<SecondPasswordStep>({ resume: true });
+      left = failedBack(code === "provider_unknown" ? "off" : "expired");
+    }
+  } catch (e) {
+    const err = e as Error & { code?: string };
+    if (!still()) return;
+    card.said = { text: err.code === "2fa_not_started" ? t("login.providerGone") : t("login.failed", { error: err.message }), ok: false };
+    // the step is the server's still, and its id in memory: another try reads it
+    if (passing(err)) card.retry = back;
+    return;
+  } finally {
+    card.working = false;
+  }
+  if (still()) providerStep(step, left);
+}
+
+/** providerReturned reads the step again where the page, restored from the back-forward cache, was at the provider for it (the id it kept). */
+export function providerReturned(pending: string): void {
+  const wait = card.code;
+  if (wait && wait.step.peek().pending === pending) readAgain(wait, "");
 }
 
 /** wayOf is the way an invitation is for: the one-time code's where its link carries a code or says one comes, else the password's. */
@@ -195,6 +280,7 @@ export function open(on: Way | "owner", said: string, ask: SignInAsk): void {
   card.ownerSaid = null;
   card.keepSaid = null;
   card.providersSaid = said ? { text: said, ok: false } : null;
+  card.retry = null;
   card.shown = true;
   emptyDue = false; // the opening empties the fields: a success's emptying still due would meet what is typed now
   card.opened++;
@@ -206,13 +292,17 @@ export function open(on: Way | "owner", said: string, ask: SignInAsk): void {
  * invitationArrived): its way chosen and the fields filled, the form's line
  * cleared. A card asking for the first owner has a server without
  * users, and one in a step of a sign-in is not left, which may hold codes shown
- * once: the invitation is forgotten there.
+ * once: the invitation is forgotten there. A step kept for another try after a
+ * way back from a provider, or one being read, is dropped: it may be another
+ * user's.
  */
 export function invite(): void {
   const inv = takeInvited();
   if (!inv || !card.shown || card.owner || card.code) return;
   card.way = wayOf(inv);
   card.said = null;
+  card.retry = null;
+  invitations++;
   card.prefill = inv;
   askFocus("way");
 }
@@ -480,5 +570,6 @@ export function forgetCard(): void {
   card.ownerSaid = null;
   card.keepSaid = null;
   card.providersSaid = null;
+  card.retry = null;
   card.forgot++;
 }

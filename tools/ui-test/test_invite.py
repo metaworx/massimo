@@ -390,7 +390,8 @@ def test_the_code_goes_with_the_session(page, case, after_pages, watch, where, h
         if card.locator(".invite-bare").count():
             card.locator(".invite-bare").click()
         code = card.locator(".new-code-value").inner_text()
-    watch.expected.append(("/api/v1/me", 401))  # the session that ended
+    # the session that ended, and the page's refresh that was on its way as it did, or came while the sign-in was asked for
+    watch.expected.extend([("/api/v1/me", 401), ("/api/v1/cubes", 401), ("/api/v1/log/alerts?seen=true", 401)])
     sign_off(page, how)
     assert not page.locator(".invite-card").count()
     assert code not in page.content(), "the code is gone"

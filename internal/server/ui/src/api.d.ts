@@ -759,10 +759,7 @@ export interface LoginSecond {
   redirect?: string;
   /** At that step: answer it again, with the user's name */
   resume?: boolean;
-  /**
-   * At that step: the code of #invite-back=…&confirm=…; answers the account
-   * held
-   */
+  /** At that step: the code of #invite-back=…; answers the account held */
   confirm?: string;
   /** With confirm: link that account and end the step */
   link?: boolean;

@@ -1078,6 +1078,9 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 /* the error of a step's form, in the card, the dialogs and My profile (shared/second.tsx, profile/Factor.tsx, shared/factor.tsx): the error colour, as the lines of the sign-in card have it (AP UiCleanup v1.2, Block 6) */
 .second-error.bad { color: var(--bad); }
 .second-other { margin: 0 0 10px; }
+.second-providers, .second-failed .login-provider-buttons { margin: 0 0 10px; }
+.second-providers button, .second-failed .login-provider-buttons button { width: 100%; }
+.second-why-failed { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
 .second-setup .second-reset { margin: 0 0 10px; }
 /* a one-time code shown once (shared/setupcode.tsx): large, taken whole
