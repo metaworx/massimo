@@ -149,7 +149,7 @@ A key learned so only makes the app stricter.
 From then on the app sends what it holds to that server
 only over `https://`, where the phone trusts the certificate
 and the server proves the address with that key:
-at an `http://` address you sign in on the page yourself,
+an `http://` address of it is not opened,
 and signing out or revoking a key from the app
 needs the `https://` address.
 A certificate the phone does not trust,
@@ -181,8 +181,9 @@ one whose key the app has only taken on trust among them.
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,
 and you are sure the server is the right one,
-remove the server in the app and add it again,
-or open it in your home network and trust the box's certificate there.
+remove the server in the app and add it again.
+Removing it forgets its login by fingerprint and its settings in the app
+("Forgetting a login", below).
 
 What follows holds only for a server the app has such an authority for.
 A server you trusted by its certificate's fingerprint is not asked,
@@ -356,10 +357,13 @@ as the same user.
 
 ### Not encrypted
 
-Over a plain `http://` address outside your home network,
+Over a plain `http://` address, at home too,
 the app never sends the key: anyone on the way could read it there.
-The sign-in form then says so and offers your password only.
-At home, on the local network, plain `http://` works as usual.
+The sign-in form then says so
+and offers the other ways to sign in, without the fingerprint.
+The login by fingerprint needs `https://`.
+A server whose certificate authority the app knows
+is never opened over plain `http://`.
 
 ### Forgetting a login
 
