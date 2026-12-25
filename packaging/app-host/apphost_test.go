@@ -712,6 +712,12 @@ func TestIndexPage(t *testing.T) {
 	if n := strings.Count(page, ": planned.") + strings.Count(page, ": geplant."); n != 4 {
 		t.Errorf("%d sources are marked planned, want the two in each language", n)
 	}
+	// the project's own repository is said to be live, in each language
+	for _, want := range []string{": live, for F-Droid's app;", ": verfügbar, für die F-Droid-App;"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the home page lacks %q", want)
+		}
+	}
 	// only these addresses are linked; a listing's address is added with its release
 	allowed := []string{"https://github.com/metaworx/massimo/releases", "https://massimo.metaworx.ch/fdroid/", "https://massimo.metaworx.ch/", "https://github.com/metaworx/massimo", "/privacy.html", "/app-host.css", "#en", "#de"}
 	for _, m := range regexp.MustCompile(`(?i)\b(?:href|src)="([^"]*)"`).FindAllStringSubmatch(page, -1) {
