@@ -121,6 +121,7 @@ var modeTable = []struct {
 	}},
 	{routeFiltered, []string{
 		"GET /api/v1/commands/{id}",
+		"GET /api/v1/demand",
 		"GET /api/v1/log",
 		"GET /api/v1/log/alerts",
 		"POST /api/v1/log/alerts/{id}/settle",

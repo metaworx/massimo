@@ -11,6 +11,7 @@
 //	GET  /api/v1/cubes                               every Cube with connection and budget, and the ones found but not configured
 //	POST /api/v1/cubes                               serve a Cube from now on, {"serial":"KEQ0000000"} (cubes_api.go)
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
+//	GET  /api/v1/demand                              the rooms that call for heat, over every Cube (demand.go)
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -1935,6 +1936,7 @@ func (s *Server) routes() {
 	apiSelf("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
+	apiFiltered("GET /api/v1/demand", "read", s.getDemand)
 	apiSelf("GET /api/v1/me/preferences", "any", s.getPreferences)
 	apiSelf("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
 	apiSelf("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)

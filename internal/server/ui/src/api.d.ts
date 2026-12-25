@@ -3096,6 +3096,38 @@ export interface Room {
   confirmation?: Confirmation;
 }
 
+/** GET /api/v1/demand's answer (docs/api-v1.md, "GET /api/v1/demand") */
+export interface Demand {
+  /** The number of rooms listed */
+  count: number;
+  /** The lowest setpoint of the rooms listed; absent where none */
+  lowest_setpoint?: number;
+  /** The highest setpoint of the rooms listed; absent where none */
+  highest_setpoint?: number;
+  rooms: DemandRoom[];
+}
+
+/**
+ * A room that calls for heat: a valve open, or its actual temperature below its
+ * setpoint
+ */
+export interface DemandRoom {
+  /**
+   * The room's Cube; absent for a scoped principal, or before the Cube has
+   * reported it
+   */
+  cube_serial?: string;
+  /** The room's uid; absent before the server has read the room */
+  room_uid?: string;
+  /**
+   * The room's actual temperature, its virtual wall thermostat's; absent where
+   * the room has none
+   */
+  actual_temp?: number;
+  /** The room's target temperature */
+  setpoint: number;
+}
+
 /**
  * A write not confirmed yet: the device, or members of the room, do not show
  * what it set. Present while one is open

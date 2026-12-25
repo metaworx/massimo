@@ -981,6 +981,29 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/demand:
+    get:
+      summary: The rooms that call for heat
+      x-capability: read
+      x-mode: filtered
+      description: |
+        The rooms of every Cube with a valve open or an actual temperature
+        below the setpoint, by the state of the room's virtual wall
+        thermostat (docs/api-v1.md, "GET /api/v1/demand"). Old values are
+        not marked: a Cube that is down keeps its last states, a device
+        with a link error its last valve position, and an actual
+        temperature may be a stale one where none is fresh. A scoped
+        principal gets the rooms of its scope alone, without cube_serial.
+        Nothing is sent to a Cube.
+      responses:
+        "200":
+          description: The calling rooms and their setpoints' range
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Demand"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/me/preferences:
     get:
       summary: The signed-in user's preferences, by key
@@ -10758,6 +10781,26 @@ components:
           description: "The findings of the Cube's C lines against its room list that concern the room, and of its members that differ (docs/api-v1.md, \"The Cube's lines against its room list\"); absent where none"
           items: {$ref: "#/components/schemas/Mismatch"}
         confirmation: {$ref: "#/components/schemas/Confirmation"}
+    Demand:
+      type: object
+      description: "GET /api/v1/demand's answer (docs/api-v1.md, \"GET /api/v1/demand\")"
+      required: [count, rooms]
+      properties:
+        count: {type: integer, description: "The number of rooms listed"}
+        lowest_setpoint: {type: number, description: "The lowest setpoint of the rooms listed; absent where none"}
+        highest_setpoint: {type: number, description: "The highest setpoint of the rooms listed; absent where none"}
+        rooms:
+          type: array
+          items: {$ref: "#/components/schemas/DemandRoom"}
+    DemandRoom:
+      type: object
+      description: "A room that calls for heat: a valve open, or its actual temperature below its setpoint"
+      required: [setpoint]
+      properties:
+        cube_serial: {type: string, description: "The room's Cube; absent for a scoped principal, or before the Cube has reported it"}
+        room_uid: {type: string, description: "The room's uid; absent before the server has read the room"}
+        actual_temp: {type: number, description: "The room's actual temperature, its virtual wall thermostat's; absent where the room has none"}
+        setpoint: {type: number, description: "The room's target temperature"}
     Confirmation:
       type: object
       description: "A write not confirmed yet: the device, or members of the room, do not show what it set. Present while one is open"
