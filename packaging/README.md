@@ -2116,8 +2116,8 @@ sudo ./massimo-darwin-arm64 install -dry-run -settings .env
 sudo ./massimo-darwin-arm64 install -settings .env
 ```
 
-The release binaries are ad-hoc signed (which Apple silicon requires),
-not notarized.
+The `arm64` release binary is ad-hoc signed (which Apple silicon requires),
+the `amd64` one is not signed, and neither is notarized.
 A download with `curl` runs as it is;
 one through a browser carries the quarantine attribute,
 and Gatekeeper refuses to start it until that is removed:

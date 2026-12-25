@@ -9,6 +9,8 @@ Only the server talks to the Cube,
 and its command queue sees every radio command,
 so the duty cycle and the memory slots are accounted for once.
 
+**The proxy has no authentication, like the Cube: bind it to a trusted LAN.**
+
 ```bash
 massimo serve                       # proxy on :62910, discovery on UDP 23272
 massimo serve -proxy 192.168.1.5    # one interface
@@ -350,7 +352,3 @@ at its own address, with this server's address under `proxies`.
 A Cube it serves by serial only goes to the proxy,
 since this server holds the Cube's one LAN connection,
 and stays there while the proxy answers.
-
-## Not supported yet
-
-The proxy has no authentication, like the Cube; bind it to a trusted LAN.

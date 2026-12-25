@@ -497,7 +497,8 @@ chmod +x massimo-darwin-arm64
 
 The two hashes must match.
 With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
-The binaries are ad-hoc signed, not notarized:
+The `arm64` binary is ad-hoc signed, the `amd64` one not signed,
+and neither is notarized:
 a download with `curl` runs as it is,
 one through a browser carries the quarantine attribute and Gatekeeper refuses it
 until `xattr -d com.apple.quarantine massimo-darwin-arm64`.
