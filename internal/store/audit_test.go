@@ -24,7 +24,7 @@ func TestAudit(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	anna, _ := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, "pw", 0)
-	cube, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	cube, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	for i, e := range []AuditEntry{
 		{EffectiveUserID: anna.ID, Remote: "10.0.0.5", Action: "setpoint", CubeID: cube.ID, Target: "room:3", Detail: json.RawMessage(`{"temp":21}`)},
 		{Remote: RemoteCLI, Action: "user.add", Target: "user:bob"},
