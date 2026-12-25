@@ -19,8 +19,13 @@
 // characters of 60 or more, docstring and comments dropped (copies.txt, a
 // pair and its reason a line; copies_test.go); and per test file the
 // users and Cubes it removes in a finally, the page still open, in place
-// of handing them to the after_pages fixture (removal_in_finally.txt). A
-// list may only fall:
+// of handing them to the after_pages fixture (removal_in_finally.txt); and
+// per Python file of the suite, the kit's among them, the boxes of two
+// elements it reads apart, two bounding_box() reads of different
+// expressions in one function whose results are used together, outside a
+// settled(…) look and a boxes(…) call and in a function that does not pause
+// the page's clock, in place of boxes() of helpers.py inside settled()
+// (separate_boxes.txt). A list may only fall:
 // a count above its listed one fails `go test`, and so does a count
 // below it, until the commit that lowered it lowers the list too
 // (docs/ui-testing.md, section 1). It has no code of its own;
