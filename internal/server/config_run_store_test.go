@@ -697,6 +697,7 @@ func TestConfigRunBesideAReader(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
 		t.Fatalf("abort: %d %s", code, text)
 	}
+	// Built by hand, not through testkit.Scale: the bound is the busy timeout of the store, which no scale stretches.
 	if d := time.Since(began); d >= 5*time.Second {
 		t.Errorf("the run and its abort took %s", d)
 	}
