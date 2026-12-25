@@ -7,10 +7,12 @@
  * Adding a server on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's sections "adding a
  * server" and "the link that adds a server"): the server at the addresses probed, with the rules of AP ServerTrust (addServer,
  * takes), a new server with a box CA confirmed by the password (signin.tsx, D55-A), the rule of plain HTTP for a new server (savedURL, AP AppPages v2.2, Block 31, D57-A), the server already in the
- * list (fillsKnown), the server kept (saveNew) and the address typed (addAddress, warnPlain).
+ * list (fillsKnown), the phone's own server, which is "This phone" alone (openOwn of core.ts), the server kept (saveNew) and
+ * the address typed (addAddress, warnPlain).
  */
 
 import { addressURLs, hasCA, hostOf, isPrivateHost, originOf, plainHTTP, plainOutside } from "./addresses";
+import { openOwn } from "./core";
 import { addLink } from "./link";
 import { savedAt, shownName } from "./list";
 import { askSheet } from "./move";
@@ -49,7 +51,8 @@ import type { ProbeResult, Server, TrustSheet } from "./types";
 //
 // own is the server on the phone, which openCore adds at the loopback address
 // the app gave (AP MobileApp v2.0, Block 7): plain HTTP at 127.0.0.1 never
-// leaves the phone, so it is added there with no question.
+// leaves the phone, so it is added there with no question. Without own, what
+// answers that turns out to be that server is not added (openOwn).
 export async function addServer(urls: string[], { name, node, follow, typed, own }: { name?: string; node?: string; follow?: string; typed?: boolean; own?: boolean }): Promise<boolean> {
   let results: ProbeResult[];
   try {
@@ -57,6 +60,10 @@ export async function addServer(urls: string[], { name, node, follow, typed, own
   } catch (e: any) {
     say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + " " + e.message, { kind: "error" });
     return false;
+  }
+  if (!own) {
+    const opened = await openOwn([{ node }, ...results]);
+    if (opened !== null) return opened;
   }
   // the step down from https:// to http:// is none for a node known with a CA (AP ServerTrust, D3-A)
   const caOverPlain = (x: ProbeResult | undefined): Server | null => (x && x.ok && x.node && plainHTTP(x.moved_to || x.url) && conn.servers.find((s) => s.node === x.node && hasCA(s))) || null;

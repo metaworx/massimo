@@ -564,6 +564,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     ("The server on the phone", Limits).
     The app opens that address, and sends it anything, only where the add-on
     says the server runs there.
+    On this phone that server is offered for adding under no other address
+    ("The server on the phone", "On its own phone").
 
   A change the card sends shows the value chosen until the answer; another
   change meanwhile is drawn back and sends nothing, and a call that fails says
@@ -1261,7 +1263,9 @@ An unknown `type` is ignored by the page.
     from one's own Massimo; nothing is requested before the answer;
   - a link whose node a saved server has changes nothing of that server
     and says so, naming the address it is saved at, without a question,
-    as does an address that turns out to answer with a saved server's node;
+    as does an address that turns out to answer with a saved server's node,
+    the server of the phone's own apart ("The server on the phone",
+    "On its own phone");
   - a link adds a server only where its `ca` is proven (D55-A):
     at an address that answers with the link's node id, either a box CA
     of that fingerprint signed the certificate shown, or, where the phone
@@ -1463,7 +1467,9 @@ An unknown `type` is ignored by the page.
   height; in the text the name, the badge beside it (below a long name),
   and the address on a line of its own, which breaks only where it is wider
   than the column.
-  The found list holds one entry an address and one a server:
+  The found list holds one entry an address and one a server,
+  and never the phone's own ("The server on the phone",
+  "On its own phone"):
   what is heard replaces the entry with its node or its address,
   but an announcement without TLS never replaces one with TLS of the same node,
   while one with TLS replaces one without
@@ -3444,6 +3450,52 @@ and can do nothing more. No extra changes a setting.
   not the name the user gave the phone,
   which often carries a person's name onto the LAN.
   The server's version is the add-on's, the app's.
+
+### On its own phone
+
+The server the add-on runs is one entry of its own phone's list,
+**This phone** at `http://127.0.0.1:8099/`,
+which **Open this phone's server** adds and opens,
+and it is offered for adding under no other address (AP MobileApp v2.3).
+An entry at its address on the network, pinned to its CA,
+would leave the button nothing to open:
+a server known with a CA is not saved over plain HTTP (`connect.knownPlain`).
+
+- **How the page knows it.**
+  Once the status says `running`, the page probes the status's `url`,
+  a loopback address, both plain and over TLS
+  (`probe`, unpinned, for no saved server), once for each run:
+  the plain answer names the server's `node`,
+  and the certificate over TLS the CA of its box (`ca`),
+  which the certificate at its other addresses shows as well.
+  Neither sends anything the app holds,
+  and the port is asked only while the server runs.
+  Both are kept while the page lives;
+  an address that did not answer is asked again at the next status.
+- **On this network** leaves it out:
+  a `found` service with its node is not offered,
+  and one offered before the node was known is taken off the list once it is.
+- **A link, a QR code or an address typed** that turns out to be it,
+  by the node the link names or the probe answers, or by the CA the link names
+  or the certificate shows, adds nothing at that address:
+  the page says why (`connect.ownText`) and asks to open **This phone**,
+  or the name that entry has in the list,
+  which saves it at the loopback address where it is not saved yet and opens it,
+  as the card's button does.
+  Before it judges, the page waits for the status it reads at its start and,
+  where that says `starting`, for the start,
+  so that a link followed while the page loads is judged as one followed later.
+  **Cancel** adds nothing.
+- **Where it does not run**
+  (`off`, no owner, no add-on or one not signed as the app),
+  the page does not know it, unless it ran earlier while the page was open;
+  nothing answers at its addresses on the network then.
+- **An entry an earlier app made at its address on the network**
+  is left as it is:
+  a link or an address of the server says that the list has it,
+  as for any saved server.
+- **Other devices** add it as any server, and another server on the same phone
+  that the add-on does not run, at another port, is added as before.
 
 ### Errors
 
