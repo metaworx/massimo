@@ -760,13 +760,15 @@ type runtime struct {
 	// setpoint changes (asked.go).
 	asked askedRecord
 	// known is each RT's and WT's last known mode, setpoint and holiday
-	// end (setby.go), filled from the store once (knownRead, tried last at
-	// knownTried); lost says that the Cube is not watched, and blind when
-	// the connection that ended that was seen. The pump's alone.
+	// end (setby.go), filled from the store once (knownRead, tried last
+	// at knownTried); lost says that the Cube is not watched since
+	// lostAt, and blind when the connection that ended a long such time
+	// was seen. The pump's alone.
 	known      map[cube.RFAddress]*lastKnown
 	knownRead  bool
 	knownTried time.Time
 	lost       bool
+	lostAt     time.Time
 	blind      time.Time
 	// rebooted says that the Cube was told to restart, which ends the
 	// watching with no disconnect: the next greeting begins a gap.
@@ -1360,7 +1362,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				greeting = true
 			}
 			if e.Kind == cubelan.EventHello && e.Greeting && rt.rebooted.Swap(false) {
-				rt.unwatched() // the restart a user asked for (setby.go)
+				rt.unwatched(s.now()) // the restart a user asked for (setby.go)
 			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
@@ -1398,11 +1400,11 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			switch e.Kind {
 			case cubelan.EventDisconnected:
-				rt.unwatched() // what changes until the next state is not seen (setby.go)
+				rt.unwatched(s.now()) // what changes until the next state is not seen (setby.go)
 			case cubelan.EventConnected:
 				rt.knownTried = time.Time{} // a failed read is tried again
 				s.readKnown(ctx, rt)
-				rt.watched()
+				rt.watched(s.now())
 			}
 			if e.Kind == cubelan.EventDisconnected && s.searchLost(rt) {
 				s.wakeDiscovery() // it may have taken another address (discovery.go)

@@ -63,6 +63,51 @@ func deviceShows(t *testing.T, r *rig, rf cube.RFAddress, what string, holds fun
 	r.rt.pumpSync(t)
 }
 
+// A switch point still ahead is not used up: a hand's turn to its
+// temperature just before leaves the switch the programme's.
+func TestSetByAHandBeforeASwitch(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 27))
+	autoAt(t, r, nobodyRT, 17)
+	stateOf(t, r, "", nobodyRT, "", 21)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByProgram)
+}
+
+// lose cuts r's connection for the time given by the server's clock, runs
+// during while nothing is watched, and connects again.
+func lose(t *testing.T, r *rig, clock *testkit.Clock, long time.Duration, during func()) {
+	t.Helper()
+	r.fc.SetSilent(true)
+	r.fc.Drop()
+	testkit.Eventually(t, "disconnected", func() bool { return !r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	during()
+	clock.Add(long)
+	n := r.fc.Connections()
+	r.fc.SetSilent(false)
+	r.fc.Drop()
+	testkit.Eventually(t, "connected again", func() bool { return r.fc.Connections() > n && r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	deafen(r, sbDevices...)
+}
+
+// A contact that opened or closed while the server watched still counts
+// after a short loss of the connection.
+func TestSetByAWindowOverAShortLoss(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Now())
+	r := byRig(t, sbDevices, contactsIn(t), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+	temp := windowTemp(t, r)
+	stateOf(t, r, "", nobodyRT, "manual", 21)
+	window(t, r, nobodyContact, true)
+	lose(t, r, clock, time.Second, func() {})
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", temp), setByWindow)
+	window(t, r, nobodyContact, false)
+	lose(t, r, clock, time.Second, func() {})
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+}
+
 // A change that nothing else explains is the device's: the setpoint's row
 // and the mode's after it. It names no command, though one was sent to
 // the device last.
@@ -89,6 +134,25 @@ func TestSetByABoostsEnd(t *testing.T) {
 	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 0), setByEnd)
 	isUnsent(t, stateOf(t, r, "", nobodyRT, "boost", 0), setByDevice)
 	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 24), setByDevice)
+}
+
+// A boost returns to the mode it began in: auto during one that began in
+// manual is a hand's, with another setpoint and with the same; one that
+// ends by itself is the end's in either mode.
+func TestSetByAutoDuringABoost(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	for rf, from := range map[cube.RFAddress]float64{0x0a0204: 17, 0x0a0205: 21} {
+		stateOf(t, r, "", rf, "manual", from)
+		stateOf(t, r, "", rf, "boost", 0)
+		isUnsent(t, stateOf(t, r, "", rf, "auto", 21), setByDevice)
+	}
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	stateOf(t, r, "", 0x0a0206, "boost", 0)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "manual", 0), setByEnd)
+	autoAt(t, r, 0x0a0206, 17)
+	stateOf(t, r, "", 0x0a0206, "boost", 0)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 0), setByEnd)
 }
 
 // contactsIn puts the fixture's window contact into room 2, beside 0a0204
@@ -590,13 +654,17 @@ func TestSetByNoWindow(t *testing.T) {
 		stateOf(t, r, "", nobodyRT, "manual", 21)
 		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
 	})
-	t.Run("changed during a gap", func(t *testing.T) {
+	t.Run("changed during a long gap", func(t *testing.T) {
 		t.Parallel()
-		r := byRig(t, sbDevices, contactsIn(t))
+		clock := testkit.NewClock(time.Now())
+		r := byRig(t, sbDevices, contactsIn(t), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
 		stateOf(t, r, "", nobodyRT, "manual", 21)
-		window(t, r, nobodyContact, true)
-		regreeted(t, r.fc, r.rt)
-		deafen(r, sbDevices...)
+		lose(t, r, clock, contactWithin+time.Second, func() {
+			open := true
+			if err := r.fc.SetState(nobodyContact, fakecube.State{WindowOpen: &open}); err != nil {
+				t.Fatal(err)
+			}
+		})
 		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
 	})
 	t.Run("no valid state", func(t *testing.T) {
@@ -620,15 +688,15 @@ func TestSetByNoWindow(t *testing.T) {
 	})
 	t.Run("long closed", func(t *testing.T) {
 		t.Parallel()
-		r := byRig(t, sbDevices, contactsIn(t))
+		clock := testkit.NewClock(time.Now())
+		r := byRig(t, sbDevices, contactsIn(t), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
 		temp := windowTemp(t, r)
 		stateOf(t, r, "", nobodyRT, "manual", 21)
 		window(t, r, nobodyContact, true)
 		stateOf(t, r, "", nobodyRT, "", temp)
 		window(t, r, nobodyContact, false)
-		// The reconnect makes the closing an old one.
-		regreeted(t, r.fc, r.rt)
-		deafen(r, sbDevices...)
+		// The long loss makes the closing an old one.
+		lose(t, r, clock, contactWithin+time.Second, func() {})
 		stateOf(t, r, "", nobodyRT, "", 19)
 		window(t, r, nobodyContact, true)
 		window(t, r, nobodyContact, false)
