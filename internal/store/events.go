@@ -923,7 +923,10 @@ func (s *Store) openWalk(ctx context.Context, q EventQuery, cube int64, limit in
 }
 
 // openQuery is eventsQuery of the open rows of groups, whose kind, level
-// and visibility q takes.
+// and visibility q takes. Its ids alone bound a walk of log_open: with
+// Since, Before, Source, Serial or UserID it goes through a group's open
+// rows until the page is full, all of them where few match, so that no
+// caller may count on such a read past a flood of open rows.
 func openQuery(q EventQuery, cube int64, groups []openGroup, limit int) (string, []any) {
 	var where []string
 	var args []any

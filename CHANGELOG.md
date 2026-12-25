@@ -8,6 +8,75 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.20.0-alpha.1] - 2026-12-25
+
+### Added
+
+- `app/core`, the server as a library for the apps, bound by gomobile
+  into an `.aar` and an XCFramework (`make app-core-android`,
+  `make app-core-ios`; `docs/app.md`).
+
+- The server can run on an Android phone, off by default, in a second
+  app, "Massimo Server", while the app is open or always; the app makes
+  its owner (`docs/app.md`, "The server on the phone").
+
+- Releases, devel and nightly builds publish Massimo Server for arm64
+  (`massimo-server-android.apk`), and the F-Droid repositories and the
+  site offer it beside the app (`packaging/README.md`).
+
+- By the API, a device can be moved or added into a new room:
+  `room_name` in `PUT …/devices/{rf}` makes the room with that name.
+
+- The page and the app's connect page warn when the browser or
+  WebView is too old for them, and name what is missing.
+
+### Changed
+
+- In the app, a new server is added over plain HTTP only where you type
+  http:// in front of its address, and after a question.
+
+- In the app, a server reached over plain HTTP has the badge "http" in
+  place of "not private", also while it does not answer.
+
+- In the app, a server found on the network shows its address on a line
+  of its own, with Add at the right of the row.
+
+- In the Android app, your password confirms a new server with its own
+  CA, else its pasted link or fingerprint; a link adds one only where it
+  proves which one is yours.
+
+### Fixed
+
+- A server started before its network is up announces itself on the LAN
+  once there is one, instead of not until its next start.
+
+- The app's connect page: an open question stays open and the focus
+  stays put when the page draws itself again, unless its row moves.
+
+- The warning that the store already serves the Cube at the plain
+  address now names the stored Cube's address too.
+
+- An update that cannot remove its old temporary file now says so,
+  instead of "file exists".
+
+- Two thermostats that differ can be made to match: the repair copies
+  the other's settings, the week programme tab has **Make them match**.
+
+- A temperature set on a room in a boost ends it in the mode from before
+  the boost, where the server saw the boost begin: a room that was in
+  Auto is back in Auto, not in Manual.
+
+- A temperature set on a room in Auto keeps Auto, until the next switch
+  point, not Manual; a write in Auto is confirmed by its temperature too.
+
+- Restoring a backup no longer leaves out a setting that a change still
+  on its way was about to alter, and a settings change made soon after a
+  restore no longer puts the old values back.
+
+- A settings change "not confirmed" no longer stays reported, with the
+  room checks paused, after a repair or copy of other values the device
+  took, nor a long day's rest after a shorter day replaced it.
+
 ## [0.19.0-alpha.2] - 2026-12-25
 
 ### Fixed

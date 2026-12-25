@@ -21,17 +21,18 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (OPERATOR_PASSWORD, GUARD_IG, card_dots, GUARD_REQ, answered, choose_dots, dots_button, frames, has_focus, hold, named_buttons, own_page,
+from helpers import (OPERATOR_PASSWORD, GUARD_IG, boxes, card_dots, ends_by_menu, GUARD_REQ, answered, choose_dots, dots_button, frames, has_focus, hold, named_buttons, own_page,
                      remove_role, remove_user, reads_of, safe_route, scroll_width, settled, show_view, sign_in, stub_integrations, undo, unhold, wait_held,
                      wait_until)
 
-# A head: how ⋯ lies against it. ⋯ ends where the head does and starts at its top, the head's own part (the name, the key, the badges) stands
-# in the column before it.
+# A head: how ⋯ lies against it. ⋯ ends where the head does and starts at its top; the head's own part (the name, the key, the badges) is a
+# row that ⋯ lies over the top right of, nothing of it under ⋯'s box.
 HEAD = """(panel) => {
   const sum = panel.querySelector(':scope > summary'), dots = sum.querySelector(':scope > details.dots > summary');
   const head = sum.querySelector(':scope > .panel-head').getBoundingClientRect(), s = sum.getBoundingClientRect();
   const d = dots ? dots.getBoundingClientRect() : null;
-  return { grid: getComputedStyle(sum).display === 'grid', head: head.right <= (d ? d.left : s.right) + 1,
+  return { grid: getComputedStyle(sum).display === 'grid', head: !dots || [...sum.querySelector(':scope > .panel-head').children].every((c) => {
+             const b = c.getBoundingClientRect(); return !b.width || b.right <= d.left + 0.5 || b.top >= d.bottom - 0.5; }),
            right: d ? Math.abs(s.right - d.right) : 0, top: d ? Math.abs(d.top - s.top) : 0, has: !!dots, height: s.height, headHeight: head.height };
 }"""
 
@@ -50,6 +51,81 @@ CARD_DOTS = "#%s .section-menu > details.dots > summary"
 def dots_of(key, cls, attr="key"):
     """The selector of ⋯'s button in the head of the panel of the class cls whose data-attr is key."""
     return f".{cls}[data-{attr}='{key}'] > summary > details.dots > summary"
+
+
+def test_badges_end_under_the_menu(page, case):
+    """AP HomePage v1.0, Block 2, D15-A: a provider with a long name, off.
+    On a phone its badge does not fit beside the name and goes under ⋯,
+    ending where ⋯ does; at 1100 px, in a column of the page, it is beside ⋯
+    or under it as the column lets it."""
+    key = f"he{case.width}{case.lang}"
+    make_provider(key, "Head menu provider with a name that fills the head")
+    try:
+        show_view(page, "system")
+        head = page.locator(f".provider-panel[data-key='{key}'] > summary > .panel-head")
+        head.wait_for()
+        ends_by_menu(page, head, "the provider's badge", under=True if case.width == 390 else None)
+        line, name = boxes(page, head, head.locator(".panel-name"))
+        assert name["y"] - line["y"] < 8, f"the name on the head's first line: {line} {name}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
+    show_view(page, "tiles")
+
+
+# A one-line panel head: its height against ⋯'s, and how far the middles of its name and badges are from ⋯'s.
+ONE_LINE = """(sum) => {
+  const r = (q) => sum.querySelector(q).getBoundingClientRect(), mid = (b) => (b.top + b.bottom) / 2;
+  const d = r(':scope > details.dots > summary');
+  return { height: sum.getBoundingClientRect().height - d.height - parseFloat(getComputedStyle(sum).paddingTop) - parseFloat(getComputedStyle(sum).paddingBottom),
+           name: mid(r('.panel-name')) - mid(d), badges: mid(r('.panel-badges')) - mid(d),
+           under: r('.panel-badges').top >= d.bottom - 0.5 };
+}"""
+
+# A head without ⋯: how far its badges end from the head's right edge, and whether a place is kept for a ⋯.
+NO_MENU = """(sum) => {
+  const row = sum.querySelector(':scope > .panel-head');
+  return { dots: !!sum.querySelector('details.dots'), kept: getComputedStyle(row, '::before').content,
+           right: row.getBoundingClientRect().right - row.querySelector('.panel-badges').getBoundingClientRect().right,
+           end: sum.getBoundingClientRect().right - row.getBoundingClientRect().right };
+}"""
+
+
+def test_a_panel_heads_line_and_one_without_a_menu(page, case):
+    """AP HomePage v1.0, Block 2: a panel head of one line is as tall as its
+    ⋯, its name and badges centred on it, to the pixel; the owner role's
+    head, which has no ⋯, keeps no place for one and its badges end at its
+    right edge."""
+    show_view(page, "system")
+    head = page.locator(".role-panel[data-key='operator'] > summary")
+    head.locator(".panel-badges").wait_for()
+    ok, got = settled(page, lambda: head.evaluate(ONE_LINE),
+                      lambda g: g["under"] or (abs(g["height"]) <= 1 and abs(g["name"]) <= 1 and abs(g["badges"]) <= 1))
+    assert ok, f"the head's one line: {got}"
+    assert case.width == 390 or not got["under"], f"one line at 1100 px: {got}"
+    got = page.locator(".role-panel[data-key='owner'] > summary").evaluate(NO_MENU)
+    assert not got["dots"] and got["kept"] == "none" and abs(got["right"]) <= 1 and abs(got["end"]) <= 1, f"the owner's head: {got}"
+    show_view(page, "tiles")
+
+
+def test_badges_clear_the_menu_at_larger_text(page, case):
+    """AP HomePage v1.0, Block 2: with the text set larger (the root's font
+    size), ⋯ grows and so does the place kept for it, so that nothing lies
+    over ⋯ and the badges stay beside it or end under it."""
+    key = f"hl{case.width}{case.lang}"
+    make_provider(key, "Head menu provider with a name that fills the head")
+    try:
+        show_view(page, "system")
+        head = page.locator(f".provider-panel[data-key='{key}'] > summary > .panel-head")
+        head.wait_for()
+        for size in (20, 24, 32):
+            page.evaluate("(s) => { document.documentElement.style.fontSize = s + 'px'; }", size)
+            for row, what in ((head, "the provider"), (page.locator(".role-panel[data-key='operator'] > summary > .panel-head"), "the operator role")):
+                ends_by_menu(page, row, f"{what} at {size} px")
+    finally:
+        page.evaluate("document.documentElement.style.fontSize = ''")
+        undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
+    show_view(page, "tiles")
 
 
 def holds(page, panel, want):

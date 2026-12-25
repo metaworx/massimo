@@ -9,7 +9,7 @@ the mouse and by the keys. Each test puts the server's store back as it was, sin
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
+from helpers import (ends_by_menu, CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -564,11 +564,11 @@ def test_cube_reboot(page, case, reads):
 
 def test_cube_head_pill_ends_the_names_box(page, case, reads):
     """A Cube's head with a long name: the cube, its name, serial and radio
-    budget wrap at the left, its pill is the last item of the same box, at
-    its right end (on a line of its own where it does not fit beside the
-    rest, AP Dropdowns v1.4, Block 15), led by the green sign where nothing
-    is wrong, the box left of the menu ⋯, and the source badge takes a line
-    of its own under them."""
+    budget wrap at the left, its pill is the last item of the same box,
+    beside the menu ⋯ or, where it does not fit beside the rest, under it
+    and ending where it does (AP HomePage v1.0, Block 2), led by the green
+    sign where nothing is wrong, and the source badge takes a line of its
+    own under them."""
     reads.cube("KEQ0000100", name="A Cube with a name long enough to wrap its head on a phone", problems=[])
     try:
         show_view(page, "system")
@@ -582,8 +582,7 @@ def test_cube_head_pill_ends_the_names_box(page, case, reads):
         }""", PANEL)
         assert b["pill"]["top"] >= b["who"]["top"] - 1 and b["pill"]["bottom"] <= b["who"]["bottom"] + 1 and b["pill"]["left"] >= b["who"]["left"] - 1, \
             f"the pill in the name's box: {b}"
-        assert abs(b["pill"]["right"] - b["who"]["right"]) <= 1, f"at the box's right end: {b}"
-        assert b["who"]["right"] <= b["dots"]["left"] + 1, f"the box, and the pill with it, left of ⋯: {b}"
+        ends_by_menu(page, page.locator(PANEL + " > summary .cube-head-who"), "the pill", under=True if case.width == 390 else None)
         assert b["badges"]["top"] >= b["who"]["bottom"] - 1, f"the source badge a line of its own under them: {b}"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:

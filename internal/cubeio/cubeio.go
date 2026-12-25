@@ -29,6 +29,9 @@ type Writer struct {
 	// ID names the request the writes belong to (engine.Command.ID);
 	// a command that has none takes it.
 	ID string
+	// Asked says who asks for the writes (engine.Command.Asked); a
+	// command that says none takes it.
+	Asked any
 }
 
 // MetadataCommand builds the command that writes md (rooms, names and
@@ -67,6 +70,9 @@ func (w Writer) Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAdd
 func (w Writer) run(ctx context.Context, cmd engine.Command) (res engine.Result, withdrawn bool) {
 	if cmd.ID == "" {
 		cmd.ID = w.ID
+	}
+	if cmd.Asked == nil {
+		cmd.Asked = w.Asked
 	}
 	t := w.Queue.Enqueue(cmd)
 	res = t.Wait(ctx)

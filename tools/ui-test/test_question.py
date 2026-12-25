@@ -24,7 +24,7 @@ its box stays and New secret and Revoke are off."""
 import pytest
 
 from conftest import URL, api_call
-from helpers import (CUBE_CLOCK, CUBE_PAGE_PANEL, DIALOG_OPEN, LEAVING_DIALOG, answered, ax_name, choose_dots, click_aside, config_tab, dots_button,
+from helpers import (CUBE_CLOCK, CUBE_PAGE_PANEL, DIALOG_OPEN, LEAVING_DIALOG, answered, ax_name, boxes, choose_dots, click_aside, config_tab, dots_button,
                      first_thermostat_room, frames, hold, in_tile, open_main_menu, open_personal_page, own_page, question_box, safe_route, scroll_width,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until)
 
@@ -612,7 +612,8 @@ def test_a_question_in_a_modal_dialog_is_seen_whole(page, case):
     box.locator(".pw-ask-retry:not(.busy)").wait_for()
     ok, _ = settled(page, lambda: page.evaluate(UNCOVERED), bool)
     assert ok, "nothing over the question or cutting it off"
-    assert box.bounding_box()["y"] + box.bounding_box()["height"] > dialog.bounding_box()["y"] + dialog.bounding_box()["height"], "past the dialog's edge"
+    ok, got = settled(page, lambda: boxes(page, box, dialog), lambda g: g[0]["y"] + g[0]["height"] > g[1]["y"] + g[1]["height"])
+    assert ok, f"past the dialog's edge: {got}"
     assert dialog.evaluate("(d) => d.scrollHeight <= d.clientHeight"), "the dialog has nothing to scroll"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     page.set_viewport_size({"width": case.width, "height": 480})

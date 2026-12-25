@@ -166,7 +166,10 @@ def test_a_stored_dark_choice_is_on_the_page_before_its_scripts(new_context, cas
     safe_route(page, "**/ui/i18n.js", lambda route: held.append(route))
     page.goto(URL, wait_until="commit")
     try:
-        assert wait_held(page, held), "the first script of the page is held"
+        assert wait_held(page, held), "the first script of the body is held"
+        # the browser asks for the body's scripts ahead of the head's running:
+        # the body there says the head's scripts have run
+        assert wait_until(page, f"!!{BOARD}", 5), "the head has run"
         assert page.evaluate("typeof t") == "undefined", "the page's scripts have not run"
         assert page.evaluate("document.documentElement.dataset.theme") == "dark", "the choice is on the page"
         assert page.evaluate(f"getComputedStyle({BOARD}).backgroundColor") == BACKGROUND["dark"], "the mark stands on the dark background"

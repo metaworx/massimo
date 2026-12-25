@@ -1712,6 +1712,8 @@ Every room has a tile:
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
   the whole sentence its tooltip;
+  for a role with `configure`, the problem list's "own week programme"
+  opens the room's Week programme tab, which offers **Make them match**;
   the log has its **room list** line, a warning until the two agree again.
 - **SET** is the set temperature, the room thermostat's:
   the one whose setpoint the room's virtual wall thermostat shows,
@@ -1761,7 +1763,28 @@ Every room has a tile:
   the value stepped marked as it goes;
   the value is sent 2 seconds after the last click, or at once with **Save**;
   **Cancel** drops it.
-  A temperature set this way puts the room into manual mode.
+  A temperature set this way keeps the room's mode:
+  a room in Auto stays in Auto,
+  holding it until the next switch point of its week programme,
+  and the result line says "until the next switch point";
+  any other room gets it in Manual,
+  which ends a holiday.
+  In a boost the temperature ends the boost
+  and goes in Auto where any thermostat of the room in the boost
+  was in Auto before it,
+  else in Manual:
+  where they were in Manual or on holiday,
+  and where the server saw none's boost begin,
+  as a server started during the boost did not.
+  The mode is that of the tile's latest write the Cube took
+  while the room's thermostats do not all show it yet, for five minutes at most,
+  else the room thermostat's,
+  as a thermostat may show a new temperature before its new mode.
+  The write no longer counts once every thermostat shows one mode
+  that is neither its own nor one from before it, as another was set since;
+  a change back to a mode from before it cannot be told from a late report.
+  Another tab does not see the write that waits.
+  More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
   the chevron stands exactly under the value's ° (under the last letter of OFF).
@@ -1782,10 +1805,11 @@ Every room has a tile:
   and not sent.
   A choice or a typed value is sent at once,
   as **Save** sends the chevrons' value, with **Save** turning until the answer;
-  the value every thermostat of the room shows already in manual mode is not sent again,
+  the value every thermostat of the room shows already,
+  in the mode it would be sent in, is not sent again,
   sparing the radio's duty cycle,
   and a stepped value waiting is dropped then;
-  but it is in auto, on holiday or in a boost, while the thermostats differ,
+  but it is on holiday or in a boost, while the thermostats differ,
   and while a write of a mode or a setpoint to them is open,
   pending or not confirmed after its deadline.
   The chevron and the entries do nothing while a write of the tile runs,
@@ -1813,6 +1837,7 @@ Every room has a tile:
   from the answer of the tile's or the House tile's write the Cube took until
   every thermostat shows it, five minutes at most,
   the server's confirmation's time (a write without a temperature, such as AUTO,
+  or one that replaces a waiting write of another mode,
   until they show its mode and agreeing setpoints taken since the write,
   which another report, a valve's or a window contact's, does not end);
   while a thermostat shows a write of its mode or setpoint not confirmed yet (pending),
@@ -1820,8 +1845,8 @@ Every room has a tile:
   and while a window of the room is open,
   its radiator thermostats then at their window-open temperature,
   an out-of-date contact by its last report, as the room checks count it.
-  A boost waits for nothing, and a write that failed or that the Cube discarded
-  leaves an earlier wait as it was.
+  A boost waits for nothing and ends an earlier wait,
+  and a write that failed or that the Cube discarded leaves an earlier wait as it was.
   The line goes once they agree,
   and comes at once where one is changed at the device after that.
 - **AUTO** follows the week programme.
@@ -1833,7 +1858,9 @@ Every room has a tile:
     its presets as SET's mark has them,
     shown under each (OFF for 4.5 °C), and keep the room's mode:
     in Auto until the next switch point,
-    in Manual held, on holiday until the holiday's end.
+    in Manual held, on holiday until the holiday's end;
+    the mode is the one the chevrons' value keeps,
+    in a boost too, which ends with it.
   - **Hold (Manual)**, a switch shown while the room is in Auto:
     on, Eco and Comfort put the room into Manual, holding the temperature.
     It stays as set for the tile until the page is loaded again.
@@ -1959,8 +1986,8 @@ Every room has a tile:
   A click on it, from any page, chooses the Cube where another is chosen,
   shows the rooms,
   opens the room's device list and puts the focus into the settings.
-  A device that has not been heard from for more than 24 hours has a "Not seen
-  for …" badge.
+  A thermostat that has not been heard from for longer than the stale threshold
+  of its kind has a "Not seen for …" badge.
 - The cog button opens the room's configuration.
   In a room with no device,
   **Temperatures**, **Devices**, **Week programme** and **Copy** are greyed,
@@ -1995,8 +2022,14 @@ Every room has a tile:
     A device moved to another room gets that room's settings,
     as when it is put into a room (System settings → Cubes, **Pair a device**),
     where the role has the capability `configure`.
-    A **Send** that moves a device asks first;
-    Cancel leaves the new room chosen, and **Reset** takes it back.
+    The **Room** choice ends with **New room…**,
+    which shows a field for the new room's name, at most 32 bytes,
+    under it;
+    **Send** is held while the name is empty or too long,
+    and then makes the room and moves the device into it,
+    with nothing to copy.
+    A **Send** that moves a device asks first, naming a new room by its name;
+    Cancel leaves the room chosen as it is, and **Reset** takes it back.
     **Remove from the Cube**, in the menu ⋯ at the right end of the device's head,
     asks first, under ⋯,
     then deletes the device from the Cube:
@@ -2026,6 +2059,17 @@ Every room has a tile:
       or a write to it is still on its way, nothing is sent:
       the edits stay, and **Load the current programme** replaces them
       with the programme as it is now.
+    - Where the programme names days on which the room's thermostats differ
+      (`differing_days`, one that has not reported not counted),
+      a notice above the editor offers **Make them match**:
+      it writes those days of the programme shown to the room, with its tag,
+      then reads the days that differ again, as a **Send** does,
+      the programme shown staying the one sent.
+      The problem list's "own week programme" loads the programme again
+      where the configuration is open already.
+      The temperatures are no part of it.
+      The button is off while the editor has unsaved changes
+      (**Send** or reset them first) and while a write runs.
   - **Copy**:
     copies this room's stored settings (temperatures, week programme,
     radiator settings) to other rooms.
@@ -2127,7 +2171,8 @@ a device just paired, or one the original software paired through the proxy
 and never put into a room.
 Each row's menu ⋯ holds **Put into a room…**, **Remove from the Cube** and **Repair…**.
 **Put into a room…** opens the form of System settings → Cubes' pairing under the row,
-with name (offered as there), room and **Copy the room's settings**,
+with name (offered as there), room (or **New room…**, as there)
+and **Copy the room's settings**,
 and takes Put and Remove out of the menu while it is open,
 Cancel giving the focus back to ⋯;
 **Remove from the Cube** asks first, under ⋯, then deletes it from the Cube.
@@ -2209,7 +2254,15 @@ every box is closed and forgotten with what it held.
   and only that question's **Unlink all and re-link now** sends it.
 - At a device: **Re-send the configuration**, for a thermostat,
   the room's temperatures and each day of its week programme,
-  where its own differ: what most of the room's thermostats share,
+  where its own differ. In a room of two thermostats, the other one's,
+  so that the two can be made to match from either side;
+  the preview says which it copies from.
+  In a room of two, the repair waits while a change
+  to one of them is still on its way and the two differ.
+  The preview names a thermostat that has not confirmed the last change,
+  whose settings may be old; a **Run…** previewed before that warning
+  is refused, and the preview read again shows it.
+  In a larger room, what most of the room's thermostats share,
   its own included, as the room's differences name them, else its master's,
   its wall thermostat's or its first radiator thermostat's,
   one the Cube has no state for passed over (RoomMajority.D9);
@@ -3363,8 +3416,8 @@ Under it the panel is open and stays open: its head, the Cube's sign, name,
 serial and radio budget, with its pill at the right end of the same box and,
 right-most, at the head's top right, the menu **⋯** of its actions,
 is its first row, and a click on it folds nothing.
-The pill drops to a line of its own under the name, right-aligned,
-where it does not fit beside it.
+Where the pill does not fit beside the name, serial and radio budget
+it goes under ⋯ and ends where ⋯ does (see "The head row").
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
@@ -3673,9 +3726,9 @@ settings forms and have none of it.
   a pill with every problem of the Cube (its proxy,
   its settings file and its devices with theirs, as the header's),
   at the right end of the box that holds the name, the serial and the budget,
-  on a line of its own under them, right-aligned, where it does not fit
-  beside them (AP Dropdowns v1.4, Block 15), left of the menu **⋯** where the
-  role has one, which stays at the head's top right whatever wraps,
+  left of the menu **⋯** where the role has one, which stays at the head's
+  top right whatever wraps, or, where it does not fit beside them,
+  under ⋯ and ending where ⋯ does ("The head row"),
   led by the Cube's network sign,
   which stands for the green check where nothing else is wrong;
   a click on it opens its list and not the panel,
@@ -3749,8 +3802,8 @@ settings forms and have none of it.
   (AP Dropdowns v1.3, Block 12, D28-B; v1.4, Block 15),
   the head's right-most item, right of the problems pill
   (at the top right, whatever wraps:
-  the pill drops to a line of its own under the name,
-  where it does not fit beside it),
+  a pill that does not fit beside the name goes under ⋯,
+  "The head row"),
   on Cube settings and in this list alike,
   so that it is there with the list's fold closed too:
   **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
@@ -3853,7 +3906,9 @@ settings forms and have none of it.
   A countdown with **Stop** runs while the Cube pairs,
   and each device that joins is listed with its type and serial
   (in expert mode also its radio address) and a form:
-  **Name**, **Room** (one of the Cube's rooms),
+  **Name**, **Room** (one of the Cube's rooms,
+  or **New room…** with a field for its name,
+  shown at once where the Cube has no room),
   the name offered as a repair's listing offers one (Rooms, Repairs; D200-A),
   the room's name, the device's type in the page's language and the lowest
   free number ("Bath radiator thermostat 2"), following the room chosen until
@@ -3861,6 +3916,9 @@ settings forms and have none of it.
   a name longer than the 32 bytes the Cube keeps, the one offered included,
   stays as it is, outlined in red with the limit in amber above it,
   and **Put into a room** goes back to the field until it is shortened (D201);
+  a new room's name is offered to the device as a chosen room's is,
+  **Put into a room** is held until the new room has a name that fits,
+  and there is nothing to copy into it;
   and for a thermostat **Copy the room's settings**, on by default,
   shown where the role has `configure`, which the copy needs.
   **Put into a room** links the device with the room's other devices and lists it there;
@@ -3901,7 +3959,8 @@ settings forms and have none of it.
   AP AccessEnds, D3), so no owner but to an owner,
   and a new user's no `integration`, which no new user is given.
   Every user in a panel whose head shows the display name,
-  the login apart from it and, at the right edge, the badges: **you** first,
+  the login apart from it and, at the right end ("The head row"),
+  the badges: **you** first,
   the role, the state, **keys only**, and what the user has of a second factor
   (AP SecondFactor v1.14, Block 19), each saying it in its tooltip:
   **2FA**, green, with a factor;
@@ -5205,9 +5264,14 @@ System info's card, the Cube page, the devices without a room
 and the messages' region.
 A frame that would be one element, the place a part draws into,
 is in `index.html` itself.
+So is, in `connect.html` too, the warning of a browser too old,
+`#browser-warning` ("The plain scripts"): hidden, a child of `body` outside
+`div#page-root` and before `#boot`, at the top of the window over the
+loading state when shown, with what is missing and a **Close** button that
+hides it until the next load.
 The page's own content is in one element, `div#page-root`:
 the header, the sections, the sign-in's card and the messages,
-all but the loading state (`#boot`)
+all but the loading state (`#boot`), the warning of a browser too old
 and the places the dialogs are drawn into
 (`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`),
 so that a dialog outside the browser's top layer can make it inert
@@ -5652,6 +5716,22 @@ applies every source in every region (docs/ui-testing.md, sections 1 and 2).
 The plain scripts are classic scripts sharing the page's global scope,
 in the order the page loads them:
 
+- `browser-probe.js`, loaded first in `<head>`, on the connect page too:
+  one small use of each syntax the parts' bundles hold (ES2022,
+  `tools/uibundle`), then `window.massimoSyntax = true`,
+  which a browser that cannot parse the file never reaches;
+  a raised target of the bundler brings its new syntax into this file,
+  and so does a part's first use of a syntax that ES2022 lets through
+  and this file lacks (private `#x` members, `static {}` blocks);
+- `browser-check.js`, next, on both pages, in ES5 so that an old browser
+  runs it: it asks by presence for what the page needs
+  (the probe's flag, the library, the page's and the elements' calls,
+  `WebAssembly`, the style sheet's `:has()`, `dialog:modal` and `inset`;
+  nothing cosmetic, no list of versions), and where something is missing
+  shows the skeleton's warning (`#browser-warning`) with its names;
+  where the page cannot translate it (no probe flag, `fetch`, `Promise`
+  or `String.prototype.matchAll`), it reads the language's JSON itself;
+  its one name on the page is `window.massimoBrowser`, `{missing}`;
 - `boot.js`, loaded in `<head>`: the stored Light or Dark choice on `<html>`
   before the first paint, and the error of the loading state after 15 s.
   Until `login.js` knows who is in (`endLoading`) the body is `loading`
@@ -5659,7 +5739,7 @@ in the order the page loads them:
   no answer to the read of who is in in 15 s shows the error there, with Retry;
   a read that fails ends the state as it always did;
   and the link of a session handed over, `#handover=…&user=…`,
-  read and removed from the address bar before any other script runs
+  read and removed from the address bar before any other script reads the address
   (`handedOver`);
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
@@ -6018,6 +6098,34 @@ a value's age it takes from `received` of `rooms.js`, as the rooms do;
 `opensetup.ts` what an open server left to its first owner in words (`openSetupText`),
 for the first owner's toast and the log's `open_setup` line.
 
+### The head row
+
+A Cube's head (Cube settings and System settings), a device's row,
+and the head of a user's, a role's and a server backup's panel
+are one layout, the class `head-row` in `style.css`
+(AP HomePage v1.0, Block 2, D15-A), and so are the other panels with a ⋯
+(a provider's, a server backup target's, an integration's):
+the name and its signs at the left, the badges, or a Cube's pill, at the right
+(the class `head-end`),
+and the menu **⋯** at the top right.
+The badges stay left of ⋯ where they fit beside the name;
+where they do not, they go under ⋯ and end where ⋯ ends.
+No script measures:
+the row is a box of its own whose name and signs float left,
+whose end floats right after a spacer that keeps ⋯'s place on the first line,
+and ⋯ lies over the spacer.
+⋯ follows the badges in the markup, so that the Tab key reaches it after them.
+The line's height is ⋯'s own and the place kept is ⋯'s width,
+both from its font size in rem, so that they grow with the text,
+and the gap is smaller up to 480 px.
+A head asks for another size with `--head-line`, `--head-dots`
+and `--head-gap`, set on an element around the row and its ⋯,
+and ⋯ takes the line and the width with the row,
+as a card's 36 px head is to do.
+A head without ⋯ keeps no place for it.
+A Cube's source badge in System settings keeps a line of its own at the left,
+and a card's badges stay where they were.
+
 ### Headers and their levels
 
 The pages' headings have four levels, each with one element and one look
@@ -6094,7 +6202,7 @@ caption inside takes the caption's look.
 | `update`, `updateOut`, `updateLatest` | `update.ts` | the update's state as Software update last read it, null before (UiParts D219): whether a newer version is out and which, for the server's sign in the header and Software update's card | — |
 | `useLook`, `useIcons`, `iconsChanged` | `look.ts` | what every part's drawing reads beside its data, the language and the icons chosen (`useLook`); the icons chosen for the window and the radio alone, as a signal raised by `redrawSigns` (`MassimoParts.icons`, `iconsChanged`), which `Sign` reads | – |
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
-| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
+| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a head row of the class `panel-head` with the menu over its top right, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
 | `useHandover`, `useFocusTrail`, `useFocusReturn`, `cardHead` | `handover.ts` | where the focus goes when what holds it goes (AP Dropdowns v1.3, Blocks 10 to 13): the one hand-over for a panel of a list of panels (`Fold`'s `leaveTo`) and a row of a list of rows, taken from the page by a Yes, a poll or another browser, or as a list goes with its last row; the focus counts as the item's where it is in it as it goes or was last put there (`useFocusTrail`: a press counts, a click on plain text takes it out) and is on the body now, as a Yes leaves it; it goes, without scrolling the page where the target is in view, to the first of these that is in the page, not off and drawn: the next sibling's ⋯, its head where the item is a panel, the previous sibling's, and then the elements `fallback` gives, in order (the list's Add button, its title, `cardHead` of what stays of its card); a sibling is of the item's kind, its ⋯ found under it by `dots` read with the item as `:scope` (`:scope > summary > details.dots > summary` for a panel), so that a row that holds rows of its own gives its own selector (a `ListRow`'s head's, `:scope > .list-row-head > details.dots > summary`, is the one of the device rows, a device head of a room's settings, a server backup key's and a device of Your devices); the item is judged as it goes and the focus given in a microtask, after the drawing, to the first candidate still in the page; `useFocusReturn` gives the focus back to `to` as a box that held it closes (a repairs box, its Close pressed) where it is on the body | `item` (the item's ref), `dots`, `fallback()`, `on`; `shown`, `within`, `to`; `within`, `on` (`useFocusTrail`'s: the hook's ref holds whether the focus was last put in the element); `el` |
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
 | `GroupTitle` | `grouptitle.tsx` | the group's title, the third level of the headers (AP Dropdowns v1.3, Block 8; AP UiCleanup, Block 8, "Headers and their levels"): one `h4` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, the repair box's title nor in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`), Maintenance's **Backups**, **Targets** and **Keys** of the server backups, Integrations' **Waiting for approval** and **Seen on the LAN**, Software update's **Last updates** and the repair box's title (with its Close as `end`); not the cards' own titles (`section-title`, an `h3`), `ColumnHead`, nor a caption (`Caption`); it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
@@ -6157,6 +6265,7 @@ caption inside takes the caption's look.
 | `TextField` | `field.tsx` | a row with a text input that shows a stored text, from its draft, or a free text (a name offered) by `value` and `set`, or, with neither, a field not controlled that its caller reads through `inputRef` (the sign-in card's, UiParts D210); with `row={false}` the input alone, standing in a tile's head (the log's search), as plain as written: `aria` its name for a screen reader, no name, `autocomplete` or `spellcheck` of its own | `label`, `id`, `name`, `draft` and `show`, or `value` and `set`, or `inputRef` alone; `wide` (on by default), `unit`, `hint`, `help`, `cls`, `limit`, `placeholder`, `type` (`password` too, by `value` and `set` or not controlled, never a draft; `search`), `words` (as `Field`'s), `autocomplete`, `inputMode` and `autocapitalize` (an address's: `url`, `none`), `inputCls` (the input's class, `mono` for a key), `maxLength`, `pattern`, `required`, `disabled`, `inputRef`, `row`, `aria`, `describedBy` (the ids of a note the caller draws under the row that describes the input: a target's field warned of) |
 | `NumberField`, `numberNorm` | `field.tsx` | a number input that shows a stored number (`numberInput`), its draft the input's text, "" for none, or a free number (a time) by `value` and `set`; with `row={false}` the input alone, in a row of the caller's, which draws its notice (`Meanwhile`); how such a draft compares, as a number | `label`, `id`, `name`, `min`, `max`, `step`, `draft` and `show`, or `value` and `set`; `aria` (its name where no label names it), `disabled`, `inputMode` (the keyboard a phone offers: `numeric` for the reboot's delay), `inputRef`, `onChange` (told of the value as the field is left changed: My settings' poll, saved then), `row`, and a row's `wide`, `unit`, `hint`, `help`, `cls`, `limit`, `describedBy` (as `TextField`'s); `v` |
 | `Select` | `field.tsx` | a row with a select, its options (`SelectOption`) each kept while it is the same; with `row={false}` the select alone, in a row of the caller's, which draws its notice, or standing in a tile's head (the log's choices) | `label`, `id`, `name`, `options` (`[value, label, disabled]` or `{ group, options }`), `value` and `onChange`, or `draft` and `show`; `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), `row`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which the select names as its description: the update channel's note, which changes with the choice), `help`, `cls`, `disabled`, `before` (between the label with its help and the select: a drawing's preview), `after` (after the select in its row: the language's note of a machine translation); without a row `aria` (its name for a screen reader) and `selectCls` (its own class, `hidden` for a choice left out); `describedBy` (as `TextField`'s, beside the hint) |
+| `RoomChoice`, `roomChosen`, `roomValid`, `NEW_ROOM` | `roomchoice.tsx` | the choice of the room a device goes into: a `Select` with a last entry **New room…** (`NEW_ROOM`, which no room's id is) that shows a `TextField` for the new room's name, at most `NAME_BYTES` bytes, the next control, the focus left on the select; `roomChosen` gives what `PUT …/devices/{rf}` takes, `room_id` or `room_name`, `roomValid` whether it can be sent | `label`, `id` (the field's with `-new`), `name`, `help`, `cls` (both rows'), `wide`, `rooms` (`[id, name]`, undefined while not read: nothing to choose), `draft` or `value` and `onChange`, `newName` (`value` and `set`, a draft fits) |
 | `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; disabled until the setting is read (`useSetRow`'s `unread`); the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes, kind }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
@@ -6242,7 +6351,7 @@ caption inside takes the caption's look.
 | `presetOf`, `presetMarkLabel`, `PresetMark` | `setpoint.tsx` | a setpoint at a thermostat's presets (a device's `eco_temp` and `comfort_temp`): eco, comfort, or both where the two are the same, null otherwise; its name, in the configuration's words; its mark, the moon, the sun or the two (`icon-eco`, `icon-comfort`, `icon-eco-comfort`), an image named by its label and with it as its tooltip (a tile's SET and its members' line, a device row's Set) | `setpoint`, `eco`, `comfort`; `preset`; `preset`, `cls` (its icon's class: `ti`, `di`) |
 | `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
-| `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room, for a thermostat the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
+| `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room or a new one by its name (`RoomChoice`), offered at once where there is no room and, while the rooms are not read, a line saying so, for a thermostat put into a room that is there the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room, the new room's name and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
 | `RepairBox`, `toggleRepair`, `repairOpen`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the box of a scope while it is open, opened and closed by `toggleRepair` from an item of a menu ⋯ (a Cube's, a room tile's, a device row's: Repair…, marked current by `repairOpen(scope)`), each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from an item of ⋯ (a tile's, a Cube's, a device row's, whose item reads `repairOpen(scope)` to mark itself current); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`; `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `{ skip (the repairs it leaves out), names(room) (the names of a room's devices, for the name a listing offers) }`; `scope` (whether its box is open); `serial`, `kind`, `id`; – |
 | `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (D185, D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
 
@@ -6505,6 +6614,8 @@ open while `roomUI`'s `config` says so:
 the tab shown and the Copy tab's choice, kept across a close,
 the configuration and the week programme as loaded with the programme's tag,
 which a Send of the programme makes the one it sent,
+reading what differs after it as **Make them match** does,
+and the problem list that opens its tab loads again,
 the result line and the write under way, and sends what each tab sends,
 as `config.js` sent it; its tabs are `Tabs`, its fields `TextField`s,
 `NumberField`s, `Select`s and `Switch`es with their drafts and their help,
@@ -7064,7 +7175,8 @@ comments are left out, so that prose may name them.
 served at `/ui/connect.html` as it is, not assembled:
 its markup, its templates and `<base href="../">`,
 so that its URLs resolve as those of the page at `/`;
-it loads `i18n.js`, `components.js` and its bundle `connect-parts.js`, not `app.js`.
+it loads `browser-probe.js` and `browser-check.js` in `<head>`, then `i18n.js`,
+`components.js` and its bundle `connect-parts.js`, not `app.js`.
 `go test ./internal/server` checks the ids and templates its modules look up
 (`ui/src/connect.tsx` and `ui/src/connect/`, read as sources, the bundle being
 minified) against it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.

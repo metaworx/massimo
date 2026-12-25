@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.120.0)
+# Massimo — CI Conventions (v1.121.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2133,6 +2133,10 @@ and the pull request says which lines were checked (`GUIDELINES/project/_CONTRAC
 "Branches and pull requests").
 The session that merged into `maint/<x.y>`, or cut a release there,
 merges it upward into `main` with a `merge:` commit straight away (D1-A);
+before it pushes that commit, `main`'s tree guards run on the merged tree,
+`go test ./tools/ui-test/idioms/ ./tools/helpers/`,
+since the merge can bring tests of a maintenance line under rules only
+`main` has;
 plan commits alone are not merged up for their own sake (owner, 2026-12-09;
 `GUIDELINES/project/_CONTRACT.md`, "Branches and pull requests").
 A push to `maint/<x.y>` runs the suite as a push to `main` does (section 2),
@@ -2720,6 +2724,9 @@ and the site keeps the repository.
 - The Windows job's update by hand needs the alpha channel to hold a
   release the runner can download;
   the stubbed release covers the rollback without the network.
+- That release may be of a newer line and migrate the store past what
+  this line's build opens, so each step that installs it
+  goes back with `update -rollback`, which takes the store back too.
 - The service manager on Windows gives a binary that never connects 30 s
   (error 1053) before the job's own two-minute health timeout matters;
   a stand-in that exits at once fails in two seconds.
