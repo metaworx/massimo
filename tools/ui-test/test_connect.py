@@ -36,7 +36,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, boxes, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
 
 CONNECT = URL + "ui/connect.html"
@@ -2192,9 +2192,12 @@ def test_connect_core_card_always_asks_first(new_context, case, watch, guard):
     assert core_calls(page) == [["core.status"]], "nothing sent while it asks"
     assert core_view(page)["mode"] == ["permanent"], "the radio shows what the question is about"
     assert core_view(page)["boot"] is False, "and the card shows what the app has: off"
-    at, radio = box.bounding_box(), always.bounding_box()
     width = page.evaluate("document.documentElement.clientWidth")
-    assert at["y"] >= radio["y"] + radio["height"] - 1 and 0 <= at["x"] and at["x"] + at["width"] <= width, f"the box under the radio and inside the window: {at} {radio} {width}"
+    # both boxes at one moment, looked at until they hold: the Add page's search may end meanwhile, what it draws above the
+    # card moving the radio, and the box follows its button at the page's next frame only
+    held, got = settled(page, lambda: boxes(page, box, always),
+                        lambda g: g[0]["y"] >= g[1]["y"] + g[1]["height"] - 1 and 0 <= g[0]["x"] and g[0]["x"] + g[0]["width"] <= width, 3)
+    assert held, f"the box under the radio and inside the window: {got} {width}"
     named_buttons(page, "the question of Always")
     assert_axe(page, "the question of Always")
     box.locator(".confirm-no").click()
