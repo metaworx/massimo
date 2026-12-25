@@ -447,8 +447,13 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `opaque_factor_user`:
   `factor_user`, its password then of version 2 (the app's proof needs it),
   the factor's current code spent.
+- `confirm_factor`:
+  the first code of a secret a session asked for, the step before now's, sent
+  again once with a new code where a step passed meanwhile (a 403): the retry
+  of `enrol_factor`, for a test that sends the code itself.
 - `enrol_factor`:
-  a user's second factor turned on through its session, with the step retry.
+  a user's second factor turned on through its session, with the step retry
+  (`confirm_factor`).
 - `code_user`:
   a user made anew with a one-time code in place of a password, and the code.
 - `code_factor_user`:
