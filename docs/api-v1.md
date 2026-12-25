@@ -7562,6 +7562,7 @@ or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
 that starts at the server's start in microseconds,
+and never below 2^50, from which a box whose clock is not set yet counts,
 far above the store's ids,
 so that the ids grow across a restart and `after` reads the new run from its start;
 `before`, `after` and `since` work there as in the store.
