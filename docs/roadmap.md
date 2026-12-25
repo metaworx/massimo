@@ -70,18 +70,13 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     docs/server.md's items, and points 13 and 18 of docs/store.md section 10,
     which name two options each, once the server mode starts.
 12. **Small ones**:
-    the stale threshold once real data shows what fits;
     the UI ignoring the short `connected: false` of the six-hourly refresh and
     the budget reconnects;
     `install` warning that the API is open to the LAN
     while the server signs users in (AuthWarning);
     a hardware check of whether a window sensor or an eco button hears a wakeup,
     its room's (`z:1e,G,<room>`) or its own (`z:1e,D,<rf>`), and of a room's
-    wakeup in a room whose master is 000000 with a device in it;
-    `keepAs` in internal/update ignoring its removal of the temporary file,
-    so that a `.tmp` it cannot remove shows as "file exists";
-    the server's warning of a tie by serial (`plainServedAlready`) giving
-    the plain address alone, not the stored Cube's.
+    wakeup in a room whose master is 000000 with a device in it.
 13. **Housekeeping**:
     the `.env` copies and the release key in the Linux test box's session scratchpad,
     its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
