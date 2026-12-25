@@ -3402,8 +3402,8 @@ Under it the panel is open and stays open: its head, the Cube's sign, name,
 serial and radio budget, with its pill at the right end of the same box and,
 right-most, at the head's top right, the menu **⋯** of its actions,
 is its first row, and a click on it folds nothing.
-The pill drops to a line of its own under the name, right-aligned,
-where it does not fit beside it.
+Where the pill does not fit beside the name, serial and radio budget
+it goes under ⋯ and ends where ⋯ does (see "The head row").
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
@@ -3716,9 +3716,9 @@ settings forms and have none of it.
   a pill with every problem of the Cube (its proxy,
   its settings file and its devices with theirs, as the header's),
   at the right end of the box that holds the name, the serial and the budget,
-  on a line of its own under them, right-aligned, where it does not fit
-  beside them (AP Dropdowns v1.4, Block 15), left of the menu **⋯** where the
-  role has one, which stays at the head's top right whatever wraps,
+  left of the menu **⋯** where the role has one, which stays at the head's
+  top right whatever wraps, or, where it does not fit beside them,
+  under ⋯ and ending where ⋯ does ("The head row"),
   led by the Cube's network sign,
   which stands for the green check where nothing else is wrong;
   a click on it opens its list and not the panel,
@@ -3792,8 +3792,8 @@ settings forms and have none of it.
   (AP Dropdowns v1.3, Block 12, D28-B; v1.4, Block 15),
   the head's right-most item, right of the problems pill
   (at the top right, whatever wraps:
-  the pill drops to a line of its own under the name,
-  where it does not fit beside it),
+  a pill that does not fit beside the name goes under ⋯,
+  "The head row"),
   on Cube settings and in this list alike,
   so that it is there with the list's fold closed too:
   **Pair a device**, **Set the clocks**, **Refresh the Cube**,
@@ -3965,7 +3965,8 @@ settings forms and have none of it.
   AP AccessEnds, D3), so no owner but to an owner,
   and a new user's no `integration`, which no new user is given.
   Every user in a panel whose head shows the display name,
-  the login apart from it and, at the right edge, the badges: **you** first,
+  the login apart from it and, at the right end ("The head row"),
+  the badges: **you** first,
   the role, the state, **keys only**, and what the user has of a second factor
   (AP SecondFactor v1.14, Block 19), each saying it in its tooltip:
   **2FA**, green, with a factor;
@@ -6103,6 +6104,34 @@ a value's age it takes from `received` of `rooms.js`, as the rooms do;
 `opensetup.ts` what an open server left to its first owner in words (`openSetupText`),
 for the first owner's toast and the log's `open_setup` line.
 
+### The head row
+
+A Cube's head (Cube settings and System settings), a device's row,
+and the head of a user's, a role's and a server backup's panel
+are one layout, the class `head-row` in `style.css`
+(AP HomePage v1.0, Block 2, D15-A), and so are the other panels with a ⋯
+(a provider's, a server backup target's, an integration's):
+the name and its signs at the left, the badges, or a Cube's pill, at the right
+(the class `head-end`),
+and the menu **⋯** at the top right.
+The badges stay left of ⋯ where they fit beside the name;
+where they do not, they go under ⋯ and end where ⋯ ends.
+No script measures:
+the row is a box of its own whose name and signs float left,
+whose end floats right after a spacer that keeps ⋯'s place on the first line,
+and ⋯ lies over the spacer.
+⋯ follows the badges in the markup, so that the Tab key reaches it after them.
+The line's height is ⋯'s own and the place kept is ⋯'s width,
+both from its font size in rem, so that they grow with the text,
+and the gap is smaller up to 480 px.
+A head asks for another size with `--head-line`, `--head-dots`
+and `--head-gap`, set on an element around the row and its ⋯,
+and ⋯ takes the line and the width with the row,
+as a card's 36 px head is to do.
+A head without ⋯ keeps no place for it.
+A Cube's source badge in System settings keeps a line of its own at the left,
+and a card's badges stay where they were.
+
 ### Headers and their levels
 
 The pages' headings have four levels, each with one element and one look
@@ -6179,7 +6208,7 @@ caption inside takes the caption's look.
 | `update`, `updateOut`, `updateLatest` | `update.ts` | the update's state as Software update last read it, null before (UiParts D219): whether a newer version is out and which, for the server's sign in the header and Software update's card | — |
 | `useLook`, `useIcons`, `iconsChanged` | `look.ts` | what every part's drawing reads beside its data, the language and the icons chosen (`useLook`); the icons chosen for the window and the radio alone, as a signal raised by `redrawSigns` (`MassimoParts.icons`, `iconsChanged`), which `Sign` reads | – |
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
-| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
+| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a head row of the class `panel-head` with the menu over its top right, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
 | `useHandover`, `useFocusTrail`, `useFocusReturn`, `cardHead` | `handover.ts` | where the focus goes when what holds it goes (AP Dropdowns v1.3, Blocks 10 to 13): the one hand-over for a panel of a list of panels (`Fold`'s `leaveTo`) and a row of a list of rows, taken from the page by a Yes, a poll or another browser, or as a list goes with its last row; the focus counts as the item's where it is in it as it goes or was last put there (`useFocusTrail`: a press counts, a click on plain text takes it out) and is on the body now, as a Yes leaves it; it goes, without scrolling the page where the target is in view, to the first of these that is in the page, not off and drawn: the next sibling's ⋯, its head where the item is a panel, the previous sibling's, and then the elements `fallback` gives, in order (the list's Add button, its title, `cardHead` of what stays of its card); a sibling is of the item's kind, its ⋯ found under it by `dots` read with the item as `:scope` (`:scope > summary > details.dots > summary` for a panel), so that a row that holds rows of its own gives its own selector (a `ListRow`'s head's, `:scope > .list-row-head > details.dots > summary`, is the one of the device rows, a device head of a room's settings, a server backup key's and a device of Your devices); the item is judged as it goes and the focus given in a microtask, after the drawing, to the first candidate still in the page; `useFocusReturn` gives the focus back to `to` as a box that held it closes (a repairs box, its Close pressed) where it is on the body | `item` (the item's ref), `dots`, `fallback()`, `on`; `shown`, `within`, `to`; `within`, `on` (`useFocusTrail`'s: the hook's ref holds whether the focus was last put in the element); `el` |
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
 | `GroupTitle` | `grouptitle.tsx` | the group's title, the third level of the headers (AP Dropdowns v1.3, Block 8; AP UiCleanup, Block 8, "Headers and their levels"): one `h4` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, the repair box's title nor in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`), Maintenance's **Backups**, **Targets** and **Keys** of the server backups, Integrations' **Waiting for approval** and **Seen on the LAN**, Software update's **Last updates** and the repair box's title (with its Close as `end`); not the cards' own titles (`section-title`, an `h3`), `ColumnHead`, nor a caption (`Caption`); it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
