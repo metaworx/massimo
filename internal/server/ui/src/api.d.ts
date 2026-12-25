@@ -3162,8 +3162,8 @@ export interface OverviewRoom {
   id: number;
   name: string;
   /**
-   * The tag of the room's programme, as GET …/rooms/{id}/program gives it;
-   * absent for a room without a thermostat
+   * The tag to send as If-Match with a write of the room's programme; absent
+   * for a room without a thermostat
    */
   program_etag?: string;
   value?: OverviewValue;
@@ -3173,7 +3173,9 @@ export interface OverviewRoom {
 
 /**
  * A room's value: the fields of GET …/rooms/{id}/config and the days of
- * …/program; absent for a room without a thermostat
+ * …/program, over the values written; absent for a room without a thermostat.
+ * A room without a radiator thermostat has no window_open_minutes, decalc_day,
+ * decalc_hour, max_valve_pct or valve_offset_pct
  */
 export interface OverviewValue {
   source?: string;
@@ -3182,13 +3184,13 @@ export interface OverviewValue {
   max_setpoint: number;
   min_setpoint: number;
   window_open_temp: number;
-  window_open_minutes: number;
+  window_open_minutes?: number;
   boost_minutes: number;
   boost_valve_pct: number;
-  decalc_day: string;
-  decalc_hour: number;
-  max_valve_pct: number;
-  valve_offset_pct: number;
+  decalc_day?: string;
+  decalc_hour?: number;
+  max_valve_pct?: number;
+  valve_offset_pct?: number;
   program: WeekProgram;
 }
 
@@ -3196,24 +3198,26 @@ export interface OverviewDevice {
   rf_address: string;
   name: string;
   type: DeviceType;
-  /** The Cube holds no state for it since its restart */
+  /**
+   * The Cube holds no valid state for it: not reported since its restart, or
+   * out of date
+   */
   silent: boolean;
-  /** The Cube has not heard it for some minutes */
+  /** The Cube has not heard it for some minutes; silent is then true too */
   out_of_date: boolean;
   config: OverviewConfig;
   program: WeekProgram;
   /**
-   * Fields of config and program.<day> written and not shown yet, within the
-   * write's deadline
+   * Fields of config and program.<day> on their way, whose new value is shown
    */
   pending: string[];
-  /** As pending, past the deadline */
+  /** Fields past their write's deadline, shown as the device has them */
   unconfirmed: string[];
 }
 
 /**
- * A thermostat's own settings as written; a wall thermostat has no
- * window_open_minutes, decalc_day, decalc_hour, max_valve_pct or
+ * A thermostat's own settings, those on their way counted; a wall thermostat
+ * has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or
  * valve_offset_pct
  */
 export interface OverviewConfig {
@@ -3230,9 +3234,11 @@ export interface OverviewConfig {
   decalc_hour?: number;
   max_valve_pct?: number;
   valve_offset_pct?: number;
-  /** A wall thermostat's; absent without a valid state */
+  /**
+   * A wall thermostat's; absent without a valid state and no write bringing one
+   */
   display_actual?: boolean;
-  /** The key lock; absent without a valid state */
+  /** The key lock; absent without a valid state and no write bringing one */
   locked?: boolean;
 }
 

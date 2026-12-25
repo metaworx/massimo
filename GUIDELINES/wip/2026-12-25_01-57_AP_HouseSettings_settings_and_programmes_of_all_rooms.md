@@ -1,4 +1,4 @@
-# AP HouseSettings v1.3: Programmes and settings of all rooms
+# AP HouseSettings v1.4: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -202,8 +202,14 @@ Files: `config_overview.go` (new), `config_api.go`, `docs/api-v1.md`,
     "pending": ["comfort_temp"], "unconfirmed": []}]}]}
 ```
 
-2. `config` and `program` are `written` values.
-   A display or lock without a valid state is left out: "unknown".
+2. One rule for every value, a room's and a device's:
+   one on its way shows the new value and is named in `pending`;
+   an unconfirmed one shows what the device shows,
+   and is named in `unconfirmed`.
+   A device's `config` and `program` are `written` values,
+   a room's `value` is decided over them.
+   A display or lock without a valid state and no write on its way
+   is left out: "unknown".
 3. One function filters what the principal sees (today: hidden devices).
 4. **Done** on `feat/0.21`: the roadmap (items 25 to 27; item 20 moves to 0.22;
    commit "docs(roadmap): v0.20, v0.21 and v0.22 have their contents").
@@ -211,7 +217,8 @@ Files: `config_overview.go` (new), `config_api.go`, `docs/api-v1.md`,
 Tests: `config_overview_test.go`; the OpenAPI and capability tables.
 
 **Verification:**
-the answer agrees with `GET rooms/{id}/config` and `…/program` for every room.
+the answer agrees with `GET rooms/{id}/config` and `…/program` for every room
+where nothing is on its way.
 
 ### Block 2: The run
 
@@ -727,11 +734,21 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.3, the server part is built first
+    fix(api): The overview of all rooms shows every value on its way by one rule
 
-    AP HouseSettings v1.3, programmes and settings of all rooms: the owner took D14-A, so the server part, Blocks 1 to 4, is built now, and the all-Cubes page is needed from Block 5 on.
+    A value on its way now shows the new value and is named in `pending`, a room's as a thermostat's; an unconfirmed one shows what the device shows. AP HouseSettings v1.4, Block 1.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.3::2026-12-25::TL;DR, Discussion, Analysis, Implementation Plan::D14-A, the server part built before the all-Cubes page
+    Key changes:
+    - A thermostat's programme comes from the same written values as its settings, and the key lock and display mode show the wanted value while their write is pending.
+    - A room's value is decided over the written values; `GET rooms/{id}/config` is unchanged.
+    - What a copy of settings or a repair sent is named in `pending`.
+    - A room without a radiator thermostat leaves out what only those hold.
+    - A device removed during the request is skipped, and an empty room order or a missing configuration no longer panics.
+    - The documents say what `silent` means, which thermostats are missing, that the answer is no atomic snapshot and how a client follows changes.
+    - The plan's Block 1 states the rule.
+    - The changelog fragment stays as it is: its bullet is still accurate.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.4::2026-12-25::Implementation Plan, Proposed commit message::Block 1's rule for values on their way
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -747,3 +764,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.3** (2026-12-25): D14-A taken;
   Blocks 1 to 4 are built now,
   the all-Cubes page is needed from Block 5 on.
+- **v1.4** (2026-12-25): Block 1 has one rule for values on their way,
+  so it agrees with the two room routes where nothing is.

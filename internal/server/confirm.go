@@ -548,23 +548,6 @@ func (c *confirmations) device(rf cube.RFAddress) *view.Confirmation {
 	return out
 }
 
-// split is device's fields by the state of the write that set them: those
-// still within the write's deadline and those past it, each in order.
-func (c *confirmations) split(rf cube.RFAddress) (pending, unconfirmed []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, w := range c.writes {
-		if w.late {
-			unconfirmed = append(unconfirmed, w.open[rf]...)
-		} else {
-			pending = append(pending, w.open[rf]...)
-		}
-	}
-	slices.Sort(pending)
-	slices.Sort(unconfirmed)
-	return slices.Compact(pending), slices.Compact(unconfirmed)
-}
-
 // room is what members have not shown of the writes to them, with the
 // members that have not; nil for none.
 func (c *confirmations) room(members []cube.RFAddress) *view.Confirmation {

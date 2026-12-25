@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http/httptest"
 	"reflect"
@@ -188,9 +189,9 @@ func TestConfigOverviewUnknownAndHidden(t *testing.T) {
 	agrees(t, rg.ts)
 }
 
-// A value written and not yet in the C line shows as written and pending
-// until the write's deadline, then unconfirmed; the room's value stays
-// what the room's configuration route says.
+// A value written and not shown yet is the new one and pending until the
+// write's deadline, then what the device shows and unconfirmed: a
+// setting, a day, the display and the key lock alike.
 func TestConfigOverviewValueOnItsWay(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -228,28 +229,27 @@ func TestConfigOverviewValueOnItsWay(t *testing.T) {
 			})
 			d := overviewOf(t, byID[1], "0a0202")
 			values := d["config"].(map[string]any)
-			// Past its deadline a configuration write counts no more, as
-			// the writes that follow build on the C line again (written);
-			// a programme counts as written for longer (programOf).
-			eco, offset := 15.5, 1.0
+			// Past its deadline a write counts no more, as the writes that
+			// follow build on what the device shows again (written).
+			eco, offset, set, points := 15.5, 1.0, true, 1
 			if c.state == "unconfirmed" {
-				eco, offset = 15, 0
+				eco, offset, set = 15, 0, false
+				points = len(overviewOf(t, byID[1], "0a0203")["program"].(map[string]any)["monday"].([]any))
 			}
 			if values["eco_temp"] != eco || values["temp_offset"] != offset {
-				t.Errorf("written values: %v", values)
+				t.Errorf("values: %v", values)
+			}
+			wall := overviewOf(t, byID[1], "0a0201")["config"].(map[string]any)
+			if wall["display_actual"] != set || wall["locked"] != set {
+				t.Errorf("display and lock: %v", wall)
 			}
 			monday := d["program"].(map[string]any)["monday"].([]any)
-			if len(monday) != 1 || monday[0].(map[string]any)["temp"] != float64(19) {
-				t.Errorf("written day: %v", monday)
+			if len(monday) != points || (monday[0].(map[string]any)["temp"] == float64(19)) != set {
+				t.Errorf("day: %v", monday)
 			}
 			// A setpoint on its way is none of the answer's values.
 			if other := overviewOf(t, byID[1], "0a0203"); len(other["pending"].([]any))+len(other["unconfirmed"].([]any)) != 0 {
 				t.Errorf("setpoint: %v", other)
-			}
-			var room map[string]any
-			getJSON(t, ts, "", confirmBase+"/rooms/1/config", &room)
-			if got := byID[1]["value"].(map[string]any)["eco_temp"]; got != room["eco_temp"] || got == 15.5 {
-				t.Errorf("room's eco %v, its configuration %v", got, room["eco_temp"])
 			}
 			var program map[string]any
 			getJSON(t, ts, "", confirmBase+"/rooms/1/program", &program)
@@ -257,6 +257,184 @@ func TestConfigOverviewValueOnItsWay(t *testing.T) {
 				t.Errorf("tag %v, the programme's %v", byID[1]["program_etag"], program["etag"])
 			}
 		})
+	}
+}
+
+// A write to a whole room is on its way in the room's value and in every
+// device's, while the room's own route still says what the devices store.
+func TestConfigOverviewRoomWriteOnItsWay(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, confirming(time.Hour, 0, rereading...))
+	release := rg.fc.HoldApply()
+	t.Cleanup(release)
+	putOnTheWay(t, rg, "/rooms/1/config", `{"comfort_temp":23.5}`)
+	putOnTheWay(t, rg, "/rooms/1/program", mondayBody)
+	_, byID := overview(t, rg.ts)
+	value := byID[1]["value"].(map[string]any)
+	check := func(where string, comfort any, monday any) {
+		t.Helper()
+		if comfort != 23.5 || len(monday.([]any)) != 2 || monday.([]any)[0].(map[string]any)["temp"] != 17.5 {
+			t.Errorf("%s: comfort %v, Monday %v", where, comfort, monday)
+		}
+	}
+	check("room", value["comfort_temp"], value["program"].(map[string]any)["monday"])
+	for _, rf := range []string{"0a0201", "0a0202", "0a0203"} {
+		d := overviewOf(t, byID[1], rf)
+		check(rf, d["config"].(map[string]any)["comfort_temp"], d["program"].(map[string]any)["monday"])
+		if p := d["pending"].([]any); !slices.Contains(p, any("comfort_temp")) || !slices.Contains(p, any("program.monday")) {
+			t.Errorf("%s: pending %v", rf, p)
+		}
+	}
+	var room map[string]any
+	getJSON(t, rg.ts, "", confirmBase+"/rooms/1/config", &room)
+	if room["comfort_temp"] == 23.5 {
+		t.Errorf("the room's route counts the write: %v", room)
+	}
+	release()
+	testkit.Eventually(t, "the writes shown", func() bool {
+		_, byID = overview(t, rg.ts)
+		return len(overviewOf(t, byID[1], "0a0202")["pending"].([]any)) == 0
+	})
+	agrees(t, rg.ts)
+}
+
+// What a repair's re-sent configuration set is on its way as a write is,
+// its days too.
+func TestConfigOverviewResentOnItsWay(t *testing.T) {
+	t.Parallel()
+	r := startResend(t)
+	t.Cleanup(r.fc.HoldApply())
+	_, before := overview(t, r.ts)
+	week := func(room map[string]any) any {
+		return overviewOf(t, room, copyNew.String())["program"].(map[string]any)["monday"]
+	}
+	held := week(before[1])
+	from := r.lines.Mark()
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+resendPath, ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	sent := sentConfig(t, configLinesSince(r.lines, from))[copyNew]
+	_, byID := overview(t, r.ts)
+	d := overviewOf(t, byID[1], copyNew.String())
+	pending := d["pending"].([]any)
+	if !slices.Contains(pending, any("program.monday")) || !slices.Contains(pending, any(cfgComfort)) || len(d["unconfirmed"].([]any)) != 0 {
+		t.Errorf("pending %v, unconfirmed %v", pending, d["unconfirmed"])
+	}
+	if got := d["config"].(map[string]any)[cfgComfort]; got != sent[cfgComfort] {
+		t.Errorf("comfort %v, sent %v", got, sent[cfgComfort])
+	}
+	if reflect.DeepEqual(week(byID[1]), held) {
+		t.Errorf("Monday as before the repair: %v", held)
+	}
+}
+
+// rereading re-reads a written C line for a minute, so that a write held
+// back is seen once it is applied and is not judged before.
+var rereading = slices.Repeat([]time.Duration{100 * time.Millisecond}, 600)
+
+// ownValues gives each of a C line's settings a value of its own: for a
+// radiator thermostat all of them, for a wall thermostat those it holds,
+// its offset, window-open temperature and boost after the programme.
+func ownValues(raw []byte) {
+	copy(raw[rawComfort:], []byte{45, 33, 55, 11}) // 22.5, 16.5, 27.5, 5.5
+	if cube.DeviceType(raw[4]) == cube.DeviceWallThermostat {
+		// offset 1.5, window 6.5, boost 10 minutes and 70 %
+		copy(raw[0x16+cube.WeekProgramSize:], []byte{10, 13, 2<<5 | 14})
+		return
+	}
+	// offset 1.5, window 6.5 for 20 minutes, boost 10 minutes and 70 %,
+	// descaling Tuesday 7:00, valve maximum 90 % and offset 25 %
+	copy(raw[0x16:], []byte{10, 13, 4, 2<<5 | 14, 3<<5 | 7, 230, 64})
+}
+
+// Each thermostat's whole configuration is its C line's, value by value,
+// and the display and the key lock are the state's.
+func TestConfigOverviewEveryValue(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, confirming(time.Hour, 0, rereading...), changeGreeting(func(lines []cube.Message) []cube.Message {
+		withConfig(t, lines, 0x0a0201, ownValues)
+		withConfig(t, lines, 0x0a0202, ownValues)
+		return lines
+	}))
+	release := rg.fc.HoldApply()
+	t.Cleanup(release)
+	putOnTheWay(t, rg, "/devices/0a0201/config", `{"display_actual":true}`)
+	putOnTheWay(t, rg, "/devices/0a0201/lock", `{"locked":true}`)
+	putOnTheWay(t, rg, "/devices/0a0202/lock", `{"locked":true}`)
+	snap := rg.s.cubes["keq0000100"].client.Snapshot()
+	check := func(when string) {
+		t.Helper()
+		_, byID := overview(t, rg.ts)
+		for rf, c := range map[cube.RFAddress]any{0x0a0201: snap.Config(0x0a0201).Wall, 0x0a0202: snap.Config(0x0a0202).Thermostat} {
+			raw, err := json.Marshal(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want map[string]any
+			json.Unmarshal(raw, &want)
+			delete(want, "week_program")
+			delete(want, "extra")
+			values := map[any]bool{}
+			for _, v := range want {
+				values[v] = true
+			}
+			if len(values) != len(want) {
+				t.Fatalf("%s: not every value is its own: %v", rf, want)
+			}
+			want["locked"] = true
+			if rf == 0x0a0201 {
+				want["display_actual"] = true
+			}
+			if got := overviewOf(t, byID[1], rf.String())["config"]; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s %s: config %v, want %v", rf, when, got, want)
+			}
+		}
+	}
+	check("pending")
+	release()
+	testkit.Eventually(t, "the writes shown", func() bool {
+		_, byID := overview(t, rg.ts)
+		return len(overviewOf(t, byID[1], "0a0201")["pending"].([]any)) == 0 && len(overviewOf(t, byID[1], "0a0202")["pending"].([]any)) == 0
+	})
+	check("shown")
+}
+
+// A thermostat the Cube marks out of date is silent and out of date.
+func TestConfigOverviewOutOfDate(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, rooms(), changeGreeting(func(lines []cube.Message) []cube.Message {
+		return outOfDate(t, lines, 0x0a0202)
+	})).ts
+	_, byID := overview(t, ts)
+	d := overviewOf(t, byID[1], "0a0202")
+	if _, locked := d["config"].(map[string]any)["locked"]; locked || d["silent"] != true || d["out_of_date"] != true {
+		t.Errorf("out of date: %v", d)
+	}
+}
+
+// A room of wall thermostats alone has no value of what only radiator
+// thermostats hold, and a room of hidden devices is left out. A device
+// that is gone when its turn comes is skipped.
+func TestConfigOverviewRoomsLeftOut(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, rooms(), withCube(func(c *CubeConfig) {
+		c.Hidden = []cube.RFAddress{0x0a0202, 0x0a0203, 0x0a0204, 0x0a0205, 0x0a0206}
+	}))
+	_, byID := overview(t, rg.ts)
+	if _, ok := byID[2]; ok {
+		t.Errorf("a room of hidden devices: %v", byID[2])
+	}
+	value := byID[1]["value"].(map[string]any)
+	for _, f := range []string{"window_open_minutes", "decalc_day", "decalc_hour", "max_valve_pct", "valve_offset_pct"} {
+		if _, ok := value[f]; ok {
+			t.Errorf("a room of a wall thermostat with %s", f)
+		}
+	}
+	if value["boost_minutes"] == nil || value["comfort_temp"] == nil {
+		t.Errorf("value: %v", value)
+	}
+	if d, ok := rg.s.cubes["keq0000100"].overviewDevice(0x0a0999); ok {
+		t.Errorf("a device the Cube does not hold: %+v", d)
 	}
 }
 

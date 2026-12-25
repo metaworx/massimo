@@ -6702,35 +6702,55 @@ with the radio budget as the Cube last reported it:
      "pending": ["comfort_temp"], "unconfirmed": []}]}]}
 ```
 
-A room's `value` holds the fields of `GET …/rooms/{id}/config`
-(`id`, `name` and `devices` aside)
-and, as `program`, the days of `GET …/rooms/{id}/program`;
-`program_etag` is that programme's tag.
-A room without a thermostat has neither, and an empty `devices`.
+**One rule holds for every value**, a room's and a thermostat's:
+a value on its way shows the new value,
+and the thermostat names it in `pending`;
+one past its write's deadline shows what the thermostat shows,
+and the thermostat names it in `unconfirmed`
+(see "Writes confirmed by the devices").
+What a copy of settings or a repair sent is on its way too,
+named in `pending` until the thermostat shows it, for ten minutes at most;
+it is never named in `unconfirmed`.
+`pending` and `unconfirmed` name the fields of `config`
+and the days as `program.<day>`, `program.<day>.2`;
+a setpoint or mode on its way is not listed.
 
 `devices` are the room's thermostats, radiator thermostats first.
-`config` and `program` are the thermostat's own values as written:
-a write the Cube took and the thermostat does not show yet counts,
-a configuration value until its last re-read,
-a day of the programme for ten minutes at most,
-as for the writes that follow.
 `display_actual` and `locked` are what the thermostat's state says,
-and are left out where the Cube holds no valid state for it: unknown.
+or the value on its way,
+and are left out where no write is bringing one
+and the Cube holds no valid state for the thermostat: unknown.
 A radiator thermostat has no `display_actual`;
 a wall thermostat has no `window_open_minutes`, `decalc_day`, `decalc_hour`,
 `max_valve_pct` or `valve_offset_pct`.
-`pending` and `unconfirmed` name the fields not shown yet,
-by the write's state (see "Writes confirmed by the devices"):
-the names of `config`, and `program.<day>`, `program.<day>.2`.
-A setpoint or mode on its way is not listed,
-nor what a copy of settings or a repair sent, which `config` counts too.
-`silent` says that the Cube holds no state for the thermostat
-since its restart,
-`out_of_date` that it has not heard it for some minutes.
+`silent` says that the Cube holds no valid state for the thermostat:
+it has not reported since the Cube's restart, or is out of date.
+`out_of_date` says that it is out of date,
+the Cube not having heard it for some minutes; `silent` is then true too.
 
+A room's `value` holds the fields of `GET …/rooms/{id}/config`
+(`id`, `name` and `devices` aside)
+and, as `program`, a week as `GET …/rooms/{id}/program` gives its days,
+decided in the same way over the thermostats' values here.
+Where nothing is on its way, the three answers agree.
+A room without a radiator thermostat has no `window_open_minutes`,
+`decalc_day`, `decalc_hour`, `max_valve_pct` or `valve_offset_pct`.
+A room without a thermostat has no `value` and no `program_etag`,
+and an empty `devices`.
+`program_etag` is the tag to send as `If-Match`
+with a write of the room's programme.
+
+Not listed are a thermostat in no room,
+and one whose C line names no room or another one
+than the room list does (it is listed in the room its C line names, if any).
 Hidden devices and rooms are left out.
 A Cube that has not connected yet answers `503`
 (`cube_not_connected_yet`).
+
+The answer is read live from what the server holds, one value after
+another: it is no atomic snapshot.
+A client loads it once and follows the Cube's events (`GET …/events`)
+for what changes, rather than asking again at each event.
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 

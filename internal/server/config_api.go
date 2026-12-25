@@ -1089,6 +1089,9 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	radiators, walls := roomThermostats(rt, room.ID)
 	for _, rf := range append(append([]cube.RFAddress(nil), radiators...), walls...) {
 		c := snap.Config(rf)
+		if c == nil { // removed since roomThermostats listed it
+			continue
+		}
 		d := roomConfigDevice{RFAddress: rf.String(), Type: c.Type, Name: names[rf]}
 		switch {
 		case c.Thermostat != nil:
@@ -1101,29 +1104,34 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 		}
 		v.Devices = append(v.Devices, d)
 	}
-	v.roomConfigValues, _ = rt.roomValues(room.ID)
+	v.roomConfigValues, _, _ = rt.roomValues(room.ID, nil)
 	writeJSON(w, http.StatusOK, v)
 	return nil
 }
 
-// roomValues are a room's settings (roomConfig) with the thermostat they
-// come from: the first of the room's order that has the room's
-// temperatures, else the first of the order. False, and no values, for a
-// room without a thermostat or without a configuration.
-func (rt *runtime) roomValues(room uint8) (roomConfigValues, bool) {
+// roomValues are a room's settings and week programme (roomConfig) over
+// its thermostats' configurations, config's (the snapshot's where config
+// is nil), with the thermostat the settings come from: the first of the
+// room's order that has the room's temperatures, else the first of the
+// order. False, and no values, for a room without a thermostat or without
+// a configuration.
+func (rt *runtime) roomValues(room uint8, config func(cube.RFAddress) *cube.DeviceConfig) (roomConfigValues, cube.WeekProgram, bool) {
 	var v roomConfigValues
+	var prog cube.WeekProgram
 	radiators, walls := roomThermostats(rt, room)
 	if len(radiators)+len(walls) == 0 {
-		return v, false
+		return v, prog, false
 	}
-	rs, order, ok := rt.roomConfig(room, nil)
-	if !ok {
-		return v, false
+	if config == nil {
+		config = rt.client.Snapshot().Config
 	}
-	snap := rt.client.Snapshot()
+	rs, order, ok := rt.roomConfig(room, config)
+	if !ok || len(order) == 0 {
+		return v, prog, false
+	}
 	source := order[0]
 	for _, rf := range order {
-		if rs.SameTemperatures(snap.Config(rf)) {
+		if rs.SameTemperatures(config(rf)) {
 			source = rf
 			break
 		}
@@ -1134,7 +1142,7 @@ func (rt *runtime) roomValues(room uint8) (roomConfigValues, bool) {
 	v.WindowOpenMins = rs.WindowOpenMins
 	v.BoostMinutes, v.BoostValvePct, v.DecalcDay, v.DecalcHour = vs.BoostMinutes, vs.BoostValvePct, vs.DecalcDay, vs.DecalcHour
 	v.MaxValvePct, v.ValveOffsetPct = vs.MaxValvePct, vs.ValveOffsetPct
-	return v, true
+	return v, rs.Program, true
 }
 
 // Week programmes.
