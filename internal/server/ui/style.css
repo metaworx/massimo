@@ -217,7 +217,7 @@ body.signed-out:has(#login-dialog[open]) {
    swap to the card or the header is one step, the class leaving the body
    in the turn the next state is set. An error (boot.js, login.js) shows
    under the mark, which stays where it is. */
-body.loading > :not(#boot) { display: none !important; }
+body.loading > :not(#boot):not(#browser-warning) { display: none !important; }
 body:not(.loading) #boot { display: none; }
 #boot {
   --brand-cover: var(--bg);
@@ -245,6 +245,31 @@ body:not(.loading) #boot { display: none; }
 #boot-error .boot-title { font-weight: 600; }
 #boot-error .boot-hint { color: var(--muted); }
 #boot.boot-error #boot-error { display: grid; }
+
+/* A browser too old for the page (browser-check.js): at the top of the
+   window, over the loading state, until its button closes it. Written with
+   properties an old browser knows, and each colour of a variable has a
+   plain one before it for a browser without variables. */
+#browser-warning {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2000;
+  max-height: 100%;
+  overflow: auto;
+  padding: 8px 12px 10px;
+  background: #fff4d6;
+  background: var(--notice-bg);
+  color: #5a3f00;
+  color: var(--notice-fg);
+  border-bottom: 1px solid #5a3f00;
+  border-bottom: 1px solid var(--notice-fg);
+  overflow-wrap: break-word;
+}
+#browser-warning[hidden] { display: none; }
+#browser-warning p { margin: 0 0 6px; }
+#browser-warning .browser-title { font-weight: 600; }
 
 /* A part's place inside plain markup (AP UiParts): the element a part is
    drawn into where it stands among plain siblings, out of the layout, so
