@@ -481,8 +481,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the line of a save, naming a value as its list names it.
   ("The helpers the test files shared")
 - `row_top`:
-  the top of a list's row from the page's top.
-  ("The helpers the test files shared")
+  the top of a list's row from the page's top,
+  first measured after `answered(page)` where a later measure is compared with it.
+  ("The helpers the test files shared"; "The page's reads all answered")
 - `settings_change`:
   a match of `Stream.wait` for the change event of a PUT of the settings.
   ("The helpers the test files shared")
@@ -1791,6 +1792,22 @@ the server's and the test's, in order,
   and fails naming the reads still open;
   the 200 ms are not scaled, its ceiling is.
   `ApiReads.answered` is the same wait, for a test that makes its own.
+
+  A row whose top a later measure is compared with (`row_top`) is measured after it,
+  on Maintenance too:
+  the Software update card draws its channel and automatic rows
+  only once two reads have answered, the versions and then the settings,
+  the second sent when the first has answered (`onView("maint")` of `software/index.tsx`),
+  and a wait for a value that the Limits card's or the Cube intervals' own read brings
+  returns before the second.
+  The rows push every row below them down by their height, 194 px on CI,
+  so that a row measured before them was that far above where it stood after:
+  `test_a_saved_line_names_its_value_and_fades` failed on CI,
+  1100-en, 2026-12-25, and passed on the repeat:
+  "the alert's row still while the save runs: 1913.65625 after 1719.875",
+  and `test_the_default_comes_first_and_is_sent_as_null` measured its row the same way.
+  With the versions' read held until after the first measure both fail at once,
+  and with `answered(page)` before it both pass with that read answered late.
 
   A read that the page's document had open when the main frame got a new document,
   by `page.goto` (one that loads from the network, not `about:blank`),
