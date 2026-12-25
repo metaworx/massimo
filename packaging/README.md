@@ -2130,16 +2130,15 @@ the service stays stopped: `sc.exe start massimo` brings it back.
 ## macOS
 
 On a Mac (macOS 12 Monterey or newer, on Apple silicon or Intel),
-with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release:
+with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release
+(with your own settings, a `.env` in the current folder,
+add `-settings .env` to both `install` lines):
 
 ```sh
 chmod +x massimo-darwin-arm64
 sudo ./massimo-darwin-arm64 install -dry-run
 sudo ./massimo-darwin-arm64 install
 ```
-
-With your own settings (a `.env` in the current folder),
-add `-settings .env` to both lines.
 
 The release binaries are ad-hoc signed (which Apple silicon requires),
 not notarized.
