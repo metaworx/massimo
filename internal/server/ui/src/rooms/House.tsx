@@ -292,7 +292,8 @@ export function House() {
   const rooms = untracked(() => list.filter((r) => roomThermostat(r)));
   const any = rooms.some((r) => ticked(r.id));
   // the next switch point of every room, read as the panel opens, and of the ticked ones the first and the last
-  const next = useNextSwitches(rooms.map((r) => r.id), house.open);
+  const [seen] = useNextSwitches(rooms.map((r) => r.id), house.open);
+  const next = Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, s.next]));
   const times = rooms.filter((r) => ticked(r.id)).map((r) => next[r.id]).filter(Boolean).sort();
   const durationLabel = (d: Duration) => (d === "switch" ? untilSwitch(times[0] || "", times[times.length - 1]) : t("house." + d));
   const res = house.result;

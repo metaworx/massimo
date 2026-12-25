@@ -390,7 +390,7 @@ def test_house_until_the_next_switch(page, case, reads):
     today = page.evaluate("localDateTimeValue(new Date()).slice(0, 10)")
     at = today + " 17:00"
     later = "2031-01-02 06:00"
-    nxt = {rid: tell_next(reads, rid) for rid in ids}
+    nxt = {rid: tell_next(page, reads, rid) for rid in ids}
     boxes = page.locator("#house-rooms .check:not(.check-all) input")
     try:
         for rid in ids:
@@ -472,7 +472,7 @@ def test_house_reads_the_switch_points_again(page, case, reads):
     """Once the time the choice names has passed, the programmes are read
     again while the panel is open, and the choice names the new time."""
     ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
-    nxt = {rid: tell_next(reads, rid) for rid in ids}
+    nxt = {rid: tell_next(page, reads, rid) for rid in ids}
     soon = page.evaluate("localDateTimeValue(new Date(Date.now() + 60000)).replace('T', ' ')")
     later = "2031-01-02 06:00"
 

@@ -1302,6 +1302,7 @@ func writeRoomProgram(w http.ResponseWriter, rt *runtime, room uint8) error {
 		return noThermostat(rt, http.StatusNotFound, room)
 	}
 	if cubeNow, ok := rt.client.Snapshot().CubeClock(time.Now()); ok {
+		rp.cubeNow = cubeNow.Format("2006-01-02 15:04:05")
 		if at, ok := roomorder.NextSwitch(&rp.prog, cubeNow); ok {
 			rp.next = at.Format("2006-01-02 15:04")
 		}

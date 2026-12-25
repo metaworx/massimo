@@ -3338,6 +3338,14 @@ export interface ProgramWithTag extends WeekProgram {
    * programme never changes
    */
   next_switch?: string;
+  /**
+   * Read-only. A room's programme alone, as next_switch: the Cube's clock as
+   * the answer was made, from its greeting, which gives it to the minute, so up
+   * to a minute behind the Cube's own; next_switch and a holiday's end are told
+   * against it, whatever the client's clock and time zone. Omitted where
+   * unknown
+   */
+  cube_now?: string;
 }
 
 export interface DeviceDetail extends Device {

@@ -40,7 +40,7 @@ import { Config } from "./Config";
 import { closeConfig, openConfig } from "./configuration";
 import { DeviceList } from "./Devices";
 import { problemsLabel, roomEntries, unsetReason } from "./facts";
-import { Preset, type PresetName, useNextSwitch } from "./Presets";
+import { passed, Preset, type PresetName, useNextSwitch } from "./Presets";
 import { useLook } from "../shared/look";
 import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
@@ -214,7 +214,9 @@ function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: Roo
   const [temps, setTemps] = useState<{ eco?: number; comfort?: number }>({});
   const [open, setOpen] = useState(false);
   const [box, setBox] = useState<PresetName | null>(null); // the entry whose box is open
-  const next = useNextSwitch(room.id, open);
+  const [seen, reread] = useNextSwitch(room.id, open);
+  const end = holidayEnd(room);
+  const keepable = end && !passed(end, seen) ? end : ""; // the holiday's end, while it may be kept
   const mixed = modes.length > 1;
   const s = roomState(room);
   const holiday = mode === "vacation" ? t("mode.holidayUntil", { until: fmtUntil(s?.until) }) : "";
@@ -233,7 +235,7 @@ function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: Roo
       }}
       summary={<><span class="more-label">{holiday || t("mode.more")}</span><Icon symbol="icon-chevron-down" cls="ni caret" /></>}>
       {(["eco", "comfort"] as const).map((which) => (
-        <Preset key={which} room={room} which={which} temp={temps[which]} next={next} holiday={holidayEnd(room)} off={off} tile={tile}
+        <Preset key={which} room={room} which={which} temp={temps[which]} seen={seen} reread={reread} holiday={keepable} off={off} tile={tile}
           open={box === which} toggle={() => setBox((b) => (b === which ? null : which))} close={() => setBox((b) => (b === which ? null : b))} />
       ))}
       <hr class="menu-sep" />

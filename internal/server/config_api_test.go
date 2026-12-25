@@ -1847,9 +1847,10 @@ func TestReachedAfterTheContextEnds(t *testing.T) {
 	r.lines.Await(t, from, "the 0x22 sent", func(m cube.Message) bool { return m.String() == cmd.Lines[0].String() })
 }
 
-// GET …/rooms/{id}/program names when the programme's temperature next
-// changes, by the Cube's clock (the recorded greeting's, 2026-11-03
-// 19:51), and nothing for a programme that never changes it.
+// GET …/rooms/{id}/program names the Cube's clock (the recorded
+// greeting's, 2026-11-03 19:51, moved on since) and, by it, when the
+// programme's temperature next changes; no next_switch for a programme
+// that never changes it.
 func TestRoomProgramNextSwitch(t *testing.T) {
 	r := startServer(t)
 	week := func(points string) string {
@@ -1870,8 +1871,13 @@ func TestRoomProgramNextSwitch(t *testing.T) {
 		if code, out := do(t, r.ts, "PUT", path, week(c.points)); code != 200 {
 			t.Fatalf("programme %s: %d %v", c.points, code, out)
 		}
-		if code, out := do(t, r.ts, "GET", path, ""); code != 200 || out["next_switch"] != c.want {
+		code, out := do(t, r.ts, "GET", path, "")
+		if code != 200 || out["next_switch"] != c.want {
 			t.Errorf("programme %s: %d, next_switch %v, want %v", c.points, code, out["next_switch"], c.want)
+		}
+		now, _ := out["cube_now"].(string)
+		if at, err := time.Parse("2006-01-02 15:04:05", now); err != nil || at.Format("2006-01-02 15") != "2026-11-03 19" && at.Format("2006-01-02 15") != "2026-11-03 20" {
+			t.Errorf("programme %s: cube_now %q, want the Cube's clock", c.points, now)
 		}
 	}
 }
