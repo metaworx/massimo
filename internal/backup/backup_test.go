@@ -139,6 +139,75 @@ func TestPlanIsEmptyForIdenticalBackup(t *testing.T) {
 	}
 }
 
+// A write still on its way is planned over, though the C line shows the
+// backup's value: for an RT and a WT, each kind of radiogram.
+func TestPlanComparesWhatIsWritten(t *testing.T) {
+	greeting, err := fakecube.RoomsFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &fakecube.Server{Greeting: greeting}
+	addr, err := srv.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); srv.Close() })
+	c := cubelan.New(cubelan.Options{Addr: addr})
+	go c.Run(ctx)
+	ready(t, c)
+	f, err := Take(c.Snapshot(), nil, "test", time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	monday := cube.DayProgram{{Temp: 17, Until: 360}, {Temp: 21, Until: 1440}}
+	written := func(rf cube.RFAddress) *cube.DeviceConfig {
+		o := *c.Snapshot().Config(rf)
+		switch {
+		case o.Thermostat != nil:
+			w := *o.Thermostat
+			w.ComfortTemp, w.BoostMinutes, w.WeekProgram = w.ComfortTemp+1, w.BoostMinutes+5, cloneWeekProgram(w.WeekProgram)
+			w.WeekProgram[cube.Monday] = monday
+			o.Thermostat = &w
+		case o.Wall != nil:
+			w := *o.Wall
+			w.ComfortTemp, w.BoostMinutes, w.WeekProgram = w.ComfortTemp+1, w.BoostMinutes+5, cloneWeekProgram(w.WeekProgram)
+			w.WeekProgram[cube.Monday] = monday
+			o.Wall = &w
+		}
+		return &o
+	}
+	p, err := NewPlan(f, Current{Snapshot: c.Snapshot(), Written: written}, PlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := map[cube.RFAddress]string{}
+	for _, s := range p.Steps {
+		steps[s.Command.Target] = s.What
+	}
+	rts, wts := 0, 0
+	for _, d := range f.Devices {
+		boost := "valve boost"
+		switch {
+		case d.Thermostat != nil:
+			rts++
+		case d.Wall != nil:
+			wts++
+			boost = "boost"
+		default:
+			continue
+		}
+		for _, part := range []string{"temperatures", boost, "program monday"} {
+			if !strings.Contains(steps[d.RFAddress], part) {
+				t.Errorf("%s: %q, want its %s", d.RFAddress, steps[d.RFAddress], part)
+			}
+		}
+	}
+	if rts == 0 || wts == 0 {
+		t.Fatalf("%d RTs and %d WTs in the fixture, want both", rts, wts)
+	}
+}
+
 func TestPlanAndRestore(t *testing.T) {
 	srv, c, ctx, f := take(t)
 	f.NTP = []string{"pool.ntp.org"}

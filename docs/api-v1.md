@@ -3109,8 +3109,8 @@ same kind to them replaces it.
 A device whose entry is out of date (`out_of_date`) shows nothing until the
 Cube hears it again.
 A newer configuration write replaces the values it sets of an older one.
-The copy of a room's settings and the repair that re-sends a configuration
-are not reported here;
+The copy of a room's settings, the repair that re-sends a configuration
+and a restore are not reported here;
 they replace an older write's value once the device shows theirs.
 At the deadline the log has one `unconfirmed` line at `warn` for the write,
 naming each device that does not show it, what it shows, and its `error`,
@@ -3825,6 +3825,9 @@ so a client can show the cost against it.
 `POST …/restore` takes it and refuses to send when the plan it computes then differs,
 so what is sent is what was shown.
 An empty `steps` means the Cube matches the backup.
+A configuration write still on its way counts too:
+a device is listed where what it shows or what was written to it
+differs from the backup.
 
 The clock group reads the Cube's NTP servers first (an `f:` through the queue,
 ahead of queued work); when that fails,
@@ -3845,7 +3848,9 @@ Send the plan: the same body and options as for the plan,
 plus the hash it answered.
 The server computes the plan again and, when the hash is the same,
 answers `202` at once and sends the steps one after the other through the Cube's
-queue at low priority, so that setpoints and other user commands go first:
+queue at low priority, so that setpoints and other user commands go first.
+A configuration write made meanwhile goes between two steps;
+a later step that sets the same values replaces them:
 
 ```json
 {"id": "f0eb2372c18a88c5", "steps": 2}
