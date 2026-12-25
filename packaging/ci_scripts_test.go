@@ -1121,6 +1121,10 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		want  string
 	}{
 		{[]string{"app/android/app/build.gradle.kts"}, "true"},
+		// the core's sources are the job App core's alone, beside a file of the app's they are no matter
+		{[]string{"app/core/core.go"}, "false"},
+		{[]string{"app/core/options.go", "app/core/core_test.go"}, "false"},
+		{[]string{"app/core/core.go", "app/android/app/build.gradle.kts"}, "true"},
 		{[]string{"packaging/app-sign.sh"}, "true"},
 		{[]string{"tools/app-emulator/run.sh"}, "true"},
 		{[]string{"tools/workdir/workdir.sh"}, "true"},

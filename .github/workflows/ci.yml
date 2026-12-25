@@ -437,7 +437,9 @@ jobs:
             [ -n "$macfiles" ] || macos=false
             winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/testkit/[^/]+\.go$|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
-            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
+            # The app's paths, but for the core's sources, app/core/, which the
+            # app does not use before AP MobileApp's Block 7.
+            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" | grep -v '^app/core/' || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
             [ -n "${appfiles}${bundled}" ] || app=false
             # What the core (app/core) is built from, for the job App core
