@@ -524,7 +524,7 @@ def test_lock_of_a_device_without_a_room_names_its_cube(page, case, cubes, watch
     watch.expected.append(("/lock", 409))
     name = cubes.name()
     cubes.holding = True
-    page.evaluate("() => { lockDevice({rf_address: 'ffffff', serial: 'KEQ0000999', type: 'radiator_thermostat', room_id: 0, name: 'Loose'},"
+    page.evaluate("() => { lockDevice({rf_address: '0a0ff1', serial: 'KEQ0000999', type: 'radiator_thermostat', room_id: 0, name: 'Loose'},"
                   " true, document.createElement('button')); }")
     cubes.wrote(1)
     cubes.choose_second(held=False)
@@ -677,7 +677,7 @@ def test_a_failed_read_is_taken_back_when_the_poll_reads(page, case, cubes, watc
     assert page.locator("#message").is_hidden(), page.locator("#message").text_content()
 
 
-LOOSE = ("() => { state.unlisted = [{rf_address: 'ffffff', serial: 'KEQ0000999', type: 'radiator_thermostat',"
+LOOSE = ("() => { state.unlisted = [{rf_address: '0a0ff1', serial: 'KEQ0000999', type: 'radiator_thermostat',"
          " room_id: 0, name: 'Loose', unlisted: true}]; renderRooms(); }")
 
 
@@ -728,7 +728,7 @@ def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes
 
 def test_the_line_under_the_devices_without_a_room_goes_with_its_cube(page, case, cubes, watch):
     watch.expected.append(("/devices/KEQ0000999", 409))
-    cubes.second_loose = [{"rf_address": "eeeeee", "serial": "KEQ0000998", "type": "radiator_thermostat", "room_id": 0, "name": "Other", "unlisted": True}]
+    cubes.second_loose = [{"rf_address": "0a0ff2", "serial": "KEQ0000998", "type": "radiator_thermostat", "room_id": 0, "name": "Other", "unlisted": True}]
     page.evaluate(LOOSE)
     cubes.holding = True
     page.locator("#unlisted-devices .remove-device").click()
