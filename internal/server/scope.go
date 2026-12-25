@@ -35,10 +35,10 @@ import (
 // scopeKept is what D4-A leaves of a scoped user's capabilities, and
 // D54-A: everything else is dropped from its set, whatever its role holds.
 // `read` is narrowed to the scope's rooms by the routes (Blocks 9c and
-// 10). AP HeatSource adds `units.read` and `units.control` where it adds
-// those capabilities; they do not exist yet. Nothing in includes has a
-// holder in this list, so a kept capability never brings a dropped one
-// back (TestScopeKeptIncludesNothingDropped).
+// 10). `units.read` and `units.control` are kept (AP HeatSource; the unit
+// routes are unscoped until its Block 9). Nothing in includes has a holder
+// in this list, so a kept capability never brings a dropped one back
+// (TestScopeKeptIncludesNothingDropped).
 //
 // It is the guest set (store.GuestCapabilities, the one list: what a guest
 // role may hold, D59-A, D60-B) and `configure`, which a scoped resident

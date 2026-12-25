@@ -2418,11 +2418,11 @@ def assert_login_row(page, what):
 
 
 # /me of a viewer signed in, for a test that stubs it: no capability of
-# System settings; read, preferences and notifications, as the role
-# viewer is seeded. viewer1 is a user of every set, a viewer with a
+# System settings; read, preferences, notifications and units.read, as
+# the role viewer is seeded. viewer1 is a user of every set, a viewer with a
 # password, which run.sh adds beside the operator and the guest.
 VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_password": True},
-          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
+          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications", "units.read"], "token": {"kind": "session"}}
 
 
 def stub_me(page, capabilities):

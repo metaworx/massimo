@@ -21,6 +21,13 @@ and `preferences` and `notifications` include neither the other:
 one keeps one's settings,
 the other is being told (AP IntegrationLeftovers, D7-C).
 
+`units.read` sees the heating units that an integration bridges,
+`units.control` controls them; neither includes the other (AP HeatSource).
+`units.control` can be marked as needing a second factor,
+as any capability can;
+that limits a session, never an API key,
+so a call through an integration is never limited by it.
+
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,
 nobody but an owner changes an owner or gives the role `owner`,

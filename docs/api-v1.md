@@ -344,6 +344,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
+| `units.read` | see the heating units an integration bridges; no route yet | none yet |
+| `units.control` | control the heating units; no route yet | none yet |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -366,6 +368,13 @@ and the rule below compares the stored sets.
 and `preferences` and `notifications` include neither the other:
 one keeps one's settings,
 the other is being told (AP IntegrationLeftovers, D7-C).
+
+`units.read` sees the heating units that an integration bridges,
+`units.control` controls them; neither includes the other (AP HeatSource).
+`units.control` can be marked as needing a second factor,
+as any capability can;
+that limits a session, never an API key,
+so a call through an integration is never limited by it.
 
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,
@@ -402,8 +411,9 @@ The default roles and their sets are those of docs/store.md section 6:
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
 `guest` is `operator` without the lock, `configure`, backups, discovery,
-preferences and notifications (so it holds `read` and `setpoint`),
-`viewer` reads, keeps its settings and is notified,
+preferences, notifications and `units.control`
+(so it holds `read`, `setpoint` and `units.read`),
+`viewer` reads, sees the heating units, keeps its settings and is notified,
 and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls
 (docs/store.md section 6); a regular user is never given it,
@@ -494,12 +504,14 @@ and one that a restore made scoped holds no owner-only route.
 A scoped principal keeps only these of the capabilities its role holds,
 whatever the role is given:
 `read`, `setpoint`, `lock`, `configure`,
-`preferences`, `guests`, `notifications`.
+`preferences`, `guests`, `notifications`,
+`units.read`, `units.control`.
 `GET /api/v1/me` lists them in `capabilities`.
 Notifications follow the same set:
 a scoped user is told no kind that needs a dropped capability.
 A role with the guest flag (the built-in `guest`) holds only `read`,
-`setpoint`, `lock`, `preferences`, `notifications` and `guests`
+`setpoint`, `lock`, `preferences`, `notifications`, `guests`,
+`units.read` and `units.control`
 (`guest_capabilities` in `GET /api/v1/roles`;
 a role's `guest` is its flag, read only):
 a guest reaches its rooms through its apartment's routes alone,
@@ -1635,7 +1647,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `capability_unknown` | 400, 404 | `capability` | no capability of that name: in a role's set `400`, as the path's `404` |
 | `role_name_long` | 400 | `max` | the role's name is longer than `max` bytes |
-| `guest_capability` | 400 | `capability` | a role with the guest flag cannot hold the capability: only `read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests` |
+| `guest_capability` | 400 | `capability` | a role with the guest flag cannot hold the capability: only `read`, `setpoint`, `lock`, `preferences`, `notifications`, `guests`, `units.read` and `units.control` |
 | `role_not_found` | 404, 400 | – | no role of the key: as the path's `404`, given to a user or as a provider's `auto_role` `400` |
 | `role_exists` | 409 | – | a role of the key exists |
 | `role_in_use` | 409 | – | the role still has users |
@@ -2260,7 +2272,7 @@ answers a session:
            "auth_version": 1, "second_factor": false, "second_factor_required": false, "provider_2fa": false,
            "created_at": "…", "updated_at": "…", "last_login_at": "…"},
   "role": {"key": "operator", "name": "Operator", "disabled": false, "second_factor": false},
-  "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
+  "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint", "units.control", "units.read"]
 }
 ```
 
@@ -2400,7 +2412,7 @@ A server without a store has no token to revoke and answers `204` at once.
   "mode": "users",
   "user": {"name": "anna", "role": "operator", …},
   "role": {"key": "operator", "name": "Operator", "disabled": false},
-  "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"],
+  "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint", "units.control", "units.read"],
   "token": {"id": 3, "kind": "session", "label": "Firefox on the laptop", "created_at": "…", "expires_at": "…", "last_used_at": "…", "last_used_from": "192.168.1.20"}
 }
 ```
@@ -4823,12 +4835,12 @@ and every capability with whether it is disabled, for a roles editor:
 {
   "roles": [
     {"key": "owner", "name": "Owner", "builtin": true, "disabled": false, "guest": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
-    {"key": "operator", "name": "Operator", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
-    {"key": "guest", "name": "Guest", "builtin": true, "disabled": false, "guest": true, "capabilities": ["read", "setpoint"], "users": 0, …},
+    {"key": "operator", "name": "Operator", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint", "units.control", "units.read"], "users": 2, …},
+    {"key": "guest", "name": "Guest", "builtin": true, "disabled": false, "guest": true, "capabilities": ["read", "setpoint", "units.read"], "users": 0, …},
     {"key": "night", "name": "Night shift", "stored_name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
   "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …],
-  "guest_capabilities": ["guests", "lock", "notifications", "preferences", "read", "setpoint"]
+  "guest_capabilities": ["guests", "lock", "notifications", "preferences", "read", "setpoint", "units.control", "units.read"]
 }
 ```
 
@@ -5131,8 +5143,10 @@ on an open server the header is not read ("Integrations", above).
   2. the role `integration`, the ceiling of every call through an integration;
   3. the Massimo user it is linked to, where it is;
   4. the integration's maximum, `max_caps`;
-  5. the level: `view` reads, keeps its settings and is notified,
-     `control` also sets, locks and configures,
+  5. the level: `view` reads, sees the heating units (`units.read`),
+     keeps its settings and is notified,
+     `control` also sets, locks, configures and controls the units
+     (`units.control`),
      and `admin` adds nothing of its own.
 
   The include is taken on what they leave ("Authentication"):

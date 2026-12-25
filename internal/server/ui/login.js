@@ -20,7 +20,7 @@
 // needs-<capability> in the markup, what it alone allows.
 const CAPABILITIES = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup",
   "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update",
-  "restart", "reboot", "audit", "auth", "integrations", "apartments", "backup.server", "backup.retry"];
+  "restart", "reboot", "audit", "auth", "integrations", "apartments", "units.read", "units.control", "backup.server", "backup.retry"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
 // that cannot read the roles.

@@ -40,10 +40,10 @@ func newKeyOnlyRig(t *testing.T, mod ...func(*Options)) keyOnlyRig {
 	r := startServer(t, withOptions(opts))
 	st := r.st
 	for _, role := range []store.Role{
-		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}},
-		{Key: "warden", Capabilities: []string{"read", "preferences", "notifications", "users", "passwords"}},
-		{Key: "limiter", Capabilities: []string{"read", "preferences", "notifications", "users", "lock"}},
-		{Key: "greeter", Capabilities: []string{"read", "setpoint", "configure", "guests"}},
+		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "units.read"}},
+		{Key: "warden", Capabilities: []string{"read", "preferences", "notifications", "users", "passwords", "units.read"}},
+		{Key: "limiter", Capabilities: []string{"read", "preferences", "notifications", "users", "lock", "units.read"}},
+		{Key: "greeter", Capabilities: []string{"read", "setpoint", "configure", "guests", "units.read"}},
 	} {
 		if _, err := st.AddRole(t.Context(), role, 0); err != nil {
 			t.Fatal(err)

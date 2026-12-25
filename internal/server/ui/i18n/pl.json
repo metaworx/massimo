@@ -3234,6 +3234,8 @@
   "cap.auth": "zarządzać dostawcami logowania",
   "cap.integrations": "rejestrować integracje i wiązać ich użytkowników",
   "cap.apartments": "zarządzać apartamentami, ich pokojami i użytkownikami, którzy w nich przebywają",
+  "cap.units.read": "widzieć urządzenia grzewcze",
+  "cap.units.control": "sterować urządzeniami grzewczymi",
   "cap.backup.server": "tworzyć kopie zapasowe serwera, kopiować je do miejsc docelowych i z nich oraz konfigurować miejsca docelowe",
   "cap.backup.retry": "widzieć stan kopii zapasowych serwera i ponawiać tę, która się nie udała",
   "cap.included": "zawarte: aktualizacja lub ponowne uruchomienie komputera uruchamia ponownie serwer",

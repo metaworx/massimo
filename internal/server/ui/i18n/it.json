@@ -3137,6 +3137,8 @@
   "cap.auth": "gestire i provider di accesso",
   "cap.integrations": "registrare integrazioni e collegarne gli utenti",
   "cap.apartments": "gestire gli appartamenti, le loro stanze e gli utenti che vi soggiornano",
+  "cap.units.read": "vedere gli impianti di riscaldamento",
+  "cap.units.control": "comandare gli impianti di riscaldamento",
   "cap.backup.server": "fare i backup del server, copiarli verso le loro destinazioni e da esse, e configurare le destinazioni",
   "cap.backup.retry": "vedere lo stato dei backup del server e ritentare quello non riuscito",
   "cap.included": "inclusa: un aggiornamento o un riavvio del computer riavvia il server",

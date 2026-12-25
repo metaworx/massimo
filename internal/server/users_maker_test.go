@@ -33,7 +33,7 @@ type makerRig struct {
 }
 
 // host is a role a maker has: what a guest keeps, with guests.
-var hostCaps = []string{"read", "setpoint", "configure", "preferences", "guests"}
+var hostCaps = []string{"read", "setpoint", "configure", "preferences", "guests", "units.read"}
 
 func startMaker(t *testing.T) makerRig {
 	t.Helper()
@@ -777,7 +777,7 @@ func TestStayCapabilityNamed(t *testing.T) {
 func TestClearingNeedsUsersNotJustRank(t *testing.T) {
 	t.Parallel()
 	m := startMaker(t)
-	if _, err := m.s.opts.Store.AddRole(t.Context(), store.Role{Key: "big", Capabilities: []string{"read", "setpoint", "configure", "guests"}}, 0); err != nil {
+	if _, err := m.s.opts.Store.AddRole(t.Context(), store.Role{Key: "big", Capabilities: []string{"read", "setpoint", "configure", "guests", "units.read"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	boss := m.user(t, "boss", "big", 0)

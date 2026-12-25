@@ -68,7 +68,7 @@ var (
 // reaches its rooms through its apartment's routes. This is the one list:
 // the server builds scopeKept from it, and the role editor reads it from
 // the roles list.
-var guestCapabilities = []string{"read", "setpoint", "lock", "preferences", "guests", "notifications"}
+var guestCapabilities = []string{"read", "setpoint", "lock", "preferences", "guests", "notifications", "units.read", "units.control"}
 
 // GuestCapabilities returns the capabilities a guest role may hold, a copy.
 func GuestCapabilities() []string { return slices.Clone(guestCapabilities) }

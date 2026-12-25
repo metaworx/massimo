@@ -3135,6 +3135,8 @@
   "cap.auth": "die Anmeldedienste verwalten",
   "cap.integrations": "Integrationen registrieren und ihre Benutzer verknüpfen",
   "cap.apartments": "Wohnungen, ihre Räume und die Benutzer, die darin wohnen, verwalten",
+  "cap.units.read": "die Heizgeräte sehen",
+  "cap.units.control": "die Heizgeräte steuern",
   "cap.backup.server": "die eigenen Backups des Servers erstellen, auf ihre Ziele kopieren und von dort holen, und die Ziele einrichten",
   "cap.backup.retry": "den Stand der Server-Backups sehen und ein fehlgeschlagenes erneut versuchen",
   "cap.included": "inbegriffen: ein Update oder ein Neustart des Computers startet den Server neu",

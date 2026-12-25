@@ -3135,6 +3135,8 @@
   "cap.auth": "manage the sign-in providers",
   "cap.integrations": "register integrations and link their users",
   "cap.apartments": "manage apartments, their rooms and the users that stay in them",
+  "cap.units.read": "see the heating units",
+  "cap.units.control": "control the heating units",
   "cap.backup.server": "make the server's own backups, copy them to and from their targets, and set the targets up",
   "cap.backup.retry": "see the state of the server's backups and retry one that failed",
   "cap.included": "included: an update or a reboot restarts the server",
