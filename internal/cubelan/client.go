@@ -186,6 +186,23 @@ var (
 	ErrReplyTimeout = errors.New("cubelan: no reply within the reply timeout")
 )
 
+// unsentError marks Send's error for a command that was not written.
+type unsentError struct{ err error }
+
+func (e *unsentError) Error() string { return e.err.Error() }
+func (e *unsentError) Unwrap() error { return e.err }
+
+// errNotSent is ErrNotConnected for a command that was not written.
+var errNotSent error = &unsentError{ErrNotConnected}
+
+// Unsent reports whether err is Send's for a command that certainly was
+// not written to the Cube. An ErrNotConnected without it says nothing of
+// that: the connection may have ended under the wait for the reply.
+func Unsent(err error) bool {
+	var u *unsentError
+	return errors.As(err, &u)
+}
+
 // replyTimeout is Send's error for a command the Cube did not answer
 // within the reply timeout; it is ErrReplyTimeout to errors.Is.
 type replyTimeout struct {
@@ -691,7 +708,7 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			switch {
 			case err == nil:
 				missed = 0
-			case err == ErrNotConnected:
+			case err == ErrNotConnected || err == errNotSent:
 				// The bare error, with no cause of its own: the
 				// connection ended under the poll, before its line went
 				// out or while it waited for its reply, and readErr says
@@ -944,7 +961,7 @@ func (c *Client) write(m cube.Message) error {
 	conn := c.conn
 	c.mu.Unlock()
 	if conn == nil {
-		return ErrNotConnected
+		return errNotSent
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -1011,17 +1028,17 @@ func (c *Client) send(ctx context.Context, m cube.Message, wait bool) (cube.Mess
 	// Nothing goes to radio address 000000 as a device, whoever asks: the
 	// API, a rule, a client of the proxy (cube.CheckZero).
 	if err := cube.CheckZero(m); err != nil {
-		return cube.Message{}, err
+		return cube.Message{}, &unsentError{err}
 	}
 	want := replyType(m.Type)
 	if want == 0 {
 		if c.held.Load() {
-			return cube.Message{}, ErrNotConnected
+			return cube.Message{}, errNotSent
 		}
 		return cube.Message{}, c.write(m)
 	}
 	if !c.isConnected() {
-		return cube.Message{}, ErrNotConnected
+		return cube.Message{}, errNotSent
 	}
 	select {
 	case c.turn <- struct{}{}:
@@ -1032,7 +1049,7 @@ func (c *Client) send(ctx context.Context, m cube.Message, wait bool) (cube.Mess
 		select {
 		case c.turn <- struct{}{}:
 		case <-ctx.Done():
-			return cube.Message{}, ctx.Err()
+			return cube.Message{}, &unsentError{ctx.Err()}
 		}
 	}
 	defer func() { <-c.turn }()
@@ -1042,7 +1059,7 @@ func (c *Client) send(ctx context.Context, m cube.Message, wait bool) (cube.Mess
 	c.mu.Lock()
 	if c.conn == nil || c.connEnded || c.held.Load() { // dropped, or held, while this Send waited its turn
 		c.mu.Unlock()
-		return cube.Message{}, ErrNotConnected
+		return cube.Message{}, errNotSent
 	}
 	c.pending = p
 	c.mu.Unlock()
