@@ -1743,6 +1743,7 @@
   "log.disagree.before.wall_thermostat": "wat de wandthermostaat toonde",
   "log.disagree.before.radiator_thermostat": "wat de eerste radiatorthermostaat met een stand toonde",
   "log.disagree.why.today": "hoogstens eens per dag, en vandaag al gebeurd",
+  "log.disagree.why.superseded": "sindsdien kwam een nieuwere insteltemperatuur voor de ruimte of een van de thermostaten",
   "log.disagree.why.no_state": "geen recente instelling van Massimo, geen stand die de meeste thermostaten tonen en geen wandthermostaat om die van te nemen",
   "log.disagree.program": "volgens het weekprogramma",
   "log.sum.driftNot": "volgt zijn weekprogramma niet: {setpoint} in plaats van {expected} sinds het schakelpunt om {at}, terwijl de andere thermostaten van de ruimte het hunne volgen; zijn klok of zijn programma is verdacht",

@@ -149,6 +149,7 @@ func (d *driftState) initLocked() {
 type disagreement struct {
 	since    time.Time // the first check that found them differing
 	reported time.Time // when the Warn went out; zero before
+	unshown  time.Time // the last check that found a setpoint past its deadline; zero for none
 	resent   bool      // the second check is done
 }
 
@@ -947,6 +948,9 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 		d.rooms[id] = &disagreement{since: now}
 		return evs, nil
 	}
+	if unshown {
+		ep.unshown = now
+	}
 	switch {
 	case ep.reported.IsZero():
 		if now.Sub(ep.since) < disagreeAfter {
@@ -964,7 +968,11 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 	case !ep.resent && now.Sub(ep.reported) >= disagreeAfter && !radioHeld:
 		ep.resent = true
 		why := ""
-		r, ok := d.intended(id, sc.master, ep.since, cmp, now, cubeNow, clock)
+		since := ep.since
+		if ep.unshown.After(since) {
+			since = ep.unshown // Massimo's setpoint from before a late one is no newer wish
+		}
+		r, ok := d.intended(id, sc.master, since, cmp, now, cubeNow, clock)
 		// A held state's one re-send is the radiogram its structure change
 		// costs: the day's limit does not stop it.
 		first := ok && r.beforeChange && d.holds[id] != nil && !d.holds[id].resent

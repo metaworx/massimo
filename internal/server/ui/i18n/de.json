@@ -1742,6 +1742,7 @@
   "log.disagree.before.wall_thermostat": "was sein Wandthermostat zeigte",
   "log.disagree.before.radiator_thermostat": "was sein erster Heizkörperthermostat mit einem Zustand zeigte",
   "log.disagree.why.today": "höchstens einmal am Tag, und heute schon geschehen",
+  "log.disagree.why.superseded": "seither kam eine neuere Solltemperatur für den Raum oder eines seiner Thermostate",
   "log.disagree.why.no_state": "keine neue Einstellung von Massimo, keine, die die meisten seiner Thermostate zeigen, und kein Wandthermostat, von dem sie käme",
   "log.disagree.program": "nach Wochenprogramm",
   "log.sum.driftNot": "folgt seinem Wochenprogramm nicht: {setpoint} statt {expected} seit dem Schaltpunkt um {at}, während die anderen Thermostate des Raums ihrem folgen; seine Uhr oder sein Programm ist verdächtig",

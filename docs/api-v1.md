@@ -6211,9 +6211,10 @@ once the write is shown or replaced.
   the day's re-sends of both are read back from the log after a restart.
   It is never sent while the queue holds the radio for the duty cycle or the memory slots:
   it waits for a later check then.
-  A setpoint asked for, to the room or one of its devices,
-  before the checks' own command is sent drops that command
-  (`not_resent`, `superseded`):
+  A setpoint asked for through the API, to the room or one of its devices,
+  after the check and before the checks' own command is sent
+  drops that command (`not_resent`, `superseded`);
+  a LAN proxy client's counts once the Cube has taken it:
   the day stays free, and a difference that lasts is taken up 10 minutes later.
   Once they agree, an `agree` line settles the warning.
 - **A thermostat off its week programme:**
@@ -7987,7 +7988,7 @@ with the `room` and the `outcome` in its `summary`:
 `before_change` true for the state from before a structure change, its `mode`,
 `setpoint` and `until`, the budget's `duty_pct` and `free_slots`),
 `resend_failed` at `warn` with its `error`, `not_resent` (`why`: `today`,
-once a day at most, `superseded`, a setpoint asked for before the command
+once a day at most, `superseded`, a setpoint asked for through the API before the command
 was sent, or `no_state`, only in lines written before RoomMajority),
 and `agree` once they agree again (`minutes`); `drift`, source `device`,
 a thermostat in auto that does not follow its week programme while the room's

@@ -400,6 +400,84 @@ func TestUnconfirmedRoomCommandNotResent(t *testing.T) {
 	})
 }
 
+// The count of a room's re-sends under way, which keeps the room checks
+// off the room, is empty again after each outcome of resendUnconfirmed.
+func TestResendCountEndsWithEachOutcome(t *testing.T) {
+	t.Parallel()
+	members := []cube.RFAddress{0x0a0204, 0x0a0205}
+	type report = confirmReport
+	for name, c := range map[string]struct {
+		before       func(r *driftRig, w *report) context.Context // the context, nil for the test's
+		outcome, why string                                       // the line, "" for none
+	}{
+		"sent": {outcome: outcomeResent},
+		"resend failed": {before: func(_ *driftRig, w *report) context.Context {
+			w.w.sent.target.Room = false // no command is built for it
+			return nil
+		}, outcome: outcomeResendFail},
+		"today": {before: func(r *driftRig, _ *report) context.Context {
+			r.rt.drift.mu.Lock()
+			defer r.rt.drift.mu.Unlock()
+			r.rt.drift.initLocked()
+			r.rt.drift.resent[2] = r.s.roomNow()
+			return nil
+		}, outcome: outcomeNotResent, why: whyToday},
+		"busy": {before: func(r *driftRig, _ *report) context.Context {
+			r.occupyQueue()
+			r.rt.queue.Enqueue(engine.Command{Key: "test:room:2", Priority: engine.PriorityLow, Lines: []cube.Message{setpointLine2(r.t)}})
+			return nil
+		}, outcome: outcomeNotResent, why: whyBusy},
+		"a cancelled context": {before: func(r *driftRig, _ *report) context.Context {
+			ctx, cancel := context.WithCancel(r.t.Context())
+			cancel()
+			return ctx
+		}},
+		"changed": {before: func(_ *driftRig, w *report) context.Context {
+			w.w.devices = members // 0a0204 is in auto, not as written
+			return nil
+		}, outcome: outcomeNotResent, why: whyChanged},
+		"boost": {before: func(_ *driftRig, w *report) context.Context {
+			w.w.sent.st = cube.SetTemperature{Mode: cube.ModeBoost, Setpoint: 22}
+			return nil
+		}, outcome: outcomeNotResent, why: whyBoost},
+		"superseded": {before: func(r *driftRig, w *report) context.Context {
+			r.rt.setpointAsked(w.w.sent.target)
+			return nil
+		}, outcome: outcomeNotResent, why: whySuperseded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startDrift(t, nil)
+			st := cube.SetTemperature{Mode: cube.ModeManual, Setpoint: 22}
+			w := report{devices: members[1:], fields: map[cube.RFAddress][]string{},
+				w: confirmWrite{what: writeSetpoint, target: roomTarget(2), room: 2, source: "api", at: time.Now(), want: setpointWant(st),
+					devices: members[1:], sent: &roomSetpoint{target: cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, st: st}}}
+			var ctx context.Context
+			if c.before != nil {
+				ctx = c.before(r, &w)
+			}
+			if ctx == nil {
+				ctx = t.Context()
+			}
+			under := func() int {
+				r.rt.confirms.mu.Lock()
+				defer r.rt.confirms.mu.Unlock()
+				return len(r.rt.confirms.resending)
+			}
+			r.rt.confirms.mu.Lock()
+			r.rt.confirms.resendStartLocked(2) // as confirmStep does
+			r.rt.confirms.mu.Unlock()
+			r.s.resendUnconfirmed(ctx, r.rt, w)
+			testkit.Eventually(t, "no re-send under way", func() bool { return under() == 0 })
+			if c.outcome != "" {
+				if ev := r.waitOutcome(c.outcome, 1); c.why != "" && ev.Summary["why"] != c.why {
+					t.Fatalf("the line: %+v", ev.Summary)
+				}
+			}
+		})
+	}
+}
+
 // radioCommand is m as the LAN proxy decodes a client's s: line.
 func radioCommand(t *testing.T, m cube.Message) cube.RadioCommand {
 	t.Helper()

@@ -107,7 +107,7 @@ func TestRoomChecksLeaveANewerWish(t *testing.T) {
 	})
 	t.Run("a proxy client's room write", func(t *testing.T) {
 		t.Parallel()
-		r := startDrift(t, nil, resendOptions(300*time.Millisecond, 0))
+		r := startDrift(t, nil, resendOptions(time.Hour, 0))
 		r.fc.SetDeaf(0x0a0205, true)
 		r.fc.SetDeaf(0x0a0206, true)
 		m, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
@@ -121,9 +121,75 @@ func TestRoomChecksLeaveANewerWish(t *testing.T) {
 		}
 		r.rt.proxyWrote(radioCommand(t, m))
 		r.waitSetting(0x0a0204, "manual", 21)
+		r.dueNow(2)
 		r.waitOutcome("not_confirmed", 1)
 		r.reportsAndSendsNothing()
 	})
+}
+
+// Massimo's room setpoint from before a late one is no newer wish than
+// what most members show once the silent one shows it, hours later: the
+// room checks send that state, not the old setpoint again.
+func TestRoomChecksOldSetpointAfterALateOne(t *testing.T) {
+	t.Parallel()
+	turned := func(r *driftRig) {
+		r.set(0x0a0204, "manual", 23)
+		r.set(0x0a0206, "manual", 23)
+		r.rt.pumpSync(r.t)
+	}
+	for name, newer := range map[string]func(r *driftRig){ // up to the write's last deadline
+		"a turn by hand": func(r *driftRig) {
+			turned(r)
+			r.dueNow(2)
+			r.waitOutcome("not_resent", 1)
+		},
+		"after the re-send took the day": func(r *driftRig) {
+			r.dueNow(2)
+			r.waitOutcome("resent", 1)
+			r.waitSetting(0x0a0206, "manual", 22)
+			turned(r)
+			r.dueNow(2)
+			r.waitOutcome("resend_not_confirmed", 1)
+		},
+		// recorded as the room's setpoint itself, in place of the late one
+		"a device setpoint to another member": func(r *driftRig) {
+			if code, out := do(r.t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/0a0204/setpoint", `{"mode":"manual","temp":23}`); code != 200 {
+				r.t.Fatalf("device setpoint: %d %v", code, out)
+			}
+			r.waitSetting(0x0a0206, "manual", 23)
+			r.dueNow(2)
+			r.waitOutcome("not_resent", 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startDrift(t, nil, resendOptions(time.Hour, 0))
+			r.fc.SetDeaf(0x0a0205, true)
+			r.setRoom2("22")
+			r.waitSetting(0x0a0204, "manual", 22)
+			r.waitSetting(0x0a0206, "manual", 22)
+			newer(r)
+			// the checks see the write late for hours, a day and more
+			for _, d := range []time.Duration{time.Minute, 11 * time.Minute, time.Hour, 25 * time.Hour} {
+				r.clock.add(d)
+				r.check()
+			}
+			r.fc.SetDeaf(0x0a0205, false)
+			r.set(0x0a0205, "manual", 22)
+			r.confirmed(2)
+			sent := r.lines.Mark()
+			r.check()
+			r.clock.add(11 * time.Minute)
+			r.check()
+			want := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 23, cube.ModeManual, cube.Until{})
+			if got := r.radioSince(sent); !slices.Equal(got, []string{want}) {
+				t.Fatalf("sent %v, want %s", got, want)
+			}
+			if ev := r.newest("disagree"); ev.Summary["outcome"] != "resent" || ev.Summary["from"] != fromMajority {
+				t.Fatalf("the room checks: %+v", ev.Summary)
+			}
+		})
+	}
 }
 
 // A boost one of the room's members never shows is newer than the state
@@ -155,7 +221,7 @@ func TestRoomChecksSendNoOlderState(t *testing.T) {
 }
 
 // Once the member shows the setpoint it did not, the room checks send
-// again, ten minutes later, and the newest state.
+// again, ten minutes later, the state most of its members show.
 func TestRoomChecksSendOnceTheWriteShows(t *testing.T) {
 	t.Parallel()
 	r := startDrift(t, nil, resendOptions(400*time.Millisecond, 0))
