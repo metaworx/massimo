@@ -171,9 +171,13 @@ func Discard(target string) { os.Remove(stagedPath(target)) }
 
 // keepAs makes dst a copy of src without touching src: a hard link where
 // the file system allows it, a copy otherwise, then renamed into place.
+// An old temporary file that cannot be removed is the error, since the
+// link and the copy would only find that it exists.
 func keepAs(src, dst string) error {
 	tmp := dst + ".tmp"
-	os.Remove(tmp)
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("removing the old temporary file: %w", err)
+	}
 	if err := os.Link(src, tmp); err != nil {
 		if err := copyFile(src, tmp); err != nil {
 			return err
