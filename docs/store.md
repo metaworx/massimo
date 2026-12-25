@@ -4496,7 +4496,8 @@ The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
 `GET /api/v1/me` and a settle read the open rows, through `log_open`:
 
 - The list reads a page of them, newest first,
-  and the worst level of all of them as one aggregate.
+  and the worst level of all of them from the groups that have open rows,
+  without the rows themselves.
   A hold or a lockout that has ended since the daily pass is left out at the read.
 - It used to read the newest 1000 warnings and the newest 1000 lines that may
   settle one, and to work out from those which are open:
@@ -4505,7 +4506,7 @@ The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
 - What is left is the size of an answer, a page of 1000 with a cursor,
   and its work, ten reads of 1000 rows at most:
   a reader who may see few of them gets a short page and goes on from its cursor.
-  The worst level is looked for as far too, where the aggregate cannot tell:
+  The worst level is looked for as far too, where the groups cannot tell:
   a guests' manager's failed sign-ins, whose names are in the lines' JSON,
   and the holds and lockouts that may have ended.
   Where that search ends with older ones left, the level is `warn`, never empty.
