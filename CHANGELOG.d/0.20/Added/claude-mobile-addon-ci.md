@@ -1,3 +1,3 @@
-- Releases, devel and nightly builds publish the add-on Massimo Server
-  beside the app (`massimo-server-android.apk`, arm64), signed with the
-  app's key and listed in `SHA256SUMS`.
+- Releases, devel and nightly builds publish Massimo Server for arm64
+  (`massimo-server-android.apk`), and the F-Droid repositories and the
+  site offer it beside the app (`packaging/README.md`).
