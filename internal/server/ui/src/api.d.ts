@@ -277,8 +277,17 @@ export interface UserChange {
    * server's name
    */
   password?: string;
-  /** Required when a user sets its own password, unless proof is given */
+  /**
+   * Required when a user sets its own password or e-mail address, unless proof
+   * is given
+   */
   current_password?: string;
+  /**
+   * The user's e-mail address, one plain ASCII address; "" removes it. It goes
+   * in a request of its own, beside current_password, code and proof alone (400
+   * email_alone). It is stored as email_pending and mailed a link
+   */
+  email?: string;
   /**
    * With current_password, for a user with a second factor: the code of the
    * authenticator app
@@ -770,6 +779,12 @@ export interface Provider {
    */
   allowed_groups?: string[];
   enabled: boolean;
+  /**
+   * A verified e-mail address of the provider's counts as the user's verified
+   * address: at a sign-in it fills an empty one and verifies the same one, and
+   * replaces none. True by default
+   */
+  email_counts: boolean;
   /** The redirect URI's path under the page's address */
   callback: string;
   /** @format date-time */
@@ -798,6 +813,8 @@ export interface ProviderWrite {
   groups_claim?: string;
   allowed_groups?: string[];
   enabled?: boolean;
+  /** true where absent in POST */
+  email_counts?: boolean;
 }
 
 export interface ApartmentWrite {
@@ -1127,6 +1144,25 @@ export interface User {
   /** False for a user with keys only */
   has_password: boolean;
   /**
+   * The user's verified e-mail address, the one in effect. Only for the user
+   * itself and for a caller that may set it (may.email); absent for none
+   */
+  email?: string;
+  /** With email: true */
+  email_verified?: boolean;
+  /**
+   * An address set and not yet verified: it becomes email once the user redeems
+   * the link mailed to it, with a session of its own. Shown as email is
+   */
+  email_pending?: string;
+  /**
+   * In the answer of a PUT that set an address, and of .../email/verify:
+   * whether the mail with the link was handed to the outbox (sent), or why not:
+   * the e-mail is off, the server has no public https address, or the account's
+   * mails of the hour or the day are used up. The address is stored either way
+   */
+  email_mail?: "sent" | "off" | "no_public_address" | "limited";
+  /**
    * Guests: disabled from then on
    * @format date-time
    */
@@ -1189,6 +1225,12 @@ export interface User {
   may?: {
     manage: boolean;
     password: boolean;
+    /**
+     * The caller may set the user's e-mail address and is shown it: the user
+     * itself, and an unscoped caller that may set its password; never for an
+     * integration's user
+     */
+    email: boolean;
     /**
      * An integration's user's role, as stored, lies beyond the role integration
      * and its integration's maximum, within which it acts all the same; false

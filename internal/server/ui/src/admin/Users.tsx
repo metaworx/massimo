@@ -40,6 +40,7 @@ import { focusForm, isSaving, useForm } from "../shared/forms";
 import { MenuItem } from "../shared/menu";
 import { type Asked, Question, busyProps, useAsk, useAskWhat, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import { fmtShortTime, isoOf, localOf } from "../shared/time";
+import { Email } from "../shared/email";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { useAffected } from "../shared/affected";
@@ -49,8 +50,8 @@ import { useListWait } from "../shared/password";
 import { CreatePassword, useCreatePassword } from "../shared/createpassword";
 import { can, firstOwnerOf, isMe, me, ownerOf, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
-import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, usersAdmin, usersMsg } from "./sendUsers";
+import { adding, enabled, emailFormKey, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userUI, users } from "./store";
+import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resendEmail, resetSecondFactor, roleOptions, run, saveEmail, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -515,6 +516,14 @@ function UserPanel({ u }: { u: User }) {
           back.current = true;
           ui.resetting = false;
         }} affected={affected} sent={sent} />
+      )}
+      {u.may?.email && (
+        <Email u={u} id={"user-email-" + u.name} own={self} open={ui.emailOpen} onToggle={(o) => { ui.emailOpen = o; }} formKey={emailFormKey(u.name)}
+          formName={{ key: "email.formName", args: { name: userName(u) } }} show={() => {
+            showUser(u.name);
+            ui.emailOpen = true;
+            focusForm(emailFormKey(u.name));
+          }} save={(address, current) => saveEmail(u, address, current)} resend={() => resendEmail(u)} say={usersMsg} />
       )}
       {affected.question}
       {ask.asking && what === "remove" && (

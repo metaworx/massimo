@@ -329,7 +329,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too) |
-| `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `POST …/users/{name}/email/verify`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
@@ -551,7 +551,7 @@ whatever the role holds; an unscoped principal meets none of it.
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
 | `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
-| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
+| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (24 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
@@ -803,7 +803,7 @@ the command line on the box asks nothing either.
 | Route | Asks | Never |
 |---|---|---|
 | `POST /api/v1/users` | with a password, a record or a one-time code (S); without any, a session | a key used directly, a user without a password |
-| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared; email, one's own with current_password or a proof and never on a session's mark, another's as any change that gives | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/second-factor` | always | – |
@@ -812,6 +812,7 @@ the command line on the box asks nothing either.
 | `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/code` | always, from a session alone | – |
 | `PUT /api/v1/users/{name}/second-factor/provider` | always, from a session alone | – |
+| `POST /api/v1/users/{name}/email/verify` | – | always: it mails the stored address that waits alone |
 | `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
 | `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
 | `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
@@ -822,7 +823,8 @@ the command line on the box asks nothing either.
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
-| `PUT /api/v1/me/profile` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `PUT /api/v1/me/profile` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared; email, one's own with current_password or a proof and never on a session's mark, another's as any change that gives | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `POST /api/v1/me/profile/email/verify` | – | always: it mails the stored address that waits alone |
 | `POST /api/v1/me/profile/register` | – | always: it stores nothing |
 | `POST /api/v1/me/profile/second-factor` | always | – |
 | `PUT /api/v1/me/profile/second-factor` | the password no longer the one its secret was asked with | else: its secret was asked for |
@@ -1543,7 +1545,12 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `role_disabled` | 403 | `role` | the token's user's role is disabled |
 | `capability_required` | 403 | `capability` | the caller lacks the capability, outside a call through an integration (`forbidden`) |
 | `capability_owner_only` | 403 | – | the route is the owner's alone, and the caller is no owner |
-| `mail_address_bad` | 400 | – | the test mail's recipient is not one plain address |
+| `email_alone` | 400 | – | `email` in a `PUT` of a user beside another field than `current_password`, `code` and `proof` |
+| `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
+| `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
+| `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
+| `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
+| `mail_address_bad` | 400 | – | the test mail's recipient, or a user's e-mail address, is not one plain address |
 | `mail_bad_value` | 400 | `field` | a mail setting the server does not take |
 | `mail_link_gone` | 404 | – | a mailed link that is unknown, used or expired |
 | `mail_link_limit` | 429 | – | too many requests of the mailed links (`Retry-After`) |
@@ -3539,10 +3546,73 @@ and the next start would not add it back, its hash being taken;
 the key is changed or removed in the settings file first (AP MobileApp v1.4,
 D89-A).
 
+#### The e-mail address
+
+A user has one e-mail address, in two states (AP Mail v1.0, Block 6):
+`email_pending` is an address set and not yet confirmed,
+`email`, with `email_verified` true, the confirmed one, the one in effect.
+Only a confirmed address receives the server's mails;
+an address that waits receives the mail with its link and nothing else.
+
+- **Setting it.**
+  `PUT /api/v1/users/{name}` (or `/api/v1/me/profile`) with `{"email": "user@example.org"}`,
+  in a request of its own: beside `email` only `current_password`, `code` and `proof`
+  are taken (`400 email_alone`).
+  The address is one plain ASCII address (`400 mail_address_bad`), kept in lower case.
+  One's own is set with `current_password` or a proof,
+  with the app's `code` for a user with a second factor,
+  and never on a session's mark, however fresh;
+  a session that has not given the factor its user needs sets none (`403 2fa_full_session`),
+  and a user without a password none either (`403 email_needs_password`).
+  Another user's is set by an unscoped caller that may set that user's password,
+  asked for its own as any change that gives;
+  a key switched to manage users is asked too.
+  An integration's user has no address (`403 email_integration_user`).
+- **Confirming it.**
+  The address is stored as `email_pending` and mailed a link, good for 24 hours.
+  The link is redeemed by `POST /api/v1/mail-links/redeem` with the purpose `verify`,
+  with a full session of the user's own:
+  not without one, not with another user's, the setter's among them, not with an API key.
+  The server checks again, in the write that confirms it,
+  that the link's address is the one that waits.
+  Nothing else confirms an address but a provider's verified one (below).
+  A new address, a mail sent again and a removal
+  void the link before it and cancel its mail, in the same write.
+- **Changing it.**
+  While the new address waits, `email` stays the one in effect.
+  Once the new one is confirmed, the one before receives the notices too for 7 days.
+- **Removing it.**
+  `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
+  user is void, and a confirmed address stays in effect for 7 days.
+- **The mail.**
+  The answer's `email_mail` says whether the mail was handed to the outbox (`sent`),
+  or why not: `off` (the e-mail is off), `no_public_address` (no `https` public address
+  for the link), `limited`. The address is stored either way.
+  `POST /api/v1/users/{name}/email/verify` mails a new link for the address that waits
+  (`409 email_none_pending` where none does), and asks for no password.
+  An address set and a mail sent again count together,
+  3 an hour and 6 a day for one account (`429 email_verify_limit`, with `Retry-After`).
+  An unconfirmed address receives at most 2 mails a day, over all accounts;
+  a mail held back by that is answered `sent` all the same,
+  so that the answer never tells whether another account has the address.
+- **Who is shown it.**
+  The user itself, and a caller that may set it: `may.email` says so.
+  For anyone else the three fields are absent;
+  a scoped user is shown its own alone.
+  The audit row of a change says that an address waits, was confirmed or was removed,
+  never the address; the log shows it masked (`a***@example.org`).
+- **A provider's address.**
+  At a sign-in through a provider whose `email_counts` is true (the default),
+  an e-mail the provider says is verified fills an empty address, confirmed,
+  and confirms the same one that waits; it never replaces an address.
+- **Backups.**
+  The addresses travel with the user. Links are never restored:
+  a restored address that waits has no link, and `…/email/verify` mails a new one.
+
 ### Your own profile: /api/v1/me/profile
 
 The routes of the caller's own account:
-every route under `/api/v1/users/{name}/` but the user's `DELETE`, 23 in all,
+every route under `/api/v1/users/{name}/` but the user's `DELETE`, 24 in all,
 with `/me/profile` in place of `/users/{name}`.
 Since the route modes (AP Apartments v1.5, Block 10, part 10e),
 a scoped user meets `/api/v1/users/{name}/…` as `404 user_unknown` for its own name;
@@ -3556,6 +3626,7 @@ links a provider or ends a session here.
 | `PUT`, `DELETE /api/v1/me/profile/tokens/{id}` | `PUT`, `DELETE …/users/{name}/tokens/{id}` |
 | `POST /api/v1/me/profile/tokens/{id}/rekey` | `POST …/users/{name}/tokens/{id}/rekey` |
 | `POST /api/v1/me/profile/register` | `POST …/users/{name}/register` |
+| `POST /api/v1/me/profile/email/verify` | `POST …/users/{name}/email/verify` |
 | `GET`, `POST`, `PUT`, `DELETE /api/v1/me/profile/second-factor` | the same under `…/users/{name}/second-factor` |
 | `POST /api/v1/me/profile/second-factor/recovery`, `…/code` | `POST …/users/{name}/second-factor/recovery`, `…/code` |
 | `PUT /api/v1/me/profile/second-factor/provider` | `PUT …/users/{name}/second-factor/provider` |
@@ -5274,7 +5345,8 @@ They need `auth`, which only `owner` has by default.
 {"key": "cloud", "name": "Nextcloud", "issuer": "https://cloud.example.com",
  "client_id": "massimo", "client_secret": "…", "scopes": "openid email profile",
  "auto_create": false, "auto_role": "viewer", "auto_domains": [],
- "groups_claim": "groups", "allowed_groups": ["family"], "enabled": true}
+ "groups_claim": "groups", "allowed_groups": ["family"], "enabled": true,
+ "email_counts": true}
 ```
 
 `POST` adds one: `key`, `issuer` and `client_id` are needed.
@@ -5300,6 +5372,8 @@ read from the claim `groups_claim` (`groups` where empty) of the `id_token`
 or the userinfo, a list of strings or one string:
 an account in none of them neither signs in (`#oidc-error=group`) nor links
 (`#oidc-link-error=group`); any where empty.
+`email_counts`, true unless set false, lets a verified e-mail of the provider's
+count as the user's confirmed address ("The e-mail address", above).
 `PUT` changes the fields given; the key stays,
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:

@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package store
+
+// A user's e-mail address (AP Mail v1.0, Block 6; docs/store.md section 6).
+// The row of users holds three: the one in effect (email) with the time it
+// was verified, one that waits for its verification (email_pending), and
+// the one before (email_old), which receives notices until email_old_until.
+//
+// An address becomes the verified one in two ways alone: VerifyEmail, in the
+// transaction that consumes the user's verification link, and
+// ProviderEmail, for an address a sign-in provider vouches for. Nothing
+// else writes email_verified_at. Setting an address stores it as pending
+// and leaves the one in effect as it is; removing it keeps a verified one
+// for emailOldLife, as the old address.
+//
+// The addresses are content columns: no query filters on one, they are
+// read by the user's id and compared here.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// emailOldLife is how long an address that was replaced or removed still
+// receives notices, and a removed one stays in effect.
+const emailOldLife = 7 * 24 * time.Hour
+
+// ErrEmailChanged is a verification of an address that is no longer the one
+// the user waits to have verified.
+var ErrEmailChanged = errors.New("store: the address is no longer the one to verify")
+
+// UserEmail are the addresses of a user.
+type UserEmail struct {
+	// Email is the address in effect, verified where VerifiedAt is set.
+	Email      string
+	VerifiedAt time.Time
+	// Pending waits for its verification; "" for none.
+	Pending string
+	// Old is the address before, which receives notices until OldUntil.
+	Old      string
+	OldUntil time.Time
+}
+
+// Verified is the verified address in effect, "" for none.
+func (e UserEmail) Verified() string {
+	if e.VerifiedAt.IsZero() {
+		return ""
+	}
+	return e.Email
+}
+
+// OldAt is the address before while it lasts at now, "" for none.
+func (e UserEmail) OldAt(now time.Time) string {
+	if e.Old == "" || !now.Before(e.OldUntil) {
+		return ""
+	}
+	return e.Old
+}
+
+// InEffect is the address that notices and a reset go to at now: the
+// verified one, or, where it was removed, the one before while it lasts.
+func (e UserEmail) InEffect(now time.Time) string {
+	if v := e.Verified(); v != "" {
+		return v
+	}
+	if e.Email == "" {
+		return e.OldAt(now)
+	}
+	return ""
+}
+
+// Receives are the addresses a notice goes to at now: the one in effect
+// and the one before, each once.
+func (e UserEmail) Receives(now time.Time) []string {
+	var out []string
+	for _, a := range []string{e.InEffect(now), e.OldAt(now)} {
+		if a != "" && (len(out) == 0 || !strings.EqualFold(out[0], a)) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Holds reports whether address is a verified one of the user at now: the
+// one in effect or the one before.
+func (e UserEmail) Holds(address string, now time.Time) bool {
+	if address == "" {
+		return false
+	}
+	return strings.EqualFold(e.Verified(), address) || strings.EqualFold(e.OldAt(now), address)
+}
+
+// ChangedSince is when a verified address took the place of an older one
+// that still lasts at now; the zero time where none did. A reset by mail
+// waits from it (D25-A).
+func (e UserEmail) ChangedSince(now time.Time) time.Time {
+	if e.Verified() == "" || e.OldAt(now) == "" {
+		return time.Time{}
+	}
+	return e.VerifiedAt
+}
+
+const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until`
+
+func scanEmail(row scanner, more ...any) (UserEmail, error) {
+	var e UserEmail
+	var verified, until sql.NullString
+	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until}, more...)...); err != nil {
+		return UserEmail{}, err
+	}
+	e.VerifiedAt, e.OldUntil = parseTime(verified), parseTime(until)
+	return e, nil
+}
+
+// emailOf reads the addresses of a regular user that is not removed.
+func emailOf(ctx context.Context, q queryer, userID int64) (UserEmail, error) {
+	var integration sql.NullInt64
+	e, err := scanEmail(q.QueryRowContext(ctx, `SELECT `+emailColumns+`, integration_id FROM users WHERE id = ? AND deleted_at IS NULL`, userID), &integration)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return UserEmail{}, fmt.Errorf("%w: %d", ErrNoUser, userID)
+	case err != nil:
+		return UserEmail{}, fmt.Errorf("store: address of user %d: %w", userID, err)
+	case integration.Valid:
+		return UserEmail{}, ErrIntegrationUser
+	}
+	return e, nil
+}
+
+// UserEmail returns the addresses of a user; false for no user, a removed
+// one and an integration's, which has none.
+func (s *Store) UserEmail(ctx context.Context, userID int64) (UserEmail, bool, error) {
+	e, err := emailOf(ctx, s.db, userID)
+	if errors.Is(err, ErrNoUser) || errors.Is(err, ErrIntegrationUser) {
+		return UserEmail{}, false, nil
+	}
+	return e, err == nil, err
+}
+
+// UserEmails returns the addresses of every regular user that has one, by
+// the user's id.
+func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users WHERE `+regularUser)
+	if err != nil {
+		return nil, fmt.Errorf("store: addresses: %w", err)
+	}
+	defer rows.Close()
+	out := map[int64]UserEmail{}
+	for rows.Next() {
+		var id int64
+		e, err := scanEmail(rows, &id)
+		if err != nil {
+			return nil, fmt.Errorf("store: addresses: %w", err)
+		}
+		if e != (UserEmail{}) {
+			out[id] = e
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: addresses: %w", err)
+	}
+	return out, nil
+}
+
+// writeEmail writes the addresses of a user as a change of its row.
+func (s *Store) writeEmail(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, by int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?,
+		updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), s.nowText(), nullID(by), s.nodeID, userID)
+	return err
+}
+
+// cancelVerifyMail cancels the verification mails of a user that wait: the
+// address they go to is no longer the one to verify.
+func (s *Store) cancelVerifyMail(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ? WHERE user_id = ? AND kind = ? AND state IN (?, ?)`,
+		MailCancelled, s.nowText(), userID, LinkVerify, MailQueued, MailSending)
+	return err
+}
+
+// dropVerifyLinks removes the verification links of a user.
+func dropVerifyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, userID, LinkVerify)
+	return err
+}
+
+// expireOld forgets an address before whose time is over at now.
+func (e *UserEmail) expireOld(now time.Time) {
+	if e.Old != "" && !now.Before(e.OldUntil) {
+		e.Old, e.OldUntil = "", time.Time{}
+	}
+}
+
+// SetEmail sets the address a user waits to have verified, or with ""
+// removes the user's address, in one transaction, and returns the
+// addresses as written.
+//
+// An address set is stored as pending: the verified one in effect stays in
+// effect until the pending one is verified, and one in effect that was
+// never verified goes. The address already verified and in effect, set
+// again, leaves no pending one. A removal takes the pending one at once and
+// keeps a verified one as the address before for seven days.
+//
+// Either way the user's verification links go and its verification mails
+// that wait are cancelled; a removal of the verified address drops every
+// link of the user, which were mailed to it. ErrBadEmail for an address
+// that is none, ErrNoUser for no user, ErrIntegrationUser for an
+// integration's, which has no address.
+func (s *Store) SetEmail(ctx context.Context, userID int64, address string, now time.Time, by int64) (UserEmail, error) {
+	if err := s.writable(); err != nil {
+		return UserEmail{}, err
+	}
+	if address != "" {
+		a, err := normalEmail(address)
+		if err != nil {
+			return UserEmail{}, err
+		}
+		address = a
+	}
+	failed := func(err error) (UserEmail, error) {
+		return UserEmail{}, fmt.Errorf("store: address of user %d: %w", userID, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	e, err := emailOf(ctx, tx, userID)
+	if err != nil {
+		return UserEmail{}, err
+	}
+	e.expireOld(now)
+	verified := e.Verified()
+	if verified == "" {
+		// never verified: simply replaced, or removed
+		e.Email, e.VerifiedAt = "", time.Time{}
+	}
+	switch {
+	case address == "":
+		e.Pending = ""
+		if verified != "" {
+			e.Old, e.OldUntil = verified, now.Add(emailOldLife)
+			e.Email, e.VerifiedAt = "", time.Time{}
+			if err := dropMailLinks(ctx, tx, userID); err != nil {
+				return failed(err)
+			}
+		}
+	case strings.EqualFold(address, verified):
+		e.Pending = ""
+	default:
+		e.Pending = address
+	}
+	if err := dropVerifyLinks(ctx, tx, userID); err != nil {
+		return failed(err)
+	}
+	if err := s.cancelVerifyMail(ctx, tx, userID); err != nil {
+		return failed(err)
+	}
+	if err := s.writeEmail(ctx, tx, userID, e, by); err != nil {
+		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return e, nil
+}
+
+// takeEffect makes address the verified one in effect at now: the verified
+// one before it moves to the address before, for seven days, and every
+// link of the user goes, in tx.
+func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, address string, now time.Time) error {
+	e.expireOld(now)
+	if was := e.Verified(); was != "" && !strings.EqualFold(was, address) {
+		e.Old, e.OldUntil = was, now.Add(emailOldLife)
+	}
+	if strings.EqualFold(e.Old, address) {
+		e.Old, e.OldUntil = "", time.Time{}
+	}
+	e.Email, e.VerifiedAt, e.Pending = address, now, ""
+	if err := dropMailLinks(ctx, tx, userID); err != nil {
+		return err
+	}
+	if err := s.cancelVerifyMail(ctx, tx, userID); err != nil {
+		return err
+	}
+	return s.writeEmail(ctx, tx, userID, e, userID)
+}
+
+// VerifyEmail makes the address of a verification link the user's verified
+// one, in tx, the transaction that consumes the link (RedeemMailLink): the
+// link's address must still be the one the user waits to have verified,
+// else ErrEmailChanged and nothing is written. The address in effect before
+// it becomes the address before, and every other link of the user goes.
+func (s *Store) VerifyEmail(ctx context.Context, tx *sql.Tx, l MailLink, now time.Time) error {
+	if l.Kind != LinkVerify {
+		return fmt.Errorf("store: verify address: a link of kind %q", l.Kind)
+	}
+	e, err := emailOf(ctx, tx, l.UserID)
+	if err != nil {
+		return err
+	}
+	if l.Address == "" || !strings.EqualFold(e.Pending, l.Address) {
+		return ErrEmailChanged
+	}
+	if err := s.takeEffect(ctx, tx, l.UserID, e, e.Pending, now); err != nil {
+		return fmt.Errorf("store: verify address of user %d: %w", l.UserID, err)
+	}
+	return nil
+}
+
+// ProviderEmail takes an address that a sign-in provider vouches for as
+// the user's own, at the user's sign-in through it: it fills an address
+// that is empty, and verifies the same address where that waits or is in
+// effect unverified. It never replaces an address the user set, verified
+// or waiting, and writes nothing for an integration's user. It reports
+// whether the address took effect.
+func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string, now time.Time) (bool, error) {
+	if err := s.writable(); err != nil {
+		return false, err
+	}
+	address, err := normalEmail(address)
+	if err != nil {
+		return false, nil
+	}
+	failed := func(err error) (bool, error) {
+		return false, fmt.Errorf("store: provider's address of user %d: %w", userID, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	e, err := emailOf(ctx, tx, userID)
+	if errors.Is(err, ErrIntegrationUser) || errors.Is(err, ErrNoUser) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var takes bool
+	switch {
+	case e.Pending != "":
+		takes = strings.EqualFold(e.Pending, address) // the one that waits, and no other
+	case e.Email == "":
+		takes = true // empty
+	case e.Verified() == "":
+		takes = strings.EqualFold(e.Email, address)
+	}
+	if !takes {
+		return false, nil
+	}
+	if err := s.takeEffect(ctx, tx, userID, e, address, now); err != nil {
+		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return true, nil
+}
+
+// PruneEmailOld forgets every address before whose time is over at now.
+func (s *Store) PruneEmailOld(ctx context.Context, now time.Time) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL WHERE email_old_until IS NOT NULL AND email_old_until <= ?`, formatTime(now)); err != nil {
+		return fmt.Errorf("store: old addresses: %w", err)
+	}
+	return nil
+}

@@ -778,6 +778,27 @@ which passes it on and signs it with DKIM.
   else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
 
+### Your e-mail address
+
+Each user gives an address under **☰ → Personal settings → My profile → E-mail address**,
+with the current password.
+Massimo mails a link to it; open the link, signed in as yourself, within 24 hours.
+Until then the address is **not confirmed** and receives nothing else.
+**Send again** mails a new link, at most three an hour and six a day.
+
+- A change takes the password again.
+  The old address stays the one in use until the new one is confirmed,
+  and gets the notices for seven days more.
+- **Remove address** takes the password too;
+  the address stays in use for seven days.
+- An owner, or whoever may set a user's password, can enter the address
+  for that user under **System settings → Users**.
+  Only the user confirms it.
+- Where a user signs in through a provider such as Nextcloud,
+  the address the provider has verified is taken as confirmed,
+  unless the provider's switch for it is off.
+  It never replaces an address the user gave.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

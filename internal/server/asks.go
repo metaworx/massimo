@@ -453,7 +453,7 @@ type askRoute struct {
 // never (D58-A).
 var askRoutes = []askRoute{
 	{"POST /api/v1/users", "with a password, a record or a one-time code (S); without any, a session", "a key used directly, a user without a password"},
-	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared; email, one's own with current_password or a proof and never on a session's mark, another's as any change that gives", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
 	{"POST /api/v1/users/{name}/second-factor", "always", "–"},
@@ -462,6 +462,7 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/users/{name}/second-factor/recovery", "always, from a session alone", "–"},
 	{"POST /api/v1/users/{name}/second-factor/code", "always, from a session alone", "–"},
 	{"PUT /api/v1/users/{name}/second-factor/provider", "always, from a session alone", "–"},
+	{"POST /api/v1/users/{name}/email/verify", "–", "always: it mails the stored address that waits alone"},
 	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true; manages_users true", "a key used directly otherwise"},
 	{"PUT /api/v1/users/{name}/tokens/{id}", "always", "–"},
 	{"POST /api/v1/users/{name}/tokens/{id}/rekey", "always", "–"},
@@ -472,7 +473,8 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/users/{name}/identities/link/{key}", "–", "always: the confirmation asks"},
 	{"POST /api/v1/users/{name}/identities/link/pending/{code}", "always", "–"},
 	{"DELETE /api/v1/users/{name}/identities/link/pending/{code}", "–", "always"},
-	{"PUT /api/v1/me/profile", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"PUT /api/v1/me/profile", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared; email, one's own with current_password or a proof and never on a session's mark, another's as any change that gives", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"POST /api/v1/me/profile/email/verify", "–", "always: it mails the stored address that waits alone"},
 	{"POST /api/v1/me/profile/register", "–", "always: it stores nothing"},
 	{"POST /api/v1/me/profile/second-factor", "always", "–"},
 	{"PUT /api/v1/me/profile/second-factor", "the password no longer the one its secret was asked with", "else: its secret was asked for"},

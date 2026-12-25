@@ -112,6 +112,17 @@ func (r *outboxRig) advance(t *testing.T, d time.Duration) {
 func (r *outboxRig) put(t *testing.T, body string) {
 	t.Helper()
 	r.step(t, "a settings change", func() {
+		if !r.o.asksOff {
+			// a rig that asks for the password: the server's own token proves its user's
+			owner, ok, err := r.st.User(t.Context(), store.BootstrapUser)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			if code, why := askedWith(t, r.ts, "PUT", mailRoute, "secret", body, proofFor(t, r.s, owner.ID)); code != 200 {
+				t.Fatalf("put: %d %s", code, why)
+			}
+			return
+		}
 		if code, _, text := mailCall(t, r.rig, "PUT", mailRoute, "secret", body); code != 200 {
 			t.Fatalf("put: %d %s", code, text)
 		}
@@ -200,10 +211,33 @@ var (
 	lineOK      = strconv.Itoa(store.LevelInfo) + ":ok"
 )
 
-// testMail is a mail to name@example.org, verified.
+// testMail is a mail to name@example.org, an address of no user.
 func testMail(name string) outgoingMail {
-	return outgoingMail{Kind: "test", To: name + "@example.org", Verified: true,
+	return outgoingMail{Kind: "test", To: name + "@example.org",
 		Subject: "Outbox subject", Body: "outbox-body-plain-7\n"}
+}
+
+// verified is a mail to name@example.org, the verified address of the user
+// name, whom it makes where there is none: what the outbox reads the
+// address's state from.
+func (r *outboxRig) verified(t *testing.T, name string) outgoingMail {
+	t.Helper()
+	ctx := t.Context()
+	u, ok, err := r.st.User(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		if u, err = r.st.AddUser(ctx, store.User{Name: name, Role: store.RoleViewer}, "", 0); err != nil {
+			t.Fatal(err)
+		}
+		if took, err := r.st.ProviderEmail(ctx, u.ID, name+"@example.org", r.clock.Now()); err != nil || !took {
+			t.Fatal(took, err)
+		}
+	}
+	m := testMail(name)
+	m.UserID = u.ID
+	return m
 }
 
 // noAddress fails where a log line holds a recipient's address.
@@ -496,6 +530,9 @@ func TestMailOutboxServerLimits(t *testing.T) {
 	for _, m := range []struct{ name, kind string }{{"reset1", "reset"}, {"reset2", "reset"}, {"ben", "test"}, {"cleo", "test"},
 		{"dora", "test"}, {"note", "notice"}} {
 		q := testMail(m.name)
+		if m.kind != "test" {
+			q = r.verified(t, m.name) // a reset and a notice go to a verified address alone
+		}
 		q.Kind = m.kind
 		r.queue(t, q)
 	}
@@ -565,7 +602,10 @@ func TestMailOutboxRecipientLimits(t *testing.T) {
 	fill := func(name, kind string, verified bool, n int) {
 		t.Helper()
 		q := testMail(name)
-		q.Kind, q.Verified = kind, verified
+		if verified {
+			q = r.verified(t, name)
+		}
+		q.Kind = kind
 		for range n {
 			r.add(t, q, mailQueued)
 		}
@@ -573,14 +613,17 @@ func TestMailOutboxRecipientLimits(t *testing.T) {
 		r.add(t, q, mailLimited)
 	}
 	fill("new", "test", false, mailUnverifiedPerAddress)
-	// an unverified address is held to it whatever the kind
-	unverified := testMail("new")
-	unverified.Kind, unverified.Verified = "notice", false
-	r.add(t, unverified, mailLimited)
+	// an unverified address gets no other kind at all, and a caller's
+	// user that does not hold the address makes it no verified one
+	unverified := r.verified(t, "anna")
+	unverified.To, unverified.Kind = "new@example.org", "notice"
+	r.add(t, unverified, mailUnverified)
+	unverified.UserID = 0
+	r.add(t, unverified, mailUnverified)
 	fill("anna", "test", true, mailPerRecipient)
 	fill("anna", "notice", true, mailNoticesPerRecipient) // a budget of its own
 	fill("ben", "reset", true, mailResetsPerRecipient)
-	r.add(t, testMail("ben"), mailQueued) // the resets' limit is theirs alone
+	r.add(t, r.verified(t, "ben"), mailQueued) // the resets' limit is theirs alone
 	r.add(t, outgoingMail{Kind: "test", To: "not an address"}, mailBadAddress)
 	r.log.Await(t, 0, "the limit's line", func(rec testkit.Record) bool {
 		return strings.Contains(rec.Line, "the recipient's limit")
@@ -688,7 +731,7 @@ func TestMailOutboxQueueBound(t *testing.T) {
 	r.queue(t, testMail("anna"))
 	r.queue(t, testMail("ben"))
 	r.add(t, testMail("cleo"), mailLimited)
-	note := testMail("cleo")
+	note := r.verified(t, "cleo")
 	note.Kind = "notice"
 	r.queue(t, note)
 	waiting, err := r.st.QueuedMail(t.Context())
@@ -738,9 +781,9 @@ func TestMailOutboxEditedRow(t *testing.T) {
 func TestMailOutboxRefusingRecipients(t *testing.T) {
 	t.Parallel()
 	r := startOutbox(t, smtpfake.Options{Replies: map[smtpfake.Step]string{smtpfake.RCPT: "554 5.7.1 relay access denied"}})
-	r.queue(t, testMail("anna"))
-	r.queue(t, testMail("anna"))
-	r.queue(t, testMail("anna"))
+	r.queue(t, r.verified(t, "anna"))
+	r.queue(t, r.verified(t, "anna"))
+	r.queue(t, r.verified(t, "anna"))
 	r.queue(t, testMail("ben"))
 	if got := r.mailLines(t); got != "" {
 		t.Fatalf("two recipients: %q", got)

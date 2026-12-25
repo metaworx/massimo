@@ -1517,6 +1517,22 @@ paths:
         -common-passwords=off takes them, and contains neither the user's
         names nor the server's, nor massimo or maxcube, or it is 400 and
         nothing of the request is written; a record is not checked.
+
+        email sets the user's e-mail address, in a request of its own
+        (400 email_alone with any other field): one's own with
+        current_password or a proof, and the app's code for a user with a
+        second factor, never on a session's mark and never from a session
+        that has not given the factor it needs (403 2fa_full_session); a
+        user without a password sets none (403 email_needs_password).
+        Another user's is set by an unscoped caller that may set its
+        password, asked for its own as any change that gives. The address
+        waits as email_pending and is mailed a link, good for 24 hours,
+        which only the user's own session redeems (POST
+        /api/v1/mail-links/redeem); until then email stays what it was. The
+        links and the queued mail of an address before it go in the same
+        write. "" removes the address: nothing waits, and a verified one
+        stays in effect for 7 days. email_mail says whether the mail went
+        out. An integration's user has none (403 email_integration_user).
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
@@ -1606,6 +1622,41 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/email/verify:
+    post:
+      summary: Mail the link that verifies the user's address again
+      x-capability: users
+      x-mode: maker
+      description: |
+        For the address that waits (email_pending): a new link, good for 24
+        hours, in place of the one before, mailed to it. The user itself,
+        and an unscoped caller that may set its password. An address set
+        and a mail sent again count together: 3 an hour and 6 a day for one
+        account (429 email_verify_limit). It asks for no password: it
+        mails the stored address alone. While the e-mail is off or the
+        server has no public https address it answers 200 with email_mail
+        saying so.
+      parameters: [{$ref: "#/components/parameters/name"}]
+      responses:
+        "200":
+          description: The user, with email_mail
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: No address waits (email_none_pending)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or the account's mails of the hour or the day are used up (email_verify_limit, with Retry-After)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/users/{name}/second-factor:
     get:
@@ -2462,6 +2513,36 @@ paths:
               schema: {$ref: "#/components/schemas/Affects"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+  /api/v1/me/profile/email/verify:
+    post:
+      summary: Mail the link that verifies the caller's address again
+      x-capability: any
+      x-mode: self
+      description: |
+        As POST /api/v1/users/{name}/email/verify, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: The user, with email_mail
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: No address waits (email_none_pending)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or the account's mails of the hour or the day are used up (email_verify_limit, with Retry-After)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/me/profile/register:
     post:
       summary: Start a registration by OPAQUE
@@ -9443,7 +9524,8 @@ components:
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
         password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
-        current_password: {type: string, description: "Required when a user sets its own password, unless proof is given"}
+        current_password: {type: string, description: "Required when a user sets its own password or e-mail address, unless proof is given"}
+        email: {type: string, maxLength: 254, description: "The user's e-mail address, one plain ASCII address; \"\" removes it. It goes in a request of its own, beside current_password, code and proof alone (400 email_alone). It is stored as email_pending and mailed a link"}
         code: {type: string, description: "With current_password, for a user with a second factor: the code of the authenticator app"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
@@ -9736,7 +9818,7 @@ components:
         line: {type: string, description: "The reply's first line, addresses masked"}
     Provider:
       type: object
-      required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, callback, created_at, updated_at]
+      required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, email_counts, callback, created_at, updated_at]
       properties:
         key: {type: string}
         name: {type: string, description: On the sign-in button; the key shows where empty}
@@ -9751,6 +9833,7 @@ components:
         groups_claim: {type: string, description: "The claim of the account's groups, groups by default"}
         allowed_groups: {type: array, items: {type: string}, description: "The groups it admits: an account in none of them neither signs in nor links; none for any"}
         enabled: {type: boolean}
+        email_counts: {type: boolean, description: "A verified e-mail address of the provider's counts as the user's verified address: at a sign-in it fills an empty one and verifies the same one, and replaces none. True by default"}
         callback: {type: string, description: "The redirect URI's path under the page's address", example: api/v1/login/oidc/callback}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -9770,6 +9853,7 @@ components:
         groups_claim: {type: string, maxLength: 64, description: "groups where empty"}
         allowed_groups: {type: array, maxItems: 100, items: {type: string}}
         enabled: {type: boolean}
+        email_counts: {type: boolean, description: "true where absent in POST"}
     ApartmentWrite:
       type: object
       additionalProperties: false
@@ -9973,6 +10057,10 @@ components:
         role: {type: string, description: The role's key}
         disabled: {type: boolean}
         has_password: {type: boolean, description: False for a user with keys only}
+        email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email); absent for none"}
+        email_verified: {type: boolean, description: "With email: true"}
+        email_pending: {type: string, description: "An address set and not yet verified: it becomes email once the user redeems the link mailed to it, with a session of its own. Shown as email is"}
+        email_mail: {type: string, enum: [sent, "off", no_public_address, limited], description: "In the answer of a PUT that set an address, and of .../email/verify: whether the mail with the link was handed to the outbox (sent), or why not: the e-mail is off, the server has no public https address, or the account's mails of the hour or the day are used up. The address is stored either way"}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
@@ -9991,10 +10079,11 @@ components:
         may:
           type: object
           description: "In the users routes' answers: what the caller may do with the user, change it beyond its own name and password (manage) or set its password (password), the roles it may give it (roles), and whether its role as stored lies beyond its integration's maximum (beyond); absent elsewhere"
-          required: [manage, password, roles, beyond]
+          required: [manage, password, email, roles, beyond]
           properties:
             manage: {type: boolean}
             password: {type: boolean}
+            email: {type: boolean, description: "The caller may set the user's e-mail address and is shown it: the user itself, and an unscoped caller that may set its password; never for an integration's user"}
             beyond:
               type: boolean
               description: "An integration's user's role, as stored, lies beyond the role integration and its integration's maximum, within which it acts all the same; false for every other user. A role that roles leaves out may lie within them and be one the caller does not outrank"

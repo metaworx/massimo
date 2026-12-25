@@ -415,7 +415,12 @@ CREATE TABLE users (
     password_changed_at TEXT,                    -- migration 0203: when the password was last set; NULL for none, or one set before 0203
     bound_by_maker INTEGER NOT NULL DEFAULT 0,   -- migration 0305: 1, made by a scoped user; the maker's scope bounds this one's (P4)
     scoped        INTEGER NOT NULL DEFAULT 0,    -- migration 0305: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
-    lang_seen     TEXT    NOT NULL DEFAULT ''    -- migration 0307: the language the last sign-in asked for; '' for none
+    lang_seen     TEXT    NOT NULL DEFAULT '',   -- migration 0307: the language the last sign-in asked for; '' for none
+    email         TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified e-mail address, the one in effect; lower case, '' for none
+    email_verified_at TEXT,                      -- migration 0309: when it was verified
+    email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0309: an address set and not yet verified
+    email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
+    email_old_until TEXT                         -- migration 0309: until when email_old counts, 7 days
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -754,6 +759,7 @@ CREATE TABLE auth_providers (                   -- migration 0016
     groups_claim  TEXT    NOT NULL DEFAULT 'groups', -- migration 0020: the claim of the groups
     allowed_groups TEXT   NOT NULL DEFAULT '[]', -- migration 0020: a JSON array; []: any
     enabled       INTEGER NOT NULL DEFAULT 1,
+    email_counts  INTEGER NOT NULL DEFAULT 1,   -- migration 0309: 1, a verified e-mail of the provider's counts as the user's
     created_at    TEXT    NOT NULL,
     updated_at    TEXT    NOT NULL,
     updated_by    INTEGER REFERENCES users (id),
@@ -1378,6 +1384,22 @@ Notes on the tables:
   deletes the stored one;
   a restore of the settings brings the pair together.
   `GET /api/v1/settings` shows neither.
+- A user's e-mail address (migration 0309; AP Mail, Block 6; docs/api-v1.md,
+  "The e-mail address") is kept on the user's row in two states:
+  `email_pending` waits, `email` with `email_verified_at` is verified.
+  Only `Store.VerifyEmail`, within the transaction that redeems a `verify` link
+  and after checking that the link's address is the one that waits,
+  and `Store.ProviderEmail`, for an address a provider vouches for,
+  write `email`; `Store.SetEmail` writes `email_pending` alone.
+  A change or a removal moves the verified address to `email_old`
+  for 7 days (`email_old_until`), after which the mail worker clears it.
+  `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
+  `verify` (a removal and a verification: all of the user's)
+  and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
+  in the same transaction.
+  The three addresses are content columns: no index, no filter; they are matched in Go.
+  A removed user's are cleared.
+  They are restored with the user; a restored `email_pending` has no link.
 - `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
   "Mailed links") holds the links that can still be used, the token's hash only.
   The row is looked up by that hash, which is unique.
@@ -2175,6 +2197,12 @@ Its down part drops the column.
 `0308_mail_links.sql` (AP Mail v1.0, Block 5) adds the table `mail_links`
 (section 5), and keeps `min_reader` 305.
 Its down part drops the table: the links mailed and not used open nothing.
+
+`0309_users_email.sql` (AP Mail v1.0, Block 6) adds a user's e-mail address,
+`users.email`, `email_verified_at`, `email_pending`, `email_old` and `email_old_until`,
+and `auth_providers.email_counts` (section 5), and keeps `min_reader` 305:
+the columns are additive, empty where not written.
+Its down part drops the six columns: the addresses are lost.
 
 #### Two lines of releases
 

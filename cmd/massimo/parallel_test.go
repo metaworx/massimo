@@ -61,6 +61,7 @@ var serialTests = map[string]string{
 	"TestUserPasswordRule":                  "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordNames":                 "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserRename":                        "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
+	"TestUserListShowsEmail":                "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserSecondFactorOff":               "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordCode":                  "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserTokens":                        "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",

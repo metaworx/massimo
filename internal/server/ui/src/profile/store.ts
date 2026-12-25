@@ -31,7 +31,8 @@ export interface Confirm {
  * The signed-in user as My profile last read it, null before the page
  * was shown; the enabled providers; reads, counted at every read of it,
  * at which the sessions, keys and identities are read again; the link
- * shown to confirm; Change password open; the second factor's fold open;
+ * shown to confirm; Change password open; E-mail address open (AP Mail
+ * v1.0, Block 6); the second factor's fold open;
  * New API key's fold open (AP Dropdowns v1.3, Block 9); its setup asked for
  * by the page's address (askFactor); the id of the API key whose
  * row is marked, null for none (markKey).
@@ -42,6 +43,7 @@ export const profile = live({
   reads: 0,
   confirm: null as Confirm | null,
   passwordOpen: false,
+  emailOpen: false,
   factorOpen: false,
   keyOpen: false,
   factorAsked: false,
@@ -54,6 +56,8 @@ export const said = live({ profile: null as Outcome | null, password: null as Ou
 /** The key of the display name's form (shared/forms.ts), and of the own password's; the card's pill shows those under "profile". */
 export const NAME_FORM = "profile:name";
 export const PASSWORD_FORM = "profile:password";
+/** The key of the own e-mail address's form. */
+export const EMAIL_FORM = "profile:email";
 /** The key all change forms of one's own keys are under. */
 export const KEY_FORMS = "profile:key";
 
@@ -67,6 +71,7 @@ export function forgetProfile(): void {
   profile.providers = [];
   profile.confirm = null;
   profile.passwordOpen = false;
+  profile.emailOpen = false;
   profile.factorOpen = false;
   profile.keyOpen = false;
   profile.factorAsked = false;
@@ -77,6 +82,11 @@ export function forgetProfile(): void {
 export function askPassword(): void {
   profile.passwordOpen = true;
   focusForm(PASSWORD_FORM);
+}
+
+/** askEmail opens E-mail address, as the card's address #profile?email asks (index.tsx): where a link confirmed leads, and a restored address that waits. */
+export function askEmail(): void {
+  profile.emailOpen = true;
 }
 
 /** askFactor opens the second factor's fold and asks it to start turning the factor on once it has read that it is off, as the address #profile?factor asks (index.tsx; Factor.tsx). */

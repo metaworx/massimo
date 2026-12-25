@@ -828,6 +828,8 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	if err := s.opts.Store.TouchIdentity(ctx, identity, claims.details(p)); err != nil {
 		s.log.Warn("api: identity not touched", "error", err)
 	}
+	// the address the provider vouches for, where its switch is on (D6-A)
+	s.providerAddress(ctx, p, u, claims)
 	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
 	if code == "" {
 		return refuse(oidcFailed, u.Name, store.ErrBusy)

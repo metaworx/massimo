@@ -86,6 +86,13 @@ type userView struct {
 	// with false (PUT /api/v1/users/{name}); AP Apartments v1.4, Block 9.
 	BoundByMaker bool `json:"bound_by_maker"`
 	Scoped       bool `json:"scoped"`
+	// Email is the user's e-mail address in effect, EmailVerified whether
+	// it is verified, EmailPending the one that waits for its verification
+	// (AP Mail v1.0, Block 6). In the users routes' answers, for the user
+	// itself and for who may set the address, absent for everybody else.
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
+	EmailPending  string `json:"email_pending,omitempty"`
 }
 
 // userIntegration is what makes a user an integration's: the integration,

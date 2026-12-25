@@ -58,6 +58,7 @@ interface Drafts {
   claim: Draft<string>;
   enabled: Draft<boolean>;
   auto: Draft<boolean>;
+  counts: Draft<boolean>;
   role: Draft<string>;
   domains: Draft<string>;
 }
@@ -73,6 +74,7 @@ function useDrafts(p: Provider | null, place?: <T>(field: string) => Place<T>): 
     claim: useDraft(p?.groups_claim || "", trim, place?.("groups_claim")),
     enabled: useDraft(p ? p.enabled : true, undefined, place?.("enabled")),
     auto: useDraft(!!p?.auto_create, undefined, place?.("auto_create")),
+    counts: useDraft(p ? p.email_counts : true, undefined, place?.("email_counts")),
     role: useDraft(p ? p.auto_role : "viewer", undefined, place?.("auto_role")),
     domains: useDraft((p?.auto_domains || []).join(", "), asList, place?.("auto_domains")),
   };
@@ -87,6 +89,7 @@ function bodyOf(d: Drafts, secret: string, isNew: boolean): Record<string, unkno
     scopes: d.scopes.value.trim(),
     enabled: d.enabled.value,
     auto_create: d.auto.value,
+    email_counts: d.counts.value,
     auto_role: d.role.value,
     auto_domains: listOf(d.domains.value),
     allowed_groups: listOf(d.allowed.value),
@@ -112,6 +115,7 @@ function Fields({ id, p, d, secret, setSecret }: { id: string; p: Provider | nul
         draft={d.allowed} />
       <TextField label={t("providers.groupsClaim")} id={f("groups_claim")} name="groups_claim" maxLength={64} placeholder="groups" draft={d.claim} />
       <Switch name="enabled" label={t("providers.enabled")} draft={d.enabled} />
+      <Switch name="email_counts" label={t("providers.emailCounts")} draft={d.counts} />
       <Switch name="auto_create" label={t("providers.autoCreate")} draft={d.auto} />
       <Select label={t("providers.autoRole")} id={f("auto_role")} name="auto_role" wide cls={auto} options={autoRoleOptions(p?.auto_role)} draft={d.role} />
       <TextField label={t("providers.autoDomains")} id={f("auto_domains")} name="auto_domains" cls={auto} placeholder="example.com, example.org"

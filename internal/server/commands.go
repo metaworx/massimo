@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -426,7 +427,7 @@ func (s *Server) endCommand(ctx context.Context, a *auditInfo, status int) {
 	case status < 500 || status == http.StatusServiceUnavailable:
 		state = store.StateDropped
 	}
-	result := withoutSecrets(a.w.answer.Bytes())
+	result := withoutSecrets(a.w.answer.Bytes(), answerSecrets[a.pattern]...)
 	if !json.Valid(result) {
 		result, _ = json.Marshal(map[string]any{"answer": strings.TrimSpace(string(result))})
 	}
@@ -439,15 +440,16 @@ func (s *Server) endCommand(ctx context.Context, a *auditInfo, status int) {
 // without the secretFields at its top level, so that a new API key is
 // shown once and its replay answers without it. An error answer keeps
 // its code, which is no secret but the refusal's (AP ErrorCodes), so
-// that the row and a replay say it as the first answer did.
-func withoutSecrets(answer []byte) []byte {
+// that the row and a replay say it as the first answer did. more are the
+// fields that are secret in this route's answer alone (answerSecrets).
+func withoutSecrets(answer []byte, more ...string) []byte {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(answer, &m) != nil {
 		return answer
 	}
 	_, refusal := m["error"]
 	found := false
-	for _, k := range secretFields {
+	for _, k := range slices.Concat(secretFields, more) {
 		if k == "code" && refusal {
 			continue
 		}

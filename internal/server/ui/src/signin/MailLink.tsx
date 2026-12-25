@@ -57,6 +57,8 @@ function Content({ o }: { o: Opened }) {
       // used: the token is dropped (a link opened meanwhile stays)
       if (opened.peek()?.id === o.id) opened.value = { ...o, token: "" };
       setDone(true);
+      // an address confirmed: My profile, where it is shown, reads its user again (profile/index.tsx)
+      if (link.purpose === "verify") document.dispatchEvent(new Event("emailverified"));
     } catch (e) {
       setSaid((e as Error).message);
     } finally {

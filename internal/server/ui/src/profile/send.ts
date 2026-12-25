@@ -24,6 +24,7 @@
 import { effect, signal, type Signal } from "@preact/signals";
 import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
 import { type Run, accountPath } from "../shared/account";
+import { emailSaid } from "../shared/email";
 import { actionRunner, type Outcome } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
@@ -165,6 +166,30 @@ export function saveName(name: string, display: string): Promise<boolean> {
     if (ok) loadMe();
     return ok;
   });
+}
+
+/**
+ * saveEmail sets the own e-mail address (PUT), "" removing it, in a
+ * request of its own with the current password proved as for a change of
+ * the password (AP Mail v1.0, Block 6, D19-A): the server takes no
+ * session's mark for it. The address waits until its link is redeemed;
+ * what is said tells whether the mail went out (shared/email.tsx).
+ */
+export function saveEmail(u: User, address: string, current: string): Promise<boolean> {
+  let got: User | null = null;
+  return run(u.name, async () => {
+    const body: Record<string, unknown> = await currentPassword(u, current);
+    body.email = address;
+    got = await api<User>("PUT", accountPath(u.name), body);
+  }, () => emailSaid(address, got));
+}
+
+/** resendEmail mails the link of the own address that waits again (POST …/email/verify). */
+export function resendEmail(u: User): Promise<boolean> {
+  let got: User | null = null;
+  return run(u.name, async () => {
+    got = await api<User>("POST", accountPath(u.name, "/email/verify"));
+  }, () => emailSaid(u.email_pending || "", got));
 }
 
 /**

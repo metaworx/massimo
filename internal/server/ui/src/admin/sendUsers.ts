@@ -21,6 +21,7 @@
  * capabilities'.
  */
 
+import { emailSaid } from "../shared/email";
 import type { User } from "../api";
 import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
@@ -143,6 +144,30 @@ export const usersMsg = runner.say;
 
 /** run sends a change of the user name, says ok, or that it failed and why; a user's sessions, keys and identities send theirs through it (shared/account.ts). */
 export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users.failed", { name, error }));
+
+/**
+ * saveEmail sets a user's e-mail address (PUT), "" removing it, in a
+ * request of its own (AP Mail v1.0, Block 6): one's own with the current
+ * password proved, another's with none, the page's dialog asking for the
+ * caller's where the server asks. What is said tells whether the mail with
+ * the link went out (shared/email.tsx).
+ */
+export function saveEmail(u: User, address: string, current: string): Promise<boolean> {
+  let got: User | null = null;
+  return run(u.name, async () => {
+    const body: Record<string, unknown> = isMe(u.name) ? await currentPassword(u, current) : {};
+    body.email = address;
+    got = await api<User>("PUT", accountPath(u.name), body);
+  }, () => emailSaid(address, got));
+}
+
+/** resendEmail mails the link of a user's address that waits again (POST …/email/verify). */
+export function resendEmail(u: User): Promise<boolean> {
+  let got: User | null = null;
+  return run(u.name, async () => {
+    got = await api<User>("POST", accountPath(u.name, "/email/verify"));
+  }, () => emailSaid(u.email_pending || "", got));
+}
 
 /**
  * saveUser sends a user's change (PUT): body the fields that differ; a

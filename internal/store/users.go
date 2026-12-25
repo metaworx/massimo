@@ -976,7 +976,8 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	now := s.nowText()
 	// a maker removed leaves the users it bounds its last scope (Q1)
 	if err := s.keepBounds(ctx, tx, u.ID, func() error {
-		_, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`, now, now, nullID(by), s.nodeID, u.ID)
+		_, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1,
+			email = '', email_verified_at = NULL, email_pending = '', email_old = '', email_old_until = NULL WHERE id = ?`, now, now, nullID(by), s.nodeID, u.ID)
 		return err
 	}); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)

@@ -65,7 +65,7 @@ func startLinks(t *testing.T, change ...func(*Options)) *linkRig {
 			store.LinkVerify: {life: 24 * time.Hour, session: true, act: act},
 			linkKindBare:     {life: time.Hour},
 		}
-		o.mailKinds["linked"] = mailKind{class: store.MailNormal, link: true}
+		o.mailKinds["linked"] = mailKind{class: store.MailNormal, link: true, unverified: true}
 		for _, c := range change {
 			c(o)
 		}

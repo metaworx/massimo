@@ -66,6 +66,10 @@ type userRequest struct {
 	// EndOthers ends the user's other sessions and API keys once the
 	// user's own new password is stored (PUT only; AP ServerTrust, D70-A).
 	EndOthers bool `json:"end_others,omitempty"`
+	// Email sets the user's e-mail address, which then waits for its
+	// verification, or with "" removes it (PUT only, in a request of its
+	// own; users_email.go; AP Mail v1.0, Block 6).
+	Email *string `json:"email"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -690,12 +694,16 @@ type userMay struct {
 	// all the same (beyond; AP AccessEnds, D4): what Roles leaves out may
 	// lie within and be one the caller does not outrank.
 	Beyond bool `json:"beyond"`
+	// Email says that the caller sees and sets the user's e-mail address
+	// (mayEmail).
+	Email bool `json:"email"`
 }
 
 // mayOf is what the principal may do with u, self where u is its own
 // user, of the store's roles and u's integration's maximum.
 func (a access) mayOf(u store.User, self bool, roles []store.Role, maxCaps []string) *userMay {
-	return &userMay{Manage: a.mayManage(u), Password: a.maySetPassword(u) || self, Roles: a.assignable(u, roles, maxCaps), Beyond: beyond(u, roles, maxCaps)}
+	return &userMay{Manage: a.mayManage(u), Password: a.maySetPassword(u) || self, Roles: a.assignable(u, roles, maxCaps), Beyond: beyond(u, roles, maxCaps),
+		Email: a.mayEmail(u, self)}
 }
 
 // beyond reports whether u is an integration's user whose stored role
@@ -793,11 +801,19 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	out := []userView{}
 	n := st.Namer()
 	n.Seed(users...)
+	emails, err := st.UserEmails(r.Context())
+	if err != nil {
+		return userFail(err)
+	}
 	for _, u := range users {
 		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
 			v := s.viewUserOf(r, st, n, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
+			// the address for the user itself and for who may set it alone
+			if a.mayEmail(u, self) {
+				showEmail(&v, emails[u.ID])
+			}
 			if m := marks[u.ID]; m != nil {
 				v.Integration = m
 			}
@@ -1040,11 +1056,15 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, true, needView)
+	u, a, err := s.targetUser(r, st, true, needView)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.viewUserOf(r, st, nil, u))
+	v := s.viewUserOf(r, st, nil, u)
+	if a.mayEmail(u, a.self) {
+		s.withEmail(r.Context(), st, &v, u)
+	}
+	writeJSON(w, http.StatusOK, v)
 	return nil
 }
 
@@ -1083,6 +1103,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
+	}
+	if req.Email != nil {
+		// the address, proved and written by itself (users_email.go)
+		return s.putUserEmail(w, r, st, u, a, req)
 	}
 	// end_others goes with one's own new password alone, and is refused
 	// before anything is written, never ignored (AP ServerTrust, D70-A).
@@ -1552,6 +1576,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
+	if a.mayEmail(u, a.self) {
+		s.withEmail(ctx, st, &v, u)
+	}
 	if ending != nil {
 		writeJSON(w, http.StatusOK, withOwnCode(endedWith(v, ending), own))
 		return nil

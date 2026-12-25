@@ -33,19 +33,22 @@ import (
 
 // providerView is a provider as the API answers it.
 type providerView struct {
-	Key         string    `json:"key"`
-	Name        string    `json:"name"`
-	Issuer      string    `json:"issuer"`
-	ClientID    string    `json:"client_id"`
-	HasSecret   bool      `json:"has_secret"`
-	SecretLost  bool      `json:"secret_lost"` // sealed, and the key from opaque.key does not open it
-	Scopes      string    `json:"scopes"`
-	AutoCreate  bool      `json:"auto_create"`
-	AutoRole    string    `json:"auto_role"`
-	AutoDomains []string  `json:"auto_domains"`
-	GroupsClaim string    `json:"groups_claim"`
-	Allowed     []string  `json:"allowed_groups"`
-	Enabled     bool      `json:"enabled"`
+	Key         string   `json:"key"`
+	Name        string   `json:"name"`
+	Issuer      string   `json:"issuer"`
+	ClientID    string   `json:"client_id"`
+	HasSecret   bool     `json:"has_secret"`
+	SecretLost  bool     `json:"secret_lost"` // sealed, and the key from opaque.key does not open it
+	Scopes      string   `json:"scopes"`
+	AutoCreate  bool     `json:"auto_create"`
+	AutoRole    string   `json:"auto_role"`
+	AutoDomains []string `json:"auto_domains"`
+	GroupsClaim string   `json:"groups_claim"`
+	Allowed     []string `json:"allowed_groups"`
+	Enabled     bool     `json:"enabled"`
+	// EmailCounts says that an address the provider vouches for counts as
+	// the user's verified one (AP Mail v1.0, Block 6, D6-A).
+	EmailCounts bool      `json:"email_counts"`
 	Callback    string    `json:"callback"` // the redirect URI's path under the page's address
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -54,7 +57,8 @@ type providerView struct {
 func viewProvider(p store.AuthProvider) providerView {
 	return providerView{Key: p.Key, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, HasSecret: p.ClientSecret != "", SecretLost: p.SecretLost, Scopes: p.Scopes,
 		AutoCreate: p.AutoCreate, AutoRole: cmpOr(p.AutoRole, store.RoleViewer), AutoDomains: p.AutoDomains, GroupsClaim: p.GroupsClaim, Allowed: p.AllowedGroups, Enabled: p.Enabled,
-		Callback: oidcCallback, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+		EmailCounts: !p.EmailNotCounted,
+		Callback:    oidcCallback, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
 // providerSubject names a provider in the audit's row.
@@ -92,6 +96,7 @@ type providerRequest struct {
 	GroupsClaim  *string   `json:"groups_claim"`
 	Allowed      *[]string `json:"allowed_groups"`
 	Enabled      *bool     `json:"enabled"`
+	EmailCounts  *bool     `json:"email_counts"`
 }
 
 // apply writes the fields given onto p.
@@ -119,6 +124,9 @@ func (req providerRequest) apply(p *store.AuthProvider) {
 	}
 	if req.Enabled != nil {
 		p.Enabled = *req.Enabled
+	}
+	if req.EmailCounts != nil {
+		p.EmailNotCounted = !*req.EmailCounts
 	}
 }
 

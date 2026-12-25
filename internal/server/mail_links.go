@@ -74,10 +74,11 @@ type linkKind struct {
 	act func(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) error
 }
 
-// linkKinds are the kinds of link and their longest lives. Blocks 6, 9 and
-// 10 give each its act.
+// linkKinds are the kinds of link and their longest lives. A verification
+// link's act is Block 6's (verifyLink); Blocks 9 and 10 give the others
+// theirs.
 var linkKinds = map[string]linkKind{
-	store.LinkVerify: {life: 24 * time.Hour, session: true},
+	store.LinkVerify: {life: verifyLife, session: true, act: verifyLink},
 	store.LinkReset:  {life: 30 * time.Minute, register: true},
 	store.LinkInvite: {life: 7 * 24 * time.Hour},
 }
@@ -143,7 +144,8 @@ func (s *Server) newMailLink(ctx context.Context, kind string, userID int64, add
 //   - use tx alone in act: the store has one connection, and another query
 //     waits for it for ever;
 //   - check in act that the user's address is still the link's
-//     (l.Address): a change of the address drops no link;
+//     (l.Address), as verifyLink does for the one that waits: a link is
+//     bound to the address it was mailed to;
 //   - for a reset, check the user's eligibility in register and again in
 //     act: a change of a role's capabilities, and a factor the user
 //     switches off, drop no link.

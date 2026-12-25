@@ -18,7 +18,7 @@ import (
 )
 
 // The /api/v1/me/profile twins (profile_twins.go; AP Apartments v1.5, Block
-// 10, part 10b): the 23 routes under /api/v1/users/{name}/ for the caller's
+// 10, part 10b): the 24 routes under /api/v1/users/{name}/ for the caller's
 // own account. profileOriginals is the list of what they stand for, the one
 // the tests below walk: a route added or removed on either side fails
 // TestProfileTwinsAreTheOriginalsButTheDelete until the list follows.
@@ -40,6 +40,7 @@ var profileOriginals = []profileCase{
 	{"POST /api/v1/users/{name}/tokens/{id}/rekey", `{}`},
 	{"DELETE /api/v1/users/{name}/tokens/{id}", ""},
 	{"POST /api/v1/users/{name}/register", `{"request":"AAAA"}`},
+	{"POST /api/v1/users/{name}/email/verify", ""},
 	{"GET /api/v1/users/{name}/second-factor", ""},
 	{"POST /api/v1/users/{name}/second-factor", `{}`},
 	{"PUT /api/v1/users/{name}/second-factor", `{"code":"000000"}`},
@@ -104,8 +105,8 @@ func TestProfileTwinsAreTheOriginalsButTheDelete(t *testing.T) {
 	slices.Sort(listed)
 	slices.Sort(twins)
 	slices.Sort(want)
-	if len(profileOriginals) != 23 {
-		t.Errorf("%d originals listed, the twins are 23", len(profileOriginals))
+	if len(profileOriginals) != 24 {
+		t.Errorf("%d originals listed, the twins are 24", len(profileOriginals))
 	}
 	if !slices.Equal(originals, listed) {
 		t.Errorf("the routes of /api/v1/users/{name} but the user's DELETE:\n%v\nthe originals the twins' tests walk:\n%v", originals, listed)
@@ -333,8 +334,8 @@ func TestProfileTwinsLeaveTheirOriginalsRows(t *testing.T) {
 			}
 		}
 	}
-	if kept != 18 {
-		t.Errorf("%d writes compared, the twins have 18", kept)
+	if kept != 19 {
+		t.Errorf("%d writes compared, the twins have 19", kept)
 	}
 }
 

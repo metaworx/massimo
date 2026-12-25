@@ -585,10 +585,14 @@ type Server struct {
 	linkByAddress requestLimit
 	linkRegisters requestLimit
 	linkAll       requestLimit
-	outbox        mailState         // the outbox's worker (mail_outbox.go)
-	integFound    foundIntegrations // integrations_found.go
-	logins        opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
-	factorMu      sync.Mutex        // one code of a second factor judged at a time (second_api.go)
+	// verifyHour and verifyDay bound the verification mails of one account,
+	// an address set and a mail sent again together (users_email.go).
+	verifyHour requestLimit
+	verifyDay  requestLimit
+	outbox     mailState         // the outbox's worker (mail_outbox.go)
+	integFound foundIntegrations // integrations_found.go
+	logins     opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
+	factorMu   sync.Mutex        // one code of a second factor judged at a time (second_api.go)
 	// enrolments are the new secrets waiting for their first code, by
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
@@ -1186,7 +1190,9 @@ func New(opts Options) *Server {
 		outbox:        mailState{wake: make(chan struct{}, 1)},
 		linkByAddress: requestLimit{burst: linkPerAddress, window: linkWindow},
 		linkRegisters: requestLimit{burst: linkRegisterPerAddress, window: linkWindow},
-		linkAll:       requestLimit{burst: linkOverall, window: linkWindow}}
+		linkAll:       requestLimit{burst: linkOverall, window: linkWindow},
+		verifyHour:    requestLimit{burst: verifyPerHour, window: time.Hour},
+		verifyDay:     requestLimit{burst: verifyPerDay, window: 24 * time.Hour}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -2094,6 +2100,7 @@ func (s *Server) routes() {
 	apiMaker("GET /api/v1/users/{name}", "users", s.getUser)
 	apiMaker("PUT /api/v1/users/{name}", "users", s.putUser)
 	apiMaker("DELETE /api/v1/users/{name}", "users", s.deleteUser)
+	apiMaker("POST /api/v1/users/{name}/email/verify", "users", s.postEmailVerify)
 	apiMaker("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
 	apiMaker("POST /api/v1/users/{name}/tokens", "users", s.postToken)
 	apiMaker("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
@@ -2120,6 +2127,7 @@ func (s *Server) routes() {
 	// guest holds none of users, and register sets the name from the principal.
 	apiSelf("GET /api/v1/me/profile", "any", s.getUser)
 	apiSelf("PUT /api/v1/me/profile", "any", s.putUser)
+	apiSelf("POST /api/v1/me/profile/email/verify", "any", s.postEmailVerify)
 	apiSelf("GET /api/v1/me/profile/tokens", "any", s.listTokens)
 	apiSelf("POST /api/v1/me/profile/tokens", "any", s.postToken)
 	apiSelf("PUT /api/v1/me/profile/tokens/{id}", "any", s.putToken)

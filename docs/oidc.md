@@ -93,6 +93,13 @@ the provider sent no e-mail,
 or it did not mark the e-mail verified.
 The log has a warning with the provider, the account and that reason.
 
+At each sign-in, an e-mail the provider says is verified
+also becomes the user's confirmed e-mail address where the user has none,
+and confirms the same address where it waits (AP Mail v1.0, Block 6);
+it never replaces an address the user has.
+The provider's switch **Its confirmed e-mail address counts as the user's**
+(`email_counts`) turns that off, for a provider whose word on addresses is not trusted.
+
 Massimo reads the claims from the `id_token`,
 and from the provider's userinfo endpoint where its discovery document names one,
 for what the `id_token` lacks.
