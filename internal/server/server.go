@@ -576,7 +576,10 @@ type Server struct {
 	integrationRequests requestLimit
 	// mailTests bounds the test mails, of every caller together
 	mailDeadline time.Duration // of a whole test mail
-	mailTests    requestLimit
+	// mailSendContext bounds a test mail by mailDeadline
+	// (context.WithTimeout); a test ends it at a moment of its own.
+	mailSendContext func(context.Context, time.Duration) (context.Context, context.CancelFunc)
+	mailTests       requestLimit
 	// linkByAddress, linkRegisters and linkAll bound the mail link routes
 	// (mail_links.go).
 	linkByAddress requestLimit
@@ -1179,7 +1182,7 @@ func New(opts Options) *Server {
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery},
-		mailDeadline: mailTestDeadline, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
+		mailDeadline: mailTestDeadline, mailSendContext: context.WithTimeout, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
 		outbox:        mailState{wake: make(chan struct{}, 1)},
 		linkByAddress: requestLimit{burst: linkPerAddress, window: linkWindow},
 		linkRegisters: requestLimit{burst: linkRegisterPerAddress, window: linkWindow},

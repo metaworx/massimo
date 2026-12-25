@@ -347,7 +347,7 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: subject, Body: text, MessageID: id}
 	// a send begun is not cut short by a client that leaves, but ends within
 	// mailTestDeadline, before the page gives up
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.mailDeadline)
+	ctx, cancel := s.mailSendContext(context.WithoutCancel(r.Context()), s.mailDeadline)
 	defer cancel()
 	err = s.mailClient(m, secret).Send(ctx, "", msg)
 	out := mailTestView{OK: err == nil}

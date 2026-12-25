@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -279,9 +280,33 @@ func TestMailTestSilentSmarthost(t *testing.T) {
 	silent := smtpfake.Start(t, smtpfake.Options{Hold: smtpfake.Greeting})
 	t.Cleanup(silent.Gate.Hold())
 	r := startServer(t, withLog(slog.LevelDebug), withOptions(storeOptions(t, t.TempDir(), "secret")))
-	r.s.mailDeadline = 300 * time.Millisecond
+	// The deadline is the test's to end, once the client has connected and
+	// the greeting is held: no time of the test's passes for the dial.
+	var bound time.Duration
+	var end context.CancelFunc
+	r.s.mailSendContext = func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(parent)
+		bound, end = d, cancel
+		return ctx, cancel
+	}
 	mailCall(t, r, "PUT", mailRoute, "secret", mailBody(silent, mailPass))
-	if got := sendTest(t, r); got.OK || got.Stage != "greeting" || got.Line != "" {
+	sent := make(chan mailTestView, 1)
+	go func() {
+		var v mailTestView
+		rec := sendFrom(r.s, "POST", testRoute, "192.0.2.1:4000", "secret", `{"to":"`+mailTo+`"}`)
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); rec.Code != 200 || err != nil {
+			t.Errorf("test mail: %d %s %v", rec.Code, rec.Body, err)
+		}
+		sent <- v
+	}()
+	silent.Gate.Held(t, "the greeting to be held")
+	r.log.Await(t, 0, "the client to have connected", testkit.Msg("smtp connected"))
+	end()
+	got := <-sent
+	if bound != mailTestDeadline {
+		t.Errorf("bounded by %s, want %s", bound, mailTestDeadline)
+	}
+	if got.OK || got.Stage != "greeting" || got.Line != "" {
 		t.Errorf("silent: %+v", got)
 	}
 	warned := false
