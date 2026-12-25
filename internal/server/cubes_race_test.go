@@ -91,6 +91,62 @@ func TestNothingStartsAfterRun(t *testing.T) {
 	}
 }
 
+// A runtime is started once. addCube starts a Cube added while Run is
+// starting, and Run's loop then meets it among the runtimes and starts it
+// too: a second start would run a second client, queue and pump on one
+// runtime, replace what stopRuntime stops, and let the two pumps write
+// the log reference's maps together ("concurrent map writes"). The test
+// makes the two starts one after the other: Run's own loop may start the
+// runtime between them, which only shows the same.
+func TestRuntimeStartsOnce(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withCubes())
+	s := r.s
+	testkit.Eventually(t, "Run's context", func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.ctx != nil
+	})
+	rt := s.newRuntime(secondCube, secondCube.Addr) // nothing listens on it
+	if err := s.register(rt); err != nil {
+		t.Fatal(err)
+	}
+	doneOf := func() chan struct{} {
+		rt.runMu.Lock()
+		defer rt.runMu.Unlock()
+		return rt.done
+	}
+	s.startRuntime(rt)
+	first := doneOf()
+	if first == nil {
+		t.Fatal("the runtime was not started, though Run's context is set")
+	}
+	s.startRuntime(rt)
+	if again := doneOf(); again != first {
+		t.Fatal("the runtime was started a second time: its stop channel is another one")
+	}
+	stopped := make(chan struct{})
+	go func() { s.stopRuntime(rt); close(stopped) }()
+	closed := func(ch chan struct{}) func() bool {
+		return func() bool {
+			select {
+			case <-ch:
+				return true
+			default:
+				return false
+			}
+		}
+	}
+	testkit.Eventually(t, "the runtime's stop", closed(stopped))
+	if !closed(first)() {
+		t.Fatal("the runtime's goroutines did not end with its stop")
+	}
+	// Run ends only once every goroutine the server counted is done,
+	// the second start's refused one included (stop fails the test where
+	// Run does not end).
+	r.stop()
+}
+
 // A Cube served by its address alone learns its serial when it connects,
 // while a handler reads the serial (go test -race).
 func TestSerialLearnedWhileRead(t *testing.T) {
