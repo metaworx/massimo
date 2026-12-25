@@ -267,6 +267,7 @@ def test_the_filled_part_glides_between_two_drawings_of_the_labels(page):
     start = left()
     hold_transitions(page, "#reading-speed-select")
     slide_choice(group, "slow")
+    assert wait_until(page, "window.__held.length > 0", 5), "the glide started and is held"
     assert transitions_at(page, 0.5) == 1, "the filled part glides"
     halfway = left()
     colours = group.evaluate("""(el) => {
