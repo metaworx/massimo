@@ -5199,9 +5199,9 @@ A Cube that was removed is added as new,
 a row of its own without the removed rows' history,
 unless `"restore": "<uuid>"` names one of the removed rows its found entry lists:
 that row is served again with its settings, log, backups, rooms,
-commands and audit, the body's other fields changing its settings (D11-A).
-A `restore` that names no removed row of the serial is `404`,
-one for a serial with a row that is not removed `409`,
+commands and audit, the body's other fields changing its settings
+(StoreRaise.D11-A). A `restore` that names no removed row of the serial is
+`404`, one for a serial with a row that is not removed `409`,
 and in a `PUT` it is `400`.
 
 `PUT /api/v1/cubes/{sn}` with any of
@@ -6521,9 +6521,9 @@ and one to the new device for each partner
 then the metadata with the device listed under its name in the room,
 the room's master set by the rule below,
 then a re-read of its C line.
-Without `name` it is listed under the default a repair's listing gives (D200-A):
-`<room name> <type> <n>`, such as `Bath radiator thermostat 2`
-beside `Bath radiator thermostat 1`,
+Without `name` it is listed under the default a repair's listing gives
+(RadioHealth.D200-A): `<room name> <type> <n>`,
+such as `Bath radiator thermostat 2` beside `Bath radiator thermostat 1`,
 and `<type> <n>` where that would pass 32 bytes ("A listed device's name",
 under Repairs).
 A device whose C line names another room (paired long ago and never listed) is
@@ -7407,7 +7407,7 @@ whether the queue resets error flags first (`reset`,
 the `r:` not among `lines`): the device's,
 the flagged members its room-flagged lines reach,
 the flagged devices its direct lines address,
-as the queue's prelude does for every command (D204-A),
+as the queue's prelude does for every command (RadioHealth.D204-A),
 the room woken up before it (`z:1e,G,<room>`, not among `lines`),
 and its `lines` as they go to the Cube;
 a move's halves wake the device itself as well where a room's wakeup
@@ -7416,11 +7416,11 @@ a metadata write is a step of its own.
 `radiograms` counts the `s:` lines,
 `duty_cost_pct` is about what they cost of the hourly radio budget (1.25 % each),
 `slots` the memory slots they take, one each,
-a radiogram with the room flag one per member of the room (T134),
-and `held_slots` those that stay taken until the members' next wakeup,
-about ten minutes: a room radiogram's but its addressee's.
-`resets` counts the `r:` lines, those the queue sends before each step included,
-by the device list as it is now, which cost no radio time;
+a radiogram with the room flag one per member of the room
+(docs/cube-protocol.md, 2026-11-15), and `held_slots` those that stay taken
+until the members' next wakeup, about ten minutes: a room radiogram's but its
+addressee's. `resets` counts the `r:` lines, those the queue sends before each
+step included, by the device list as it is now, which cost no radio time;
 `wakeups` the wakeups, a room's and a device's own;
 `metadata` a metadata write, no radio.
 `budget` is what the Cube last reported.
@@ -7480,7 +7480,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/rooms/{id}/repair/reset` | the same for the devices whose C line names the room | none |
 | `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
 | `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
-| `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
+| `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (RadioHealth.D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
 | `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. In a room of one or of three or more thermostats by their C lines, the room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. In a room of exactly two, where the Cube holds a valid state for the other one, they are that one's, with the writes still on their way (AP SetpointModes, D6-B), whatever the room's order, and the preview names it (`details.source`). The run holds the lock of the configuration writes and is built again under it. In a room of exactly two, preview and run are refused (`repair_config_pending`) while a configuration write to one of them is still on its way (its C line followed after a write, or its programme pending) and the two differ, by their C lines or with the writes on their way: C lines lag one to four minutes, and both directions could be run and swap them. A thermostat that has not shown its last change by the follow-up's last re-read counts as its C line shows it, what a repair sent to it included, unless a newer write to it is followed; a repair's follow-up waits until the C line shows everything sent, and a C line that shows it only later takes the thermostat off the unconfirmed. An older write of another value to the device, one not confirmed included, does not end when a repair or a copy sends its own in its place, but once the C line shows what was sent ("Writes confirmed by the devices"); where the device takes neither, it stays as it was. What was sent is held for ten minutes: a C line that shows it only later may leave the older write reported. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
 | `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
@@ -7507,8 +7507,8 @@ and for a device the list lacks `name`, the name its entry gets,
 so that a client can offer a name of its own words.
 
 **A listed device's name**
-(D185): a device the list lacks gets the name the query's `name` gives,
-checked as every name is (1 to 32 bytes, else `400`),
+(RadioHealth.D185): a device the list lacks gets the name the query's `name`
+gives, checked as every name is (1 to 32 bytes, else `400`),
 else the default `<room name> <type> <n>`: the room's name,
 the one it is listed into or the new room's `room_name`;
 the device type in English (`radiator thermostat`, `radiator thermostat plus`,
@@ -7517,7 +7517,7 @@ the device type in English (`radiator thermostat`, `radiator thermostat plus`,
 name of that form, whatever its case,
 such as `Bath radiator thermostat 2` beside `Bath radiator thermostat 1`.
 Where the whole would pass 32 bytes, nobody being there to shorten it,
-the room's name is dropped (D201):
+the room's name is dropped (RadioHealth.D201):
 `<type> <n>`, `n` the lowest free in that form,
 such as `radiator thermostat 1` for a room `Wohnzimmer Süd`.
 A device the list has keeps its name, `name` or not.
@@ -7543,7 +7543,7 @@ for a diagnosis or before commands to a device that answers late.
   A virtual wall thermostat is no device of the Cube (wake its room),
   nor is the Cube itself: both `400`.
 
-The value is always `1e` (D3-A):
+The value is always `1e` (ClockWakeup.D3-A):
 measured on hardware, the devices listen for about a minute whatever it is,
 and a wakeup ends with the Cube's LAN connection (docs/cube-protocol.md).
 A room's costs about 3 % of the duty cycle, a device's 2 to 3 %.

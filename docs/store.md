@@ -512,7 +512,8 @@ CREATE TABLE cubes (
     updated_at         TEXT    NOT NULL,
     updated_by         INTEGER REFERENCES users (id)
 );
--- migration 0024: the serial unique among the Cubes not removed (D11-A; UNIQUE (serial) before)
+-- migration 0024: the serial unique among the Cubes not removed
+-- (StoreRaise.D11-A; UNIQUE (serial) before)
 CREATE UNIQUE INDEX cubes_serial ON cubes (serial) WHERE deleted_at IS NULL;
 
 CREATE TABLE preferences (
@@ -623,7 +624,8 @@ CREATE TABLE backups (
 );
 CREATE INDEX backups_cube_time ON backups (cube_id, taken_at);
 
-CREATE TABLE backup_data (                      -- migration 0024 (D5-B), backups.body before
+-- migration 0024 (StoreRaise.D5-B), backups.body before
+CREATE TABLE backup_data (
     id   INTEGER PRIMARY KEY REFERENCES backups (id) ON DELETE CASCADE,  -- the backup's
     data BLOB    NOT NULL                       -- the backup file, gzip; a tombstone has no row
 );
@@ -684,9 +686,9 @@ CREATE TABLE integrations (                     -- migration 0021
     merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
     key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
-    -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
-    -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
-    -- and <uuid>:<subject>
+    -- 0024 dropped key, user_id and system_user_id (StoreRaise.D8-C):
+    -- its users are those whose users.integration_id it is,
+    -- named <uuid>:, <uuid>:system and <uuid>:<subject>
 );
 
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
@@ -707,7 +709,8 @@ CREATE TABLE user_identities (                  -- migration 0016, made again by
     real_user_id INTEGER REFERENCES users (id), -- 0021 (own_user_id until 0024), an integration's: the user made at its first call, kept when linked
     system_generated INTEGER NOT NULL DEFAULT 0,-- 0021: the integration's own system user (Home Assistant's Supervisor, …)
     last_level   TEXT    NOT NULL DEFAULT ''    -- 0021: the level of its last call, for display; 0024: '', view, control or admin
-    -- 0024 (D6-B): and updated_at, version, deleted_at, origin; a removed identity is a tombstone
+    -- 0024 (StoreRaise.D6-B): and updated_at, version, deleted_at, origin;
+    -- a removed identity is a tombstone
 );
 -- unique (provider_id, subject) where bound, (provider_id, email) where not,
 -- (integration_id, subject) for an integration's, each among the identities not removed
@@ -783,7 +786,7 @@ Notes on the tables:
   A Cube row is never deleted by the server;
   "Remove" sets `configured = 0` and `deleted_at` (`RemoveCube`) and keeps the events,
   the audit and the backups of the Cube with the row.
-  Discovery makes no row for a serial with removed rows (D20-B):
+  Discovery makes no row for a serial with removed rows (StoreRaise.D20-B):
   it is found in memory only until it is added, as new or restored.
 - `log.data` (`events.data` before migration 0014) is the event JSON as the
   stream and `GET …/log` send it,
@@ -1000,10 +1003,10 @@ Notes on the tables:
   The owned tables (`users`, `tokens`, `cubes`, `settings`, `preferences`,
   `backups`, and since 0024 `user_identities`) also carry `version INTEGER`,
   `deleted_at TEXT` and `origin TEXT` (decision 14, taken),
-  `deleted_at` every table's tombstone (D7: `tokens.revoked_at` until 0024),
-  and the first migration seeds `settings` with `node.id` and `tenant.id`.
-  The listing above leaves those columns out so that it stays readable;
-  the migration file has them,
+  `deleted_at` every table's tombstone (StoreRaise.D7: `tokens.revoked_at` until
+  0024), and the first migration seeds `settings` with `node.id` and
+  `tenant.id`. The listing above leaves those columns out so that it stays
+  readable; the migration file has them,
   and so does `internal/store/migrations/store.sql`.
 - `rooms` (migration 0017) are each Cube's rooms as the server knows them,
   kept in step with the Cube's metadata:
@@ -1019,11 +1022,11 @@ Notes on the tables:
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
   which a change of it now versions.
 - A removed row keeps its unique name, which is unique among the rows not
-  removed only (migration 0024, D10-A and D11-A): `users.name`, `roles.key`,
-  `auth_providers.key`, `rooms (cube_id, room_id)` and `cubes.serial`.
-  A Cube whose serial has removed rows is added as a row of its own, or one of
-  them is restored by its uuid, with its log, backups, rooms, commands and audit
-  (`AddCube`, `RemovedCubes`).
+  removed only (migration 0024, StoreRaise.D10-A and StoreRaise.D11-A):
+  `users.name`, `roles.key`, `auth_providers.key`, `rooms (cube_id,
+  room_id)` and `cubes.serial`. A Cube whose serial has removed rows is added as
+  a row of its own, or one of them is restored by its uuid, with its log,
+  backups, rooms, commands and audit (`AddCube`, `RemovedCubes`).
 - `push_subscriptions` (migration 0010) are the browsers and apps a user's
   notifications go to by Web Push (docs/api-v1.md, "Notifications"):
   each tied to the session or API key that subscribed,
@@ -1230,22 +1233,22 @@ the fill of rows without a source, `cube_options`,
 now `cubes.proxy_virtual`) and tidies the schema:
 the backups' files in `backup_data`;
 `effective_user_id` and `real_user_id` in `log`,
-`audit` and `user_identities` (D2-A;
+`audit` and `user_identities` (StoreRaise.D2-A;
 `real_user_id` filled for every row with a user,
 the audit rows of a call through an integration with its user's own);
 an integration's users named `<uuid>:`,
 `<uuid>:system` and `<uuid>:<subject>` under `users.integration_id`,
-and `integrations` without `key`, `user_id` and `system_user_id` (D3-A, D8-C);
-the columns of a replicated row on `user_identities`,
-whose deletes are tombstones now, and a uuid on `roles` (D6-B);
-`tokens.revoked_at` as `deleted_at` (D7);
-a removed row's name unique among the live ones only,
-the users' `-del-…` suffixes taken off (D10-A, D11-A);
-and the rest of D9-A (`commands.deleted_at` and `commands_cube_time` gone,
-`auto_domains` a JSON array, `request_expires_at`, a CHECK on `last_level`).
-It runs with the foreign keys off and makes a table again as `<name>_new`,
-copied, dropped and renamed; `log` is altered, never made again.
-Its down part, `0024_raise.down.sql`,
+and `integrations` without `key`, `user_id` and `system_user_id`
+(StoreRaise.D3-A, StoreRaise.D8-C); the columns of a replicated row on
+`user_identities`, whose deletes are tombstones now,
+and a uuid on `roles` (StoreRaise.D6-B); `tokens.revoked_at` as `deleted_at`
+(StoreRaise.D7); a removed row's name unique among the live ones only,
+the users' `-del-…` suffixes taken off (StoreRaise.D10-A, StoreRaise.D11-A);
+and the rest of StoreRaise.D9-A (`commands.deleted_at` and `commands_cube_time`
+gone, `auto_domains` a JSON array, `request_expires_at`,
+a CHECK on `last_level`). It runs with the foreign keys off and makes a table
+again as `<name>_new`, copied, dropped and renamed; `log` is altered,
+never made again. Its down part, `0024_raise.down.sql`,
 makes the file of version 23 again to the byte of `sqlite_master`,
 every row a binary for 23 wrote as it was; its header names what it loses,
 L1 to L8: who made a row where an integration acted for a linked user (L1),
@@ -1256,7 +1259,7 @@ made again from its name (L4), the role's uuid and a second row of one key (L6),
 the time and the user of a Cube's option (L7),
 and the never written `deleted_at` of tokens and commands (L8).
 Several rows of one serial (a Cube added again after its removal,
-D15-C) are all kept: the one not removed keeps the serial,
+StoreRaise.D15-C) are all kept: the one not removed keeps the serial,
 else the newest removed, and each other, removed,
 is `<serial>~<its id>` in `cubes.serial` alone, with its log, backups, rooms,
 commands and audit rows;
@@ -1653,7 +1656,7 @@ Rules:
   and a test-only raise undone by its down parts,
   from the binary and from the file,
   to the schema of a fresh file (`downgrade_test.go`).
-  For 0024 (`raise_test.go`, D14-A): each release's dump,
+  For 0024 (`raise_test.go`, StoreRaise.D14-A): each release's dump,
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
@@ -3107,7 +3110,7 @@ the credential identifier from which the server derives the user's OPRF key,
 so `user rename` registers the password again under the new name
 and ends the user's sessions; its keys, preferences and audit stay with the row.
 A removed user's row keeps its name, which is unique among the users not
-removed only (migration 0024, D10-A),
+removed only (migration 0024, StoreRaise.D10-A),
 so that the name is free and a user added under it is a row of its own.
 From migration 0015 to 0024 a removed row was renamed `<name>-del-YYYYMMDD-HHNN`,
 the removal's time in UTC, `-<id>` added where that was taken;
@@ -3260,9 +3263,9 @@ Approved, the integration gets its own user `<uuid>:`,
 the integration's uuid and a colon, holding its API key,
 a user `<uuid>:system` for the calls no user started,
 both with the role `integration` and `users.integration_id` naming it,
-and its maximum, `max_caps` (migration 0024, D3-A and D8-C;
-until then a `key` made from its name, `casa-esempio`,
-and users `<key>` and `<key>.system`).
+and its maximum, `max_caps` (migration 0024,
+StoreRaise.D3-A and StoreRaise.D8-C; until then a `key` made from its name,
+`casa-esempio`, and users `<key>` and `<key>.system`).
 The own user's `display_name` is the reported name at first,
 and follows a name reported anew only while it still is the name reported before:
 a name the owner gave stays.

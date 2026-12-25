@@ -54,7 +54,7 @@ def test_a_short_success_counts_its_full_time_as_the_lowest_preview_and_leaves(c
     """Over a front card, a success whose reading time is 10 s or less is a
     preview that counts its whole time and is gone, never piled; at each
     speed the reading time of 10 s is the border: 10 s is short, a
-    character more is bound for the pile (D80-A)."""
+    character more is bound for the pile (UiCleanup.D80-A)."""
     page = column
     for speed, per_second in SPEEDS.items():
         page.evaluate("(s) => setSetting('readingSpeed', s)", speed)
@@ -133,11 +133,12 @@ def counted_of(page):
 
 
 def test_no_time_runs_while_a_card_moves(column):
-    """Nothing counts while a card moves (D90-A): an arrival slides in over
-    the slide's time, and for that long, and the tick after it, no card of the
-    column counts anything; before it and after it they do. The window is
-    read as the store says it (moving), and set against the slide's time, which
-    the style sheet takes from the same constants."""
+    """Nothing counts while a card moves (UiCleanup.D90-A):
+    an arrival slides in over the slide's time, and for that long,
+    and the tick after it, no card of the column counts anything;
+    before it and after it they do. The window is read as the store says it
+    (moving), and set against the slide's time, which the style sheet takes from
+    the same constants."""
     page = column
     page.evaluate("setSetting('toastShown', 60)")  # room for all: nothing is pushed into the pile
     toast_stay(page, "Front.", "question")
@@ -1065,8 +1066,8 @@ def test_two_digit_counts_fit_the_bar_in_german_at_390(page, case):
 
 def test_the_ladder_falls_after_a_third_of_the_leaving_cards_way(column):
     """The cards above a preview that leaves fall once it has gone a third
-    of its way (D81-A), no later: their wait is that third's time by the
-    leaving card's curve, between nothing and the whole move; a test may set
+    of its way (UiCleanup.D81-A), no later: their wait is that third's time by
+    the leaving card's curve, between nothing and the whole move; a test may set
     the fraction (MassimoParts.toast.fractions), and with less motion asked
     for no card waits. The wait is read from the cell's own transition
     delay; CSS transitions do not run under the fake clock, so the move

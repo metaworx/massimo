@@ -254,7 +254,8 @@ def test_update_backup_line(page):
     page.locator("#update-check").click()
     line_is("update.backup.ready")
     assert not page.locator("#update-no-backup").is_visible(), "no Update without a backup while the backup works"
-    # a hint under the version, drawn as every state is (D128-A): its words in a result line's text, neither green nor red, no ×
+    # a hint under the version, drawn as every state is (UiCleanup.D128-A):
+    # its words in a result line's text, neither green nor red, no ×
     shape = page.evaluate("""() => { const p = document.getElementById('update-backup');
         return [p.tagName, [...p.classList].sort().join(' '), p.querySelectorAll(':scope > .result-text').length, p.querySelectorAll('.result-x').length]; }""")
     assert shape == ["P", "muted small", 1, 0], f"the backup's line is a state line: {shape}"
