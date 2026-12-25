@@ -2182,6 +2182,9 @@ async function init() {
   initAppearance(); // theme.js: the system's changes the appearance follows
   applySettings();
   await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
+  showMailLink(mailedLink); // login.js: what the link the page was opened by does (boot.js), once its language is loaded
+  mailedLink = null;
+  window.addEventListener("popstate", () => showMailLink(readMailLink())); // one followed in this page, taken before the pages read the address
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
   settleApartment(); // the apartment chosen last, as the Cube is, for a holder of apartments: its name stored with it, and a read that finds it gone leaves it (apartmentGone)

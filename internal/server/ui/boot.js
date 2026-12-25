@@ -3,7 +3,7 @@
 
 // The Massimo web UI, the start: what must happen before the page's first
 // paint, loaded in <head>. It is a file of its own, not an inline script,
-// since the page's Content-Security-Policy refuses one. Three things, each
+// since the page's Content-Security-Policy refuses one. Four things, each
 // small, the rest staying with the scripts at the end of the body:
 //
 // - The stored Light or Dark choice goes on <html> now, as theme.js
@@ -18,6 +18,8 @@
 //   error). A read that fails ends the state as it always did.
 // - A session handed over in the address (handedOver) is read and removed
 //   from the address bar before anything else reads the address.
+// - The token of a link from a mail (readMailLink) likewise, so that it is
+//   out of the address also where the page's scripts fail to start.
 "use strict";
 
 try {
@@ -45,6 +47,18 @@ if (location.hash.startsWith("#handover=")) {
     // a name that does not decode: no link of this page's
   }
 }
+
+// readMailLink takes the token of a link a mail holds (#mail=<token>, AP
+// Mail v1.0, Block 5) out of the page's address, and returns it; null where
+// the address holds none. mailedLink is that of the link the page was opened
+// by, for app.js to show; app.js also reads one followed in the page.
+function readMailLink() {
+  const m = /^#mail=(.*)$/.exec(location.hash);
+  if (!m) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  return m[1];
+}
+let mailedLink = readMailLink();
 
 const BOOT_SECONDS = 15;
 

@@ -4,6 +4,8 @@
 package server
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
@@ -46,7 +48,13 @@ func detailOf(t *testing.T, row auditView) map[string]any {
 // the stream ticket leave none.
 func TestAuditOfEveryWrite(t *testing.T) {
 	t.Parallel()
-	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
+	// a mailed link's redeem has a row of its own where it succeeds alone:
+	// the reset link's act here does nothing
+	opts := storeOptions(t, t.TempDir(), "secret")
+	opts.PublicURL = linkPublic
+	opts.linkKinds = map[string]linkKind{store.LinkReset: {life: time.Hour, act: func(*Server, context.Context, *sql.Tx, store.MailLink) error { return nil }}}
+	rg := startServer(t, withOptions(opts))
+	ts := rg.ts
 	// A read and the stream ticket leave no row.
 	callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/rooms", "secret", "")
 	ticketFor(t, ts, "secret", "KEQ0000100")
@@ -101,6 +109,15 @@ func TestAuditOfEveryWrite(t *testing.T) {
 			}
 			before = len(auditRows(t, ts, "secret", "?limit=1000"))
 			body = `{"code":"` + store.RevokeCode(key.Token) + `"}`
+		case r.path == "/api/v1/mail-links/redeem":
+			// a refused redeem is no row of its own: a link that is redeemed
+			_, user := keyWithPassword(t, rg.s.opts.Store, "linked", store.RoleViewer, "linked's password 1")
+			link, err := rg.s.newMailLink(t.Context(), store.LinkReset, user.ID, "linked@example.org", time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before = len(auditRows(t, ts, "secret", "?limit=1000"))
+			body = `{"token":"` + strings.TrimPrefix(link, linkPublic+"#mail=") + `","purpose":"reset"}`
 		}
 		code, _ := callAPI(t, ts, r.method, fillRoute(r.path), bearer, body)
 		rows := auditRows(t, ts, "secret", "?limit=1000")
@@ -125,11 +142,11 @@ func TestAuditOfEveryWrite(t *testing.T) {
 		if row.Action != want || row.Result != result || row.Remote != "127.0.0.1" {
 			t.Errorf("%s %s (%d): row %+v, want action %s result %s", r.method, r.path, code, row, want, result)
 		}
-		// The sign-ins, an integration's registration request and a revoke
-		// by code have no caller yet, whatever token they carry; the login
+		// The sign-ins, an integration's registration request, a revoke
+		// by code and a mailed link's redeem have no caller yet, whatever token they carry; the login
 		// by key is its key's user's.
 		anonymous := r.path == "/api/v1/login" || strings.HasPrefix(r.path, "/api/v1/login/") && r.path != "/api/v1/login/key" ||
-			strings.HasPrefix(r.path, "/api/v1/integrations/requests") || r.path == "/api/v1/tokens/revoke"
+			strings.HasPrefix(r.path, "/api/v1/integrations/requests") || r.path == "/api/v1/tokens/revoke" || r.path == "/api/v1/mail-links/redeem"
 		if !anonymous && row.User != store.BootstrapUser || anonymous && row.User != "" {
 			t.Errorf("%s %s: user %q", r.method, r.path, row.User)
 		}
@@ -327,6 +344,11 @@ func TestRefusalAuditWindows(t *testing.T) {
 // encoding/json reads it, and its value is in no row, at any depth.
 func TestAuditRedactsSecretKeyInAnyCase(t *testing.T) {
 	t.Parallel()
+	for _, body := range []string{`"s3cret"`, `["s3cret"]`, `12`, `null`} {
+		if got := redacted([]byte(body)); got != nil {
+			t.Errorf("no object, kept: %s", got)
+		}
+	}
 	got := string(redacted([]byte(`{"PassWord":"a-1","name":"n","list":[{"TOKEN":"b-2"}],"Also":"c-3"}`), "also"))
 	for _, secret := range []string{"a-1", "b-2", "c-3"} {
 		if strings.Contains(got, secret) {

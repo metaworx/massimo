@@ -870,6 +870,18 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     PRIMARY KEY (backup_id, target_id)
 );
 
+CREATE TABLE mail_links (                     -- migration 0308: the links mailed, not yet used
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind                TEXT    NOT NULL,            -- verify, reset or invite
+    user_id             INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    address             TEXT    NOT NULL DEFAULT '', -- the address it was mailed to
+    hash                TEXT    NOT NULL,            -- SHA-256 of the token, hex
+    expires_at          TEXT    NOT NULL,
+    password_changed_at TEXT    NOT NULL DEFAULT '', -- the user's when it was made
+    registrations       INTEGER NOT NULL DEFAULT 0,  -- password registrations begun with it
+    created_at          TEXT    NOT NULL
+);
+
 CREATE TABLE mail_outbox (                    -- migration 0306: account mail queued and sent
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     uuid       TEXT    NOT NULL UNIQUE,
@@ -1366,6 +1378,17 @@ Notes on the tables:
   deletes the stored one;
   a restore of the settings brings the pair together.
   `GET /api/v1/settings` shows neither.
+- `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
+  "Mailed links") holds the links that can still be used, the token's hash only.
+  The row is looked up by that hash, which is unique.
+  A newer link of the same kind and user replaces the older one.
+  A row goes when its link is used, has expired, or its user is removed or
+  disabled, in the same transaction;
+  a password set or removed, a one-time code given, a factor reset,
+  a role change and a rename take the user's reset links.
+  The `address` is a content column.
+  The table is never restored, and a restore of the users or the integrations
+  removes every row, so that no restore makes a link valid again.
 - `mail_outbox` (migration 0306; AP Mail, Block 3; docs/api-v1.md, "Mail")
   holds a mail from the moment it is queued, one worker sending them.
   Its `body` (subject, text and the recipient's name) is sealed as a provider's
@@ -2148,6 +2171,10 @@ and by a sign-in that ends in a session alone.
 A mail to the user is written in it
 where the user's `ui` preference names no language (docs/ui.md, "My settings").
 Its down part drops the column.
+
+`0308_mail_links.sql` (AP Mail v1.0, Block 5) adds the table `mail_links`
+(section 5), and keeps `min_reader` 305.
+Its down part drops the table: the links mailed and not used open nothing.
 
 #### Two lines of releases
 

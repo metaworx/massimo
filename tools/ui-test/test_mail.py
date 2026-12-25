@@ -33,6 +33,7 @@ def test_settings_and_test_mail(page, case):
         show_view(page, "system")
         card = page.locator("#sys-mail")
         card.locator("#mail-host").wait_for()
+        assert card.locator(".mail-no-url").is_visible(), "the suite's server has no public https address, and the card says so"
         hint = card.locator("#mail-password").locator("xpath=..").locator(".field-hint")
         said = lambda key: page.evaluate("(k) => t(k)", key)
         assert hint.inner_text() == said("mail.passwordNone")

@@ -3649,6 +3649,133 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/mail-links/open:
+    post:
+      summary: What a mailed link does
+      x-capability: none
+      x-mode: public
+      description: |
+        Without a sign-in, and consumes nothing (docs/api-v1.md, "Mailed
+        links"). The token stands in the link's fragment and is sent in the
+        body alone.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, description: "The token of the link's fragment"}
+      responses:
+        "200":
+          description: What the link does
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MailLink"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: The link is unknown, used or expired (mail_link_gone)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or too many link requests (mail_link_limit)
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/mail-links/register:
+    post:
+      summary: Begin a new password with a reset link
+      x-capability: none
+      x-mode: public
+      description: |
+        Without a sign-in: the first half of an OPAQUE registration with a
+        reset link. It consumes nothing, at most 5 per link, then the link
+        is void; an address makes at most 10 in 10 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, request]
+              properties:
+                token: {type: string, description: "The token of the link's fragment"}
+                request: {type: string, description: "The registration request, base64url"}
+      responses:
+        "200":
+          description: The server's answer to the registration request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [response, ksf]
+                properties:
+                  response: {type: string}
+                  ksf: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: The link is unknown, used or expired (mail_link_gone)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or too many link requests (mail_link_limit)
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/mail-links/redeem:
+    post:
+      summary: Do what a mailed link permits, once
+      x-capability: none
+      x-mode: public
+      description: |
+        Without a sign-in, but a link that confirms an address needs the
+        user's own session (403 mail_link_sign_in). Consumes the link in
+        one transaction with what it does, and signs nobody in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, purpose]
+              properties:
+                token: {type: string, description: "The token of the link's fragment"}
+                purpose: {type: string, description: "The purpose open answered"}
+      responses:
+        "204":
+          description: Done
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: The link is unknown, used or expired (mail_link_gone)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or too many link requests (mail_link_limit)
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/apartments:
     get:
       summary: The apartments
@@ -9561,7 +9688,7 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: Shown once}
     MailSettings:
       type: object
-      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password]
+      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password, public_url]
       properties:
         on: {type: boolean, description: "Mail is switched on"}
         host: {type: string, example: mail.example.org}
@@ -9575,6 +9702,15 @@ components:
         per_hour: {type: integer, description: "The server's mails per hour, at most"}
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, enum: [none, set, lost], description: "Whether a password is stored; it is never answered. lost: it does not open, or was sealed for another server"}
+        public_url: {type: string, description: "The https address mailed links go to; empty where there is none, and no link is mailed"}
+    MailLink:
+      type: object
+      required: [purpose, user, name, sign_in]
+      properties:
+        purpose: {type: string, description: "What the link does: verify, reset or invite"}
+        user: {type: string, description: "The login name"}
+        name: {type: string, description: "The display name, the login name where there is none"}
+        sign_in: {type: boolean, description: "It needs the user's own session"}
     MailWrite:
       type: object
       properties:

@@ -1014,7 +1014,7 @@ func (s *Server) revokeByCode(w http.ResponseWriter, r *http.Request) error {
 // counts it per address and minute as a refused request is
 // (refusalAudit), in rows apart from the other refused requests, with no
 // change line: a revoke by code that matched no token that may be
-// revoked, or was refused.
+// revoked, or was refused, and a refused redeem of a mailed link.
 func (s *Server) quietAudit(r *http.Request, ip string, status int) {
 	a := auditOf(r)
 	if a == nil {

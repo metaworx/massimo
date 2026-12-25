@@ -101,6 +101,9 @@ type mailKind struct {
 	// names are set by a user, such as a display name: a mail shows them as
 	// plain words (mailName).
 	names []string
+	// link says that the mail holds a link (mail_links.go): it is not
+	// queued while the server has no https public address.
+	link bool
 }
 
 // mailKinds are the kinds of mail. A later kind of mail is added here,
@@ -113,13 +116,13 @@ var mailKinds = map[string]mailKind{
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
 
-// mailClass is the class of a kind; false for one that is none.
-func (s *Server) mailClass(kind string) (store.MailClass, bool) {
+// mailKindOf is the kind named; false for one that is none.
+func (s *Server) mailKindOf(kind string) (mailKind, bool) {
 	if k, ok := mailKinds[kind]; ok {
-		return k.class, true
+		return k, true
 	}
-	c, ok := s.opts.mailKinds[kind]
-	return c, ok
+	k, ok := s.opts.mailKinds[kind]
+	return k, ok
 }
 
 // mailQueueResult says whether queueMail queued a mail, or why not.
@@ -131,6 +134,7 @@ const (
 	mailLimited                    // over the recipient's limit, or the queue full
 	mailBadAddress                 // no bare ASCII address
 	mailExpired                    // its expiry is past
+	mailNoAddress                  // it holds a link and there is no https public address
 )
 
 // sealedMail is what the sealed body of a row holds: the recipient and the
@@ -220,7 +224,8 @@ func (s *Server) mailChanged() {
 // limit of its own per trigger in front of it, since the notices' budget is
 // shared by every user.
 func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult, error) {
-	class, known := s.mailClass(q.Kind)
+	k, known := s.mailKindOf(q.Kind)
+	class := k.class
 	if !known {
 		return mailOff, fmt.Errorf("mail: unknown kind %q", q.Kind)
 	}
@@ -230,6 +235,10 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	}
 	if !on || s.opts.Store.ReadOnly() {
 		return mailOff, nil
+	}
+	if k.link && s.mailPublicURL() == "" {
+		s.log.Warn("mail not queued: no https public address, set MASSIMO_PUBLIC_URL", "mail", q.Kind)
+		return mailNoAddress, nil
 	}
 	if mail.CheckAddress(q.To) != nil {
 		s.log.Warn("mail not queued: no address", "mail", q.Kind, "to", mail.Mask(q.To))
@@ -405,6 +414,9 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 		}
 		if err := st.PruneMail(ctx, now.Add(-mailKeep)); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: old rows not removed", "error", err)
+		}
+		if err := st.PruneMailLinks(ctx, now); err != nil && ctx.Err() == nil {
+			s.log.Warn("mail: expired links not removed", "error", err)
 		}
 		next, err := w.pass(ctx)
 		if err != nil && ctx.Err() == nil {

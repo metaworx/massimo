@@ -688,6 +688,22 @@ export interface MailSettings {
    * or was sealed for another server
    */
   password: "none" | "set" | "lost";
+  /**
+   * The https address mailed links go to; empty where there is none, and no
+   * link is mailed
+   */
+  public_url: string;
+}
+
+export interface MailLink {
+  /** What the link does: verify, reset or invite */
+  purpose: string;
+  /** The login name */
+  user: string;
+  /** The display name, the login name where there is none */
+  name: string;
+  /** It needs the user's own session */
+  sign_in: boolean;
 }
 
 export interface MailWrite {

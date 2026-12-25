@@ -84,6 +84,7 @@ function MailForm({ m }: { m: MailSettings }) {
   const modes: SelectOption[] = MODES.map((v) => [v, t("mail.mode." + v)]);
   return (
     <>
+      {!m.public_url && <p class="small bad mail-no-url">{t("mail.noPublicUrl")}</p>}
       <form {...form.props} class="mail-form" onSubmit={submit}>
         <Switch id="mail-on" name="on" label={t("mail.on")} draft={on} />
         <TextField label={t("mail.host")} id="mail-host" name="host" inputMode="url" autocapitalize="none" maxLength={255} placeholder="mail.example.org" draft={host} />

@@ -36,6 +36,7 @@ import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
+import { openMailLink } from "./MailLink";
 import { askChoose, keepCode } from "./Unlock";
 import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
 import type { Step } from "../shared/second";
@@ -82,6 +83,10 @@ const signIn = register("signIn", {
   /** asksOwner says whether the card asks for the first owner, after a read of who is in (login.js loadMe). */
   asksOwner(): boolean {
     return asksOwner();
+  },
+  /** mailLink takes the token of a link mailed (the page's fragment #mail=, login.js showMailLink) and shows what it does. */
+  mailLink(token: string): Promise<void> {
+    return openMailLink(token);
   },
   /** toSignIn turns the first owner's form into the sign-in where a refusal says the server has users now (login.js askLogin); it reports whether it turned. */
   toSignIn(): boolean {

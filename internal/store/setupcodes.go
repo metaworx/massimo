@@ -287,6 +287,9 @@ func (s *Store) ResetFactor(ctx context.Context, userID int64) (string, SetupCod
 	if err != nil {
 		return "", SetupCode{}, err
 	}
+	if err := dropResetLinks(ctx, tx, userID); err != nil {
+		return failed(err)
+	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
 	}

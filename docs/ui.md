@@ -4415,6 +4415,15 @@ Below, **Send a test mail to** takes an address and says
 whether the smarthost took the mail or at which step it stopped,
 with its reply where it gave one;
 it goes by the saved settings, and says so while the form has changes.
+While the server has no `https` public address, a line above the form says
+that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
+
+A link from a mail opens the page with `#mail=<token>` (AP Mail, Block 5).
+The page takes the token out of the address at once, in `<head>`
+(`readMailLink`, `boot.js`), asks the server what the link does,
+which consumes nothing, and shows it in a dialog (`signin/MailLink.tsx`)
+with one button, which alone does it.
+A link that confirms an address asks for the user's own sign-in first.
 
 ## Maintenance
 
@@ -5341,7 +5350,7 @@ The page's own content is in one element, `div#page-root`:
 the header, the sections, the sign-in's card and the messages,
 all but the loading state (`#boot`)
 and the places the dialogs are drawn into
-(`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`),
+(`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`, `#mail-link`),
 so that a dialog outside the browser's top layer can make it inert
 (`PageModal`, "The password asked again"); `connect.html` has one alike.
 A long page is a grid of section cards (`section.section-card`,
@@ -5410,7 +5419,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
 | My stays, and what Rooms says to a user a stay bounds | `stays/` | `#stays-sec`, `#stay-home` | `stays.follow` (app.js followScope) |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`), `#handover-ask` (the question of a session handed over, `Handover.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js), `askHandover` (login.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`), `#handover-ask` (the question of a session handed over, `Handover.tsx`), `#mail-link` (what a link from a mail does, `MailLink.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js), `askHandover` (login.js), `signIn.mailLink` (login.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:

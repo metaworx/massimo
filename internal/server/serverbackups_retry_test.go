@@ -294,7 +294,7 @@ func TestServerBackupSecretNotAudited(t *testing.T) {
 	if seen != 2 {
 		t.Fatalf("%d audit rows of target_add", seen)
 	}
-	if got := redacted([]byte(`[{"x":{"passphrase":"p","password":"q"}},1.50]`)); strings.Contains(string(got), `"p"`) || strings.Contains(string(got), `"q"`) || !strings.Contains(string(got), "1.50") {
+	if got := redacted([]byte(`{"l":[{"x":{"passphrase":"p","password":"q"}},1.50]}`)); strings.Contains(string(got), `"p"`) || strings.Contains(string(got), `"q"`) || !strings.Contains(string(got), "1.50") {
 		t.Fatalf("redacted %s", got)
 	}
 }
