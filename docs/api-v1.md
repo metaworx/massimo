@@ -9455,6 +9455,8 @@ See [proxy.md](proxy.md).
 
 ## Not in version 1
 
-Creating rooms, and ownership per Cube.
+Creating an empty room, and ownership per Cube.
+A room is made only by the `list` repair (`…/devices/{rf}/repair/list`),
+for a room a device's C line names and the list lacks;
 `massimo restore` or `POST …/restore` from an edited backup
-covers everything else in bulk.
+covers the rest in bulk.

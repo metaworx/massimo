@@ -3036,8 +3036,8 @@ migration 0201).
 
 `massimo user add <name> [-role <key>] [-display-name <text>]
 [-expires <time>] [-no-password | -password-stdin | -code]`
-(the role's key is `owner`, `operator`, `guest`, `viewer`, the default,
-`integration` or that of a created role;
+(the role's key is `owner`, `manager`, `operator`, `guest`,
+`viewer`, the default, `integration` or that of a created role;
 `-expires` is a guest's end, RFC 3339;
 the password is asked twice, or read from standard input,
 `-no-password` makes a key-only user,

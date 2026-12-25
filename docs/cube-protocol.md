@@ -135,7 +135,8 @@ Verified with Massimo on hardware since: the configuration writes of the API
 (2026-11-05, docs/reports/write-test-2026-11-05.md)
 and a pairing (2026-11-16, the log of repairs and moves below).
 Not yet verified with Massimo on hardware:
-the UI panels on those writes (test plan in docs/testing-writes.md),
+the UI panels on those writes, but for a move
+(2026-12-09, T4 of the moves below; test plan in docs/testing-writes.md),
 and of pairing the points marked *unverified*
 in "Pairing a device, as the original software does it".
 

@@ -156,7 +156,7 @@ assign the user's Nextcloud login name as the user ID instead.
 - **Sign out at the provider**:
   Sign out ends Massimo's session only.
 - **The app**:
-  the Android and iOS apps show no provider button yet,
+  the Android app shows no provider button yet,
   since the providers refuse a sign-in inside an app's page.
 - **Check the `id_token`'s signature**:
   Massimo receives it straight from the provider's token endpoint over TLS,
