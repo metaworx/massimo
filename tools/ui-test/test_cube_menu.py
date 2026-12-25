@@ -617,7 +617,7 @@ def test_search_again_looks_again_after_a_failed_look(page, case, reads, watch):
         failing["left"] = failing["next"]
         route.fulfill(**searched(HEARD))
 
-    safe_route(page, CUBES, cubes)
+    failed_looks = safe_route(page, CUBES, cubes)
     safe_route(page, "**/api/v1/cubes/discover", search)
     failing.update(next=1, connects=True)
     choose_dots(panel, ".cube-search-btn", own=True)
@@ -628,7 +628,7 @@ def test_search_again_looks_again_after_a_failed_look(page, case, reads, watch):
     choose_dots(panel, ".cube-search-btn", own=True)
     says(page, "#cubes-msg", page.evaluate("t('cubes.failed', { serial: '%s', error: 'the store is busy' })" % SERIAL), "every look failed")
     failing["left"] = 0
-    page.unroute(CUBES, cubes)
+    page.unroute(CUBES, failed_looks)
     page.unroute("**/api/v1/cubes/discover")
     reads.clear(CUBES)
     show_view(page, "tiles")
@@ -654,7 +654,7 @@ def test_search_again_says_nothing_of_a_cube_removed_meanwhile(page, case, reads
         removed.append(True)
         route.fulfill(status=200, content_type="application/json", body="{}")
 
-    safe_route(page, f"**/api/v1/cubes/{SERIAL}", remove)
+    removal = safe_route(page, f"**/api/v1/cubes/{SERIAL}", remove)
     try:
         choose_dots(panel, ".cube-search-btn", own=True)
         assert wait_held(page, held), "the search sent"
@@ -667,7 +667,7 @@ def test_search_again_says_nothing_of_a_cube_removed_meanwhile(page, case, reads
         assert want in page.locator("#cubes-msg").text_content(), "and the line still says so"
     finally:
         unhold(page, pattern, held)
-    page.unroute(f"**/api/v1/cubes/{SERIAL}", remove)
+    page.unroute(f"**/api/v1/cubes/{SERIAL}", removal)
     reads.clear(CUBES)
     load_cubes(page)
     show_view(page, "tiles")
