@@ -176,6 +176,7 @@ type keptListener struct {
 	*net.TCPListener
 	mu        sync.Mutex
 	closed    bool
+	inAccept  int // the calls inside Accept, past the closed check
 	accepting sync.WaitGroup
 }
 
@@ -195,8 +196,14 @@ func (k *keptListener) Accept() (net.Conn, error) {
 		return nil, k.closedErr()
 	}
 	k.accepting.Add(1)
+	k.inAccept++
 	k.mu.Unlock()
-	defer k.accepting.Done()
+	defer func() {
+		k.mu.Lock()
+		k.inAccept--
+		k.mu.Unlock()
+		k.accepting.Done()
+	}()
 	c, err := k.TCPListener.Accept()
 	if k.isClosed() {
 		if c != nil {

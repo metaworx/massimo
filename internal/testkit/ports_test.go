@@ -94,10 +94,12 @@ func TestPortsKeep(t *testing.T) {
 		acceptsOn(t, ln, addr)
 		woken := make(chan error, 1)
 		go func() { _, err := ln.Accept(); woken <- err }()
-		// Built by hand, not through Eventually: nothing shows that the accept
-		// goroutine is blocked, and an Accept counter in the kit's keptListener
-		// would show it.
-		time.Sleep(10 * time.Millisecond)
+		kept := ln.(*keptListener)
+		Eventually(t, "the accept goroutine in Accept", func() bool {
+			kept.mu.Lock()
+			defer kept.mu.Unlock()
+			return kept.inAccept == 1
+		})
 		if err := ln.Close(); err != nil {
 			t.Fatalf("close %d: %v", i, err)
 		}

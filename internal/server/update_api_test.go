@@ -507,10 +507,9 @@ func TestUpdatePostsOneAtATime(t *testing.T) {
 		if active.Add(1) > 1 {
 			overlaps.Add(1)
 		}
-		// Built by hand, not through Scale: the fake helper's work, so that the
-		// second POST overlaps the first's start; a slow runner makes the
-		// overlap rarer, never a failure.
-		time.Sleep(200 * time.Millisecond)
+		// the fake helper's work, so that the second POST overlaps the
+		// first's start
+		time.Sleep(testkit.Scale(200 * time.Millisecond))
 		if starts.Add(1) > 1 {
 			return update.ErrHelperRunning
 		}

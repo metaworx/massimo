@@ -372,6 +372,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, one moment**
 
+- `HEAD_ROW`, `ends_by_menu`:
+  a head row (a panel's, a Cube's, a device's) against its ⋯:
+  nothing of it over ⋯,
+  its badges beside ⋯ or under it and ending where it does.
 - `boxes`:
   the boxes of several targets read at one moment.
   ("One moment for several boxes")
