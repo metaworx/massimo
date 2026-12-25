@@ -41,11 +41,23 @@ type StateTimes struct {
 	// wish, and these are no one's). Fields' times are the same either
 	// way.
 	Changes map[string]bool
+	// ModeBeforeBoost is the mode the device had when its boost began,
+	// named as Fields' mode is: auto, manual or vacation. The entry right
+	// before the boost gives it, one out of date too, with its last
+	// report's mode. It is "" where that entry had no state, or where the
+	// snapshot saw the boost first in a connection's greeting or after a
+	// hold, neither of which says when it began, and where one of those
+	// finds a boost longer than the longest after the one seen began,
+	// which is then another (AP SetpointModes v1.0, Block 2). Outside a
+	// boost it says nothing.
+	ModeBeforeBoost string
 
 	// boostFrom is the setpoint from before the device's boost, as
 	// stateValues renders it, and boostKnown whether it is known.
 	boostFrom  string
 	boostKnown bool
+	// boostSeen is when the snapshot first saw the device's boost.
+	boostSeen time.Time
 }
 
 // holidayGrace is how far after the moment a holiday's end may lie for
@@ -53,6 +65,10 @@ type StateTimes struct {
 // keep the end in half hours, and their clock may be a little ahead of
 // the Cube's, or of this host's where the Cube's is not known.
 const holidayGrace = 30 * time.Minute
+
+// longestBoost is the longest boost time a thermostat can be configured
+// with.
+const longestBoost = 60 * time.Minute
 
 // holidayOver reports whether a holiday's end has passed at the Cube's
 // time at now (cubeClockLocked), or at this host's local time where the
@@ -127,6 +143,12 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 		t = &StateTimes{Fields: map[string]time.Time{}, Changes: map[string]bool{}}
 		s.times[st.RFAddress] = t
 	}
+	// A greeting's entry, or the first after a hold, may be of a boost
+	// the snapshot did not see begin, the same bytes as before included.
+	unseen := s.greeting || s.held
+	if unseen && st.Mode == cube.ModeBoost && now.Sub(t.boostSeen) > longestBoost {
+		t.ModeBeforeBoost = ""
+	}
 	if had && ok && sameState(old, st) {
 		return
 	}
@@ -146,6 +168,14 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 	if st.Mode == cube.ModeBoost && (!had || old.Mode != cube.ModeBoost) {
 		t.boostFrom, t.boostKnown = before["setpoint"], had && before["setpoint"] != ""
 	}
+	// From before, not old.Mode: an invalid entry reads as auto there.
+	// A boost that goes on keeps what its beginning gave.
+	if st.Mode == cube.ModeBoost && before["mode"] != cube.ModeBoost.String() {
+		t.ModeBeforeBoost, t.boostSeen = before["mode"], now
+		if unseen {
+			t.ModeBeforeBoost = ""
+		}
+	}
 	for k := range t.Fields {
 		if _, ok := after[k]; !ok {
 			delete(t.Fields, k)
@@ -163,7 +193,8 @@ func (s *Snapshot) Times(rf cube.RFAddress) (StateTimes, bool) {
 	if !ok {
 		return StateTimes{}, false
 	}
-	cp := StateTimes{Changed: t.Changed, Fields: make(map[string]time.Time, len(t.Fields)), Changes: make(map[string]bool, len(t.Changes))}
+	cp := StateTimes{Changed: t.Changed, Fields: make(map[string]time.Time, len(t.Fields)), Changes: make(map[string]bool, len(t.Changes)),
+		ModeBeforeBoost: t.ModeBeforeBoost}
 	for k, v := range t.Fields {
 		cp.Fields[k] = v
 	}

@@ -189,7 +189,20 @@ func TestRepairRefusalCodes(t *testing.T) {
 		}},
 		{"repairing", []startOpt{repairing()}, nil, []nothing{
 			{base + "/devices/0a0b0c/repair/place", "repair_device_unlisted", `{"device": "0a0b0c"}`},
-			{base + "/devices/0a010a/repair/config", "repair_config_same", `{"device": "0a010a", "room": 1, "thermostats": 2}`},
+		}},
+		{"two thermostats that agree", []startOpt{repairing()}, func(t *testing.T, g []cube.Message) {
+			// Room 1's wall thermostat in no room, 0a010a's configuration
+			// in a second radiator thermostat there.
+			ref := rawConfig(t, g, 0x0a010a)
+			withConfigRoom(t, g, copyWall, 0)
+			for i := range g {
+				if g[i].Type == 'C' && strings.HasPrefix(g[i].Data, copyNew2.String()+",") {
+					g[i] = configLine(ref, copyNew2, 1, "TEQ0000004")
+				}
+			}
+			listIn(t, g, copyNew2, cube.DeviceRadiatorThermostat, "TEQ0000004", 1)
+		}, []nothing{
+			{base + "/devices/0a010a/repair/config", "repair_config_same", `{"device": "0a010a", "room": 1, "thermostats": 1}`},
 		}},
 		{"listed in no room", []startOpt{repairing()}, func(t *testing.T, g []cube.Message) {
 			listIn(t, g, copyNew, cube.DeviceRadiatorThermostat, "TEQ0000001", 0)
