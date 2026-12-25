@@ -328,7 +328,8 @@ asked with the key of the service's settings file ([docs/store.md](docs/store.md
 "Before an update"):
 without a key for the server's backups it goes on,
 where the backup fails it stops, and `-no-backup` installs without one;
-the button under System settings → Software in the web UI asks the helper to do the same,
+the button under ☰ → Maintenance → Software update in the web UI
+asks the helper to do the same,
 which needs a user created, or `MASSIMO_API_TOKEN` set.
 Running `install` again from a newer binary replaces the binary and the units
 and keeps the settings.
@@ -462,7 +463,8 @@ in
 `Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 10`.
 Running `install` again from a newer downloaded binary also replaces the binary
 and keeps the settings.
-The Update button under System settings → Software works as on Linux (with
+The Update button under ☰ → Maintenance → Software update
+works as on Linux (with
 a user created or `MASSIMO_API_TOKEN` set):
 the server starts the same `update` in the background,
 which stops and starts the service,
@@ -527,7 +529,8 @@ massimo update -restart ch.metaworx.massimo -health http://127.0.0.1:8099/health
 massimo install -remove                                                      # -purge: the settings, state, logs and user too
 ```
 
-The button under System settings → Software in the web UI works as on Linux,
+The button under ☰ → Maintenance → Software update in the web UI
+works as on Linux,
 through the helper (its log is `/var/log/massimo-update.log`).
 Details: [macOS](packaging/README.md#macos).
 
@@ -837,7 +840,7 @@ which the browser's exception for the one certificate does not allow.
 So install it only where the limit was seen applied:
 Windows, macOS, desktop Linux and Safari on iOS 27 or newer.
 **On Android use the app, and install no CA certificate.**
-System settings → **System info** shows the CA's fingerprint and its limit
+☰ → **System info** shows the CA's fingerprint and its limit
 and offers the certificate for download (`/ca.crt`, without a sign-in),
 and `massimo tls ca massimo-ca.crt` writes it on the box
 (`massimo tls show` prints its fingerprint, to compare before installing,
@@ -992,7 +995,7 @@ and reads it once a change has held for one more look,
 and on Unix also on SIGHUP (`systemctl reload massimo`),
 which checkpoints the store too;
 `POST /api/v1/reload` does what SIGHUP does, on every system
-(System settings → Maintenance → **Reload now** in the web UI).
+(☰ → Maintenance → **Reload now** in the web UI).
 Both rotate the log file and checkpoint the store whatever the read finds,
 a file that does not parse or cannot be read included.
 `MASSIMO_API_TOKEN` applies at once, as at a start, unless `-token` was given;
@@ -1014,7 +1017,7 @@ A start that finds one says it in the log after its start,
 so that the warning stays until a read finds the file fixed.
 `GET /api/v1/restart` and `POST /api/v1/reload` name what the next start refuses
 until a read finds nothing refused,
-and System settings → Maintenance says it under **Restart**,
+and ☰ → Maintenance says it under **Restart**,
 without blocking the restart.
 A setting a flag fixes is the flag's, now and at the next start,
 and one the process environment sets wins over the file's;
@@ -1128,7 +1131,7 @@ A server that announces itself also looks for Home Assistant on the LAN (`docs/a
 "Integrations").
 It is on by default where `-listen` is reachable from the LAN,
 and off on a loopback address;
-the setting `announce` (System settings → Maintenance,
+the setting `announce` (☰ → Maintenance,
 **Announce on the LAN**) switches it, at the next start,
 and `-announce` (or `MASSIMO_ANNOUNCE`), where given, wins over it,
 taking the same values as `MASSIMO_REBOOT`, and `-addr` announces nothing.
@@ -1594,7 +1597,7 @@ at the latest at a clean stop),
 `store new-key` gives the box a new key file in the place of a stolen one
 (["A stolen key"](#a-stolen-key)),
 and `store info` prints its schema version,
-node and row counts (also in the web UI, System settings → Maintenance → Store,
+node and row counts (also in the web UI, ☰ → System info → Store,
 as `massimo config`'s settings are under Settings in effect,
 secrets and the values of unknown names left out).
 The copy holds the database alone:

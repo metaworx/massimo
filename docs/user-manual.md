@@ -117,7 +117,7 @@ The Login tab shows a dot while such a key or session is there.
 
 - **Server**:
   the server's version, as the app last found it, and its id,
-  which the server's **System settings** → **Maintenance** shows as its node.
+  which the server's ☰ → **System info** shows under **Store** as its node.
   While the server does not answer, the id the app saved,
   and that the version is unknown until the server answers.
 - **Certificate**, for a server reached over `https://`:

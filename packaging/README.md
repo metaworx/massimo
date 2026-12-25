@@ -1923,7 +1923,7 @@ sudo systemctl enable --now massimo-update.path
 ```
 
 `massimo.service` passes `-update-request /var/lib/massimo/update-request` to `serve`,
-which enables the button under System settings → Software.
+which enables the button under ☰ → Maintenance → Software update.
 The helper's log is in `journalctl -u massimo-update`,
 its last result in `/var/lib/massimo-update/status.json` and in the UI.
 On macOS the same request starts the LaunchDaemon `ch.metaworx.massimo-update`
@@ -1956,7 +1956,7 @@ with it are accepted.
 
 ## Rebooting from the web UI
 
-The owner can reboot the computer from System settings → Maintenance
+The owner can reboot the computer from ☰ → Maintenance
 (`POST /api/v1/reboot`, for the capability `reboot`, which only `owner` has),
 60 seconds after asking or after the delay given there, 0 to 3600,
 and take the reboot back meanwhile.
@@ -2079,7 +2079,7 @@ With `-health`, a release that cannot run as a service is given up after about
 one that runs but never reports the new version on `/healthz` after `-health-timeout`,
 two minutes.
 
-The web UI starts updates too (System settings → Software,
+The web UI starts updates too (☰ → Maintenance → Software update,
 or `POST /api/v1/update` with the API token).
 Nothing on Windows watches a file, and the service already runs as LocalSystem,
 so the server starts the helper itself:

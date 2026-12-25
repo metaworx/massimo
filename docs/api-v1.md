@@ -8318,7 +8318,7 @@ any signed-in user can set it through a proxy that passes its headers on.
 
 ### GET /api/v1/system
 
-What System settings → System Info shows (capability `read`):
+What ☰ → System info shows (capability `read`):
 the version, the start and the certificate, as `/healthz` has them,
 and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
@@ -8937,7 +8937,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 ### GET /api/v1/store, GET /api/v1/config
 
 What `massimo store info` and `massimo config` show, for the capability
-`settings` (System settings → Maintenance in the web UI).
+`settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
 and tenant identities and the rows per table:
