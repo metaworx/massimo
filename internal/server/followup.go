@@ -62,8 +62,10 @@ type followUp struct {
 	devices map[cube.RFAddress]*followed
 	// unseen are the devices whose last follow-up ended at its last
 	// re-read without their C line changing: what was written to them may
-	// still be on its way.
-	unseen        map[cube.RFAddress]bool
+	// still be on its way. Each entry holds what a copy or a repair had
+	// sent that the C line did not show, nil for none: a later C line that
+	// shows it ends the entry (seenLate).
+	unseen        map[cube.RFAddress]map[string]any
 	budgetAfter   time.Time // a radio write wants a budget refresh after this
 	lastReconnect time.Time
 	watches       []*structureWatch // structure changes read back (structure.go)
@@ -82,6 +84,9 @@ type followed struct {
 	// unchanged marks a write that changes nothing (changesNothing): its
 	// follow-up ends at the first re-read.
 	unchanged bool
+	// noted marks one a copy or a repair sent to (noteSent): its follow-up
+	// ends once the C line shows all of it, at its start already too.
+	noted bool
 }
 
 func newFollowUp(delays []time.Duration, gap time.Duration, reconnect bool, checks []time.Duration) *followUp {
@@ -95,7 +100,7 @@ func newFollowUp(delays []time.Duration, gap time.Duration, reconnect bool, chec
 		checks = DefaultStructureChecks
 	}
 	f := &followUp{delays: delays, gap: gap, reconnect: reconnect, checks: checks,
-		devices: map[cube.RFAddress]*followed{}, unseen: map[cube.RFAddress]bool{}, wake: make(chan struct{}, 1)}
+		devices: map[cube.RFAddress]*followed{}, unseen: map[cube.RFAddress]map[string]any{}, wake: make(chan struct{}, 1)}
 	f.settle = min(budgetSettle, f.total())
 	return f
 }
@@ -122,8 +127,9 @@ func (rt *runtime) afterWrite(configured ...cube.RFAddress) {
 	for _, rf := range configured {
 		line, _ := snap.ConfigLine(rf)
 		prior := f.devices[rf]
+		_, unseen := f.unseen[rf]
 		f.devices[rf] = &followed{baseline: line.Data, next: now.Add(f.delays[0]), until: now.Add(f.total()),
-			earlier: prior != nil && !prior.unchanged || f.unseen[rf]}
+			earlier: prior != nil && !prior.unchanged || unseen, noted: rt.claimSent(rf)}
 	}
 	f.budgetAfter = now.Add(f.settle)
 	f.mu.Unlock()
@@ -157,6 +163,21 @@ func (f *followUp) changesNothing(rf cube.RFAddress) {
 		d.unchanged = true
 	}
 	f.mu.Unlock()
+}
+
+// seenLate takes rf off unseen once its C line shows what a copy or a
+// repair sent it that its follow-up did not see.
+func (rt *runtime) seenLate(rf cube.RFAddress) {
+	f := rt.follow
+	if f == nil {
+		return
+	}
+	cfg := rt.client.Snapshot().Config(rf)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if sent := f.unseen[rf]; len(sent) > 0 && len(missingConfig(cfg, sent)) == 0 {
+		delete(f.unseen, rf)
+	}
 }
 
 // forget stops following a device the Cube deleted, whose C line a
@@ -301,7 +322,7 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
 		case check.expected && !check.waiting && check.failed:
 			delete(f.devices, rf) // not confirmed: its unconfirmed event says so
-		case !check.expected && line.Data != d.baseline && !sent:
+		case !check.expected && !sent && (d.noted || line.Data != d.baseline):
 			delete(f.devices, rf)
 			delete(f.unseen, rf)
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
@@ -315,7 +336,11 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 			s.log.Info("device configuration unchanged by the write, its follow-up ended", "cube", rt.cubeSerial(), "device", rf)
 		case last:
 			delete(f.devices, rf)
-			f.unseen[rf] = true
+			var missed map[string]any
+			if sent {
+				missed = rt.sentValues(rf)
+			}
+			f.unseen[rf] = missed
 			s.log.Info("device configuration unchanged after the follow-up", "cube", rt.cubeSerial(), "device", rf)
 		default:
 			d.step++

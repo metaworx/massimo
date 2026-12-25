@@ -1543,3 +1543,86 @@ func TestRepairResendClearsTheWarning(t *testing.T) {
 		})
 	}
 }
+
+// followedShortly is a server whose follow-ups end soon.
+func followedShortly() startOpt {
+	return editOptions(func(o *Options) {
+		o.PollInterval, o.FollowUpDelays, o.FollowUpReconnectGap = 50*time.Millisecond, shortFollow, time.Hour
+	})
+}
+
+// waitFollowEnded waits until no device is followed.
+func waitFollowEnded(t *testing.T, r *rig) {
+	t.Helper()
+	testkit.Eventually(t, "the follow-ups over", func() bool {
+		r.rt.follow.mu.Lock()
+		defer r.rt.follow.mu.Unlock()
+		return len(r.rt.follow.devices) == 0
+	})
+}
+
+// A change not confirmed is left out of a repair only until a newer write:
+// that one is followed, and the repair is built over it.
+func TestRepairResendKeepsAWriteAfterAnUnconfirmedOne(t *testing.T) {
+	t.Parallel()
+	r := startResend(t, followedShortly(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	deaf := []cube.RFAddress{0x0a010a, copyWall, copyNew, copyNew2}
+	for _, rf := range deaf {
+		r.fc.SetDeaf(rf, true)
+	}
+	putOnTheWay(t, r, "/rooms/1/program", mondayBody)
+	waitUnconfirmed(t, r.ts, "not_confirmed")
+	waitFollowEnded(t, r)
+	for _, rf := range deaf {
+		r.fc.SetDeaf(rf, false)
+	}
+	r.rt.follow.mu.Lock()
+	r.rt.follow.delays = []time.Duration{time.Hour} // the newer write stays followed
+	r.rt.follow.mu.Unlock()
+	t.Cleanup(r.fc.HoldApply())
+	from := r.lines.Mark()
+	putOnTheWay(t, r, "/rooms/1/config", `{"comfort_temp":23.5}`)
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+resendPath, ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), copyNew, map[string]any{cfgComfort: 23.5})
+}
+
+// A repair the C line shows at once ends its follow-up as taken. A later
+// write to the device that nothing tells apart still runs to the last
+// re-read.
+func TestRepairResendShownAtOnce(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(), followedShortly(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	waitFollowEnded(t, r)
+	if r.rt.sentUnshown(copyWall) || r.rt.unconfirmedConfig(copyWall) {
+		t.Fatalf("after the repair: unshown %v, unconfirmed %v", r.rt.sentUnshown(copyWall), r.rt.unconfirmedConfig(copyWall))
+	}
+	r.rt.afterWrite(copyWall)
+	waitFollowEnded(t, r)
+	if !r.rt.unconfirmedConfig(copyWall) {
+		t.Fatal("the later write's follow-up ended on the repair's values")
+	}
+}
+
+// A repair taken only after the follow-up's last re-read counts as taken
+// once the C line shows it.
+func TestRepairResendTakenLate(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(), followedShortly(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	waitFollowEnded(t, r)
+	if !r.rt.unconfirmedConfig(copyWall) {
+		t.Fatal("not taken, and confirmed")
+	}
+	release()
+	r.rt.writer().Reread(t.Context(), copyWall)
+	testkit.Eventually(t, "the repair seen taken", func() bool { return !r.rt.unconfirmedConfig(copyWall) })
+}

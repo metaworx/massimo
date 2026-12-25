@@ -195,6 +195,8 @@ type sentNote struct {
 	rf   cube.RFAddress
 	at   time.Time
 	want map[string]any
+	// claimed marks a note a follow-up began after (claimSent).
+	claimed bool
 }
 
 // written is rf's configuration as its C line shows it, with the writes
@@ -249,16 +251,50 @@ func (rt *runtime) noteSent(lines []cube.Message) {
 	}
 }
 
-// sentUnshown reports whether rf's C line does not show yet everything a
-// copy or a repair sent to it: the follow-up waits for that too, though no
-// write is reported for it.
-func (rt *runtime) sentUnshown(rf cube.RFAddress) bool {
-	cfg := rt.client.Snapshot().Config(rf)
+// sentValues are what copies and repairs sent to rf and still hold, a
+// field's later value over its earlier one; nil for none.
+func (rt *runtime) sentValues(rf cube.RFAddress) map[string]any {
 	c := &rt.confirms
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.expireLocked()
-	return slices.ContainsFunc(c.sent, func(n sentNote) bool { return n.rf == rf && len(missingConfig(cfg, n.want)) > 0 })
+	var out map[string]any
+	for _, n := range c.sent {
+		if n.rf != rf {
+			continue
+		}
+		if out == nil {
+			out = map[string]any{}
+		}
+		for f := range n.want {
+			delete(out, f+".2") // a day sent anew replaces its second part too
+		}
+		maps.Copy(out, n.want)
+	}
+	return out
+}
+
+// sentUnshown reports whether rf's C line does not show yet everything a
+// copy or a repair sent to it: the follow-up waits for that too, though no
+// write is reported for it.
+func (rt *runtime) sentUnshown(rf cube.RFAddress) bool {
+	want := rt.sentValues(rf)
+	return len(missingConfig(rt.client.Snapshot().Config(rf), want)) > 0
+}
+
+// claimSent reports whether a copy or a repair sent to rf since its last
+// follow-up began: the one beginning now is theirs.
+func (rt *runtime) claimSent(rf cube.RFAddress) bool {
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	claimed := false
+	for i := range c.sent {
+		if n := &c.sent[i]; n.rf == rf && !n.claimed {
+			n.claimed, claimed = true, true
+		}
+	}
+	return claimed
 }
 
 // configValue is field's value in c, a device's configuration from its C

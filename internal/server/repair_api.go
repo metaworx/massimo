@@ -523,7 +523,24 @@ func (rt *runtime) unconfirmedConfig(rf cube.RFAddress) bool {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return late || f.unseen[rf]
+	_, unseen := f.unseen[rf]
+	return late || unseen
+}
+
+// givenUp reports whether rf has an unconfirmed change (unconfirmedConfig)
+// and nothing follows it: a newer write is followed, and counts as on its
+// way.
+func (rt *runtime) givenUp(rf cube.RFAddress) bool {
+	if !rt.unconfirmedConfig(rf) {
+		return false
+	}
+	f := rt.follow
+	if f == nil {
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.devices[rf] == nil
 }
 
 // logAttrs are the key-value pairs that name a repair in the log: the
@@ -773,10 +790,10 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	snap := rt.client.Snapshot()
 	// The writes still on their way count (written), but not for a
 	// thermostat that has not shown its last change by the follow-up's
-	// last re-read (D3-A), what a repair sent to it included: it counts as
-	// its C line shows it.
+	// last re-read (D3-A), what a repair sent to it included, while no
+	// newer write is followed: it counts as its C line shows it.
 	config := func(rf cube.RFAddress) *cube.DeviceConfig {
-		if rt.unconfirmedConfig(rf) {
+		if rt.givenUp(rf) {
 			return snap.Config(rf)
 		}
 		return rt.written(rf)
