@@ -436,6 +436,10 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		if err := r.st.FlushEvents(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+		// A store with a log has its alerts once the backfill is through.
+		if r.s.beforeBackfill == nil {
+			testkit.Eventually(t, "the state of the log's alerts", r.st.AlertsSettled)
+		}
 	}
 	return r
 }

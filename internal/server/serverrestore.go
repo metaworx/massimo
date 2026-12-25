@@ -306,6 +306,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			return restoreFail(err)
 		}
 	}
+	s.backfillAlertsSoon()
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),
 		Serials: orEmpty(res.Selection.Serials), Report: res.Report, Files: orEmpty(res.Files), Cubes: orEmpty(res.Report.Cubes)}

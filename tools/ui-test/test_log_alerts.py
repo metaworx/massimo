@@ -9,7 +9,9 @@ highlighted with its mark and Mark seen, Mark shown as seen marks the
 lines shown, and opening the log marks nothing. Open alerts lists them,
 the seen ones plain, through the other choices; Show all alerts shows
 them all, under this Cube the Cubes choice points to the others, and
-Settle settles one that nothing else settles. GET
+Settle settles one that nothing else settles. Older open alerts than the
+page read are counted with a "+" and come with And older ones, and while
+the server works the alerts out the sign stays (AP AlertsStored). GET
 /api/v1/log/alerts is stubbed, with lines of the real log where the log
 shows them, and its settle with AlertsStub."""
 import json
@@ -433,6 +435,75 @@ def test_this_cube_points_to_the_others(page, case, after_pages):
         stub.off()
     page.locator("#log-clear").click()
     assert wait_until(page, "state.cubes.length === 1", 5), "one Cube again"
+    show_view(page, "tiles")
+
+
+def test_older_open_alerts_come_by_the_page(page):
+    """Where older open alerts follow the page read, ☰ and its Log entry
+    count with a "+", said "more than", in the worst of them all's tone;
+    Open alerts offers And older ones, which reads the next page under the
+    first, and a poll keeps both; at the end it is hidden and the count
+    whole. An alert of the second page is settled like any other."""
+    cube = page.evaluate("state.serial")
+    alerts = [open_alert(5, "proxy_discarded", cube, settle=True), open_alert(4, "disconnected", cube, seen=True),
+              open_alert(3, "proxy_discarded", cube, settle=True), open_alert(2, "open_setup", "", settle=True), open_alert(1, "restart", "", level="error")]
+    ids = [a["id"] for a in alerts]
+    stub = AlertsStub(page, list(alerts), limit=2)
+    older = page.locator("#log-older")
+    try:
+        choose_open(page)
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 2", 5), f"the first page: {drawn_ids(page)}"
+        want = page.evaluate("t('nav.logUnseenMore', { unseen: 1, n: 2 })")
+        assert menu_counts(page) == {"menu": "1/2+", "entry": "1/2+", "aria": want}, f"more than counted: {menu_counts(page)}"
+        assert "tone-bad" in sign(page, "#menu-log")["cls"], "the tone of the error on a page not read"
+        assert older.is_visible() and older.inner_text() == page.evaluate("t('log.olderAlerts')"), "And older ones"
+        named_buttons(page, "the log's open alerts with older ones")
+        older.click()
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 4", 5), f"the second page under the first: {drawn_ids(page)}"
+        assert drawn_ids(page) == ids[:4] and menu_counts(page)["menu"] == "3/4+", f"{drawn_ids(page)} {menu_counts(page)}"
+        assert f"before={ids[1]}" in stub.asked[-1], f"by the answer's cursor: {stub.asked[-1]}"
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        frames(page)
+        assert drawn_ids(page) == ids[:4], f"a poll keeps the pages read: {drawn_ids(page)}"
+        page.locator(row_of(alerts[2]) + " .log-settle").click()
+        assert wait_until(page, "!document.querySelector(%s)" % json.dumps(row_of(alerts[2])), 5), "settled, it leaves"
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 4", 5), f"the last moves up: {drawn_ids(page)}"
+        assert older.is_hidden() and menu_counts(page)["menu"] == "3/4", f"no older ones, the count whole: {menu_counts(page)}"
+        page.locator("#log-clear").click()
+        assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "info again"
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        assert wait_until(page, "document.querySelector('#menu-log .menu-count').textContent.trim() === '1/2+'", 5), "one page again"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    show_view(page, "tiles")
+
+
+def test_pending_alerts_keep_the_sign(page):
+    """While the server works the alerts out, ☰'s sign and count stay as
+    they were, and Open alerts says so and keeps its lines; the next
+    answer takes the words away and brings the alerts."""
+    cube = page.evaluate("state.serial")
+    a, b = open_alert(2, "proxy_discarded", cube, settle=True), open_alert(1, "open_setup", "", settle=True)
+    stub = AlertsStub(page, [b])
+    words = page.locator("#log-pending")
+    try:
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        assert wait_until(page, SIGN_TONE % "warn", 5) and menu_counts(page)["menu"] == "1/1", f"one alert: {menu_counts(page)}"
+        stub.pending = True
+        choose_open(page)
+        assert words.is_visible() and words.inner_text() == page.evaluate("t('log.alertsPending')"), "Open alerts says that they are worked out"
+        assert "tone-warn" in sign(page, "#menu-log")["cls"] and menu_counts(page)["menu"] == "1/1", f"the sign as it was: {menu_counts(page)}"
+        assert scroll_width(page) <= page.evaluate("window.innerWidth"), "no wider than the window"
+        stub.pending, stub.alerts = False, [a, b]
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 2", 5), f"both: {drawn_ids(page)}"
+        assert words.count() == 0 and menu_counts(page)["menu"] == "2/2", "the words gone, both counted"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    page.locator("#log-clear").click()
+    assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "info again"
     show_view(page, "tiles")
 
 

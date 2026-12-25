@@ -2460,6 +2460,10 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
+The page reads the newest 1000; where older ones follow, the number has a "+",
+"1000+", said "more than 1000",
+the unseen are counted among those read,
+and the colour is still the worst of them all.
 On ☰ the count stands in its badge, straight after the sign,
 a number above 99 as "99+";
 at the Log entry, after its label, whole.
@@ -2468,8 +2472,15 @@ The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
 through the Cubes, the kind, the source or device, who and the filter,
 the unseen highlighted with **Mark seen**, the seen plain;
-the range choice and Older are hidden, and no line comes in live:
+the range choice is hidden, and no line comes in live:
 the list follows the alerts, at every poll and after a mark or a settle.
+Older is hidden too, but where older open alerts follow those read:
+it is **And older ones** then, and reads the next 1000 beside them,
+until the log shows the open alerts no more.
+After an update that brought the stored state, and after a restore of the history,
+the server works the open alerts out first, for minutes on a large log:
+meanwhile ☰'s sign and count stay as they were,
+and "open alerts" says that they are being worked out.
 Under **this Cube** it shows this Cube's alone;
 while the other Cubes or the server have open alerts that the other choices show,
 the Cubes choice is amber and its all Cubes says how many, "all Cubes (3 more)",

@@ -1199,6 +1199,7 @@ answers its code with `502`:
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
 | `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
+| `alerts_pending` | 503 | – | `POST …/log/alerts/{id}/settle`: the server is working the log's alerts out, after an update or a restore of the history; `Retry-After` is 5 |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
@@ -2149,7 +2150,11 @@ with `audit` or without;
 a later sign-in settles none.
 Only a regular user signed in has them:
 the field is absent where there are none, through an integration,
-for an integration's user and outside users mode.
+for an integration's user and outside users mode,
+and while the server works the log's alerts out
+(`pending` of `GET /api/v1/log/alerts`), as `last_factor_reset` is then.
+They are looked for among the newest 1000 open failed sign-ins of all names;
+`"failed_sign_ins_more": true` says that older ones were not looked at.
 
 `factor_resets` lists the resets of the user's second factor since the user
 last set one up, settled or not, newest first, to the same callers (AP
@@ -7531,11 +7536,13 @@ the server's own events are kept by each Cube with an `id` of its own,
 and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
 
-### GET /api/v1/log/alerts?after=&seen=&lines=
+### GET /api/v1/log/alerts?after=&before=&limit=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
-and the worst of them, for the web UI's log button:
+and the worst of them, for the web UI's log button.
+Whether one is open is kept with its line,
+so that it stays in the list however much is logged after it:
 
 ```json
 {
@@ -7632,7 +7639,27 @@ without it no alert has `seen`.
 its event exactly as `GET /api/v1/log` lists it,
 so that a client draws the open alerts of every Cube from one answer,
 however old their lines are.
-`level` is the worst of the alerts listed, the marked ones with `seen=true`.
+`level` is the worst of all the caller's open alerts, `error`, `warn` or `""`,
+listed in this answer or not, marked seen or not.
+
+The answer is a page:
+the newest alerts, `limit` of the log's at most (1 to 1000, 1000 without it).
+Where older ones follow, it has `"more": true`
+and `next_before`, which the next request gives as `before`;
+both are absent at the end.
+The cursor is `next_before` alone, never an alert's `id`,
+and a page may hold fewer than `limit`, or none, and still have `more`.
+`after` and the marks apply before the page is cut.
+A device's flag, set now, is no line of the list:
+it comes with the page without `before`, beside its `limit`.
+
+`"pending": true` says that the server is working the alerts out,
+in the background after an update that brought the stored state,
+and after a restore of the history:
+`alerts` is empty then and `level` is `""`, and neither says that none is open.
+A client keeps what it showed and asks again.
+On a log of a million lines it takes minutes.
+
 A device's battery is an alert by its level, not by the Cube's flag,
 which flickers under the valve motor's load:
 its `battery` event at warn once the level is `low` (the table above);
@@ -7662,7 +7689,7 @@ but for the failed sign-ins and the resets of a second factor
 that a holder of `users` or `guests` may settle (above).
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
-`400` for a bad `after`, `seen` or `lines`;
+`400` for a bad `after`, `before`, `limit`, `seen` or `lines`;
 `seen` and `lines` take `true` or `false`, `1` or `0`, or no value for `true`.
 
 ### POST /api/v1/log/alerts/{id}/settle
@@ -7699,6 +7726,8 @@ among the caller's alerts that the caller may not settle;
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
 it stays open until that happens;
+`503` (`alerts_pending`) with `Retry-After`
+while the server works the alerts out (`pending`, above);
 `400` for an id that is not a number.
 Sends nothing to a Cube; it is a command (see "Commands and Idempotency-Key"),
 audited as `log.settle` with the target `line:<id>`.

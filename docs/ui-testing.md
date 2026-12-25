@@ -2054,6 +2054,11 @@ the server's and the test's, in order,
   a settle takes an alert with `settle` out of the list,
   and refuses one without (409) and an id not listed (404),
   each with its code, its params and the server's English error.
+  `level` is the worst of all of them.
+  `limit=<n>` answers pages of that many, by the request's `before`,
+  with `more` and `next_before`,
+  and `pending` set to True the answer of a server that works the alerts out
+  (AP AlertsStored).
   The test changes the list as it goes, and the page shows it at its next read
   (`MassimoParts.log.loadAlerts()`, the poll);
   `asked` keeps the reads' addresses, `settled` the ids settled,
