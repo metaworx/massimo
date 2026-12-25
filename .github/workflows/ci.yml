@@ -452,7 +452,7 @@ jobs:
             # page, internal/server/ui/, which the core embeds and no
             # change of makes it build or differ between two paths
             # (TestCICoreGateHoldsTheCoreSources checks the list).
-            corefiles="$(grep -E '^(app/core/|Makefile$|go\.(mod|sum)$|packaging/(embed\.go|env\.template)$|packaging/(systemd|launchd)/|third_party/(bytemare-ksf|rsc-qr)/|internal/store/migrations/|internal/(announce|applink|backup|battery|cause|certs|credits|cubeio|cubelan|devclock|engine|env|install|notify|password|protocol/cube|proxy|push|qrcode|roomorder|safefile|serve|server|serverbackup|sharedport|slogx|store|totp|update|view)/[^/]+$|\.github/workflows/ci\.yml$)' <<<"$changed" | grep -vE '_test\.go$|/testdata/' || true)"
+            corefiles="$(grep -E '^(app/core/|Makefile$|go\.(mod|sum)$|packaging/(embed\.go|env\.template)$|packaging/(systemd|launchd)/|third_party/(bytemare-ksf|rsc-qr)/|internal/store/migrations/|internal/(announce|applink|backup|battery|cause|certs|credits|cubeio|cubelan|devclock|engine|env|install|mail|notify|password|protocol/cube|proxy|push|qrcode|roomorder|safefile|serve|server|serverbackup|sharedport|slogx|store|totp|update|view)/[^/]+$|\.github/workflows/ci\.yml$)' <<<"$changed" | grep -vE '_test\.go$|/testdata/' || true)"
             [ -n "$corefiles" ] || core=false
             # The backup targets against real servers: the targets, their
             # harness, the Go module, which pins the SMB client, or this file.
