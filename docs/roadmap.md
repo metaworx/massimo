@@ -7,10 +7,11 @@ What is done is in CHANGELOG.md, one section per release;
 GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 
 1. **On the hardware**, by the owner, with a session watching the log:
-   3. Pairing (docs/api-v1.md, "Pairing"): the six steps of pull request #10,
-      the assumptions marked unverified in docs/cube-protocol.md,
-      the copy of the room's settings on a real thermostat,
-      `t:` on a device that answers.
+   3. Pairing (docs/api-v1.md, "Pairing"): of the six steps of pull request #10,
+      three are left: `x:` answered by an empty `N`,
+      pairing from the original software through the proxy,
+      and several devices joining in one inclusion;
+      beside them the assumptions still marked unverified in docs/cube-protocol.md.
    4. Write test step 1 repeated, to watch the follow-up re-reads and the
       budget reconnect in the log and the stream,
       once from the original software through the proxy.
@@ -18,6 +19,10 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
       a window opening live, a stream reconnect while `serve` restarts,
       the log texts with real changes.
    6. Windows on a real PC: docs/testing-windows.md step 7b (the Update button).
+      The step is rewritten first: it goes back to v0.5.0-alpha.1,
+      a release from before the store, which has not been tried since;
+      it has to name an older release that today's store can be taken back to
+      (`store downgrade`), or start from an install of that release.
    7. macOS: a reboot with nobody logged in, the firewall rule across an update,
       an Intel Mac, a real Cube or the proxy on a Mac,
       the formula with `brew services`.
@@ -25,56 +30,49 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
       `discover` on a Cube with a static address.
    9. Discovery on the Pi with the spare Cube on the same network,
       with the DHCP flag in the found row.
-2. **Packaging, the owner's steps** (the packaging plan's NOTE,
-   "The owner's steps left"):
-   the checks "Debian package (debian:trixie-slim)" and "(debian:bookworm-slim)"
-   added to the ruleset on `main`;
-   the repository `metaworx/homebrew-massimo` created,
-   its deploy key in `HOMEBREW_TAP_DEPLOY_KEY` of the `signing` environment,
-   then `gh workflow run publish.yml --ref <tag> -f tag=<tag>` once;
-   until then the tap job skips itself.
-   The first release with the deploy key set proves the Homebrew job.
-3. **Packaging, the rest**
-   (AP Packaging v1.0, Blocks 4 to 10, each a `PLAN+` revision when wanted,
-   else `EXEC retire`): Windows code signing (none for now;
-   SignPath Foundation first, Certum as fallback), rpm, the MSI and winget,
-   a container image, the LoxBerry plugin, a notarized `.pkg` with a cask.
+3. **Packaging, the rest** (AP Packaging is retired:
+   each part needs a plan of its own, once its condition holds):
+   Windows code signing (none for now;
+   SignPath Foundation once the project has a reputation to name,
+   Certum as fallback);
+   the rpm, once a user of a dnf box asks;
+   the MSI and winget, with a beta or stable channel;
+   a container image, once a NAS user asks;
+   the LoxBerry plugin, once a LoxBerry user asks;
+   macOS notarization and a notarized `.pkg` with a cask,
+   with an Apple developer account.
 4. **The store, after stage (e)** (docs/store.md section 9):
    ownership per Cube, `-server` for the commands, secrets in the store,
    the export and import of design.md section 7, the PostgreSQL driver.
 5. **The UI when the server is gone**:
-   a prominent notice, edits blocked, polling until it is back; brief ready.
-7. **TLS, later**, each a plan of its own: UPnP, a local CA,
-   a Pebble job in CI so that a test reaches an ACME server;
-   the DNS hooks checking for `curl` and `jq`,
-   which the Debian package does not name (HookDeps).
+   built are the server's sign in the header and its text,
+   "cannot be reached, tried again every N s", with the stream retrying;
+   left are a prominent notice in the page, edits blocked,
+   and a setpoint still waiting to be sent dropped.
+7. **TLS, later**, each a plan of its own: UPnP,
+   a Pebble job in CI so that a test reaches an ACME server.
 8. **Translations**:
-   a native speaker's review of FR, IT, NL and PL;
-   the server's error texts in the UI's language.
-9. **Release engineering**:
-   macOS notarization; log rotation through SIGHUP; the `edge` mode.
-10. **Firmware dump** of the spare Cube once the FT232H is in (its procedure,
-    `docs/firmware-extraction.md`,
-    and the portal code it would revive are on the branch `archive/portal`),
-    then the DataFlash and the portal reply format.
+   a native speaker's review of FR, IT, NL and PL.
+10. **Firmware dump** of the spare Cube: the adapter came,
+    and on 2026-11-10 JTAG did not answer
+    and the DataFlash could not be powered in circuit
+    (`docs/firmware-extraction.md`, "Attempt of 2026-11-10",
+    on the branch `archive/portal` with the portal code it would revive).
+    It waits for the DataFlash read with the chip isolated from the board,
+    then the portal reply format.
 11. **Decisions for the owner**:
     the final set of built-in colour schemes (Massimo,
     High contrast and Graphite ship);
-    real Cube serials and room names in the documents,
+    real room names in the documents,
     the test reports and docs/screenshots (a fixture with placeholder names
-    would take them out of the set);
-    the items of docs/store.md section 10 marked open,
-    and docs/server.md's once the server mode starts.
+    would take them out of the set;
+    serials are placeholders already, held by `tools/identifiers`);
+    docs/server.md's items, and points 13 and 18 of docs/store.md section 10,
+    which name two options each, once the server mode starts.
 12. **Small ones**:
     the stale threshold once real data shows what fits;
     the UI ignoring the short `connected: false` of the six-hourly refresh and
-    the budget reconnects; `serve -log` writing twice under a supervisor that
-    keeps stderr; `detailsPanel` and `stepper` in components.js, written and
-    without a caller; a UI test for each new panel in tools/ui-test/;
-    the update's own command marked dropped at the next start;
-    a note in README.md and docs/update-windows.md
-    that a Windows service created before v0.7.0 needs `install` again
-    before the Update button works;
+    the budget reconnects;
     `install` warning that the API is open to the LAN
     while the server signs users in (AuthWarning);
     a hardware check of whether a window sensor or an eco button hears a wakeup,
@@ -83,20 +81,16 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     `keepAs` in internal/update ignoring its removal of the temporary file,
     so that a `.tmp` it cannot remove shows as "file exists";
     the server's warning of a tie by serial (`plainServedAlready`) giving
-    the plain address alone, not the stored Cube's;
-    `install`'s TLS check joining a stray `-root` onto a Windows drive path.
+    the plain address alone, not the stored Cube's.
 13. **Housekeeping**:
     the `.env` copies and the release key in the Linux test box's session scratchpad,
     its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
     `/etc/sudoers.d/massimo-test` on the Mac; on the Pi `~/massimo-alpha12.*`,
     `/usr/local/bin/massimo.alpha9.bak` and, once the M7 setup is settled,
-    `/etc/massimo/env.before-m7` (keep `massimo.prev`);
-    on the development PC the merged branches `claude/tls*`,
-    `backup/claude/tls*`, `claude/ci-update-race`,
-    `claude/heuristic-noether-90a440`, `claude/store-c` and `claude/store-d*`,
-    and the worktree `xenodochial-pasteur-c0e0c8` once its session is gone.
+    `/etc/massimo/env.before-m7` (keep `massimo.prev`).
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
+    and with it the `edge` mode (design.md);
     Loxone (design.md section 4), a radio-stick driver without a Cube.
 16. **An Android app**:
     run as a stand-alone service, or connected to an existing Massimo;
@@ -104,8 +98,11 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 17. **An iOS app**:
     the same as the Android app; published on the App Store.
 18. **Rooms in the page, for v0.20**:
-    create a room, and move a device into a new room;
-    the page offers neither today (the owner, 2026-11-26;
+    create a room, and put a device into it.
+    The page moves a device into an existing room only,
+    and the API has no route of its own that makes a room
+    (docs/api-v1.md, "Not in version 1");
+    the route comes first (the owner, 2026-11-26;
     moved from v0.18 to v0.19 on 2026-12-09,
     to v0.20 on 2026-12-24).
 19. **A check of the browser at the page's load**:

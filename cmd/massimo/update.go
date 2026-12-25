@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/install"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
 )
@@ -351,7 +352,7 @@ func healthClient(rawURL string) *http.Client {
 }
 
 // interfaceAddrs lists the box's addresses; a variable for the test.
-var interfaceAddrs = net.InterfaceAddrs
+var interfaceAddrs = netif.InterfaceAddrs
 
 // ownHost says whether a URL's host is this box: its loopback, or an
 // address of one of its interfaces. A name is not looked up.

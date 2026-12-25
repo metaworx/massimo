@@ -11,7 +11,10 @@
 // and massimo credits prints it, with the versions of Go and of each
 // module the binary was built with, which the file leaves out. go test
 // fails while it is not current: a module added or removed, a licence's
-// text changed, not a module's version.
+// text changed, not a module's version. The modules are those of the
+// massimo binary on every platform it is built for and of the core the
+// apps carry, which has no build information and takes its versions from
+// the link (coreModules).
 package credits
 
 import (
@@ -90,6 +93,16 @@ type File struct {
 //go:embed credits.json
 var embedded []byte
 
+// coreModules is what the build of the core (app/core, which the apps
+// carry, make app-core-android and app-core-ios) sets with -X: the
+// modules the library links, each as path@version, separated by commas.
+// Those builds leave Go's build information out (-X=runtime.modinfo=),
+// since the module gomobile builds in names the tree by its absolute path
+// and the library would carry it, and with it the information's versions;
+// this is what the credits take of it instead, the modules' own versions
+// and no path. Empty in every other binary, which has its information.
+var coreModules string
+
 // served is the list as the binary serves and prints it: the embedded
 // file with the versions the running binary was built with (built).
 var served = sync.OnceValues(func() ([]byte, error) {
@@ -98,8 +111,31 @@ var served = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 	info, _ := debug.ReadBuildInfo()
-	return Encode(built(l, runtime.Version(), info))
+	return Encode(built(l, runtime.Version(), infoOr(info, coreModules)))
 })
+
+// infoOr is info, the running binary's build information, where it has
+// one; where it has none (nil: the core's build leaves it out), the
+// modules of linked (coreModules), as a build information that names them
+// and nothing else, or nil where linked names none. A pair without a path
+// or a version is left out.
+func infoOr(info *debug.BuildInfo, linked string) *debug.BuildInfo {
+	if info != nil {
+		return info
+	}
+	var out *debug.BuildInfo
+	for _, pair := range strings.Split(linked, ",") {
+		path, version, ok := strings.Cut(pair, "@")
+		if !ok || path == "" || version == "" {
+			continue
+		}
+		if out == nil {
+			out = &debug.BuildInfo{}
+		}
+		out.Deps = append(out.Deps, &debug.Module{Path: path, Version: version})
+	}
+	return out
+}
 
 // noVersion is the version the build information gives a directory
 // that go.mod's replace puts in a module's place (third_party/).

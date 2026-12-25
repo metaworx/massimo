@@ -862,6 +862,7 @@ class Sessions(
         fun what(e: IOException): String = when (e) {
             is ServerApi.Failed -> "status ${e.status}, ${e.message}"
             is ServerApi.StoppedIO -> "after Exit" // D134-A
+            is ServerApi.PhoneOff -> "the server on this phone is not running"
             is ClockOff -> "the phone's time for the server is ${e.offset} s off"
             else -> e.javaClass.simpleName
         }

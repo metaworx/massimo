@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Massimo Authors
 
-//go:build !linux
+//go:build !linux || android
 
 package server
 
 import "testing"
 
-// GET /api/v1/system says nothing of the clock's synchronisation off Linux.
+// GET /api/v1/system says nothing of the clock's synchronisation off Linux
+// and on Android.
 func TestGetSystemClockNotSaid(t *testing.T) {
 	t.Parallel()
 	ts := startServer(t, withOptions(Options{Token: "secret"})).ts

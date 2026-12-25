@@ -334,6 +334,26 @@ func (s *Store) AddFirstOpaqueOwner(ctx context.Context, u User, record []byte, 
 	return s.addUser(ctx, u, credential{record: record, ksf: ksf}, 0, true)
 }
 
+// AddFirstCommandOwner adds the first owner as AddFirstOwner does, with
+// a password of version 2 registered here as AddUserOpaque does: for the
+// phone's own server, whose first owner is made in the app, not over
+// HTTP.
+func (s *Store) AddFirstCommandOwner(ctx context.Context, u User, password string) (User, error) {
+	u.Role = RoleOwner
+	nu, err := s.newUser(u)
+	if err != nil {
+		return User{}, err
+	}
+	if err := s.noUsers(ctx, s.db); err != nil {
+		return User{}, err // before the cost of the registration
+	}
+	nu, c, err := s.opaqueCredential(ctx, nu, password)
+	if err != nil {
+		return User{}, err
+	}
+	return s.addUser(ctx, nu, c, 0, true)
+}
+
 // noUsers reports ErrHasUsers where a regular user exists
 // (regularUser); an integration's users do not count.
 func (s *Store) noUsers(ctx context.Context, q queryer) error {

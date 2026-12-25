@@ -64,3 +64,27 @@ def test_announce_fixed(page, case, reads):
     finally:
         show_view(page, "tiles")
         reads.clear("**/api/v1/settings")
+
+
+def test_announce_fixed_by_the_app(page, case, reads):
+    """Where the app that carries the server decides (app/core), the choice
+    is read-only and says so in a sentence of the page's language: the
+    API's "the app" is no flag or variable to name in it."""
+
+    def fixed(body):
+        if "announce" in body:
+            body["announce"]["fixed_by"] = "the app"
+            body["announce"]["in_effect"] = "off"
+        return body
+
+    reads.change("**/api/v1/settings", fixed)
+    try:
+        show_view(page, "maint")
+        want = page.evaluate("t('maint.announceFixedByApp') + ' ' + t('maint.announceNowOff')")
+        assert wait_until(page, "document.querySelector('#announce-text').textContent === %s" % json.dumps(want), 5), \
+            f"the sentence of the app: {page.locator('#announce-text').inner_text()}"
+        assert page.locator("#announce-mode").is_disabled(), "no choice"
+        assert case.lang == "en" or "the app" not in want, "no English words in another language"
+    finally:
+        show_view(page, "tiles")
+        reads.clear("**/api/v1/settings")
