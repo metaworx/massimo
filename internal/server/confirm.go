@@ -732,7 +732,7 @@ func (rt *runtime) setpointConfirm(ctx context.Context, t cube.Target, device cu
 		devices = append(radiators, walls...)
 		w.target, w.room = roomTarget(t.RoomID), t.RoomID
 		if source == "api" && t.Room {
-			w.sent = &roomSetpoint{target: t, st: st}
+			w.sent = &roomSetpoint{target: t, st: st, asked: askedOf(ctx)}
 		}
 	} else {
 		w.target = "device:" + device.String()
