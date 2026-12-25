@@ -1270,6 +1270,14 @@ Block 7):
   where one was drawn anew between its finding and the read, all are read again.
   A box compared with nothing else the page draws,
   the place of a click or the window's width, is read alone.
+  Where the layout may still be moving,
+  as it is after a sign-in or a redraw of a list,
+  the look is repeated until it holds:
+  `ok, got = settled(page, lambda: boxes(page, a, b), lambda g: g[0]["y"] < g[1]["y"])`;
+  `boxes` alone is one moment, not a still one.
+  The idioms guard fails two `bounding_box()` reads of different elements
+  whose results are used together outside such a look (`separate_boxes.txt`,
+  "The old idioms counted").
 - **The repairs' routes** (`RepairStub` of `helpers.py`, by `safe_route`):
   a test's previews by repair, or a function of the query,
   and with `runs` the runs kept and answered;
@@ -2081,6 +2089,27 @@ the server's and the test's, in order,
   One more counts a user or a Cube removed in a `finally`,
   where the page is still open ("Data removed under the page"):
   its list, `removal_in_finally.txt`, is empty.
+  One more counts the boxes of two elements read apart (2026-12-25):
+  in one function of a Python file of the suite, the kit's among them,
+  two `bounding_box()` reads of different locator expressions
+  whose results are used together,
+  in one statement, or by two names that one statement uses both
+  (an assertion with an `and` of two separate checks included).
+  A test reads them with `boxes(page, a, b)` ("One moment for several boxes"),
+  inside `settled(page, lambda: boxes(page, a, b), ok)`
+  where the layout may still be moving.
+  Not counted:
+  a read inside a `settled(…)` look, its `lambda`
+  or a function given to `settled` by its name, or inside a `boxes(…)` call;
+  two reads of the same expression, a box before and after an action;
+  a box read alone against a fixed expectation or for a click;
+  a `bounding_box()` beside a rect that an `evaluate` gave;
+  and a function that pauses the page's clock (`pause_clock`,
+  or the `column` fixture, which calls it),
+  where no timer and no frame of the page's runs between two calls:
+  the tests of the column of messages read so.
+  Its list, `separate_boxes.txt`, is empty;
+  the failure names each function by the line of its first read.
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

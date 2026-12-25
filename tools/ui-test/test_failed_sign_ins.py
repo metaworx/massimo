@@ -16,7 +16,7 @@ import urllib.request
 import pytest
 
 from conftest import URL, api_call, api_open
-from helpers import (answered, api_reads, frames, named_buttons, own_id, safe_route, scroll_width, settled, sign_out, wait_started, wait_until,
+from helpers import (answered, api_reads, boxes, frames, named_buttons, own_id, safe_route, scroll_width, settled, sign_out, wait_started, wait_until,
                      sign_in, remove_user, own_page, request_taken)
 
 PASSWORD = "quiet-harbour-attempt"
@@ -148,7 +148,8 @@ def test_the_notice_lists_ones_attempts(new_context, case, watch, guard, after_p
         assert older(page) == "", "none older to count"
         assert page.locator(HIDE).inner_text() == page.evaluate("t('signins.hide')"), "Hide"
         assert page.locator("#failed-sign-ins-password").inner_text() == page.evaluate("t('me.changePassword')"), "Change password"
-        assert notice.bounding_box()["y"] < page.locator(".room").first.bounding_box()["y"], "over the rooms"
+        ok, got = settled(page, lambda: boxes(page, notice, page.locator(".room").first), lambda g: g[0]["y"] < g[1]["y"])  # at one moment: the page may draw between two reads
+        assert ok, f"the notice over the rooms: {got}"
         named_buttons(page, "the notice of failed sign-ins")
         assert scroll_width(page) <= case.width, f"no sideways scroll with the notice: {scroll_width(page)} px"
         sign_out(page)
