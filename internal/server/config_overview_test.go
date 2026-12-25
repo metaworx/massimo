@@ -171,7 +171,10 @@ func TestConfigOverviewAgreesWithTheRooms(t *testing.T) {
 // one is left out, as the room's own routes leave it.
 func TestConfigOverviewUnknownAndHidden(t *testing.T) {
 	t.Parallel()
-	rg := startServer(t, rooms(), withCube(func(c *CubeConfig) { c.Hidden = []cube.RFAddress{0x0a0203} }))
+	// The fake Cube pushes no L entry for a state that ends (kill), so the
+	// next poll has to come soon.
+	rg := startServer(t, rooms(), withCube(func(c *CubeConfig) { c.Hidden = []cube.RFAddress{0x0a0203} }),
+		withOptions(Options{PollInterval: 50 * time.Millisecond}))
 	rg.kill(0x0a0201)
 	_, byID := overview(t, rg.ts)
 	d := overviewOf(t, byID[1], "0a0201")
