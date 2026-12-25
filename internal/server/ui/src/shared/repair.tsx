@@ -345,10 +345,18 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   );
 }
 
+/** nameOf is the name of a device of the Cube's rooms by its radio address, else the address. */
+function nameOf(rf: string): string {
+  const d = state.rooms.flatMap((r) => r.devices).find((x) => x.rf_address === rf);
+  return d ? deviceName(d) : rf;
+}
+
 /**
- * Preview is a preview: its cost, its notes, the lines in expert mode, a
- * refusal for now, and Run…, or in its place the question that asks
- * before it sends, naming the cost; "unlink all and re-link" warns first.
+ * Preview is a preview: its cost, the device it copies from where it
+ * copies from one, the devices that have not confirmed their last change,
+ * its notes, the lines in expert mode, a refusal for now, and Run…, or in
+ * its place the question that asks before it sends, naming the cost;
+ * "unlink all and re-link" warns first.
  */
 function Preview({ box, r, item, p, runRef, cancel }: {
   box: Box;
@@ -391,6 +399,8 @@ function Preview({ box, r, item, p, runRef, cancel }: {
   return (
     <>
       <p class="small repair-cost">{repairCost(p)}</p>
+      {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(String(p.details.source)) })}</p>}
+      {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(rf) })}</p>)}
       {p.notes.map((n, i) => <p key={i} class="muted small repair-note">{n}</p>)}
       {lines.length > 0 && (
         <Fold cls="repair-lines expert-only" open={item.lines} onToggle={(o) => {

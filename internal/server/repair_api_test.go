@@ -6,12 +6,14 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/view"
 )
@@ -1013,8 +1016,9 @@ func TestRepairUnlinkRelink(t *testing.T) {
 // (RoomMajority.D9): room 1's 0a010a, its master, and the wall
 // thermostat differ in their temperatures, a tie the master's decides,
 // so the report finds the wall thermostat's; its repair sends it
-// 0a010a's, and 0a010a's repair has nothing to send, the room's being
-// its own.
+// 0a010a's. 0a010a's repair takes the wall thermostat's, as with one
+// other thermostat the repair copies that one from either side
+// (SetpointModes, D6-B); each preview names the one it copies from.
 func TestRepairResendNamesWhatTheReportNames(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, repairing())
@@ -1029,17 +1033,475 @@ func TestRepairResendNamesWhatTheReportNames(t *testing.T) {
 	if !slices.Equal(found, []string{"temperatures 0c0d0e"}) {
 		t.Fatalf("the report of room 1: %v", found)
 	}
-	nothingOf(t, r.ts, "/api/v1/cubes/KEQ0000100/devices/0a010a/repair/config", "device 0a010a has room 1's temperatures and week programme already")
-	code, p, body := previewOf(t, r.ts, "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config")
 	w := snap.Config(copyWall).Wall
-	temps, err := cube.CmdSetTemperatures(direct(copyWall), cube.TemperatureSettings{Comfort: 22, Eco: 15, Max: 30.5, Min: 4.5,
-		Offset: w.TempOffset, WindowOpen: 5, WindowOpenMinutes: cubeio.RoomRadiator(snap, 1, copyWall).WindowOpenMins})
-	if err != nil {
-		t.Fatal(err)
+	rad := snap.Config(0x0a010a).Thermostat
+	for _, c := range []struct {
+		path     string
+		source   cube.RFAddress
+		settings cube.TemperatureSettings
+		to       cube.RFAddress
+	}{
+		{"0c0d0e", 0x0a010a, cube.TemperatureSettings{Comfort: 22, Eco: 15, Max: 30.5, Min: 4.5,
+			Offset: w.TempOffset, WindowOpen: 5, WindowOpenMinutes: cubeio.RoomRadiator(snap, 1, copyWall).WindowOpenMins}, copyWall},
+		{"0a010a", copyWall, cube.TemperatureSettings{Comfort: w.ComfortTemp, Eco: w.EcoTemp, Max: w.MaxSetpoint, Min: w.MinSetpoint,
+			Offset: rad.TempOffset, WindowOpen: w.WindowOpenTemp, WindowOpenMinutes: rad.WindowOpenMins}, 0x0a010a},
+	} {
+		code, p, body := previewOf(t, r.ts, "/api/v1/cubes/KEQ0000100/devices/"+c.path+"/repair/config")
+		temps, err := cube.CmdSetTemperatures(direct(c.to), c.settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code != 200 || len(p.Steps) != 1 || !slices.Equal(p.Steps[0].Lines, []string{temps.String()}) || p.Details["source"] != c.source.String() ||
+			p.Details["others"] != float64(1) || p.Details["thermostats"] != float64(1) || p.Details["temperatures_by"] != float64(1) {
+			t.Fatalf("%s's repair: %d %s", c.path, code, body)
+		}
 	}
-	if code != 200 || len(p.Steps) != 1 || !slices.Equal(p.Steps[0].Lines, []string{temps.String()}) ||
-		p.Details["others"] != float64(1) || p.Details["thermostats"] != float64(2) || p.Details["temperatures_by"] != float64(1) {
-		t.Fatalf("the wall thermostat's repair: %d %s", code, body)
+}
+
+// With two thermostats, a repair is refused while a configuration write
+// to the room is still on its way, its preview and its run, so that both
+// directions cannot be run and swap the two: after one repair's run, the
+// other's and its own; and while a week programme written to the room is
+// pending.
+func TestRepairResendRefusedWhilePending(t *testing.T) {
+	t.Parallel()
+	const (
+		a = "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config"
+		b = "/api/v1/cubes/KEQ0000100/devices/0a010a/repair/config"
+	)
+	t.Run("after a repair", func(t *testing.T) {
+		t.Parallel()
+		r := startServer(t, repairing(), quiet())
+		release := r.fc.HoldApply() // the C lines lag, as on hardware
+		t.Cleanup(release)
+		code, before, body := previewOf(t, r.ts, b)
+		if code != 200 || before.Plan == "" {
+			t.Fatalf("preview before: %d %s", code, body)
+		}
+		if _, code, out := runRepairOf(t, r.ts, a, ""); code != 200 || out["ok"] != true {
+			t.Fatalf("the first run: %d %v", code, out)
+		}
+		checkNothing(t, r.ts, b, "repair_config_pending", `{"room": 1}`)
+		checkNothing(t, r.ts, a, "repair_config_pending", `{"room": 1}`)
+		status, answer := sendWith(t, r.ts, "POST", b+"?plan="+before.Plan, "", nil)
+		if got := refusalIn(t, answer); status != http.StatusConflict || got.Code != "repair_config_pending" {
+			t.Fatalf("the other's run: %d %s", status, answer)
+		}
+	})
+	t.Run("a room write", func(t *testing.T) {
+		t.Parallel()
+		r := startServer(t, repairing(), quiet())
+		release := r.fc.HoldApply()
+		t.Cleanup(release)
+		status, answer := sendWith(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil)
+		if status != http.StatusOK {
+			t.Fatalf("the programme's write: %d %s", status, answer)
+		}
+		checkNothing(t, r.ts, b, "repair_config_pending", `{"room": 1}`)
+		checkNothing(t, r.ts, a, "repair_config_pending", `{"room": 1}`)
+	})
+	t.Run("two that agree", func(t *testing.T) {
+		t.Parallel()
+		r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
+			withConfigRoom(t, fc.Greeting, copyWall, 0)
+			for i, g := range fc.Greeting {
+				if g.Type == 'C' && strings.HasPrefix(g.Data, copyNew2.String()+",") {
+					fc.Greeting[i] = configLine(rawConfig(t, fc.Greeting, 0x0a010a), copyNew2, 1, "TEQ0000004")
+				}
+			}
+			listIn(t, fc.Greeting, copyNew2, cube.DeviceRadiatorThermostat, "TEQ0000004", 1)
+		}))
+		release := r.fc.HoldApply()
+		t.Cleanup(release)
+		status, answer := sendWith(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil)
+		if status != http.StatusOK {
+			t.Fatalf("the programme's write: %d %s", status, answer)
+		}
+		checkNothing(t, r.ts, b, "repair_config_same", `{"device": "0a010a", "room": 1, "thermostats": 1}`)
+	})
+}
+
+// What writes to the room's thermostats holds the lock of the
+// configuration writes while it sends: the run of a repair that copies one
+// thermostat's configuration, and the copy of a room's settings to a
+// device put into it.
+func TestConfigWritersHoldTheLock(t *testing.T) {
+	t.Parallel()
+	const repair = "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config"
+	for name, c := range map[string]struct{ method, path, body string }{
+		"a repair's run": {"POST", repair, ""},
+		"a copy":         {"PUT", "/api/v1/cubes/KEQ0000100/devices/0a0b0c", `{"room_id": 1}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var gate testkit.Gate
+			r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) { holdTemperatures(fc, &gate) }))
+			path := c.path
+			if c.method == "POST" {
+				code, p, body := previewOf(t, r.ts, path)
+				if code != 200 || p.Plan == "" {
+					t.Fatalf("preview: %d %s", code, body)
+				}
+				path += "?plan=" + p.Plan
+			}
+			release := gate.Hold()
+			t.Cleanup(release)
+			done := inBackground(r, c.method, path, c.body)
+			gate.Held(t, "the 0x11 at the fake Cube")
+			select {
+			case r.rt.configs <- struct{}{}:
+				<-r.rt.configs
+				t.Fatal("the lock of the configuration writes is not held")
+			default:
+			}
+			release()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A repair run while another writer sends, the other direction's repair or
+// a week programme's write, waits for it and is built again under the
+// lock, so that it finds the writer's values on their way and is refused,
+// although its plan was previewed before them: as pending in a room of
+// two thermostats, as changed in a room of three, where what it would send
+// is another with the programme written.
+func TestRepairResendBuiltAgainUnderTheLock(t *testing.T) {
+	t.Parallel()
+	const (
+		base = "/api/v1/cubes/KEQ0000100"
+		a    = base + "/devices/0c0d0e/repair/config"
+		b    = base + "/devices/0a010a/repair/config"
+		day  = `{"monday": [{"until": "24:00", "temp": 20}]}`
+	)
+	for name, c := range map[string]struct {
+		method, path, body string
+		three              bool // copyNew, another programme and temperatures, in room 1 too, and repaired
+		want               string
+	}{
+		"the other direction":     {method: "POST", path: a, want: "repair_config_pending"},
+		"a room programme":        {method: "PUT", path: base + "/rooms/1/program", body: day, want: "repair_config_pending"},
+		"a device programme":      {method: "PUT", path: base + "/devices/0c0d0e/program", body: day, want: "repair_config_pending"},
+		"a programme among three": {method: "PUT", path: base + "/rooms/1/program", body: day, three: true, want: "repair_changed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var gate testkit.Gate
+			repaired, rf := b, "0a010a"
+			if c.three {
+				repaired, rf = base+"/devices/0a0b0c/repair/config", "0a0b0c"
+			}
+			r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
+				holdRadiograms(fc, &gate)
+				if c.three {
+					withRoom1Thermostats(t, fc.Greeting, false)
+				}
+			}))
+			release := r.fc.HoldApply() // the C lines lag, as on hardware
+			t.Cleanup(release)
+			path := c.path
+			if c.method == "POST" {
+				_, p, _ := previewOf(t, r.ts, path)
+				path += "?plan=" + p.Plan
+			}
+			code, earlier, body := previewOf(t, r.ts, repaired)
+			if code != 200 || earlier.Plan == "" {
+				t.Fatalf("preview before: %d %s", code, body)
+			}
+			let := gate.Hold()
+			t.Cleanup(let)
+			first := inBackground(r, c.method, path, c.body)
+			gate.Held(t, "the first writer's radiogram at the fake Cube")
+
+			req := httptest.NewRequest("POST", repaired+"?plan="+earlier.Plan, nil)
+			req.SetPathValue("sn", "KEQ0000100")
+			req.SetPathValue("rf", rf)
+			built, second := make(chan struct{}, 2), make(chan error, 1)
+			go func() {
+				second <- r.s.runRepair(httptest.NewRecorder(), req, r.rt, func(q *http.Request, rt *runtime) (*repairAction, error) {
+					a, err := r.s.buildResend(q, rt)
+					built <- struct{}{}
+					return a, err
+				})
+			}()
+			<-built // built once, before anything of the first writer is recorded
+			let()
+			if err := <-first; err != nil {
+				t.Fatal(err)
+			}
+			err := <-second
+			if code, _ := codeOf(err); code != c.want {
+				t.Fatalf("the run previewed before: %v, want %s", err, c.want)
+			}
+		})
+	}
+}
+
+// inBackground sends a request and reports on the channel it returns how
+// it went: nil for a 200.
+func inBackground(r *rig, method, path, body string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		resp, text, err := testkit.TryRequest(r.ts.URL, method, path, "", body)
+		if err == nil && resp.StatusCode != http.StatusOK {
+			err = fmt.Errorf("%s %s answered %d %s", method, path, resp.StatusCode, text)
+		}
+		done <- err
+	}()
+	return done
+}
+
+// holdRadiograms has the fake Cube answer each s: line once gate is open.
+func holdRadiograms(fc *fakecube.Server, gate *testkit.Gate) {
+	fc.DiscardIf = func(m cube.Message) bool {
+		if m.Type == 's' {
+			gate.Pass()
+		}
+		return false
+	}
+}
+
+// holdTemperatures is holdRadiograms for the 0x11 alone, which neither a
+// move nor its links send.
+func holdTemperatures(fc *fakecube.Server, gate *testkit.Gate) {
+	fc.DiscardIf = func(m cube.Message) bool {
+		if c, err := cube.ParseRadioCommand(m.Data); m.Type == 's' && err == nil && c.Command == cube.RFSetTemperatures {
+			gate.Pass()
+		}
+		return false
+	}
+}
+
+// mondayDiffers gives the wall thermostat another Monday than 0a010a's,
+// and returns its C line as copyGreeting has it, with 0a010a's.
+func mondayDiffers(t *testing.T, greeting []cube.Message) cube.Message {
+	t.Helper()
+	raw := rawConfig(t, greeting, copyWall)
+	was := configLine(raw, copyWall, raw[5], string(raw[8:18]))
+	other := append([]byte(nil), raw...)
+	const day = 2 * cube.DaySlots                                                 // one day's bytes, Saturday first
+	copy(other[22+2*day:22+3*day], rawConfig(t, greeting, 0x0a010d)[0x1d+2*day:]) // Monday
+	for i, g := range greeting {
+		if g.Type == 'C' && strings.HasPrefix(g.Data, copyWall.String()+",") {
+			greeting[i] = configLine(other, copyWall, raw[5], string(raw[8:18]))
+		}
+	}
+	return was
+}
+
+// A repair records what it sent: with the days taken and the temperatures
+// not yet, its follow-up goes on, so that the other direction stays
+// refused, and a configuration write builds on the temperatures sent.
+func TestRepairResendHalfTaken(t *testing.T) {
+	t.Parallel()
+	const (
+		base = "/api/v1/cubes/KEQ0000100"
+		a    = base + "/devices/0c0d0e/repair/config"
+		b    = base + "/devices/0a010a/repair/config"
+	)
+	var taken cube.Message
+	r := startServer(t, repairing(), quiet(),
+		editOptions(func(o *Options) { o.FollowUpDelays = slices.Repeat([]time.Duration{50 * time.Millisecond}, 1200) }),
+		withFake(func(fc *fakecube.Server) { taken = mondayDiffers(t, fc.Greeting) }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	snap := r.rt.client.Snapshot()
+	if slices.Equal(snap.Config(copyWall).Wall.WeekProgram[cube.Monday], snap.Config(0x0a010a).Thermostat.WeekProgram[cube.Monday]) {
+		t.Fatal("the fixture's Mondays are the same")
+	}
+	p, code, out := runRepairOf(t, r.ts, a, "")
+	if code != 200 || out["ok"] != true || !reflect.DeepEqual(p.Details["days"], []any{"monday"}) {
+		t.Fatalf("the run: %d %v of %v", code, out, p.Details)
+	}
+	r.fc.SetConfig(taken)
+	testkit.Eventually(t, "the Monday taken in the C line", func() bool {
+		s := r.rt.client.Snapshot()
+		return slices.Equal(s.Config(copyWall).Wall.WeekProgram[cube.Monday], s.Config(0x0a010a).Thermostat.WeekProgram[cube.Monday])
+	})
+	step := func() (int, bool) {
+		r.rt.follow.mu.Lock()
+		defer r.rt.follow.mu.Unlock()
+		if d := r.rt.follow.devices[copyWall]; d != nil {
+			return d.step, true
+		}
+		return 0, false
+	}
+	at, _ := step()
+	testkit.Eventually(t, "a re-read that saw it", func() bool {
+		s, followed := step()
+		return !followed || s > at+1
+	})
+	var prog map[string]any
+	getJSON(t, r.ts, "", base+"/rooms/1/program", &prog) // the day taken is no longer pending
+	if prog["pending"] != false {
+		t.Fatalf("the programme: %v", prog)
+	}
+	checkNothing(t, r.ts, b, "repair_config_pending", `{"room": 1}`)
+
+	received := cubewatch.Lines(r.fc)
+	mark := received.Mark()
+	if status, answer := sendWith(t, r.ts, "PUT", base+"/devices/0c0d0e/config", `{"comfort_temp": 23}`, nil); status != http.StatusOK {
+		t.Fatalf("the configuration's write: %d %s", status, answer)
+	}
+	eco := sentEco(t, received, mark)
+	if want := []float64{snap.Config(0x0a010a).Thermostat.EcoTemp}; !slices.Equal(eco, want) || snap.Config(copyWall).Wall.EcoTemp == want[0] {
+		t.Fatalf("the write after it sends eco %v, want the repair's %v", eco, want)
+	}
+}
+
+// In a room of three thermostats a repair does not wait: after a week
+// programme written to the room, as Make them match writes it, the C lines
+// lag, and the odd thermostat's repair is built over the day on its way,
+// not over what most of the room had before.
+func TestRepairResendAmongThreeKeepsThePendingDay(t *testing.T) {
+	t.Parallel()
+	const (
+		base = "/api/v1/cubes/KEQ0000100"
+		odd  = base + "/devices/0a0b0c/repair/config"
+	)
+	r := startServer(t, repairing(), quiet(),
+		withFake(func(fc *fakecube.Server) { withRoom1Thermostats(t, fc.Greeting, false) }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	code, p, body := previewOf(t, r.ts, odd)
+	if code != 200 || p.Plan == "" || p.Details["others"] != float64(2) || p.Details["source"] != nil ||
+		!slices.Contains(p.Details["days"].([]any), any("monday")) {
+		t.Fatalf("preview before: %d %s", code, body)
+	}
+	if status, answer := sendWith(t, r.ts, "PUT", base+"/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil); status != http.StatusOK {
+		t.Fatalf("the programme's write: %d %s", status, answer)
+	}
+	code, after, body := previewOf(t, r.ts, odd)
+	if code != 200 || after.Plan == "" || after.Plan == p.Plan || slices.Contains(after.Details["days"].([]any), any("monday")) {
+		t.Fatalf("preview after the write: %d %s", code, body)
+	}
+}
+
+// A step of a repair the Cube discards in part records the lines it took
+// alone: the days are followed, and a configuration write after it builds
+// on the thermostat's own temperatures, not on those discarded.
+func TestRepairResendPartlyDiscarded(t *testing.T) {
+	t.Parallel()
+	const (
+		base = "/api/v1/cubes/KEQ0000100"
+		a    = base + "/devices/0c0d0e/repair/config"
+		b    = base + "/devices/0a010a/repair/config"
+	)
+	var discard atomic.Bool
+	r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
+		mondayDiffers(t, fc.Greeting)
+		fc.DiscardIf = func(m cube.Message) bool {
+			c, err := cube.ParseRadioCommand(m.Data)
+			return discard.Load() && m.Type == 's' && err == nil && c.Command == cube.RFSetTemperatures
+		}
+	}))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	own := r.rt.client.Snapshot().Config(copyWall).Wall.EcoTemp
+	discard.Store(true)
+	_, code, out := runRepairOf(t, r.ts, a, "")
+	discard.Store(false)
+	if code == 200 || !reflect.DeepEqual(out["code"], "repair_stopped") {
+		t.Fatalf("the run: %d %v", code, out)
+	}
+	checkNothing(t, r.ts, b, "repair_config_pending", `{"room": 1}`)
+	received := cubewatch.Lines(r.fc)
+	mark := received.Mark()
+	if status, answer := sendWith(t, r.ts, "PUT", base+"/devices/0c0d0e/config", `{"comfort_temp": 23}`, nil); status != http.StatusOK {
+		t.Fatalf("the configuration's write: %d %s", status, answer)
+	}
+	if eco := sentEco(t, received, mark); !slices.Equal(eco, []float64{own}) {
+		t.Fatalf("the write after it sends eco %v, want the thermostat's own %v", eco, own)
+	}
+}
+
+// sentEco lists the eco temperature of each 0x11 the fake Cube received
+// since from.
+func sentEco(t *testing.T, received *testkit.Watch[cube.Message], from testkit.Cursor) []float64 {
+	t.Helper()
+	var eco []float64
+	for _, m := range received.Since(from, cubewatch.Type('s')) {
+		if c, err := cube.ParseRadioCommand(m.Data); err == nil && c.Command == cube.RFSetTemperatures {
+			temps, err := c.Temperatures()
+			if err != nil {
+				t.Fatal(err)
+			}
+			eco = append(eco, temps.Eco)
+		}
+	}
+	return eco
+}
+
+// A repair's preview names the thermostats of the room that did not show
+// the last write by the follow-up's last re-read, when the refusal of a
+// write on its way no longer holds.
+func TestRepairResendNamesTheUnconfirmed(t *testing.T) {
+	t.Parallel()
+	const (
+		a = "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config"
+		b = "/api/v1/cubes/KEQ0000100/devices/0a010a/repair/config"
+	)
+	r := startServer(t, repairing(), quiet(),
+		editOptions(func(o *Options) { o.FollowUpDelays = []time.Duration{20 * time.Millisecond, 20 * time.Millisecond} }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	_, earlier, _ := previewOf(t, r.ts, b)
+	p, code, out := runRepairOf(t, r.ts, a, "")
+	if code != 200 || out["ok"] != true || p.Details["unconfirmed"] != nil || earlier.Plan == "" {
+		t.Fatalf("the run: %d %v of %v", code, out, p.Details)
+	}
+	var warned repairPlan
+	testkit.Eventually(t, "the other direction's preview naming the unconfirmed", func() bool {
+		_, warned, _ = previewOf(t, r.ts, b)
+		return warned.Plan != "" && reflect.DeepEqual(warned.Details["unconfirmed"], []any{"0c0d0e"})
+	})
+	// The plan previewed without the warning no longer runs; the one with
+	// it does, though both send the same.
+	if !reflect.DeepEqual(warned.Steps, earlier.Steps) || warned.Plan == earlier.Plan {
+		t.Fatalf("the plan with the warning %s %v, without %s %v", warned.Plan, warned.Steps, earlier.Plan, earlier.Steps)
+	}
+	status, answer := sendWith(t, r.ts, "POST", b+"?plan="+earlier.Plan, "", nil)
+	if got := refusalIn(t, answer); status != http.StatusConflict || got.Code != "repair_changed" {
+		t.Fatalf("the run previewed without the warning: %d %s", status, answer)
+	}
+	if code, out := do(t, r.ts, "POST", b+"?plan="+warned.Plan, ""); code != 200 || out["ok"] != true {
+		t.Fatalf("the run previewed with it: %d %v", code, out)
+	}
+}
+
+// A room's programme names the days on which the thermostats the Cube
+// holds a valid state for differ, a written one counted as written; one
+// that has not reported does not count, and a device's programme names
+// none.
+func TestRoomProgramDifferingDays(t *testing.T) {
+	t.Parallel()
+	const base = "/api/v1/cubes/KEQ0000100"
+	r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
+		mondayDiffers(t, fc.Greeting)
+		withRoom1Thermostats(t, fc.Greeting, false) // the new device, another programme
+		copy(fc.Greeting, outOfDate(t, fc.Greeting, copyNew))
+	}))
+	get := func(path string) map[string]any {
+		var out map[string]any
+		getJSON(t, r.ts, "", base+path, &out)
+		return out
+	}
+	room := get("/rooms/1/program")
+	if !reflect.DeepEqual(room["differing_days"], []any{"monday"}) || room["program_consistent"] != false {
+		t.Fatalf("the room's programme: differing %v, consistent %v", room["differing_days"], room["program_consistent"])
+	}
+	if d := get("/devices/0c0d0e/program"); d["differing_days"] != nil {
+		t.Fatalf("a device's programme names %v", d["differing_days"])
+	}
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	if status, answer := sendWith(t, r.ts, "PUT", base+"/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil); status != http.StatusOK {
+		t.Fatalf("the write: %d %s", status, answer)
+	}
+	if got := get("/rooms/1/program")["differing_days"]; !reflect.DeepEqual(got, []any{}) {
+		t.Fatalf("after the write: differing %v", got)
 	}
 }
 
@@ -1079,5 +1541,164 @@ func TestRepairResendClearsTheWarning(t *testing.T) {
 				t.Fatalf("%d warnings after the repair, want %d", n, c.want)
 			}
 		})
+	}
+}
+
+// followedShortly is a server whose follow-ups end soon.
+func followedShortly() startOpt {
+	return editOptions(func(o *Options) {
+		o.PollInterval, o.FollowUpDelays, o.FollowUpReconnectGap = 50*time.Millisecond, shortFollow, time.Hour
+	})
+}
+
+// waitFollowEnded waits until no device is followed.
+func waitFollowEnded(t *testing.T, r *rig) {
+	t.Helper()
+	testkit.Eventually(t, "the follow-ups over", func() bool {
+		r.rt.follow.mu.Lock()
+		defer r.rt.follow.mu.Unlock()
+		return len(r.rt.follow.devices) == 0
+	})
+}
+
+// A change not confirmed is left out of a repair only until a newer write:
+// that one is followed, and the repair is built over it.
+func TestRepairResendKeepsAWriteAfterAnUnconfirmedOne(t *testing.T) {
+	t.Parallel()
+	r := startResend(t, followedShortly(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	deaf := []cube.RFAddress{0x0a010a, copyWall, copyNew, copyNew2}
+	for _, rf := range deaf {
+		r.fc.SetDeaf(rf, true)
+	}
+	putOnTheWay(t, r, "/rooms/1/program", mondayBody)
+	waitUnconfirmed(t, r.ts, "not_confirmed")
+	waitFollowEnded(t, r)
+	for _, rf := range deaf {
+		r.fc.SetDeaf(rf, false)
+	}
+	r.rt.follow.mu.Lock()
+	r.rt.follow.delays = []time.Duration{time.Hour} // the newer write stays followed
+	r.rt.follow.mu.Unlock()
+	t.Cleanup(r.fc.HoldApply())
+	from := r.lines.Mark()
+	putOnTheWay(t, r, "/rooms/1/config", `{"comfort_temp":23.5}`)
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+resendPath, ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), copyNew, map[string]any{cfgComfort: 23.5})
+}
+
+// A repair the C line shows at once ends its follow-up as taken. A later
+// write to the device that nothing tells apart still runs to the last
+// re-read.
+func TestRepairResendShownAtOnce(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(), followedShortly(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	waitFollowEnded(t, r)
+	if r.rt.sentUnshown(copyWall) || r.rt.unconfirmedConfig(copyWall) {
+		t.Fatalf("after the repair: unshown %v, unconfirmed %v", r.rt.sentUnshown(copyWall), r.rt.unconfirmedConfig(copyWall))
+	}
+	r.rt.afterWrite(copyWall)
+	waitFollowEnded(t, r)
+	if !r.rt.unconfirmedConfig(copyWall) {
+		t.Fatal("the later write's follow-up ended on the repair's values")
+	}
+}
+
+// A repair taken only after the follow-up's last re-read counts as taken
+// once the C line shows it.
+func TestRepairResendTakenLate(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(), followedShortly(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	waitFollowEnded(t, r)
+	if !r.rt.unconfirmedConfig(copyWall) {
+		t.Fatal("not taken, and confirmed")
+	}
+	release()
+	r.rt.writer().Reread(t.Context(), copyWall)
+	testkit.Eventually(t, "the repair seen taken", func() bool { return !r.rt.unconfirmedConfig(copyWall) })
+}
+
+// A device moved into a room whose settings it has already: its C line
+// shows all the copy sent from the start, and the move's follow-up, which
+// the copy's replaces, still waits for it to name the room.
+func TestCopyKeepsTheMovesFollowUp(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(),
+		editOptions(func(o *Options) {
+			o.PollInterval, o.FollowUpReconnectGap = 50*time.Millisecond, time.Hour
+			o.FollowUpDelays = slices.Repeat([]time.Duration{50 * time.Millisecond}, 1200)
+		}),
+		withFake(func(fc *fakecube.Server) {
+			fc.Apply = true
+			ref := rawConfig(t, fc.Greeting, 0x0a010a)
+			for i, g := range fc.Greeting {
+				if g.Type == 'C' && strings.HasPrefix(g.Data, copyNew2.String()+",") {
+					fc.Greeting[i] = configLine(ref, copyNew2, 0, "TEQ0000004")
+				}
+			}
+		}))
+	// The room agrees first, so that the copy changes nothing.
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	waitFollowEnded(t, r)
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/"+copyNew2.String(), `{"room_id":1}`); code != 200 {
+		t.Fatalf("the move: %d %v", code, out)
+	}
+	followed := func() (step int, ok bool) {
+		r.rt.follow.mu.Lock()
+		defer r.rt.follow.mu.Unlock()
+		if d := r.rt.follow.devices[copyNew2]; d != nil {
+			return d.step, true
+		}
+		return 0, false
+	}
+	testkit.Eventually(t, "two re-reads of the moved device", func() bool {
+		step, ok := followed()
+		return !ok || step >= 2
+	})
+	if _, ok := followed(); !ok {
+		t.Fatalf("the follow-up ended with the C line's room %d", r.rt.client.Snapshot().Config(copyNew2).RoomID)
+	}
+	release()
+	waitFollowEnded(t, r)
+	if room := r.rt.client.Snapshot().Config(copyNew2).RoomID; room != 1 || r.rt.unconfirmedConfig(copyNew2) {
+		t.Fatalf("the moved device: room %d, unconfirmed %v", room, r.rt.unconfirmedConfig(copyNew2))
+	}
+}
+
+// Notes that ran out before the follow-up's last re-read, the re-reads held
+// up, show nothing: a repair not taken stays unconfirmed.
+func TestRepairResendNotTakenPastItsNotes(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(),
+		editOptions(func(o *Options) {
+			o.PollInterval, o.FollowUpReconnectGap = 50*time.Millisecond, time.Hour
+			o.FollowUpDelays = []time.Duration{300 * time.Millisecond, 300 * time.Millisecond}
+		}),
+		withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	t.Cleanup(r.fc.HoldApply())
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	r.rt.confirms.mu.Lock()
+	for i := range r.rt.confirms.sent {
+		r.rt.confirms.sent[i].at = time.Now().Add(-pendingTimeout - time.Second)
+	}
+	r.rt.confirms.mu.Unlock()
+	waitFollowEnded(t, r)
+	if !r.rt.unconfirmedConfig(copyWall) {
+		t.Fatal("not taken, and no longer unconfirmed")
 	}
 }

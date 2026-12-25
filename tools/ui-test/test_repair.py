@@ -114,6 +114,39 @@ def test_device_repairs(page, case):
         stub.close()
 
 
+def test_a_repair_names_what_it_copies_from(page, case):
+    """A configuration repair that copies one other thermostat's (the
+    preview's details.source) says which, by its name, and which
+    thermostats have not confirmed their last change (details.unconfirmed);
+    one decided over the room's, all confirmed, says neither."""
+    tile = page.locator(".room").first
+    tile.locator(".room-name-btn").click()
+    device = tile.locator(".device").first
+    device.wait_for(state="visible")
+    other = page.evaluate("""() => { const d = state.rooms[0].devices.find((d) => isThermostat(d));
+      return { rf: d.rf_address, name: deviceName(d) }; }""")
+    preview = dict(RESETS, action="config", plan="plan-config", resets=0, radiograms=1, duty_cost_pct=1.25,
+                   details={"source": other["rf"], "unconfirmed": [other["rf"]]})
+    stub = RepairStub(page, {"config": preview, "place": "the Cube has the device in room 1 already, as its list",
+                             "list": "the Cube's list has the device in room 1 already, as the Cube"})
+    try:
+        device.locator(".repair-open").click()
+        config = page.locator(".device .repair-box:not(.hidden) .repair-item[data-repair=config]")
+        source = config.locator(".repair-source")
+        source.wait_for(state="visible")
+        assert source.inner_text() == page.evaluate("(n) => t('repair.source', {device: n})", other["name"]), "the device copied from"
+        unconfirmed = config.locator(".repair-unconfirmed")
+        assert unconfirmed.inner_text() == page.evaluate("(n) => t('repair.unconfirmed', {device: n})", other["name"]), "the unconfirmed one"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with it"
+        page.locator(".device .repair-box:not(.hidden) .repair-close").click()
+        stub.previews["config"] = dict(preview, details={})
+        device.locator(".repair-open").click()
+        config.locator(".repair-cost").wait_for(state="visible")
+        assert config.locator(".repair-source, .repair-unconfirmed").count() == 0, "neither where the preview names none"
+    finally:
+        stub.close()
+
+
 def test_listing_names_the_device(page, case, reads):
     """A listing of a device the Cube's list lacks offers its name (D185):
     the room's, the type in the page's language and the lowest free
