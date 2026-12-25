@@ -961,8 +961,10 @@ A switch alone is on, and its value goes after `=`, as `-announce=off`:
 flags after it unread.
 It shares port 5353 with the system's own responder (avahi, mDNSResponder,
 Windows' mDNS);
-where multicast is missing, as in a container without it,
-`serve` logs that it is not announced and runs on.
+where no interface takes multicast, as in a container without it
+or before the network is up,
+`serve` logs that it is not announced, runs on,
+and announces itself once one does.
 
 ### Moving to a new box
 
