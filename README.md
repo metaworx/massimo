@@ -108,6 +108,8 @@ on a document under `docs/` that is not).
 - [docs/testing.md](docs/testing.md): the front page of the tests:
   every suite and how it runs, the rules of a steady test, the authors' rule,
   the kits' helpers by pattern, then how a Go test waits
+- [docs/reports/stream-of-all-cubes-2026-12-25.md](docs/reports/stream-of-all-cubes-2026-12-25.md):
+  what the event stream of all Cubes costs the server, measured
 - [docs/testing-writes.md](docs/testing-writes.md):
   the test plan for the configuration writes on real hardware,
   [docs/reports/write-test-2026-11-05.md](docs/reports/write-test-2026-11-05.md)
