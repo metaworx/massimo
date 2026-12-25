@@ -233,7 +233,9 @@ so a burst after a reconnect is one transaction, not hundreds.
 
 ## 4. What moves out of `.env`, what stays
 
-Stays in `.env`, because it is needed before the store is open, or is a secret:
+Stays in `.env`, because it is needed before the store is open,
+or is a secret that the owner sets
+(the secrets the server makes or takes in are sealed in the store, section 6):
 
 | Variable | Why it stays |
 |---|---|
@@ -325,10 +327,13 @@ and the notice of a difference.
 `massimo config` prints, next to each variable,
 whether the store has a row for that Cube and which value is in effect.
 
-Secrets in the store, encrypted at rest with a key from `.env`,
-are a later stage (design.md section 7 asks for it).
-Keeping them in the file in version 1 means the file stays the one place with secrets,
-the backup of the database holds none, and the store's first version is smaller.
+Version 1 kept every secret in the file.
+Since then the store holds secrets too (the push key,
+providers' client secrets, second factors, setup codes,
+backup targets' secrets),
+each sealed with a key derived from `identity.key`, not from `.env`;
+the key file lies beside the store ("The key file"),
+so a copy of `massimo.db` alone does not open them.
 
 ## 5. Schema, version 1
 
@@ -1111,7 +1116,7 @@ On one of the owner's boxes, only with the owner's go:
    `dist/store-bench-linux-armv6` for a Pi 1;
    built from two commits, they compare a change.
 2. The owner copies the store as the service's user,
-   `sudo -u massimo massimo -env /dev/null -data /var/lib/massimo store backup /var/tmp/massimo-copy.db`,
+   `sudo -u _massimo massimo -env /dev/null -data /var/lib/massimo store backup /var/tmp/massimo-copy.db`,
    and gives the copy to the user who runs the benchmarks.
 3. Each binary runs on the copy, one after the other,
    its own store on the SD card (`TMPDIR=/var/tmp`, since `/tmp` is a tmpfs):
