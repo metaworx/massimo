@@ -152,8 +152,10 @@ func (rt *runtime) knownAs(rf cube.RFAddress, k *lastKnown) {
 // restarts because a user asked for it, which reports no disconnect. A
 // held connection's state lines come before its EventConnected, so they
 // are each a first one.
-func (rt *runtime) unwatched() {
-	rt.lost = true
+func (rt *runtime) unwatched(at time.Time) {
+	if !rt.lost {
+		rt.lost, rt.lostAt = true, at
+	}
 	for _, k := range rt.known {
 		k.gap, k.unseenAt = true, time.Time{}
 	}
@@ -169,13 +171,17 @@ func (rt *runtime) unwatchedDevice(rf cube.RFAddress) {
 // the last known mode, setpoint and holiday end for: their first valid
 // state after it has been seen, those that did not change having sent no
 // event. One that differs was not handled, a hidden device's, and stays
-// unseen. A contact's change from before a connection that ends a gap
-// was not seen either (windows). A routine reconnect (the refresh)
-// reports no disconnect and is no gap.
-func (rt *runtime) watched() {
-	if rt.lost {
-		rt.lost, rt.blind = false, time.Now()
+// unseen. After a gap longer than contactWithin, when a contact that
+// shows another state changed is not known, so no change from before the
+// connection is a recent one (windows); after a shorter one every change
+// is within its own length of its time, one seen before it too. A
+// routine reconnect (the refresh) reports no disconnect and is no gap.
+func (rt *runtime) watched(at time.Time) {
+	if rt.lost && at.Sub(rt.lostAt) > contactWithin {
+		// The contacts' times are the snapshot's, by this host's clock.
+		rt.blind = time.Now()
 	}
+	rt.lost = false
 	snap := rt.client.Snapshot()
 	for rf, k := range rt.known {
 		if st, ok := snap.State(rf); ok && st.Valid {
@@ -246,7 +252,9 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	var switching bool
 	if setpoint && autoRules(snap, e.Device, now) {
 		if point, switching = s.switched(rt, snap, e.Device, c, *now.Setpoint, k.switched); switching {
-			k.switched = point
+			if !point.IsZero() {
+				k.switched = point
+			}
 		}
 	}
 	if who, ok := rt.asked.claim(e.Device, changed, st); ok {
@@ -258,7 +266,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		// When it happened is not known, so what the time would say of it
 		// is not either.
 		by = setByUnseen
-	case rt.ended(snap, e.Device, changed, now):
+	case rt.ended(snap, e.Device, changed, before, now):
 		by = setByEnd
 	case !setpoint && now.Mode != cube.ModeBoost && !unseenAt.IsZero() && s.now().Sub(unseenAt) <= unseenSecondRowWithin:
 		return askedBy{by: setByUnseen}, true
@@ -315,10 +323,15 @@ func rebase(ev *event, before, now view.State) {
 // changed, since one other than before the boost was set by a hand. But
 // in auto a boost that ran over a switch point ends at the programme's
 // new temperature, which is not the one from before: that is the end's
-// too, where the mode ended by itself.
-func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []string, now view.State) bool {
+// too, where the mode ended by itself. A boost returns to the mode it
+// began in: another one, where that is known, was set by a hand (Auto
+// pressed during a boost that began in manual).
+func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []string, before, now view.State) bool {
 	t, ok := snap.Times(rf)
 	if !ok {
+		return false
+	}
+	if before.Mode == cube.ModeBoost && t.ModeBeforeBoost != "" && now.Mode != cube.ModeBoost && now.Mode.String() != t.ModeBeforeBoost {
 		return false
 	}
 	if slices.Contains(changed, fieldSetpoint) && !t.Ended[fieldSetpoint] {
@@ -335,7 +348,7 @@ func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []st
 // shows open, and whether one opened or closed within contactWithin, by
 // the snapshot's times and not by the pump's order of events. A contact
 // without a valid state says nothing, and a change from before the last
-// connection that ended a gap is not a recent one (watched).
+// connection that ended a long gap is not a recent one (watched).
 func (rt *runtime) windows(snap *cubelan.Snapshot, room uint8, now time.Time) (open, recent bool) {
 	if room == 0 {
 		return false, false
@@ -415,7 +428,9 @@ func (rt *runtime) programNow(snap *cubelan.Snapshot, rf cube.RFAddress) *float6
 // switched reports whether a switch point of rf's own week programme to
 // temp lies within switchWithin of now, by the Cube's clock and the
 // device's offset from it where that is known (devclock), one other than
-// used.
+// used. It returns that point for the caller to keep as used, once it has
+// passed by the device's clock; zero while it is still ahead, since it is
+// yet to switch.
 func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, temp float64, used time.Time) (time.Time, bool) {
 	at := time.Now()
 	before, ok1 := snap.CubeClock(at.Add(-switchWithin))
@@ -428,12 +443,16 @@ func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 	if clock, ok := rt.devClocks.Clock(rf.String(), s.now()); ok && clock.Known {
 		ahead = clock.By
 	}
-	return switchNear(roomorder.Program(c), before, now, after, ahead, temp, used)
+	point, ok := switchNear(roomorder.Program(c), before, now, after, ahead, temp, used)
+	if point.After(now.Add(ahead)) {
+		point = time.Time{}
+	}
+	return point, ok
 }
 
 // switchNear is a switch point of w to temp, from another one, near now,
-// other than used, and whether there is one: before and after are the Cube's local times switchWithin before
-// and after now, ahead how far the device's clock is ahead of the Cube's.
+// other than used, and whether there is one: before and after are the
+// Cube's local times switchWithin before and after now, ahead how far the device's clock is ahead of the Cube's.
 // Where summer time begins between them, the span from the one to the
 // other holds the hour that is skipped; where it ends, the minutes before
 // and after the hour that runs twice are looked at too.
