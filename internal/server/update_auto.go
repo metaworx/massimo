@@ -160,6 +160,7 @@ func (s *Server) radioBusy() string {
 		return slices.ContainsFunc(c.Lines, func(l cube.Message) bool { return l.Type == 's' || l.Type == 'r' })
 	}
 	for _, rt := range s.runtimes() {
+		run := rt.runs.live() // asked once: it may end at any time
 		name := rt.cubeSerial()
 		if name == "" {
 			name = "a Cube"
@@ -171,7 +172,7 @@ func (s *Server) radioBusy() string {
 			return name + ": a write waits for its devices to show it"
 		case rt.restoring() != nil:
 			return name + ": a restore runs"
-		case rt.runs.live() != nil && rt.runs.live().sending():
+		case run != nil && run.sending():
 			return name + ": a settings run sends a room"
 		case rt.client.Inclusion().Active:
 			return name + ": pairing is on"

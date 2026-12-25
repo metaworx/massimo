@@ -353,9 +353,14 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 	want := map[cube.RFAddress]map[string]any{}
 	for _, o := range all {
 		cur, holds := u.rt.currentValue(o.rf, o.f.name)
+		coming, onWay := u.rt.valueOnWay(o.rf, o.f.name)
 		switch {
 		case !holds || !slices.Contains(here, o.rf):
 			o.state, o.why = unitSkipped, skipGone
+		// A field sent in part may show neither value, but not another's.
+		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) ||
+			cur != nil && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged && isLongDay(o.f.new)):
+			o.state, o.why = unitSkipped, skipChanged
 		case sameValue(cur, o.f.new):
 			o.state = unitSent // on its way by another write
 			if u.rt.shownByDevice(o.rf, o.f.name, o.f.new) {

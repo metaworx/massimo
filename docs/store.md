@@ -977,6 +977,10 @@ Notes on the tables:
   when the Cube accepted it, and what a cut-off send left open).
   The rows of a run are committed before its first radiogram,
   a room's as `sending` before its command is queued, the result after.
+  Registration and abort commit with `synchronous=FULL`,
+  so that a power cut keeps them without a checkpoint;
+  a call through an integration keeps its user's identity, level
+  and installation id, which `commands` does not.
   A removed Cube's run is ended (`interrupted`); a deleted row's run goes
   with it (`ON DELETE CASCADE`).
   The command a live run names is not dropped at a start.

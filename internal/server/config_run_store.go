@@ -33,6 +33,9 @@ type keptRun struct {
 	// judged how long the server was away.
 	alive  time.Time
 	judged bool
+	// failing is set while the store refuses the run, so that it is
+	// said once.
+	failing bool
 }
 
 // keeps reports whether rt keeps its runs in the store.
@@ -92,7 +95,8 @@ func (run *configRun) keptValues() []store.ConfigRunValue {
 func (s *Server) storeRun(ctx context.Context, rt *runtime, run *configRun) error {
 	values := run.keptValues()
 	id, err := rt.store.ReplaceConfigRun(ctx, store.ConfigRun{UUID: run.id, CubeID: rt.storeID.Load(), Kind: run.kind,
-		State: run.state, Command: run.command, UserID: run.userID, TokenID: run.tokenID, Started: run.started, Alive: run.started, Values: values})
+		State: run.state, Command: run.command, UserID: run.userID, TokenID: run.tokenID,
+		IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.started, Values: values})
 	if err != nil {
 		return err
 	}
@@ -100,24 +104,7 @@ func (s *Server) storeRun(ctx context.Context, rt *runtime, run *configRun) erro
 	for _, v := range values {
 		run.kept.values[v.Pos] = v
 	}
-	s.checkpointRun(ctx, rt)
 	return nil
-}
-
-// checkpointRun brings the write-ahead log into the store's file, a busy
-// one once more, so that a power cut keeps the run.
-func (s *Server) checkpointRun(ctx context.Context, rt *runtime) {
-	for range 2 {
-		ck, err := rt.store.Checkpoint(ctx)
-		if err != nil {
-			s.log.Warn("settings run: the store's file is behind", "cube", rt.cubeSerial(), "error", err)
-			return
-		}
-		if !ck.Busy {
-			return
-		}
-	}
-	s.log.Warn("settings run: the store's file is behind, a reader holds it", "cube", rt.cubeSerial())
 }
 
 // saveRun writes what changed of the run since the last write: its state,
@@ -149,6 +136,8 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 	if !due && len(u.Values) == 0 && u.State == k.state && u.Why == k.why {
 		return nil
 	}
+	// An abort is on the disk before it is answered.
+	u.Durable = u.State == runAborted
 	if over {
 		u.Ended = at
 	}
@@ -156,8 +145,15 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 		u.Alive = at
 	}
 	if err := rt.store.UpdateConfigRun(context.Background(), k.id, u); err != nil {
-		s.log.Warn("settings run: not stored", "cube", rt.cubeSerial(), "error", err)
+		if !k.failing {
+			s.log.Warn("settings run: not stored", "cube", rt.cubeSerial(), "error", err)
+		}
+		k.failing = true
 		return err
+	}
+	if k.failing {
+		s.log.Warn("settings run: stored again", "cube", rt.cubeSerial())
+		k.failing = false
 	}
 	for _, v := range u.Values {
 		k.values[v.Pos] = v
@@ -166,25 +162,48 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 	return nil
 }
 
+// unstored reports whether the run is over and the store does not say so
+// yet.
+func (run *configRun) unstored() bool {
+	if run.live() {
+		return false
+	}
+	run.saveMu.Lock()
+	defer run.saveMu.Unlock()
+	k := run.kept
+	return k.id != 0 && (k.state == runRunning || k.state == runWaiting)
+}
+
 // loadRun takes up the Cube's run the store holds as live, as a server
 // that starts again finds it: it waits, why restart, and goes on once the
 // Cube has been read again (resumeRun). It does nothing where the runtime
 // has a run already.
-func (s *Server) loadRun(rt *runtime) {
-	if !s.keeps(rt) || rt.runs.current() != nil {
-		return
+//
+// It looks until it has read the store once, so that a greeting during a
+// request does not take the request's new row up: startConfigRun calls it
+// before it stores one, and stores one only where it reports true. An
+// error is a store that could not be read.
+func (s *Server) loadRun(rt *runtime) (bool, error) {
+	rt.runs.loadMu.Lock()
+	defer rt.runs.loadMu.Unlock()
+	if !s.keeps(rt) {
+		return false, nil
+	}
+	if rt.runs.loaded {
+		return true, nil
 	}
 	ctx := context.Background()
 	r, ok, err := rt.store.ConfigRunOf(ctx, rt.storeID.Load())
 	if err != nil {
 		s.log.Error("settings run: not read", "cube", rt.cubeSerial(), "error", err)
-		return
+		return false, err
 	}
-	if !ok || !r.Live() {
-		return
+	rt.runs.loaded = true
+	if !ok || !r.Live() || rt.runs.current() != nil {
+		return true, nil
 	}
 	now := time.Now()
-	run := &configRun{id: r.UUID, kind: r.Kind, userID: r.UserID, tokenID: r.TokenID, started: r.Started, command: r.Command,
+	run := &configRun{id: r.UUID, kind: r.Kind, userID: r.UserID, tokenID: r.TokenID, identityID: r.IdentityID, level: r.Level, instance: r.Instance, started: r.Started, command: r.Command,
 		state: runWaiting, why: whyRestart, lastSend: now.Add(-r.Idle), resumed: true,
 		kept: keptRun{id: r.ID, values: map[int]store.ConfigRunValue{}, state: r.State, why: r.Why, at: now, alive: r.Alive}}
 	if u, ok, err := rt.store.LiveUser(ctx, r.UserID); err == nil && ok {
@@ -195,9 +214,10 @@ func (s *Server) loadRun(rt *runtime) {
 		if err := rt.store.UpdateConfigRun(ctx, r.ID, store.ConfigRunUpdate{UUID: r.UUID, State: runInterrupted, Why: whyStopped, Ended: now, Idle: r.Idle}); err != nil {
 			s.log.Warn("settings run: not stored", "cube", rt.cubeSerial(), "error", err)
 		}
-		return
+		return true, nil
 	}
 	rt.runs.adopt(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) })
+	return true, nil
 }
 
 // loadUnits makes the run's units of the stored values, a room's in
@@ -211,7 +231,7 @@ func (s *Server) loadUnits(rt *runtime, run *configRun, values []store.ConfigRun
 			return err
 		}
 		f := &runField{pos: v.Pos, name: v.Field, state: v.State, why: v.Why, attempts: v.Attempts, partial: v.Partial, resent: v.Resent,
-			restarted: v.Restarted, cutAt: v.CutAt}
+			restarted: v.Restarted, cutAt: v.CutAt, force: v.Force}
 		if f.old, err = decodeRunValue(v.Field, v.Old); err != nil {
 			return err
 		}
@@ -249,7 +269,7 @@ func (u *roomUnit) kept() []store.ConfigRunValue {
 		for _, f := range d.fields {
 			out = append(out, store.ConfigRunValue{Pos: f.pos, Room: u.room, Device: d.rf.String(), Field: f.name,
 				Old: encodeRunValue(f.old), New: encodeRunValue(f.new), Was: encodeRunValue(f.was), State: f.state, Why: f.why,
-				Attempts: f.attempts, Partial: f.partial, Resent: f.resent, Restarted: f.restarted, CutAt: f.cutAt, SentAt: f.sentAt, Stale: f.stale})
+				Attempts: f.attempts, Partial: f.partial, Resent: f.resent, Restarted: f.restarted, CutAt: f.cutAt, SentAt: f.sentAt, Stale: f.stale, Force: f.force})
 		}
 	}
 	slices.SortFunc(out, func(a, b store.ConfigRunValue) int { return a.Pos - b.Pos })

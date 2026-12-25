@@ -14,6 +14,9 @@
 -- run's request, which a start must not drop while the run is live.
 -- user_id and token_id are plain numbers, as in commands, so that a run of
 -- a user who is gone stays readable; token_id names an API key alone.
+-- A call through an integration for one of its users leaves identity_id
+-- (user_identities), its level and installation id, as commands keep none
+-- of them; forced is a value sent whatever the device shows.
 -- started, ended and alive are times; idle is the seconds the run has sent
 -- nothing for, counted on the server's clock.
 --
@@ -33,7 +36,10 @@ CREATE TABLE config_runs (
     why        TEXT    NOT NULL DEFAULT '',
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,
     user_id    INTEGER,
-    token_id   INTEGER,
+    token_id    INTEGER,
+    identity_id INTEGER,
+    level       TEXT    NOT NULL DEFAULT '',
+    instance    TEXT    NOT NULL DEFAULT '',
     started    TEXT    NOT NULL,
     ended      TEXT,
     alive      TEXT    NOT NULL,
@@ -62,5 +68,6 @@ CREATE TABLE config_run_values (
     cut_at    TEXT,
     sent_at   TEXT,
     stale     INTEGER NOT NULL DEFAULT 0,
+    forced    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, pos)
 );

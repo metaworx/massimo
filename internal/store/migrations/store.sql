@@ -157,6 +157,7 @@ CREATE TABLE config_run_values (
     cut_at    TEXT,
     sent_at   TEXT,
     stale     INTEGER NOT NULL DEFAULT 0,
+    forced    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, pos)
 );
 
@@ -169,7 +170,10 @@ CREATE TABLE config_runs (
     why        TEXT    NOT NULL DEFAULT '',
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,
     user_id    INTEGER,
-    token_id   INTEGER,
+    token_id    INTEGER,
+    identity_id INTEGER,
+    level       TEXT    NOT NULL DEFAULT '',
+    instance    TEXT    NOT NULL DEFAULT '',
     started    TEXT    NOT NULL,
     ended      TEXT,
     alive      TEXT    NOT NULL,

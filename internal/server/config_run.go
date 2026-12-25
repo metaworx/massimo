@@ -225,13 +225,17 @@ type configRun struct {
 	id, kind, by string
 	userID       int64
 	tokenID      int64 // the API key that started it, 0 for none
-	locks        bool  // it changes key locks
-	nextPos      int   // the next field's place
-	resumed      bool  // loaded from the store after a restart
-	started      time.Time
-	command      string // the request's command, "" for none
-	units        []runUnit
-	cancel       context.CancelFunc // ends the waiting, at an abort
+	// identityID is the integration's user the starting call acted for,
+	// 0 for none, with its level and installation id.
+	identityID      int64
+	level, instance string
+	locks           bool // it changes key locks
+	nextPos         int  // the next field's place
+	resumed         bool // loaded from the store after a restart
+	started         time.Time
+	command         string // the request's command, "" for none
+	units           []runUnit
+	cancel          context.CancelFunc // ends the waiting, at an abort
 
 	mu         sync.Mutex
 	state, why string
@@ -314,6 +318,10 @@ type configRuns struct {
 	// pending is the goroutine of a run taken up before the runtime
 	// started, started with it.
 	pending func(rt context.Context)
+	// loadMu orders the looks into the store (loadRun); loaded is set by
+	// the first that read it, after which no row is taken up any more.
+	loadMu sync.Mutex
+	loaded bool
 }
 
 // latest reports whether gen is the goroutine started last.
@@ -537,6 +545,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	// stalled says that the last command did not get through: the next
 	// try says nothing until it does, or something else changes.
 	stalled := false
+	unread := false // the starter could not be read, said once
 	gate := func(next runNext) bool {
 		why, _ := rt.runBlocked(run, next, times.lag)
 		return abort.Err() == nil && server.Err() == nil && !s.holdsRuns() && why == ""
@@ -644,6 +653,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			run.setSending(false)
 			continue // aborted or stopped
 		}
+		unread = unread && err != nil
 		if gone {
 			run.setSending(false)
 			state, why = runInterrupted, whyStarter
@@ -651,7 +661,10 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 		if err != nil {
 			run.setSending(false)
-			s.log.Warn("settings run: the starter not read", "cube", rt.cubeSerial(), "error", err)
+			if !unread {
+				s.log.Warn("settings run: the starter not read", "cube", rt.cubeSerial(), "error", err)
+				unread = true
+			}
 			pick.wait(whyStore)
 			waiting(whyStore)
 			pause(abort)
@@ -745,13 +758,18 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	// What was sent is judged as the devices show it, a later write that
 	// replaced it included, until a new run takes this one's place, for as
 	// long as a run may be idle.
-	for over := time.Now(); rt.runs.latest(gen) && rtCtx.Err() == nil && server.Err() == nil && time.Since(over) < times.idle &&
-		slices.ContainsFunc(run.units, runUnit.confirming); {
+	// An end the store did not take is written again until it does, so
+	// that no restart takes an ended run up.
+	for over := time.Now(); rt.runs.latest(gen) && rtCtx.Err() == nil && server.Err() == nil &&
+		(run.unstored() || time.Since(over) < times.idle && slices.ContainsFunc(run.units, runUnit.confirming)); {
 		pause(rtCtx)
 		for _, u := range run.units {
 			u.judge()
 		}
 		report()
+	}
+	if run.unstored() {
+		_ = s.saveRun(rt, run, true) // once more as the server stops
 	}
 }
 
@@ -845,6 +863,11 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if p.hash != want {
 		return refuse(http.StatusConflict, codeConfigPlanChanged)
 	}
+	// A run the store holds is taken up first, and refuses this one.
+	kept, err := s.loadRun(rt)
+	if err != nil {
+		return storeFail(err)
+	}
 	if rt.runs.live() != nil {
 		return refuse(http.StatusConflict, codeConfigRunRunning)
 	}
@@ -865,11 +888,14 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 		if pr.token.Kind == store.TokenAPI {
 			run.tokenID = pr.token.ID
 		}
+		if pr.actsFor != nil {
+			run.identityID, run.level, run.instance = pr.actsFor.ID, pr.actsFor.LastLevel, pr.instance
+		}
 	}
 	for _, room := range p.rooms {
 		run.units = append(run.units, s.newRoomUnit(rt, run, room))
 	}
-	if s.keeps(rt) {
+	if kept {
 		if err := s.storeRun(r.Context(), rt, run); err != nil {
 			return storeFail(err)
 		}
@@ -939,16 +965,14 @@ func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	run := rt.runs.current()
-	if run == nil || !run.abort() {
+	// A run that is over but not stored as over is stored again.
+	if run == nil || !run.abort() && !run.unstored() {
 		return refuse(http.StatusNotFound, codeConfigRunNone)
 	}
 	// The abort is stored before it is answered, so that a restart does
 	// not take the run up again.
 	if err := s.saveRun(rt, run, true); err != nil {
 		return storeFail(err)
-	}
-	if run.kept.id != 0 {
-		s.checkpointRun(r.Context(), rt)
 	}
 	writeRun(w, rt, run)
 	return nil

@@ -15,12 +15,14 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/view"
 )
 
 // cubeWall is the Cube's clock at now, read as this host's local time,
@@ -33,17 +35,14 @@ func (rt *runtime) cubeWall(now time.Time) (time.Time, bool) {
 	return time.Date(c.Year(), c.Month(), c.Day(), c.Hour(), c.Minute(), c.Second(), 0, time.Local), true
 }
 
-// wasAway reports whether a run last alive at alive is not to go on: the
-// later of the server's and the Cube's clock is more than a day past it,
-// or both are more than ten minutes before it.
-func (s *Server) wasAway(rt *runtime, alive, now time.Time) bool {
+// sinceAlive is how far the later of the server's and the Cube's clock is
+// past alive, negative where both are before it.
+func (rt *runtime) sinceAlive(alive, now time.Time) time.Duration {
 	latest := now
 	if c, ok := rt.cubeWall(now); ok && c.After(latest) {
 		latest = c
 	}
-	times := s.opts.run.withDefaults()
-	since := latest.Sub(alive)
-	return since > times.away || since < -times.ahead
+	return latest.Sub(alive)
 }
 
 // starterGone reports whether the user the run acts for, or the API key
@@ -71,6 +70,9 @@ func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) 
 		return !ok, err
 	}
 	tok := store.Token{UserID: run.userID}
+	if run.identityID != 0 {
+		return s.actsForGone(ctx, run)
+	}
 	if run.tokenID != 0 {
 		key, ok, err := st.LiveToken(ctx, run.tokenID)
 		if err != nil || !ok {
@@ -86,6 +88,42 @@ func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) 
 	}
 	ok, err := may(tok)
 	return !ok && err == nil, err
+}
+
+// actsForGone is starterGone for a run a call through an integration
+// started for one of its users: the integration's key, the installation
+// it was accepted for, its own user, the link and the chain at that call's
+// level must still leave configure (lock for key locks).
+func (s *Server) actsForGone(ctx context.Context, run *configRun) (bool, error) {
+	st, now := s.opts.Store, time.Now()
+	key, ok, err := st.LiveToken(ctx, run.tokenID)
+	if err != nil || !ok {
+		return !ok && err == nil, err
+	}
+	p, err := s.principalFor(ctx, key, now)
+	var refused *forbiddenError
+	switch {
+	case errors.Is(err, errBadToken), errors.As(err, &refused):
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	integ, ok, err := st.IntegrationOfUser(ctx, p.user.ID)
+	if err != nil || !ok || integ.State != store.IntegrationActive || integ.InstanceID != run.instance {
+		return err == nil, err
+	}
+	id, ok, err := st.IntegrationIdentityByID(ctx, run.identityID)
+	if err != nil || !ok || id.IntegrationID != integ.ID || id.EffectiveUserID != run.userID {
+		return err == nil, err
+	}
+	q, no := s.actingFor(ctx, p, withinIntegration(p.caps, integ), &integ, &id, run.level, now)
+	if no != nil {
+		if no.status >= http.StatusInternalServerError {
+			return false, errors.New(no.msg)
+		}
+		return true, nil
+	}
+	return !q.has("configure") || run.locks && !q.has("lock"), nil
 }
 
 // holdsRuns reports whether no settings run is to begin a room now: an
@@ -136,13 +174,9 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 			return
 		}
 	}
-	if s.wasAway(rt, run.kept.alive, time.Now()) {
+	if rt.sinceAlive(run.kept.alive, time.Now()) > times.away {
 		return runInterrupted, whyAway, true
 	}
-	run.saveMu.Lock()
-	run.kept.judged = true
-	run.saveMu.Unlock()
-	_ = s.saveRun(rt, run, true)
 	for {
 		gone, err := s.starterGone(abort, run)
 		if gone {
@@ -155,11 +189,23 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 			return
 		}
 	}
-	for time.Since(first) < times.settle {
+	// The wait for the settle time is no idle time.
+	for last := time.Now(); time.Since(first) < times.settle; {
 		if !wait() {
 			return
 		}
+		run.leaveOut(time.Since(last))
+		last = time.Now()
 	}
+	// A clock ahead of both is judged only now: a box without a clock of
+	// its own may have set it meanwhile.
+	if rt.sinceAlive(run.kept.alive, time.Now()) < -times.ahead {
+		return runInterrupted, whyAway, true
+	}
+	run.saveMu.Lock()
+	run.kept.judged = true
+	run.saveMu.Unlock()
+	_ = s.saveRun(rt, run, true)
 	var readAt time.Time
 	for {
 		readAt = time.Now()
@@ -187,6 +233,14 @@ func (u *roomUnit) resume(readAt time.Time) {
 	times := u.s.opts.run.withDefaults()
 	radiators, walls := roomThermostats(u.rt, u.room)
 	here := append(radiators, walls...)
+	// Which members were silent when the run began is not stored: those
+	// silent now are not waited for.
+	silent := view.Silent(u.rt.client.Snapshot(), u.room, nil)
+	u.run.mu.Lock()
+	for _, rf := range silent {
+		u.silent[rf] = true
+	}
+	u.run.mu.Unlock()
 	type open struct {
 		rf cube.RFAddress
 		f  *runField
@@ -200,9 +254,16 @@ func (u *roomUnit) resume(readAt time.Time) {
 	for _, o := range all {
 		_, holds := u.rt.currentValue(o.rf, o.f.name)
 		shows := u.rt.shownByDevice(o.rf, o.f.name, o.f.new)
+		now, known := u.rt.deviceShows(o.rf, o.f.name)
 		u.run.mu.Lock()
 		f := o.f
 		cut := f.state == unitSending || f.state == unitSent || f.state == unitUnknown || f.state == unitWaiting && f.partial
+		// A power cut may have lost the "sending" commit after the first
+		// radiogram of a day: a day that is neither the old nor the new one
+		// is judged half by half too.
+		if isLongDay(f.new) && f.state == unitWaiting && known && !shows && !sameValue(now, f.old) {
+			cut = true
+		}
 		switch {
 		case (cut || f.state == unitWaiting) && (!holds || !slices.Contains(here, o.rf)):
 			f.state, f.why, f.cutAt = unitSkipped, skipGone, time.Time{}
@@ -247,6 +308,12 @@ func judgeRestart(old, was, new, shown any, partial bool) cutVerdict {
 		}
 	}
 	return cutChanged
+}
+
+// isLongDay reports whether v is a day of two radiograms.
+func isLongDay(v any) bool {
+	day, ok := v.(cube.DayProgram)
+	return ok && len(day) > firstPoints
 }
 
 // firstPoints are the switch points of a day's first radiogram.

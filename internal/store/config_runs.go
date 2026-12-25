@@ -40,6 +40,11 @@ type ConfigRun struct {
 	Started, Ended  time.Time
 	Alive           time.Time
 	Idle            time.Duration // kept to the second
+	// IdentityID is the integration's user a call that started it acted
+	// for (user_identities), 0 for none, with that call's level and
+	// installation id.
+	IdentityID      int64
+	Level, Instance string
 	Values          []ConfigRunValue
 }
 
@@ -58,6 +63,7 @@ type ConfigRunValue struct {
 	Restarted     bool // sent again after a restart already
 	CutAt, SentAt time.Time
 	Stale         bool // the device showed the new value before the send
+	Force         bool // sent although the device has not the old value
 }
 
 func optionalTime(t time.Time) any {
@@ -74,39 +80,65 @@ func valueText(raw json.RawMessage) string {
 	return string(raw)
 }
 
+// configRunTx runs f in one transaction. With durable the commit is
+// synced to the disk (synchronous=FULL, which waits for no reader, as a
+// checkpoint would), so that a power cut keeps it and every commit
+// before it; else it is as every commit of the store (NORMAL).
+func (s *Store) configRunTx(ctx context.Context, durable bool, f func(*sql.Tx) error) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if durable {
+		if _, err := conn.ExecContext(ctx, `PRAGMA synchronous = FULL`); err != nil {
+			return err
+		}
+		defer conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA synchronous = NORMAL`)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ReplaceConfigRun keeps r as its Cube's run, the one before it removed
-// with its values, and returns its row's identifier.
+// with its values, and returns its row's identifier. The commit is
+// durable. It sets any run, a finished one too, as r says.
 func (s *Store) ReplaceConfigRun(ctx context.Context, r ConfigRun) (int64, error) {
 	if err := s.writable(); err != nil {
 		return 0, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("store: settings run: %w", err)
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM config_runs WHERE cube_id = ?`, r.CubeID); err != nil {
-		return 0, fmt.Errorf("store: settings run: %w", err)
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO config_runs (uuid, cube_id, kind, state, why, command_id, user_id, token_id, started, ended, alive, idle)
-		VALUES (?, ?, ?, ?, ?, (SELECT id FROM commands WHERE uuid = ?), ?, ?, ?, ?, ?, ?)`,
-		r.UUID, r.CubeID, r.Kind, r.State, r.Why, r.Command, nullID(r.UserID), nullID(r.TokenID),
-		formatTime(r.Started), optionalTime(r.Ended), formatTime(r.Alive), int64(r.Idle/time.Second))
-	if err != nil {
-		return 0, fmt.Errorf("store: settings run: %w", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("store: settings run: %w", err)
-	}
-	for _, v := range r.Values {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_values (run_id, pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, v.Pos, v.Room, v.Device, v.Field, valueText(v.Old), valueText(v.New), valueText(v.Was),
-			v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), optionalTime(v.SentAt), v.Stale); err != nil {
-			return 0, fmt.Errorf("store: settings run: %w", err)
+	var id int64
+	err := s.configRunTx(ctx, true, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM config_runs WHERE cube_id = ?`, r.CubeID); err != nil {
+			return err
 		}
-	}
-	if err := tx.Commit(); err != nil {
+		res, err := tx.ExecContext(ctx, `INSERT INTO config_runs (uuid, cube_id, kind, state, why, command_id, user_id, token_id, identity_id, level, instance, started, ended, alive, idle)
+			VALUES (?, ?, ?, ?, ?, (SELECT id FROM commands WHERE uuid = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.UUID, r.CubeID, r.Kind, r.State, r.Why, r.Command, nullID(r.UserID), nullID(r.TokenID), nullID(r.IdentityID), r.Level, r.Instance,
+			formatTime(r.Started), optionalTime(r.Ended), formatTime(r.Alive), int64(r.Idle/time.Second))
+		if err != nil {
+			return err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		for _, v := range r.Values {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_values (run_id, pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale, forced)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, v.Pos, v.Room, v.Device, v.Field, valueText(v.Old), valueText(v.New), valueText(v.Was),
+				v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), optionalTime(v.SentAt), v.Stale, v.Force); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return 0, fmt.Errorf("store: settings run: %w", err)
 	}
 	return id, nil
@@ -121,6 +153,7 @@ type ConfigRunUpdate struct {
 	Ended, Alive time.Time
 	Idle         time.Duration
 	Values       []ConfigRunValue
+	Durable      bool // synced to the disk before it returns
 }
 
 // UpdateConfigRun writes u to the run id in one transaction. A run that
@@ -130,61 +163,59 @@ func (s *Store) UpdateConfigRun(ctx context.Context, id int64, u ConfigRunUpdate
 	if err := s.writable(); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("store: settings run %d: %w", id, err)
-	}
-	defer tx.Rollback()
 	var alive any
 	if !u.Alive.IsZero() {
 		alive = formatTime(u.Alive)
 	}
 	live := u.State == ConfigRunRunning || u.State == ConfigRunWaiting
-	res, err := tx.ExecContext(ctx, `UPDATE config_runs SET
-		state = CASE WHEN ? AND NOT `+configRunLive+` THEN state ELSE ? END,
-		why = CASE WHEN ? AND NOT `+configRunLive+` THEN why ELSE ? END,
-		ended = coalesce(ended, ?), alive = coalesce(?, alive), idle = ? WHERE id = ? AND uuid = ?`,
-		live, u.State, live, u.Why, optionalTime(u.Ended), alive, int64(u.Idle/time.Second), id, u.UUID)
-	if err != nil {
-		return fmt.Errorf("store: settings run %d: %w", id, err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return err // replaced since
-	}
-	for _, v := range u.Values {
-		if _, err := tx.ExecContext(ctx, `UPDATE config_run_values SET was = ?, state = ?, why = ?, attempts = ?, partial = ?, resent = ?, restarted = ?, cut_at = ?, sent_at = ?, stale = ?
-			WHERE run_id = ? AND pos = ?`, valueText(v.Was), v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), optionalTime(v.SentAt), v.Stale, id, v.Pos); err != nil {
-			return fmt.Errorf("store: settings run %d: %w", id, err)
+	err := s.configRunTx(ctx, u.Durable, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE config_runs SET
+			state = CASE WHEN ? AND NOT `+configRunLive+` THEN state ELSE ? END,
+			why = CASE WHEN ? AND NOT `+configRunLive+` THEN why ELSE ? END,
+			ended = coalesce(ended, ?), alive = coalesce(?, alive), idle = ? WHERE id = ? AND uuid = ?`,
+			live, u.State, live, u.Why, optionalTime(u.Ended), alive, int64(u.Idle/time.Second), id, u.UUID)
+		if err != nil {
+			return err
 		}
-	}
-	if err := tx.Commit(); err != nil {
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err // replaced since
+		}
+		for _, v := range u.Values {
+			if _, err := tx.ExecContext(ctx, `UPDATE config_run_values SET was = ?, state = ?, why = ?, attempts = ?, partial = ?, resent = ?, restarted = ?, cut_at = ?, sent_at = ?, stale = ?, forced = ?
+				WHERE run_id = ? AND pos = ?`, valueText(v.Was), v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), optionalTime(v.SentAt), v.Stale, v.Force, id, v.Pos); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("store: settings run %d: %w", id, err)
 	}
 	return nil
 }
 
-const configRunColumns = `r.id, r.uuid, r.cube_id, r.kind, r.state, r.why, coalesce(c.uuid, ''), r.user_id, r.token_id, r.started, r.ended, r.alive, r.idle`
+const configRunColumns = `r.id, r.uuid, r.cube_id, r.kind, r.state, r.why, coalesce(c.uuid, ''), r.user_id, r.token_id, r.identity_id, r.level, r.instance, r.started, r.ended, r.alive, r.idle`
 
 // ConfigRunOf is the run kept for a Cube, live or over, with its values in
 // their order; false for none, and for a Cube that is removed.
 func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool, error) {
 	var r ConfigRun
-	var user, token sql.NullInt64
+	var user, token, identity sql.NullInt64
 	var started, ended, alive sql.NullString
 	var idle int64
 	err := s.db.QueryRowContext(ctx, `SELECT `+configRunColumns+` FROM config_runs r JOIN cubes q ON q.id = r.cube_id
 		LEFT JOIN commands c ON c.id = r.command_id WHERE r.cube_id = ? AND q.deleted_at IS NULL`, cubeID).
-		Scan(&r.ID, &r.UUID, &r.CubeID, &r.Kind, &r.State, &r.Why, &r.Command, &user, &token, &started, &ended, &alive, &idle)
+		Scan(&r.ID, &r.UUID, &r.CubeID, &r.Kind, &r.State, &r.Why, &r.Command, &user, &token, &identity, &r.Level, &r.Instance, &started, &ended, &alive, &idle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConfigRun{}, false, nil
 	}
 	if err != nil {
 		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
 	}
-	r.UserID, r.TokenID = user.Int64, token.Int64
+	r.UserID, r.TokenID, r.IdentityID = user.Int64, token.Int64, identity.Int64
 	r.Started, r.Ended, r.Alive = parseTime(started), parseTime(ended), parseTime(alive)
 	r.Idle = time.Duration(idle) * time.Second
-	rows, err := s.db.QueryContext(ctx, `SELECT pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale
+	rows, err := s.db.QueryContext(ctx, `SELECT pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale, forced
 		FROM config_run_values WHERE run_id = ? ORDER BY pos`, r.ID)
 	if err != nil {
 		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
@@ -194,7 +225,7 @@ func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool,
 		var v ConfigRunValue
 		var old, new_, was string
 		var cut, sentAt sql.NullString
-		if err := rows.Scan(&v.Pos, &v.Room, &v.Device, &v.Field, &old, &new_, &was, &v.State, &v.Why, &v.Attempts, &v.Partial, &v.Resent, &v.Restarted, &cut, &sentAt, &v.Stale); err != nil {
+		if err := rows.Scan(&v.Pos, &v.Room, &v.Device, &v.Field, &old, &new_, &was, &v.State, &v.Why, &v.Attempts, &v.Partial, &v.Resent, &v.Restarted, &cut, &sentAt, &v.Stale, &v.Force); err != nil {
 			return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
 		}
 		v.Old, v.New, v.Was = json.RawMessage(old), json.RawMessage(new_), json.RawMessage(was)
