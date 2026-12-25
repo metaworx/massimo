@@ -20,6 +20,9 @@
 -- started, ended and alive are times; idle is the seconds the run has sent
 -- nothing for, counted on the server's clock.
 --
+-- id is never given out twice: a run that is set live again keeps its
+-- uuid, and a late write of the row before must not reach it.
+--
 -- A value row is one field of one thermostat, in the order the run sends
 -- them (pos): old and new as JSON, was what the thermostat showed right
 -- before the field was sent, and what the run has made of it since.
@@ -28,7 +31,7 @@
 -- or later opens the file, neither resumes nor locks, and leaves the rows.
 -- The down part drops the tables, and with them only the runs.
 CREATE TABLE config_runs (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT, -- never given out twice
     uuid       TEXT    NOT NULL UNIQUE,
     cube_id    INTEGER NOT NULL REFERENCES cubes (id) ON DELETE CASCADE,
     kind       TEXT    NOT NULL,

@@ -517,18 +517,25 @@ func TestJudgeRestart(t *testing.T) {
 	half := func(before cube.DayProgram) cube.DayProgram {
 		return append(slices.Clone(new[:firstPoints]), before[firstPoints:]...)
 	}
+	// Somebody's day that is the old one in its first radiogram's points
+	// only.
+	others := slices.Clone(old)
+	others[firstPoints].Temp = 7
+	tail := append(slices.Clone(old[:firstPoints]), new[firstPoints:]...)
 	for name, c := range map[string]struct {
 		old, was, new, shown any
 		want                 cutVerdict
 	}{
-		"new":                       {old, was, new, new, cutConfirmed},
-		"old":                       {old, was, new, old, cutResend},
-		"what it showed":            {old, was, new, was, cutResend},
-		"something else":            {old, was, new, day(5, 9), cutChanged},
-		"the first radiogram of it": {old, was, new, half(was), cutResend},
-		"nothing known before":      {nil, nil, new, day(5, 9), cutResend},
-		"a value, as before":        {17.0, 18.0, 19.0, 18.0, cutResend},
-		"a value, changed":          {17.0, 18.0, 19.0, 15.0, cutChanged},
+		"the second radiogram of it":    {old, was, new, tail, cutResend},
+		"the old first part of another": {old, was, new, others, cutChanged},
+		"new":                           {old, was, new, new, cutConfirmed},
+		"old":                           {old, was, new, old, cutResend},
+		"what it showed":                {old, was, new, was, cutResend},
+		"something else":                {old, was, new, day(5, 9), cutChanged},
+		"the first radiogram of it":     {old, was, new, half(was), cutResend},
+		"nothing known before":          {nil, nil, new, day(5, 9), cutResend},
+		"a value, as before":            {17.0, 18.0, 19.0, 18.0, cutResend},
+		"a value, changed":              {17.0, 18.0, 19.0, 15.0, cutChanged},
 	} {
 		if got := judgeRestart(c.old, c.was, c.new, c.shown, false); got != c.want {
 			t.Errorf("%s: %v", name, got)
@@ -620,7 +627,15 @@ func TestConfigRunAbortNotStored(t *testing.T) {
 	for name, tick := range map[string]time.Duration{"by itself": 10 * time.Millisecond, "by a second abort": time.Hour} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := waitingRun(t, settled(func(o *runTimes) { o.tick = tick }))
+			var rounds atomic.Int32
+			r := waitingRun(t, settled(func(o *runTimes) {
+				o.tick = tick
+				o.crash = func(at string) {
+					if at == "over" {
+						rounds.Add(1)
+					}
+				}
+			}))
 			raw := storekit.Raw(t, r.st)
 			if _, err := raw.Exec(refuseRuns); err != nil {
 				t.Fatal(err)
@@ -629,6 +644,9 @@ func TestConfigRunAbortNotStored(t *testing.T) {
 				t.Fatalf("an abort not stored: %d %s", code, text)
 			}
 			r.awaitRun(runAborted, "", unitUnsent)
+			if tick != time.Hour {
+				testkit.Eventually(t, "the run at its end, still not stored", func() bool { return rounds.Load() >= 3 })
+			}
 			if _, err := raw.Exec(`DROP TRIGGER no_run`); err != nil {
 				t.Fatal(err)
 			}
@@ -937,4 +955,81 @@ func TestConfigRunIntegrationUserGone(t *testing.T) {
 	if !gone(func(run *configRun) { run.userID = anna.ID }) {
 		t.Error("a disabled integration passes")
 	}
+}
+
+// A single value set since is kept, also where the device showed before
+// the send what the plan did not know.
+func TestConfigRunValueAfterRestartNotOverwritten(t *testing.T) {
+	t.Parallel()
+	r, st := killedRun(t, "sending", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}), `UPDATE config_run_values SET old = '15.5'`)
+	r.fc.SetDuty(69)
+	after := startedAgain(t, r, st, settled(nil))
+	after.awaitRun(runWaiting, whyBudget, unitWaiting)
+	if code, text := callAPI(t, after.ts, "PUT", confirmBase+"/devices/0a0204/config", "", `{"eco_temp":19}`); code != 200 {
+		t.Fatalf("the user's write: %d %s", code, text)
+	}
+	testkit.Eventually(t, "the user's value shown", func() bool {
+		_, on := after.rt.valueOnWay(0x0a0204, cfgEco)
+		return !on && after.rt.shownByDevice(0x0a0204, cfgEco, 19.0)
+	})
+	from := r.lines.Mark()
+	r.fc.SetDuty(0)
+	r.fc.Drop()
+	after.awaitRun(runDone, "", unitSkipped)
+	after.lines.HasNot(t, from, "the run's value over the user's", cubewatch.Type('s', 'z'))
+}
+
+// The day the plan read may still be on its way where the run's day is cut
+// between its radiograms: the run sends it again all the same.
+func TestConfigRunCutBesideThePlansDayOnItsWay(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), quick(nil), cutAt(4, false)) // two lines of the user's, then the run's second
+	release := r.fc.HoldApply()
+	defer release()
+	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204/program", "", `{"monday":`+longDay(18, 9)+`}`); code != 200 {
+		t.Fatalf("the user's write: %d %s", code, text)
+	}
+	r.startRun(changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(21, 9) + `}}`}))
+	testkit.Eventually(t, "the cut day judged", func() bool {
+		rooms := r.ran().Rooms
+		return len(rooms) == 1 && (rooms[0].State == unitSent || rooms[0].State == unitSkipped)
+	})
+	if room := r.ran().Rooms[0]; room.State != unitSent {
+		t.Errorf("nobody changed the day, and the run left it half: %s %s", room.State, room.Why)
+	}
+}
+
+// Away for days, which only the clocks set during the wait show.
+func TestConfigRunAwaySeenAfterTheWait(t *testing.T) {
+	t.Parallel()
+	r, st := killedRun(t, "kept", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}),
+		`UPDATE config_runs SET alive = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 hour')`)
+	held, settle := holdSettled(t)
+	after := startedAgain(t, r, st, held)
+	after.awaitRun(runWaiting, whyRestart, unitWaiting)
+	r.fc.SetClock(func() time.Time { return time.Now().Add(72 * time.Hour) })
+	regreeted(t, r.fc, after.rt)
+	from := r.lines.Mark()
+	settle()
+	testkit.Eventually(t, "the run over", func() bool { return after.ran().State != runWaiting })
+	if v := after.ran(); v.State != runInterrupted || v.Why != whyAway {
+		t.Errorf("run %s %s", v.State, v.Why)
+	}
+	after.lines.HasNot(t, from, "a radio command days later", cubewatch.Type('s', 'z'))
+}
+
+// A stored run that could not be read is neither "none" nor not there.
+func TestConfigRunNotReadable(t *testing.T) {
+	t.Parallel()
+	r, st := killedRun(t, "sending", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}), `ALTER TABLE config_run_values RENAME TO gone_values`)
+	after := startedAgain(t, r, st, settled(nil))
+	for _, method := range []string{"GET", "DELETE"} {
+		if code, text := callAPI(t, after.ts, method, runPath, "", ""); code < 500 {
+			t.Errorf("%s: %d %s", method, code, text)
+		}
+	}
+	if _, err := storekit.Raw(t, st).Exec(`ALTER TABLE gone_values RENAME TO config_run_values`); err != nil {
+		t.Fatal(err)
+	}
+	after.awaitRun(runDone, "", unitConfirmed)
 }

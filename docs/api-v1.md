@@ -6958,7 +6958,8 @@ an old one is sent again, once after a restart at most
 (then `unconfirmed`), any other is `skipped` `changed`.
 It is not resumed where the server was away for more than a day,
 or where both clocks still read more than ten minutes before the run's last time
-once that wait is over.
+once that wait is over;
+both are judged again after the read that follows it.
 A value sent in part is left (`skipped` `changed`)
 where another value is on its way or set since.
 
@@ -6970,7 +6971,8 @@ only what the thermostat then shows confirms it.
 
 ### GET /api/v1/cubes/{sn}/config/run
 
-The Cube's run (capability `read`), `{"state": "none"}` where there was none:
+The Cube's run (capability `read`), `{"state": "none"}` where there was none;
+a stored run that cannot be read is an error, here and at `DELETE`:
 
 ```json
 {"id": "…", "kind": "send", "state": "waiting", "why": "budget", "by": "anna", "started": "…",

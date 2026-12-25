@@ -101,3 +101,33 @@ func TestReplaceConfigRunRevives(t *testing.T) {
 		t.Errorf("%v %v %+v", ok, err, got)
 	}
 }
+
+// A run set live again has a row identifier never given out before, so a
+// late write of the row before does not reach it.
+func TestReplaceConfigRunNewRow(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	r := ConfigRun{UUID: "run", CubeID: c.ID, Kind: "send", State: "done", Started: now, Ended: now, Alive: now,
+		Values: []ConfigRunValue{{Room: 1, Device: "0a0101", Field: "eco_temp", State: "unconfirmed"}}}
+	before, err := s.ReplaceConfigRun(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.State, r.Ended, r.Values[0].State = ConfigRunWaiting, time.Time{}, "waiting"
+	if after, err := s.ReplaceConfigRun(ctx, r); err != nil || after == before {
+		t.Fatalf("row %d after %d, %v", after, before, err)
+	}
+	if err := s.UpdateConfigRun(ctx, before, ConfigRunUpdate{UUID: "run", State: "done", Alive: now, Values: []ConfigRunValue{{State: "confirmed"}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.ConfigRunOf(ctx, c.ID)
+	if err != nil || !got.Live() || got.Values[0].State != "waiting" {
+		t.Errorf("%v %+v", err, got)
+	}
+}

@@ -1,4 +1,4 @@
-# AP HouseSettings v1.9: Programmes and settings of all rooms
+# AP HouseSettings v1.10: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -384,7 +384,10 @@ Its pull request goes into main (`feat/0.21` is retired into it with #934).
    and a second abort writes it too;
    an abort whose commit fails stops the run in memory and answers an error.
 3. **Start:**
-   - The store is looked at once per Cube, so no new run is taken up.
+   - The store is looked at until read once per Cube, so no new run is taken up;
+     `GET` and `DELETE` look too and answer its error.
+   - A row's `id` is `AUTOINCREMENT`: a run set live again keeps its uuid,
+     and a late write of the row before must not reach it.
    - `New` loads live runs; a Cube configured by address gets its store id
      only at its connection (`learnStoreID`), and its run is loaded there.
    - `DropUnfinished` leaves out the commands a live run names.
@@ -399,7 +402,10 @@ Its pull request goes into main (`feat/0.21` is retired into it with #934).
      A day of two parts is compared per part, told by the day's length;
      one new and one old sends the day again, also where the rows
      still say `waiting` (a power cut lost the `sending` commit).
-     A day sent in part yields to another value on its way or set.
+     A day sent in part yields to another value on its way or set,
+     not to the plan's own old day still on its way.
+     The first radiogram is the missing one only where the rest is the run's,
+     and a single value is never half sent.
    - Which members of a room were silent when the run began is not stored;
      the resumed run waits for none that is silent after the read.
    - A `waiting` room whose value is already `new` is `confirmed`,
@@ -431,6 +437,7 @@ Its pull request goes into main (`feat/0.21` is retired into it with #934).
      judged after the Cube's greeting, or over 10 minutes ahead of both,
      judged after the 7-minute wait (a box without a clock may have set it),
      ends the run as interrupted, before the first new `alive`;
+     both are judged again by the greeting of the read after the wait;
    - starter (whoever last started, retried or undid):
      checked at the start and before each room; `user_id` NULL passes;
    - the 2 hours are counted in idle seconds, the 7-minute wait left out;
@@ -794,10 +801,19 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    docs(api): The run routes say how a stored run ends and is resumed
+    fix(api): A stored settings run keeps newer values after a restart
 
-    AP HouseSettings v1.9, Block 3. The API's text follows the review's changes: an integration's user, the wait after a start, a clock ahead, a half day and an abort the store does not take.
+    AP HouseSettings v1.10, Block 3. A second review found that two of the first one's fixes could overwrite a newer day or leave half a day, and three more gaps.
 
+    Key changes:
+    - A half day is the run's only where the rest of it is too, the plan's own old day on its way does not stop a resend, and a single value is never taken for half sent.
+    - Away for a day is judged again after the read that follows the wait, by a fresh greeting.
+    - A run's row identifier is never given out twice, so a late write does not reach a run set live again.
+    - A stored run that could not be read is an error to GET and DELETE, not "none".
+
+    Tested against the fake Cube only, not on hardware.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.10::2026-12-25::Block 3, Change History::Block 3 after its second review
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -828,3 +844,4 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   of the checkpoint, the end written until stored, a clock ahead judged
   after the wait, the integration's user, `force`, and what Block 4 uses.
 - **v1.9** (2026-12-25): from Block 3 on into main.
+- **v1.10** (2026-12-25): Block 3 after its second review.

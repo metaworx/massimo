@@ -981,6 +981,7 @@ Notes on the tables:
   so that a power cut keeps them without a checkpoint;
   a call through an integration keeps its user's identity, level
   and installation id, which `commands` does not.
+  A run's `id` is never given out twice (`AUTOINCREMENT`).
   A removed Cube's run is ended (`interrupted`); a deleted row's run goes
   with it (`ON DELETE CASCADE`).
   The command a live run names is not dropped at a start.

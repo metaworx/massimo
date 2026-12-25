@@ -195,7 +195,10 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 	ctx := context.Background()
 	r, ok, err := rt.store.ConfigRunOf(ctx, rt.storeID.Load())
 	if err != nil {
-		s.log.Error("settings run: not read", "cube", rt.cubeSerial(), "error", err)
+		if !rt.runs.unreadSaid {
+			s.log.Error("settings run: not read", "cube", rt.cubeSerial(), "error", err)
+		}
+		rt.runs.unreadSaid = true
 		return false, err
 	}
 	rt.runs.loaded = true

@@ -162,7 +162,7 @@ CREATE TABLE config_run_values (
 );
 
 CREATE TABLE config_runs (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT, -- never given out twice
     uuid       TEXT    NOT NULL UNIQUE,
     cube_id    INTEGER NOT NULL REFERENCES cubes (id) ON DELETE CASCADE,
     kind       TEXT    NOT NULL,
