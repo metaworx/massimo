@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -241,6 +242,18 @@ func TestServerRestoreAfterNewKey(t *testing.T) {
 		t.Errorf("with the env file: %v", v)
 	}
 	delete(body, "env")
+	// the units are never restored from such a backup: alone they are refused
+	units := map[string]any{"key_file": keyFile, "scopes": []string{"units"}}
+	if v := call("/restore", units, 409); v["code"] != "server_restore_units_only" {
+		t.Errorf("units alone: %v", v)
+	}
+	if v := call("/restore/plan", units, 200); v["refused_code"] != "server_restore_units_only" {
+		t.Errorf("the plan of units alone: %v", v)
+	}
+	units["scopes"] = []string{"users", "units"}
+	if v := call("/restore/plan", units, 200); fmt.Sprint(v["scopes"]) != "[users]" || fmt.Sprint(v["report"].(map[string]any)["left_out"]) != "[units]" {
+		t.Errorf("the plan of users and units: %v", v)
+	}
 	if _, ok, _ := o.Store.User(ctx, "anna"); ok {
 		t.Fatal("a refused restore added the account")
 	}

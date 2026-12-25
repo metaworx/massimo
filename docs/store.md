@@ -4514,10 +4514,13 @@ Of a restricted backup nothing that lets someone in is restored:
   (`restrictedSettings`); no other setting, no target and no backup key.
 - **Cubes** and **history** are replaced as by any restore.
 - The **units** are not taken, asked for or not: the box's own stay
-  as they are, and each integration sends its units again (D15-A).
+  as they are, and each integration sends its units again.
+  A restore of the units alone is refused:
+  no backup is taken and nothing restarts.
   A unit sent again where the box had none has a new id.
   A restored command or log row whose unit is not on the box names none.
-  An integration the restore adds has `units_to_integrations` off.
+  An integration the restore adds, or brings back from a removed row,
+  has `units_to_integrations` off.
 - The env file, the TLS files, the identity, the key file
   and the backup's hand-over statements are not taken.
 

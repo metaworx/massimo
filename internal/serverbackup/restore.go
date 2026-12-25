@@ -42,6 +42,11 @@ import (
 // server's: it is restored once this server is updated (D6-A).
 var ErrNewerSchema = errors.New("serverbackup: the backup's store is newer than this server's; update first")
 
+// ErrRestrictedUnitsOnly is the units alone asked of a restricted backup,
+// whose restore never takes them.
+var ErrRestrictedUnitsOnly = errors.New("serverbackup: this backup is from before this box's key, so its heating units are not restored: " +
+	"each integration sends its own again; nothing else is asked for and nothing is changed")
+
 // ErrRestrictedBackup is the env file, the TLS files or the identity asked
 // of a restricted backup (restrictedBackup), which gives none of them.
 var ErrRestrictedBackup = errors.New("serverbackup: this backup is from before this box's key, so nothing of it that lets someone in is restored: " +
@@ -567,6 +572,10 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		p.Refused, p.RefusedBy = err.Error(), err
 		return p, nil
 	}
+	if onlyLeftOut(ob, sel) {
+		p.Refused, p.RefusedBy = ErrRestrictedUnitsOnly.Error(), ErrRestrictedUnitsOnly
+		return p, nil
+	}
 	p.Files = append(p.Files, c.handover(ob, o)...)
 	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob, true))
 	switch {
@@ -579,7 +588,22 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 	case err != nil:
 		return p, fmt.Errorf("serverbackup: %w", err)
 	}
+	p.Selection.Scopes = taken(p.Selection.Scopes, p.Report)
 	return p, nil
+}
+
+// onlyLeftOut reports whether sel asks for nothing but what the restore of
+// ob leaves out: the units of a restricted backup. Such a restore would
+// change nothing and is refused (ErrRestrictedUnitsOnly). The identity and
+// the files are refused of a restricted backup before (placeFiles).
+func onlyLeftOut(ob *openedBackup, sel Selection) bool {
+	return ob.restricted && slices.Equal(sel.Scopes, []string{store.ScopeUnits})
+}
+
+// taken are the scopes without those the store's report names as left out,
+// which an answer does not name as restored.
+func taken(scopes []string, rep store.RestoreReport) []string {
+	return slices.DeleteFunc(slices.Clone(scopes), func(s string) bool { return slices.Contains(rep.LeftOut, s) })
 }
 
 // noKeyFor is the store's refusal of sealed rows without a key file, as
@@ -611,6 +635,9 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 	files, err := c.placeFiles(ob, sel, o)
 	if err != nil {
 		return res, err
+	}
+	if onlyLeftOut(ob, sel) {
+		return res, ErrRestrictedUnitsOnly
 	}
 	files = append(files, c.handover(ob, o)...)
 	data := make([][]byte, len(files))
@@ -676,9 +703,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 			return res, err
 		}
 	}
-	// What the store left out is not named as restored.
-	leftOut := func(s string) bool { return slices.Contains(res.Report.LeftOut, s) }
-	res.Selection.Scopes = slices.DeleteFunc(slices.Clone(sel.Scopes), leftOut)
+	res.Selection.Scopes = taken(sel.Scopes, res.Report)
 	res.Committed, res.At = true, c.now()
 	var failed []error
 	rename := safefile.Rename
@@ -696,7 +721,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 		}
 		res.Files = append(res.Files, f)
 	}
-	c.log().Info("server restored from a backup", "backup", ob.m.UUID, "scopes", strings.Join(slices.DeleteFunc(ss.Scopes, leftOut), ","), "files", len(res.Files))
+	c.log().Info("server restored from a backup", "backup", ob.m.UUID, "scopes", strings.Join(taken(ss.Scopes, res.Report), ","), "files", len(res.Files))
 	if len(failed) > 0 {
 		why := errors.Join(failed...)
 		return res, fault(ErrFilesNotPlaced, map[string]any{"reason": why}, "serverbackup: the store is restored, but not every file: %w", why)

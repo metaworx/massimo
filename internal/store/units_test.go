@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -433,12 +434,28 @@ func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
 
 	for name, c := range map[string]struct {
 		from, unit string
+		asked      bool
 	}{
-		"another uuid": {again, theirs.UUID},
-		"removed":      {removed, u.UUID},
+		"another uuid": {again, theirs.UUID, true},
+		"removed":      {removed, u.UUID, true},
+		"not asked":    {again, theirs.UUID, false},
 	} {
-		box, _, own := unitBox(t)
-		sel := RestoreSelection{Restricted: true, Scopes: []string{ScopeIntegrations, ScopeUnits, ScopeHistory}, Source: c.from, DryRun: true}
+		box, i, _ := unitBox(t)
+		if _, err := box.SetIntegration(ctx, i.UUID, func(i *Integration) error { i.UnitsToIntegrations = true; return nil }, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := box.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		was, err := box.Units(ctx)
+		if err != nil || len(was) != 1 {
+			t.Fatalf("%s: the box's units: %+v %v", name, was, err)
+		}
+		scopes, left := []string{ScopeIntegrations, ScopeHistory}, []string(nil)
+		if c.asked {
+			scopes, left = append(scopes, ScopeUnits), []string{ScopeUnits}
+		}
+		sel := RestoreSelection{Restricted: true, Scopes: scopes, Source: c.from, DryRun: true}
 		rep, err := box.Restore(ctx, sel)
 		if err != nil {
 			t.Fatalf("%s: plan: %v %+v", name, err, rep.Missing)
@@ -448,8 +465,17 @@ func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
 			t.Fatalf("%s: %v %+v", name, err, rep.Missing)
 		}
 		got, err := box.Units(ctx)
-		if err != nil || len(got) != 1 || got[0].UUID != own.UUID || got[0].ID != own.ID || rows(t, box, "units") != 1 {
-			t.Errorf("%s: the box's units: %+v %v", name, got, err)
+		if err != nil || !reflect.DeepEqual(got, was) || !got[0].Available || len(got[0].State) != 1 || rows(t, box, "units") != 1 {
+			t.Errorf("%s: the box's units: %+v %v, want %+v", name, got, err, was)
+		}
+		if now, ok, err := box.IntegrationByUUID(ctx, i.UUID); err != nil || !ok || !now.UnitsToIntegrations {
+			t.Errorf("%s: the integration's flag: %+v %v %v", name, now, ok, err)
+		}
+		if !slices.Equal(rep.LeftOut, left) {
+			t.Errorf("%s: left out %v, want %v", name, rep.LeftOut, left)
+		}
+		if n := rows(t, box, "pragma_foreign_key_check"); n != 0 {
+			t.Errorf("%s: %d references to missing rows", name, n)
 		}
 		if _, ok, err := box.UnitByUUID(ctx, c.unit); err != nil || ok {
 			t.Errorf("%s: the backup's unit arrived: %v %v", name, ok, err)
@@ -462,6 +488,53 @@ func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
 		if !slices.ContainsFunc(rep.Cleared, func(cl RestoreCount) bool { return cl.Column == "unit_id" }) {
 			t.Errorf("%s: cleared: %+v", name, rep.Cleared)
 		}
+	}
+
+	// a unit that is on the box keeps its history's references
+	box, _, _, own := restoreUnits(t)
+	sel := RestoreSelection{Restricted: true, Scopes: []string{ScopeUnits, ScopeHistory}, Source: own}
+	rep, err := box.Restore(ctx, sel)
+	if err != nil {
+		t.Fatalf("here: %v %+v", err, rep.Missing)
+	}
+	for _, tb := range []string{"commands", "log"} {
+		if kept := rows(t, box, tb+" WHERE unit_id IS NOT NULL"); kept != 1 {
+			t.Errorf("here: %s: %d rows with a unit, want 1", tb, kept)
+		}
+	}
+}
+
+// A removed integration's row that a restricted restore brings back has
+// the units flag off, whatever it had when it was removed.
+func TestRestrictedRestoreRevivesWithTheFlagOff(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	before := backupDir(t, s) // before the integration
+	i := integrationOnly(t, s)
+	if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetIntegration(ctx, i.UUID, func(i *Integration) error { i.UnitsToIntegrations = true; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	with := backupDir(t, s)
+	restore(t, s, before, ScopeIntegrations)
+	if rows(t, s, "integrations WHERE deleted_at IS NOT NULL AND units_to_integrations = 1") != 1 {
+		t.Fatal("no removed row with the flag on")
+	}
+	sel := RestoreSelection{Restricted: true, Scopes: []string{ScopeIntegrations}, Source: with, DryRun: true}
+	rep, err := s.Restore(ctx, sel)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	sel.DryRun, sel.AccountsConfirm = false, rep.AccountsOnly.Hash
+	if _, err := s.Restore(ctx, sel); err != nil {
+		t.Fatal(err)
+	}
+	back, ok, err := s.IntegrationByUUID(ctx, i.UUID)
+	if err != nil || !ok || back.State != IntegrationDisabled || back.UnitsToIntegrations || rows(t, s, "integrations WHERE deleted_at IS NULL") != 1 {
+		t.Errorf("revived: %+v %v %v", back, ok, err)
 	}
 }
 

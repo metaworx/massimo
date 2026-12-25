@@ -437,15 +437,28 @@ func TestStoreRestoreAfterNewKey(t *testing.T) {
 		t.Fatalf("confirmed: %v\n%s", err, got)
 	}
 	// the units, asked for, are not taken and not named as restored
-	for scopes, said := range map[string]string{"users,units": "restored users (", "units": "restored nothing ("} {
-		out.Reset()
-		c.in = pipe(t, "restore accounts\n")
-		if err := c.restore(ctx, file, restoreArgs{scopes: strings.Split(scopes, ","), keyFile: keyFile, force: true}); err != nil {
-			t.Fatalf("%s: %v\n%s", scopes, err, out.String())
-		}
-		if !strings.Contains(out.String(), said) || !strings.Contains(out.String(), "heating units are not restored") {
-			t.Errorf("%s:\n%s", scopes, out.String())
-		}
+	out.Reset()
+	c.in = pipe(t, "restore accounts\n")
+	if err := c.restore(ctx, file, restoreArgs{scopes: []string{"users", "units"}, keyFile: keyFile, force: true}); err != nil {
+		t.Fatalf("users and units: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "restored users (") || !strings.Contains(out.String(), "heating units are not restored") {
+		t.Errorf("users and units:\n%s", out.String())
+	}
+	// the units alone are refused, with no backup taken first
+	taken, _ := filepath.Glob(filepath.Join(dir, "backups", "*.zip"))
+	out.Reset()
+	err = c.restore(ctx, file, restoreArgs{scopes: []string{"units"}, keyFile: keyFile})
+	if !errors.Is(err, serverbackup.ErrRestrictedUnitsOnly) || strings.Contains(out.String(), "restored") {
+		t.Fatalf("units alone: %v\n%s", err, out.String())
+	}
+	if after, _ := filepath.Glob(filepath.Join(dir, "backups", "*.zip")); len(after) != len(taken) {
+		t.Errorf("units alone took a backup: %v", after)
+	}
+	out.Reset()
+	if err := c.restore(ctx, file, restoreArgs{scopes: []string{"units"}, keyFile: keyFile, plan: true}); err != nil ||
+		!strings.Contains(out.String(), "refused: "+serverbackup.ErrRestrictedUnitsOnly.Error()) {
+		t.Errorf("the plan of units alone: %v\n%s", err, out.String())
 	}
 	out.Reset()
 	if err := c.restore(ctx, file, restoreArgs{keyFile: keyFile, plan: true}); err != nil {

@@ -645,11 +645,7 @@ func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 		}
 		fmt.Fprintf(c.out, " (%s)\n", c.where())
 	} else {
-		restored := strings.Join(r.Scopes, ", ")
-		if restored == "" && len(r.Report.LeftOut) > 0 {
-			restored = "nothing"
-		}
-		fmt.Fprintf(c.out, "restored %s (%s)\n", restored, c.where())
+		fmt.Fprintf(c.out, "restored %s (%s)\n", strings.Join(r.Scopes, ", "), c.where())
 		if r.Before != "" {
 			fmt.Fprintf(c.out, "  the store before it is backup %s, pinned for 30 days\n", shortBackupID(r.Before))
 		}

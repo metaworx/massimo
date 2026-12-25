@@ -697,7 +697,7 @@ def test_restore_of_a_backup_from_before_the_key(page, case, watch):
                 {"error": "store: what would come back is not the list that was confirmed", "code": "server_restore_accounts_changed"}))
             return
         route.fulfill(status=200, content_type="application/json", body=json.dumps({
-            "restart": {"started": False, "blocked": ""}, "scopes": ["users"], "report": {"accounts_only": added, "left_out": ["units"]}, "files": []}))
+            "restart": {"started": False, "blocked": ""}, "scopes": ["users"], "report": {"accounts_only": added}, "files": []}))
     safe_route(page, RESTORE, restore)
 
     def to_accounts():
@@ -713,6 +713,8 @@ def test_restore_of_a_backup_from_before_the_key(page, case, watch):
         page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
         assert page.locator("#sb-restore-restricted").inner_text() == page_text(page, "serverbackup.restore.restricted")
         assert page.locator("#sb-restore-identity").is_disabled(), "no identity of such a backup"
+        units = page.locator("#sb-restore-scope-units")
+        assert units.is_disabled() and not units.is_checked(), "no units of such a backup"
         assert page.locator("#sb-restore-identity-off").inner_text() == page_text(page, "err.server_restore_restricted")
 
         # integrations alone are confirmed too
@@ -722,7 +724,6 @@ def test_restore_of_a_backup_from_before_the_key(page, case, watch):
         tick(page, "sb-restore-scope-integrations")
 
         tick(page, "sb-restore-scope-users")
-        tick(page, "sb-restore-scope-units")
         accounts = to_accounts()
         assert "sb-restore-h" in focused(page), "the list's heading takes the focus"
         # the role each gets, a new one said to be new and without any right
@@ -745,8 +746,6 @@ def test_restore_of_a_backup_from_before_the_key(page, case, watch):
         confirm = page.locator(".sb-restore-confirm")
         confirm.wait_for(timeout=scaled_ms(10))
         assert page_text(page, "serverbackup.restore.restrictedReplaces") in confirm.inner_text()
-        units = page_text(page, "serverbackup.restore.scope.units")
-        assert units not in confirm.locator(".sb-restore-what").inner_text(), "the units are not taken"
         page.locator("#sb-restore-run").click()
         refused = page.locator(".sb-restore-refused")
         refused.wait_for(timeout=scaled_ms(10))
@@ -760,8 +759,6 @@ def test_restore_of_a_backup_from_before_the_key(page, case, watch):
         done = page.locator(".sb-restore-done")
         done.wait_for(timeout=scaled_ms(10))
         assert page.locator("#sb-restore-no-passwords").inner_text() == page_text(page, "serverbackup.restore.restrictedDone")
-        assert units not in done.locator(".sb-restore-what").inner_text(), "not named as restored"
-        assert page.locator("#sb-restore-units-left-out").inner_text() == page_text(page, "serverbackup.restore.unitsLeftOut")
         done.locator("button.primary").click()
     finally:
         page.unroute(RESTORE)
