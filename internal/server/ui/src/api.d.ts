@@ -523,6 +523,107 @@ export interface SecondPasswordStep {
    * @format date-time
    */
   expires_at: string;
+  invitation?: SignInInvitation;
+}
+
+/**
+ * Who invited the user that signs in, and where to. Only where its role carries
+ * the guest flag and its maker still exists, and only the holder of the right
+ * code is answered it.
+ */
+export interface SignInInvitation {
+  /** The maker's display name, else its login name */
+  by: string;
+  /**
+   * The apartments of the user's current and coming stays, each once; may be
+   * empty
+   */
+  apartments: {
+    key: string;
+    /** As GET /api/v1/me/stays names it */
+    name: string;
+  }[];
+}
+
+export interface InvitationCreate {
+  /** The login name, as in POST /api/v1/users */
+  name: string;
+  /** For a new user alone */
+  display_name?: string;
+  /**
+   * A role with the guest flag that the caller may give; guest when absent. For
+   * a new user alone
+   */
+  role?: string;
+  /**
+   * How long the one-time code is good for, in seconds; 604800 (7 days) when
+   * null or absent. The code ends with the account where that is sooner
+   */
+  life?: number | null;
+  /**
+   * The account's end, as in POST /api/v1/users; for a new user alone
+   * @format date-time
+   */
+  expires_at?: string | null;
+  /**
+   * The stays to add, at least one. One equal to a stay the user has already is
+   * that stay.
+   */
+  apartments: ({
+    /** The apartment's key or uid */
+    key: string;
+    /** As in StayWrite */
+    starts_local?: string | null;
+    /** As in StayWrite */
+    ends_local?: string | null;
+  })[];
+}
+
+/**
+ * The links of an invitation. link and link_bare are absent where the server
+ * has no CA of its own or no https address, direct and direct_bare where it has
+ * no address.
+ */
+export interface InvitationLinks {
+  /** The app link with invite=<code> and user=<name>; absent without a code */
+  link?: string;
+  /** The app link with invite= empty and user=<name> */
+  link_bare?: string;
+  /**
+   * The server's first address with #invite=<code>&user=<name>; absent without
+   * a code
+   */
+  direct?: string;
+  /** The server's first address with #invite=&user=<name> */
+  direct_bare?: string;
+  /**
+   * That address has a certificate only the server's own CA signs, so a browser
+   * warns; absent without direct_bare
+   */
+  direct_own_ca?: boolean;
+  /**
+   * link as a QR code, else direct, else the bare one of either, as a data: URL
+   * of a PNG
+   */
+  qr?: string;
+}
+
+export interface InvitationMade extends InvitationLinks {
+  /**
+   * made: a new user; renewed: a user that never signed in, with a new code;
+   * existing: a user that signs in already, given the stays alone
+   */
+  state: "made" | "renewed" | "existing";
+  user: User;
+  /** The stays of the request, in its order */
+  stays: Stay[];
+  /** The one-time code, shown once; absent for existing */
+  setup_code?: string;
+  /**
+   * The code's end; absent for existing
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
 }
 
 /** The answer to a registration request of a pending step; nothing is kept. */

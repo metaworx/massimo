@@ -9377,6 +9377,68 @@ components:
         second: {type: string, enum: [password], description: A password is to be chosen}
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
         expires_at: {type: string, format: date-time, description: Five minutes after the code}
+        invitation: {$ref: "#/components/schemas/SignInInvitation"}
+    SignInInvitation:
+      type: object
+      description: >-
+        Who invited the user that signs in, and where to. Only where its role carries the guest flag and its
+        maker still exists, and only the holder of the right code is answered it.
+      required: [by, apartments]
+      properties:
+        by: {type: string, description: "The maker's display name, else its login name", example: Olga}
+        apartments:
+          type: array
+          description: "The apartments of the user's current and coming stays, each once; may be empty"
+          items:
+            type: object
+            required: [key, name]
+            properties:
+              key: {type: string}
+              name: {type: string, description: As GET /api/v1/me/stays names it}
+    InvitationCreate:
+      type: object
+      additionalProperties: false
+      required: [name, apartments]
+      properties:
+        name: {type: string, description: "The login name, as in POST /api/v1/users", example: anna}
+        display_name: {type: string, maxLength: 64, description: For a new user alone}
+        role: {type: string, description: "A role with the guest flag that the caller may give; guest when absent. For a new user alone"}
+        life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "How long the one-time code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner"}
+        expires_at: {type: string, format: date-time, nullable: true, description: "The account's end, as in POST /api/v1/users; for a new user alone"}
+        apartments:
+          type: array
+          description: The stays to add, at least one. One equal to a stay the user has already is that stay.
+          items:
+            type: object
+            additionalProperties: false
+            required: [key]
+            properties:
+              key: {type: string, description: "The apartment's key or uid"}
+              starts_local: {type: string, nullable: true, description: "As in StayWrite"}
+              ends_local: {type: string, nullable: true, description: "As in StayWrite"}
+    InvitationLinks:
+      type: object
+      description: >-
+        The links of an invitation. link and link_bare are absent where the server has no CA of its own or no
+        https address, direct and direct_bare where it has no address.
+      properties:
+        link: {type: string, description: "The app link with invite=<code> and user=<name>; absent without a code"}
+        link_bare: {type: string, description: "The app link with invite= empty and user=<name>"}
+        direct: {type: string, description: "The server's first address with #invite=<code>&user=<name>; absent without a code"}
+        direct_bare: {type: string, description: "The server's first address with #invite=&user=<name>"}
+        direct_own_ca: {type: boolean, description: "That address has a certificate only the server's own CA signs, so a browser warns; absent without direct_bare"}
+        qr: {type: string, description: "link as a QR code, else direct, else the bare one of either, as a data: URL of a PNG"}
+    InvitationMade:
+      allOf:
+        - {$ref: "#/components/schemas/InvitationLinks"}
+        - type: object
+          required: [state, user, stays]
+          properties:
+            state: {type: string, enum: [made, renewed, existing], description: "made: a new user; renewed: a user that never signed in, with a new code; existing: a user that signs in already, given the stays alone"}
+            user: {$ref: "#/components/schemas/User"}
+            stays: {type: array, items: {$ref: "#/components/schemas/Stay"}, description: "The stays of the request, in its order"}
+            setup_code: {type: string, description: "The one-time code, shown once; absent for existing", example: abcde-fghij}
+            setup_code_expires_at: {type: string, format: date-time, description: "The code's end; absent for existing"}
     PasswordRegistered:
       type: object
       description: The answer to a registration request of a pending step; nothing is kept.
