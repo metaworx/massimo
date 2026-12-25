@@ -1,4 +1,4 @@
-# AP AlertsStored v1.7: Open alerts kept on the row
+# AP AlertsStored v1.8: Open alerts kept on the row
 
 ## TL;DR
 
@@ -25,6 +25,7 @@ and the list reads only the open rows.
 - pruning keeps open alerts a person must settle (D8-A),
   but failed sign-ins and the two proxy kinds age out again (D9-A)
 - one index of the open rows, by kind, visibility and level
+- floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
 - built locally, D9-A included; nothing pushed
 - open: the Pi 1 pass mark of 0301's statements, measured again before
   Block 1's pull request
@@ -64,6 +65,7 @@ not how; the options below are the plan's.
 | D9-A | Failed sign-ins and the two proxy kinds age out after `log.keep_days` though open; the index of the open rows serves the reads by kind. It reverses D8-A for these three kinds. | 2026-12-25 |
 | D7-A | During the backfill the alert list answers `pending`, and the ☰ sign stays. | 2026-12-25 |
 | D8-A | Pruning keeps the open alerts that a person has to settle. | 2026-12-25 |
+| D10-D | Floods of proxy alert rows from a LAN client: a rate limit with a count row, built under AP ProxyLimits; it does not hold this plan. | 2026-12-25 |
 
 **The release.**
 v1.1 named 0.20 (the owner, 2026-12-20).
@@ -223,6 +225,20 @@ The owner, 2026-12-25: D7-A and D8-A.
     D8-A stays, with the index and a settle of all failed sign-ins up to one.
   - D, not taken.
     Ship as built.
+
+### Floods of proxy alert rows, taken at v1.8
+
+- **D10.
+  What bounds the proxy alert rows a LAN client can cause?**
+  A refused client on the LAN proxy writes a `proxy_discarded` or
+  `proxy_delete_refused` row with each try (D9).
+  - **D (taken; the owner, 2026-12-25).**
+    A rate limit that counts instead of ignoring rows:
+    equal rows are written once and then as one count row.
+    It is built under AP ProxyLimits and does not hold this plan.
+  - A, not taken: a plain rate limit, as a separate fix.
+  - B, not taken: settle in small batches.
+  - C, not taken: accept it.
 
 ### Asked at v1.0
 
@@ -1082,3 +1098,6 @@ Assisted-by: claude-code:claude-opus-5-6
   and merging them is the owner's; the number check reads `origin/main`.
   Open: the Pi 1 pass mark of 0301's statements, measured again before
   Block 1's pull request.
+- v1.8 (2026-12-26): D10 recorded, D10-D taken (2026-12-25):
+  floods of proxy alert rows are AP ProxyLimits' work, a rate limit with a
+  count row; this plan's blocks are unchanged.
