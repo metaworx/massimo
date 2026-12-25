@@ -528,6 +528,17 @@ view" and "The apartment's stream" say below.
 `GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
 ("`me` and a scope", below).
 
+A scoped user takes its session to the box's home address as anyone does
+(AP Apartments v1.5, D67-C;
+"A session taken to the home address"):
+it reads `GET /api/v1/app-link`
+and is given a handover token by `POST /api/v1/me/handover`.
+By the first it learns every address the server has for a phone:
+the public ones, also where it came in by another,
+the box's own in the home network with its announced name,
+and the reverse proxy's there;
+with them the link and the code that add the server to the app.
+
 #### The route modes
 
 Each route has one of six modes (AP Apartments v1.5, Block 10, part 10e;
@@ -538,12 +549,12 @@ whatever the role holds; an unscoped principal meets none of it.
 
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
-| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (14) | no principal is read; the route as for anyone |
-| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid` (19, and the twins) | the route, its capability still asked; `me/stays` and a twin refuse a call through an integration (`403`) |
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
+| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (156): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -2612,9 +2623,10 @@ Only a session of a sign-in gets one:
 an API key, a session made from a key, an integration's call,
 on a user's behalf or not, and a session handed over are `403`
 `handover_refused`.
-A user a stay or a maker bounds (AP Apartments, scopes) is refused the route as it is
-`GET /api/v1/app-link`, and the page offers it no home address.
-The exchange gives the new session its user's scope as any session has it.
+A scoped user, a guest among them, is given one as anyone is
+("A scoped user").
+The exchange gives the new session its user's scope as any session has it,
+read at each request: the token carries none.
 The store keeps the token's hash alone, on the session's row.
 Every change of the user's password empties it:
 one's own, another's, a reset, a new key, a restore and the command line;
@@ -9636,7 +9648,8 @@ but the route answers all the same.
 
 ### GET /api/v1/app-link
 
-The link that adds the server to the Android app (capability `read`),
+The link that adds the server to the Android app (capability `read`,
+a scoped user's too: "A scoped user"),
 which System info and the app's Server info show
 and `massimo link` prints on the box:
 

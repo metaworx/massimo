@@ -1994,8 +1994,9 @@ func (s *Server) routes() {
 		}
 		register(pattern, capability, mode, nil, h)
 	}
-	// apiSelf registers a route of the caller's own account: a scoped
-	// principal reaches it as anyone does, its capability still asked.
+	// apiSelf registers a route of the caller's own account, or one that
+	// tells every user the same of the server, as the app link does: a
+	// scoped principal reaches it as anyone does, its capability still asked.
 	apiSelf := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
 		register(pattern, capability, routeSelf, nil, h)
 	}
@@ -2030,7 +2031,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/handover", "none", s.loginHandover)
 	api("POST /api/v1/login/handover/check", "none", s.checkHandover)
 	api("POST /api/v1/login/handover/discard", "none", s.discardHandover)
-	api("POST /api/v1/me/handover", "read", s.postMyHandover)
+	apiSelf("POST /api/v1/me/handover", "read", s.postMyHandover)
 	apiSelf("POST /api/v1/logout", "any", s.logout)
 	apiSelf("DELETE /api/v1/me/token", "any", s.deleteMyToken)
 	apiSelf("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
@@ -2205,7 +2206,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
 	api("GET /api/v1/system", "read", s.getSystem)
-	api("GET /api/v1/app-link", "read", s.getAppLink)
+	apiSelf("GET /api/v1/app-link", "read", s.getAppLink)
 	api("GET /api/v1/update", "read", s.getUpdate)
 	api("POST /api/v1/update", "update", s.startUpdate)
 	api("PUT /api/v1/update/answer", "update", s.putUpdateAnswer)

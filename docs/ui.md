@@ -6613,6 +6613,9 @@ The page of such a user calls only these routes:
   `/api/v1/me` and everything under it (preferences, push, stays,
   the second factor, `password-mark`),
   `/api/v1/push/vapid` and `/api/v1/logout`;
+- where the box is at home, `/api/v1/app-link`, as any user's page does,
+  for "Open at home address" and its handover token (`/api/v1/me/handover`)
+  (AP Apartments v1.5, D67-C; "A session taken to the home address");
 - for a maker, `/api/v1/users` and `/api/v1/users/{name}/…` of another's name;
   the own account's calls (My profile, the unlock's factor set-up, the sign-in's
   password change, the password dialog's first password and its list of
@@ -6623,8 +6626,8 @@ The page of such a user calls only these routes:
   `/api/v1/log`, `/api/v1/log/alerts`, its settle and `/api/v1/commands/{id}`;
 - `GET /api/v1/update` only for a holder of `settings` or `update`.
 
-It makes no request under `/api/v1/cubes`, none to `/api/v1/system`
-and none to `/api/v1/app-link`, and takes no Cube's ticket:
+It makes no request under `/api/v1/cubes` and none to `/api/v1/system`,
+and takes no Cube's ticket:
 - `loadCubes` keeps no Cube (`forgetCubes`:
   `state.cubes` and `state.found` empty, `state.serial` null), so the start,
   every poll, a stream's end and the apartment's view read no list,
@@ -6655,8 +6658,8 @@ What else would show a broken control is hidden:
 the search for Cubes in the Cube choice,
 Maintenance's Cube backups card and its Refresh now row (`needs-cube-route`),
 and the room picker of the Apartments card, which reads the Cubes' rooms.
-The Connect page of the app (`connect.js`) cannot tell a bounded user,
-and asks `GET /api/v1/app-link` as it did; part 10e answers `404` for it.
+The Connect page of the app (`connect.js`) cannot tell a bounded user
+and need not: it asks `GET /api/v1/app-link` for every user.
 
 The notification toasts of such a user come on the apartment's stream
 (AP Apartments v1.5, Block 11: `on("notification")` of `connectAptEvents`,

@@ -1438,7 +1438,7 @@ function scopeApartments() {
 
 // cubeless says whether the page reads no Cube route for who is in (AP Apartments v1.5, Block 10, part 10a): where a stay or its maker bounds the
 // user (me.scope is not null), it asks for nothing under api/v1/cubes (the list and its poll, a Cube's time zone, its rooms, its ticket
-// and its stream), for api/v1/system or for api/v1/app-link, and reads the log through api/v1/log; the apartment's view and its stream are
+// and its stream) or for api/v1/system, and reads the log through api/v1/log; the apartment's view and its stream are
 // what it has. The rule's one home: ui/src/shared/me.ts cubelessOf is its twin for the parts, and each place that would read a Cube route
 // asks one of them first.
 function cubeless() {

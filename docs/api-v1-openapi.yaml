@@ -610,6 +610,7 @@ paths:
     post:
       summary: A handover token for the session that makes the call
       x-capability: read
+      x-mode: self
       description: |
         For "Open at home address" (docs/api-v1.md, "A session taken to
         the home address"): a token good once and for four hours, in the
@@ -7097,6 +7098,7 @@ paths:
     get:
       summary: The link that adds the server to the Android app, and its QR code
       x-capability: read
+      x-mode: self
       description: |
         What System settings → System Info and the app's Server info show
         under "Add to the Android app", and `massimo link` prints. The
