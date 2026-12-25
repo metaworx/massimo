@@ -679,3 +679,191 @@ func TestLogOfEveryCubeWithoutStore(t *testing.T) {
 		t.Fatalf("paged %d of %d", len(seen), len(all))
 	}
 }
+
+// roomUIDs are the uids of the fake Cube's rooms, by number.
+func roomUIDs(t *testing.T, ts *httptest.Server) map[int]string {
+	t.Helper()
+	var rooms []struct {
+		ID  int    `json:"id"`
+		UID string `json:"room_uid"`
+	}
+	if code := getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100/rooms", &rooms); code != 200 {
+		t.Fatalf("rooms: %d", code)
+	}
+	out := map[int]string{}
+	for _, r := range rooms {
+		out[r.ID] = r.UID
+	}
+	return out
+}
+
+// emitted emits a state event of a device on the fake Cube's runtime, with
+// setBy, "" for none, stamped ago before now.
+func emitted(t *testing.T, r *rig, device, setBy string, ago time.Duration) {
+	t.Helper()
+	rf, err := cube.ParseRFAddress(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.rt.emit(event{Kind: "state", Device: device, Serial: r.rt.client.Snapshot().Serial(rf), SetBy: setBy, Time: time.Now().UTC().Add(-ago)})
+}
+
+// marks names the lines of a page by their device and set_by.
+func marks(evs []event) []string {
+	out := []string{}
+	for _, e := range evs {
+		out = append(out, e.Device+" "+e.SetBy)
+	}
+	return out
+}
+
+// pageIs fails unless the page of path answers 200 with the lines want.
+func pageIs(t *testing.T, ts *httptest.Server, path string, want ...string) []event {
+	t.Helper()
+	var evs []event
+	code := getJSON(t, ts, "", path, &evs)
+	if got := marks(evs); code != 200 || !slices.Equal(got, append([]string{}, want...)) {
+		t.Errorf("%s: %d %v, want %v", path, code, got, want)
+	}
+	return evs
+}
+
+// setpoints= and room= on both routes, on the store and on the ring: the
+// setpoint changes alone, with or without the week programme's, and a
+// room's lines by its uid, with since, before, after and limit, which count
+// only the lines that pass.
+func TestLogBySetpointsAndRoom(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		opts []startOpt
+	}{{"store", []startOpt{stored()}}, {"ring", nil}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, append(c.opts, rooms(), quiet(), alsoCube(secondCube))...)
+			ts := r.ts
+			const a, b, user = "0a0204 device", "0a0205 program", "0a0108 user"
+			uids := roomUIDs(t, ts)
+			two := uids[2]
+			emitted(t, r, "0a0204", "device", 4*time.Second)
+			emitted(t, r, "0a0205", "program", 3*time.Second)
+			emitted(t, r, "0a0206", "", 2*time.Second)
+			emitted(t, r, "0a0108", "user", time.Second)
+
+			for _, route := range []string{"/api/v1/cubes/KEQ0000100/log", "/api/v1/log"} {
+				all := pageIs(t, ts, route+"?setpoints=all", a, b, user)
+				pageIs(t, ts, route+"?setpoints=no_program", a, user)
+				pageIs(t, ts, route+"?setpoints=all&room="+two, a, b)
+				pageIs(t, ts, route+"?setpoints=no_program&room="+two, a)
+				if len(all) != 3 {
+					continue
+				}
+				first, second := all[0], all[1]
+				id := func(e event) string { return strconv.FormatInt(e.ID, 10) }
+				at := func(e event) string { return url.QueryEscape(e.Time.Format(time.RFC3339Nano)) }
+				q := route + "?setpoints=all&room=" + two
+				// The lines the filters drop do not shorten a page.
+				pageIs(t, ts, q+"&limit=1", b)
+				pageIs(t, ts, q+"&limit=1&before="+id(second), a)
+				pageIs(t, ts, q+"&limit=1&after=0", a)
+				pageIs(t, ts, q+"&limit=1&after="+id(first), b)
+				pageIs(t, ts, q+"&after="+id(second))
+				pageIs(t, ts, route+"?setpoints=no_program&limit=1&after="+id(first), user)
+				pageIs(t, ts, q+"&since="+at(second), b)
+				pageIs(t, ts, q+"&before="+at(second), a)
+				pageIs(t, ts, q+"&device=0a0205", b)
+				pageIs(t, ts, q+"&kind=state&source=device&level=info", a, b)
+				pageIs(t, ts, q+"&kind=connected")
+				pageIs(t, ts, q+"&user=nobody")
+
+				var mine []event
+				if code := getJSON(t, ts, "", route+"?limit=1000&room="+two, &mine); code != 200 {
+					t.Fatalf("%s: room: %d", route, code)
+				}
+				got := marks(mine)
+				if !slices.Contains(got, "0a0206 ") || slices.Contains(got, user) {
+					t.Errorf("%s: room 2's lines: %v", route, got)
+				}
+				pageIs(t, ts, route+"?room=00000000-0000-4000-8000-000000000000")
+				pageIs(t, ts, route+"?room="+two+"x&after=0")
+				for _, bad := range []string{"?setpoints=program", "?setpoints=ALL", "?setpoints=1"} {
+					if code := getJSON(t, ts, "", route+bad, nil); code != 400 {
+						t.Errorf("%s%s: %d", route, bad, code)
+					}
+				}
+			}
+			// A room of another Cube is none of this one's.
+			pageIs(t, ts, "/api/v1/cubes/KEQ0000200/log?room="+two)
+		})
+	}
+}
+
+// A room of another Cube, which the store has rows of, gives an empty page
+// on a Cube's route and that Cube's lines alone on every Cube's.
+func TestLogByRoomOfAnotherCube(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored(), rooms(), quiet(), alsoCube(secondCube))
+	ts, st, second := r.ts, r.st, rowID(t, r.st, "KEQ0000200")
+	rooms, err := st.SyncRooms(t.Context(), second, []uint8{2})
+	if err != nil || len(rooms) != 1 {
+		t.Fatalf("rooms: %+v %v", rooms, err)
+	}
+	at := time.Now().UTC()
+	data, _ := json.Marshal(event{Kind: "state", Device: "0a0909", Time: at})
+	st.AddEvent(store.Event{CubeID: second, Time: at, Kind: "state", Source: "device", Level: store.LevelInfo, Device: "0a0909",
+		RoomID: rooms[0].ID, SetBy: "device", Data: data})
+	emitted(t, r, "0a0204", "device", 0)
+	uid := rooms[0].UUID
+	pageIs(t, ts, "/api/v1/cubes/KEQ0000100/log?room="+uid)
+	pageIs(t, ts, "/api/v1/cubes/KEQ0000200/log?room="+uid, "0a0909 device")
+	pageIs(t, ts, "/api/v1/log?room="+uid, "0a0909 device")
+	pageIs(t, ts, "/api/v1/log?setpoints=all&room="+roomUIDs(t, ts)[2], "0a0204 device")
+}
+
+// A deleted room's uid keeps its own lines and no others, not those of a
+// later room with its number, on the store and on the ring.
+func TestLogByADeletedRoom(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		opts []startOpt
+	}{{"store", []startOpt{stored()}}, {"ring", nil}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, append(c.opts, confirming(time.Hour, 0))...)
+			ts := r.ts
+			old := roomUIDs(t, ts)[2]
+			emitted(t, r, "0a0204", "device", 0)
+			for _, rf := range []string{"0a0204", "0a0205", "0a0206"} {
+				if code, out := do(t, ts, "PUT", confirmBase+"/devices/"+rf, `{"room_id":1}`); code != 200 {
+					t.Fatalf("move %s: %d %v", rf, code, out)
+				}
+			}
+			if code, out := do(t, ts, "DELETE", confirmBase+"/rooms/2", ""); code != 200 {
+				t.Fatalf("delete: %d %v", code, out)
+			}
+			r.rt.pumpSync(t)
+			code, out := do(t, ts, "PUT", confirmBase+"/devices/0a0204", `{"room_name":"Bad"}`)
+			if code != 200 || out["room_id"] != float64(2) {
+				t.Fatalf("the new room: %d %v", code, out)
+			}
+			r.rt.pumpSync(t)
+			testkit.Eventually(t, "room 2's new uid", func() bool {
+				uid := roomUIDs(t, ts)[2]
+				return uid != "" && uid != old
+			})
+			emitted(t, r, "0a0204", "user", 0)
+			for _, route := range []string{"/api/v1/cubes/KEQ0000100/log", "/api/v1/log"} {
+				pageIs(t, ts, route+"?setpoints=all&room="+old, "0a0204 device")
+				pageIs(t, ts, route+"?setpoints=all&room="+roomUIDs(t, ts)[2], "0a0204 user")
+				var lines []event
+				getJSON(t, ts, "", route+"?limit=1000&room="+old, &lines)
+				if !slices.ContainsFunc(lines, func(e event) bool {
+					return slices.ContainsFunc(e.ListChanges, func(c listChange) bool { return c.What == "room_deleted" })
+				}) {
+					t.Errorf("%s: the deletion's list line not among the deleted room's: %v", route, marks(lines))
+				}
+			}
+		})
+	}
+}

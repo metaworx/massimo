@@ -136,6 +136,43 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 	}
 }
 
+// Both log routes describe the same filters for the setpoint changes and a
+// room.
+func TestOpenAPILogFilters(t *testing.T) {
+	t.Parallel()
+	spec, err := os.ReadFile("../../docs/api-v1-openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]struct {
+			Get struct {
+				Parameters []struct {
+					Name   string `yaml:"name"`
+					Schema struct {
+						Enum []string `yaml:"enum"`
+					} `yaml:"schema"`
+				} `yaml:"parameters"`
+			} `yaml:"get"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(spec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/cubes/{sn}/log", "/api/v1/log"} {
+		have := map[string]string{}
+		for _, p := range doc.Paths[path].Get.Parameters {
+			have[p.Name] = strings.Join(p.Schema.Enum, " ")
+		}
+		if have["setpoints"] != "all no_program" {
+			t.Errorf("%s: setpoints %q", path, have["setpoints"])
+		}
+		if _, ok := have["room"]; !ok {
+			t.Errorf("%s: no room", path)
+		}
+	}
+}
+
 // capabilityTableHeader is the header of the table of capabilities and
 // the routes each guards, which docs/api-v1.md ("Authentication") keeps.
 const capabilityTableHeader = "| Capability | Allows | Routes |"

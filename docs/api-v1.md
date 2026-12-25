@@ -7706,7 +7706,7 @@ which says nothing of which devices heard it;
 The audit row's action is `room.wakeup` or `device.wakeup`,
 and the log shows a **change** line for each.
 
-### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
+### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=&setpoints=&room=
 
 A page of the Cube's events, oldest first,
 the same objects the event stream sends (`kind`, `device`, `state`, `error`,
@@ -7765,6 +7765,21 @@ by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
 its outcome.
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
+`setpoints=all` keeps the setpoint changes alone,
+the events with `set_by` (below);
+`setpoints=no_program` those of them that are not the week programme's.
+`room` keeps one room's events, by the room's uid
+(`GET /api/v1/cubes/{sn}/rooms`):
+a device's events are of the room it was in when the event was kept.
+A deleted room's uid stays valid and finds its own events,
+not those of a later room with its number.
+A uid the server does not know, and on a Cube's log that of another Cube's room,
+answers an empty page.
+Both go with every other parameter;
+`limit` counts the events that pass, so a page is short only where the log has no more,
+and `before` and `after` take the `id`s of the page as before.
+Events kept in memory (below) know a room's uid as the server held it then;
+one without it is on no room's page.
 The events only a user with `audit` sees,
 sign-ins, lockouts and a failed sign-in's settle,
 are on such a user's pages alone;
@@ -7874,14 +7889,14 @@ A page before a time first looks up the newest event before it,
 which reads the Cube's times up to there: an `id` is the quicker cursor.
 A page since a time looks up the oldest event at or after it the same way.
 `400` for a bad `after`, `before`, `limit`, `source`,
-`level`, `device` or `command`;
+`level`, `device`, `command` or `setpoints`;
 `409` for an `after` beyond the newest event:
 
 ```json
 {"error": "after 4711 is beyond the log's newest line: reload the log"}
 ```
 
-### GET /api/v1/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
+### GET /api/v1/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=&setpoints=&room=
 
 Every Cube's log at once, for a server with more than one Cube:
 the same parameters and the same events as a Cube's log,
