@@ -315,7 +315,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the heat-demand summary, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
@@ -520,9 +520,9 @@ A scope that cannot be read refuses the request,
 it is never taken for no scope.
 An event stream ends at its next keep-alive
 where its caller's scope is not the one it opened with.
-Four routes narrow by what they answer ("The filtered routes", below):
-`GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`
-and `POST /api/v1/log/alerts/{id}/settle`.
+Five routes narrow by what they answer ("The filtered routes", below):
+`GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`,
+`GET /api/v1/log/alerts` and `POST /api/v1/log/alerts/{id}/settle`.
 Of the apartments, a scoped user reaches its own alone, as "The apartment's
 view" and "The apartment's stream" say below.
 `GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
@@ -553,7 +553,7 @@ whatever the role holds; an unscoped principal meets none of it.
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
-| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
+| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
 | `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
@@ -581,8 +581,8 @@ a guest's script that read `/api/v1/cubes` finds `404` from this version.
 
 #### The filtered routes
 
-Four routes answer a scoped principal from what its scope leaves them
-(AP Apartments v1.5, Block 10, part 10d);
+Five routes answer a scoped principal from what its scope leaves them
+(AP Apartments v1.5, Block 10, part 10d; AP HeatSource v1.3, Block 8);
 an unscoped principal's answers are as they were.
 A call through an integration for a user linked to a scoped user
 is scoped as that user is.
@@ -604,6 +604,9 @@ is scoped as that user is.
   Another's command, its own of a room outside its scope or of its account,
   and an id no command has answer one `404` (`command_unknown`),
   the same but for the id asked.
+- `GET /api/v1/demand` gives a scoped principal the calling rooms of its
+  scope, without `cube_serial`; `count`, `stale_count`, `lowest_setpoint`
+  and `highest_setpoint` are of those rooms alone ("GET /api/v1/demand").
 - `GET /api/v1/log` gives a scoped principal the rows of the rooms of its
   scope that were written during one of its own stays (AP Apartments v1.5,
   Block 12), and its own account's lines:
@@ -5878,6 +5881,64 @@ at most once an hour,
 and a `PUT` of the setting removes the older ones within moments;
 either removes them a few at a time, so that other requests go on meanwhile;
 its audit row and its events stay, naming no command.
+
+### GET /api/v1/demand
+
+The heat-demand summary: the rooms of every Cube that call for heat.
+It needs `read`, sends nothing to a Cube, and takes no parameter.
+
+```json
+{
+  "count": 2,
+  "stale_count": 1,
+  "lowest_setpoint": 20,
+  "highest_setpoint": 22,
+  "rooms": [
+    {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000001", "actual_temp": 21.4, "setpoint": 20},
+    {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000002", "setpoint": 22, "stale": true}
+  ]
+}
+```
+
+A room calls when **a valve is open or its actual temperature is below its
+target**.
+The values are those of the room's virtual wall thermostat
+("The virtual wall thermostat"):
+
+- `setpoint` is the target, the room's setpoint.
+- A valve is open when `valve_pct`, the highest of the room's radiator
+  thermostats that have a state, is above 0; a wall thermostat has no valve.
+- `actual_temp` is the room's wall thermostat's, else the radiator
+  thermostats' median or mean (the room's `temp_method`), stale values left
+  out while a fresh one exists.
+  Below the target means lower than `setpoint`, not equal to it.
+  A room with no actual temperature calls by an open valve alone, and has no
+  `actual_temp`.
+- A room without a thermostat that has a state does not call.
+
+Hidden rooms and devices count for nothing.
+The states are those `GET /api/v1/cubes/{sn}/rooms` shows.
+A room judged by old values is listed and counted like any other,
+and has `"stale": true` (absent otherwise):
+
+- its Cube is not connected, so that every value is its last one;
+- a device whose values the rule used is stale, as `stale` of a device in
+  `GET /api/v1/cubes/{sn}/rooms` says (`stale_after`, `stale_after_wall`):
+  a radiator thermostat that has a state, whose valve counts,
+  or a thermostat the temperature or the setpoint is taken from,
+  so also a stale `actual_temp` used where the room has no fresh one;
+- such a device has a link error, its valve position being the last one.
+
+A device the Cube holds no state for, one out of date among them,
+gives no value and marks nothing.
+`rooms` lists the Cubes in the server's order and each Cube's rooms in its
+own; `count` is its length, and `stale_count` the number of them that are
+stale.
+`lowest_setpoint` and `highest_setpoint` are of all the listed rooms,
+and absent where none calls (`count` 0, `rooms` `[]`).
+`cube_serial` is absent for a scoped principal,
+or before the Cube has reported it.
+A scoped principal gets the rooms of its scope alone ("A scoped user").
 
 ### GET /api/v1/cubes
 
