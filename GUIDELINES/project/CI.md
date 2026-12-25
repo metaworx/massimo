@@ -1945,6 +1945,9 @@ The upward merge of `maint/0.18` into `main` therefore comes before the next 0.1
 - The Windows job's update by hand needs the alpha channel to hold a
   release the runner can download;
   the stubbed release covers the rollback without the network.
+- That release may be of a newer line and migrate the store past what
+  this line's build opens, so each step that installs it
+  goes back with `update -rollback`, which takes the store back too.
 - The service manager on Windows gives a binary that never connects 30 s
   (error 1053) before the job's own two-minute health timeout matters;
   a stand-in that exits at once fails in two seconds.

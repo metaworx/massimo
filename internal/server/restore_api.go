@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/backup"
+	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -317,7 +318,7 @@ func (s *Server) makeRestorePlan(r *http.Request, rt *runtime, src *restoreSourc
 		return restorePlan{}, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupOfOther, f.Cube.Serial, h.Serial))
 	}
 	opts.Hidden, opts.ShowHidden = rt.config().Hidden, rt.showHidden
-	cur := backup.Current{Snapshot: snap}
+	cur := backup.Current{Snapshot: snap, Written: rt.written}
 	var ntpErr error
 	if !opts.SkipClock {
 		cur.NTP, ntpErr = s.readNTP(r.Context(), rt)
@@ -563,6 +564,31 @@ func (rt *runtime) restoreStatus() (restoreRun, bool) {
 	return cp, true
 }
 
+// restoreSender sends a restore's steps: one with radiograms as every
+// configuration write does, on its own (lockConfig), and held for the
+// write after it (noteSent; AP ConfigWrites v1.3). The lock is taken for
+// each step, so that a user's write goes between two of them.
+type restoreSender struct {
+	rt *runtime
+	w  cubeio.Writer
+}
+
+func (r restoreSender) Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result {
+	if radioLines(cmd) == 0 {
+		return r.w.Do(ctx, cmd, reread...)
+	}
+	unlock, err := r.rt.lockConfig(ctx)
+	if err != nil {
+		return engine.Result{Err: err}
+	}
+	defer unlock()
+	res := r.w.Do(ctx, cmd, reread...)
+	if res.Err == nil {
+		r.rt.noteSent(cmd.Lines)
+	}
+	return res
+}
+
 // runRestore sends the plan's steps one after the other and reports
 // each as a restore_step event, then restore_done; it stops at the
 // first failure, as the command does. Devices whose configuration was
@@ -576,7 +602,7 @@ func (s *Server) runRestore(ctx context.Context, rt *runtime, run *restoreRun, p
 	radio := false
 	w := rt.writer()
 	w.ID = command // every step is a step of the request's command
-	_, err := p.Run(ctx, w, func(i int, st backup.Step, r engine.Result) {
+	_, err := p.Run(ctx, restoreSender{rt, w}, func(i int, st backup.Step, r engine.Result) {
 		res := &stepResult{OK: r.Err == nil, Discarded: r.Discarded, failure: asFailure(r.Err), Budget: r.Budget, Time: time.Now()}
 		rt.restoreMu.Lock()
 		run.Steps[i].Result = res

@@ -192,7 +192,10 @@ jobs:
           test "$(tasklist //FI "IMAGENAME eq massimo.exe" //NH | grep -c '^massimo.exe')" -le 2 # the service and the fake Cube
 
       # The update by hand from an administrator prompt, with the real key
-      # and the real API.
+      # and the real API. An alpha of a newer line migrates the store past
+      # what this line's build opens, so the step goes back with update
+      # -rollback, which takes the store back with the binary: the next
+      # step installs this line's build on it.
       - name: Update by hand against the alpha channel
         shell: bash
         env:
@@ -207,6 +210,9 @@ jobs:
           echo "update exit $status, server: $now"
           if [ "$status" = 0 ]; then
             echo "$now" | grep -v 'v0.0.0-ci.1' >/dev/null
+            "$bin" update -rollback -restart massimo
+            up
+            curl -fsS "$health" | grep 'v0.0.0-ci.1' >/dev/null
           else
             echo "$now" | grep 'v0.0.0-ci.1' >/dev/null   # rolled back
             test -f "$bin.failed"
