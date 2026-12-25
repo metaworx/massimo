@@ -2,15 +2,15 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/serverhead.tsx
+ * @file internal/server/ui/src/connect/serverhead.tsx
  *
  * A server's row on the apps' connect page draws the shared list row's
  * head (RowHead of shared/listrow.tsx; AP AppPages, Block 14, D27-D), which
  * had its ⋯ alone from Block 12 (AP AppPages v1.2): the servers icon (decorative,
  * with no name for a screen reader, which reads the name first), the
  * name, the address under it and the badges, all in ONE button that opens
- * the server, and the shared Dots beside it, right-most. The plain script
- * (connect.js) calls MassimoParts.serverHead(host, actions) with the row's
+ * the server, and the shared Dots beside it, right-most. The page's list
+ * (serverlist.tsx) calls MassimoParts.serverHead(host, actions) with the row's
  * slot .server-head, which gives it a handle: show(state) says what the
  * head holds for the server now (its name, address, badges and what the ⋯
  * holds), button() is the ⋯'s summary (the anchor of the questions asked
@@ -30,7 +30,7 @@
  * session is held and checked (its capabilities, which the app's check of
  * the session kept: D32-A) offers the server's own pages the session may
  * open, as its ☰ lists them (shared/menupages.ts, AP AppPages v1.4, Block
- * 20, F7), each opening the server at that page (server-menu-page-<view>); the plain script's actions do the
+ * 20, F7), each opening the server at that page (server-menu-page-<view>); the page's actions do the
  * rest, a question asked from button(). The classes the Android tests read
  * stay: server-row, server-open (the button), server-menu-btn and
  * server-menu-<item>; server-name and server-where stay for the UI tests and
@@ -40,14 +40,14 @@
 import { render } from "preact";
 import { signal } from "@preact/signals";
 import { useRef } from "preact/hooks";
-import { Badge } from "./shared/badge";
-import { useHandover } from "./shared/handover";
-import { Icon } from "./shared/icon";
-import { useLang } from "./shared/lang";
-import { type RowBadge, RowHead } from "./shared/listrow";
-import { MenuItem } from "./shared/menu";
-import { menuPagesOf } from "./shared/menupages";
-import { register } from "./shared/region";
+import { Badge } from "../shared/badge";
+import { useHandover } from "../shared/handover";
+import { Icon } from "../shared/icon";
+import { useLang } from "../shared/lang";
+import { type RowBadge, RowHead } from "../shared/listrow";
+import { MenuItem } from "../shared/menu";
+import { menuPagesOf } from "../shared/menupages";
+import { register } from "../shared/region";
 
 /** How Open goes, the icon of "Open as": the fingerprint asked first, the kept login's key at once, a held session's person; "" for an app that does not say (a blank place). */
 export type OpenHow = "fingerprint" | "key" | "person" | "";
@@ -71,7 +71,7 @@ export interface ServerHeadState {
   capabilities: string[] | null;
 }
 
-/** What its items do; each is told the handle's run where it shows work, through the plain script. */
+/** What its items do; each is told the handle's run where it shows work, through the page's modules. */
 export interface ServerHeadActions {
   /** A tap on the row's button: the server opened, not through run. */
   tap: () => void;
@@ -92,7 +92,7 @@ export interface ServerHeadActions {
   leaveTo: () => (HTMLElement | null | undefined)[];
 }
 
-/** What the plain code holds of the head it mounted. */
+/** What the page's modules hold of the head it mounted. */
 export interface ServerHeadHandle {
   show: (state: ServerHeadState) => void;
   /** The ⋯'s summary; null once it is taken away. */
@@ -156,7 +156,10 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
       titleCls="server-name"
       sub={s.where}
       subCls="server-where mono muted small"
-      badges={s.badges.map((b) => <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title} />)}
+      badges={s.badges.map((b) => (
+        // a title is read out too, in a child that is not drawn: a screen reader hears no tooltip in a button's name
+        <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title}>{b.title && <span class="visually-hidden"> {b.title}</span>}</Badge>
+      ))}
       items={items}
       label={t("connect.rowMenu", { name: s.name })}
       busy={turning}

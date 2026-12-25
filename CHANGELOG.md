@@ -8,6 +8,18 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.19.0-alpha.2] - 2026-12-25
+
+### Fixed
+
+- The warning of a thermostat that differs from its room goes once the
+  room's thermostats agree, after a repair too, and not while the room is
+  only half written.
+
+- Bringing a device into a room, or re-sending its configuration, no
+  longer puts back a settings change still on its way, nor does a change
+  made right after it undo what was sent.
+
 ## [0.19.0-alpha.1] - 2026-12-25
 
 ### Added

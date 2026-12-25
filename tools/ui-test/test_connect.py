@@ -28,6 +28,8 @@ nothing to the server."""
 import json
 import re
 import struct
+import urllib.parse
+import uuid
 import zlib
 
 import pytest
@@ -127,7 +129,7 @@ def wait_state(page, name, text):
 
 
 # Every server of the list probed, the latest probe of each answered
-# (connect.js probeServer): what the page does once the probes at its
+# (ui/src/connect/probe.ts probeServer): what the page does once the probes at its
 # start have run (sayUnreachable) is done by then.
 ALL_PROBED = "conn.servers.length > 0 && conn.servers.every((s) => !!conn.probes[s.id] && conn.probes[s.id].state !== 'probing')"
 
@@ -288,11 +290,13 @@ def test_connect_home_address_the_app_learned(new_context, case, watch, guard):
 
 
 def test_connect_add_by_address(new_context, case, watch, guard):
-    """An address typed is probed at the URLs it may mean, HTTPS first,
-    and added at the first that answers, as a LAN server for a private
-    address, which the toast says; what is not an address says so under
-    the field, and a plain-HTTP URL outside the home network is warned
-    of."""
+    """An address typed is probed at the URLs it may mean, HTTPS first;
+    what is not an address says so under the field, and a plain-HTTP URL
+    outside the home network is warned of. A plain answer to an address
+    typed without http:// adds nothing and is said so; typed with it, the
+    server is added after a question, its focus on Cancel, which adds
+    nothing and leaves what was typed (AP AppPages v2.2, Block 31,
+    D57-A). The server added is a LAN server for a private address."""
     lan = "http://192.168.1.20:8099/"
     page = open_connect(new_context, guard, watch, {"servers": [], "answers": {lan: {"node": NODE2}}})
     assert page_link(page, "add").get_attribute("aria-current") == "page", "an empty list opens at the Add page"
@@ -308,9 +312,33 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     address.fill("192.168.1.20:8099")
     assert not page.locator("#add-warn").is_visible(), "a private address is not"
     page.locator("#add-form button[type=submit]").click()
+    wait_toast(page, page_text(page, "connect.plainFound", address="192.168.1.20:8099"), bad=True)
+    assert ["probe", ["https://192.168.1.20:8099/", lan], ""] in bridge_calls(page, "probe"), "HTTPS is tried first"
+    assert bridge_calls(page, "save") == [] and page.locator("#move-dialog").is_hidden(), "nothing added and nothing asked"
+    assert address.input_value() == "192.168.1.20:8099", "what was typed stays"
+    close_toasts(page)
+
+    address.fill(lan)
+    page.locator("#add-form button[type=submit]").click()
+    ask = page.locator("#move-dialog")
+    ask.wait_for(state="visible")
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.plainAdd", address="192.168.1.20:8099")
+    assert page.locator("#move-title").is_hidden() and ask.get_attribute("aria-labelledby") == "move-text", "the question is its text alone"
+    assert page.locator("#move-no").inner_text() == page_text(page, "action.cancel")
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.plainAddYes")
+    assert page.locator("#move-yes").get_attribute("class") == "amber", "it goes against advice"
+    assert page.evaluate("document.activeElement.id") == "move-no", "the focus is on the button that does not add"
+    assert bridge_calls(page, "save") == [], "nothing saved before the answer"
+    assert_axe(page, "the question of plain HTTP")
+    page.locator("#move-no").click()
+    ask.wait_for(state="hidden")
+    assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 3), "the Add ends"
+    assert bridge_calls(page, "save") == [] and address.input_value() == lan, "Cancel adds nothing and leaves what was typed"
+    page.locator("#add-form button[type=submit]").click()
+    ask.wait_for(state="visible")
+    page.locator("#move-yes").click()
     wait_toast(page, "192.168.1.20:8099")
     assert page.locator("#add-msg").is_hidden(), "the line under the field is taken back"
-    assert ["probe", ["https://192.168.1.20:8099/", lan], ""] in bridge_calls(page, "probe"), "HTTPS is tried first"
     saved = bridge_calls(page, "save")[-1][1]
     assert saved["lan"] == lan and saved["remote"] == "" and saved["node"] == NODE2, f"added as a LAN server: {saved}"
     assert saved["start"] is True, "the first server added opens at start (AP MobileApp, D43-A)"
@@ -341,17 +369,19 @@ def copy_fingerprint(page, sel, value, key):
 
 
 def test_connect_fingerprint_sheet(new_context, case, watch, guard):
-    """A self-signed certificate opens the fingerprint sheet: Cancel adds
-    nothing; Trust probes with the fingerprint, adds the server and pins
-    it. When the server's certificate changes, the row says so, and a tap
+    """A saved server with no certificate pinned that shows a self-signed one
+    opens the fingerprint sheet at a tap: Cancel trusts nothing; Trust pins
+    it and the server opens (a new server is asked for its password or its
+    fingerprint instead, AP AppPages v2.2, Block 31). When the server's certificate changes, the row says so, and a tap
     shows the old and the new fingerprint, and opens the server once the
     new one is trusted."""
-    config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True}}}
+    config = {"servers": [server("s1", "home.example.net", NODE1, remote=HOME_REMOTE)],
+              "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True}}}
     page = open_connect(new_context, guard, watch, config)
     grant_clipboard(page)
     dlg = page.locator("#fp-dialog")
-    page.locator("#add-address").fill("home.example.net")
-    page.locator("#add-form button[type=submit]").click()
+    wait_state(page, "home.example.net", STATE[case.lang]["cert"])
+    row(page, "home.example.net").locator(".server-open").click()
     dlg.wait_for(state="visible")
     assert page.locator("#fp-title").inner_text() == FP_TITLE[case.lang]
     assert page.locator("#fp-new").inner_text() == FP1, "the sheet shows the server's fingerprint"
@@ -367,19 +397,16 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     assert_axe(page, "the fingerprint sheet")
     copy_fingerprint(page, "#fp-new", FP1, "connect.fpCopyNew")
     page.locator("#fp-cancel").click()
-    wait_toast(page, bad=True)
-    assert bridge_calls(page, "save") == [], "Cancel adds nothing"
+    dlg.wait_for(state="hidden")
+    assert bridge_calls(page, "trust") == [], "Cancel trusts nothing"
 
-    page.locator("#add-form button[type=submit]").click()
+    row(page, "home.example.net").locator(".server-open").click()
     dlg.wait_for(state="visible")
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpNew"), "the certificate's label"
     page.locator("#fp-trust").click()
-    wait_toast(page, "home.example.net")
-    assert ["probe", [HOME_REMOTE], FP1] in bridge_calls(page, "probe"), "probed again with the fingerprint trusted"
-    sid = page.evaluate("window.__fakeBridge.servers[0].id")
-    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "the fingerprint is pinned"
-    assert page.locator("#add").is_hidden(), "the Add card closes once the server is added"
-    assert bridge_calls(page, "save")[-1][1]["remote"] == HOME_REMOTE, "a public name is the remote address"
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "the server opens once trusted"
+    sid = "s1"
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1]], "the fingerprint is pinned"
     wait_state(page, "home.example.net", STATE[case.lang]["remote"])
 
     page.evaluate(f"window.__fakeBridgeConfig.answers[{HOME_REMOTE!r}].fingerprint = {FP2!r}")
@@ -394,9 +421,9 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     copy_fingerprint(page, "#fp-old", FP1, "connect.fpCopyOld")
     copy_fingerprint(page, "#fp-new", FP2, "connect.fpCopyNew")
     page.locator("#fp-trust").click()
-    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "the server opens once trusted"
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 2", 3), "the server opens once trusted"
     assert bridge_calls(page, "trust")[-1] == ["trust", sid, FP2]
-    assert bridge_calls(page, "open") == [["open", sid, HOME_REMOTE]]
+    assert bridge_calls(page, "open")[-1] == ["open", sid, HOME_REMOTE]
 
 
 # the fingerprints of two CA keys, as `massimo tls show` writes one (AP ServerTrust)
@@ -411,27 +438,39 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     app pinning the CA with it. Server info shows the CA key's fingerprint,
     its name limit and the certificate's. Another CA's certificate asks
     nothing of a server that has a CA: the error alone (D39-D)."""
-    config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
-                                                       "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
-                                                       "ca_excluded": [".co.uk"]}}}
+    config = {"servers": [server("s1", "home.example.net", NODE1, remote=HOME_REMOTE, fp=FP2)],
+              "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
+                                        "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
+                                        "ca_excluded": [".co.uk"]}}}
     page = open_connect(new_context, guard, watch, config)
     grant_clipboard(page)
     dlg = page.locator("#fp-dialog")
-    page.locator("#add-address").fill("home.example.net")
-    page.locator("#add-form button[type=submit]").click()
+    wait_state(page, "home.example.net", STATE[case.lang]["cert"])
+    row(page, "home.example.net").locator(".server-open").click()
     dlg.wait_for(state="visible")
-    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaText", address="home.example.net")
+    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaChangedText", address="home.example.net")
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA")
-    page.evaluate("applyI18n(document)")  # a change of language translates the page again, the sheet with it
+    # The page's language is set at its start; the sheet's texts are read as it is drawn (sheets.tsx), so a sheet asked
+    # again after a change of language is in the new one (an open sheet does not follow it, as the page has no way to change it).
+    for setting in ("de", "auto"):
+        page.locator("#fp-cancel").click()
+        dlg.wait_for(state="hidden")
+        page.evaluate("async (s) => { await setLanguage(s); applyI18n(document); }", setting)
+        row(page, "home.example.net").locator(".server-open").click()
+        dlg.wait_for(state="visible")
+        assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), f"the CA key's label in {setting}"
+        assert page.locator("#fp-trust").inner_text() == page_text(page, "connect.trust"), f"the button in {setting}"
+        if setting == "de":
+            assert page.locator("#fp-new-label").inner_text() != "The server's CA key", "German, not English"
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), "still the CA key's label"
     assert page.locator("#fp-new").inner_text() == CA1, "the CA key's fingerprint, not the certificate's"
     assert "box CA key" in page.locator("#fp-compare").inner_text(), "the line of massimo tls show to compare it with"
     assert_axe(page, "the sheet of a certificate under the box's CA")
     copy_fingerprint(page, "#fp-new", CA1, "connect.fpCopyCA")
     page.locator("#fp-trust").click()
-    wait_toast(page, "home.example.net")
-    sid = page.evaluate("window.__fakeBridge.servers[0].id")
-    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "the certificate trusted, by which the app takes the CA it saw"
+    sid = "s1"
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'trust')", 5)
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1]], "the certificate trusted, by which the app takes the CA it saw"
     wait_state(page, "home.example.net", STATE[case.lang]["remote"])
     assert sid in page.evaluate("window.__fakeBridge.probeIds"), "a saved server is probed by its id, with the app's own pin"
 
@@ -451,7 +490,7 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     wait_state(page, "home.example.net", STATE[case.lang]["cert"])
     row(page, "home.example.net").locator(".server-open").click()
     wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
-    assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "no question, and nothing more trusted"
+    assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1]], "no question, and nothing more trusted"
 
 
 @pytest.mark.parametrize("ca, said", [({"ca_fingerprint": CA1, "fp": FP1}, "connect.caOther"), ({"ca_learned": True}, "connect.caLearned")],
@@ -522,14 +561,12 @@ def test_connect_redirected(new_context, case, watch, guard):
     config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "moved_to": new}}}
     config["answers"][new] = {"node": NODE1, "fingerprint": FP1, "self_signed": True}
     page = open_connect(new_context, guard, watch, config)
-    dlg = page.locator("#fp-dialog")
     page.locator("#add-address").fill("old.example.net")
     page.locator("#add-form button[type=submit]").click()
-    dlg.wait_for(state="visible")
-    moved = page_text(page, "connect.fpMoved", **{"from": old, "address": new})
-    assert page.locator("#fp-text").inner_text() == moved + " " + page_text(page, "connect.fpText", address="new.example.net")
-    assert_axe(page, "the sheet of a redirect's target")
-    page.locator("#fp-trust").click()
+    compared(page)
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)})
+    assert_axe(page, "the comparison of a redirect's target")
+    give(page, FP1)
     wait_toast(page, "old.example.net")
     assert ["probe", [old], FP1] in bridge_calls(page, "probe"), "the address typed, probed with the certificate trusted"
     assert bridge_calls(page, "save")[-1][1]["remote"] == old, "after a question the address typed is saved"
@@ -550,12 +587,13 @@ def test_connect_redirected_later(new_context, case, watch, guard):
     dlg = page.locator("#fp-dialog")
     page.locator("#add-address").fill(old)
     page.locator("#add-form button[type=submit]").click()
-    dlg.wait_for(state="visible")
+    compared(page)
     # from then on the address answers as its target does, with that certificate
     move = f"Object.assign(window.__fakeBridgeConfig.answers[{old!r}], {{moved_to: {new!r}, fingerprint: {FP2!r}, self_signed: false}})"
     back = f"Object.assign(window.__fakeBridgeConfig.answers[{old!r}], {{moved_to: '', fingerprint: {FP1!r}, self_signed: true}})"
     page.evaluate(move)
-    page.locator("#fp-trust").click()
+    give(page, FP1)
+    dlg.wait_for(state="visible")
     assert wait_until(page, f"document.querySelector('#fp-new').innerText === {FP2!r}", 3), "the target's sheet"
     assert page.locator("#fp-title").inner_text() == page_text(page, "connect.movedTitle")
     page.locator("#fp-cancel").click()
@@ -564,9 +602,10 @@ def test_connect_redirected_later(new_context, case, watch, guard):
 
     page.evaluate(back)
     page.locator("#add-form button[type=submit]").click()
-    dlg.wait_for(state="visible")
+    compared(page)
     page.evaluate(move)
-    page.locator("#fp-trust").click()
+    give(page, FP1)
+    dlg.wait_for(state="visible")
     assert wait_until(page, f"document.querySelector('#fp-new').innerText === {FP2!r}", 3), "the target's sheet"
     page.locator("#fp-trust").click()
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'trust').length === 2", 3), "both trusted"
@@ -585,7 +624,8 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
     """At the first contact too (D25-C), with certificates the phone trusts:
     the target's address is saved without a question only where the address
     moved for good on the same host; else the sheet names both and the
-    address typed is saved."""
+    address typed is saved, but for a typed http:// that leads to https://
+    on the same host, whose target is saved."""
     old, new, for_good, asks = redirect
     config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "moved_to": new, "moved_for_good": for_good}}}
     config["answers"][new] = {"node": NODE1, "fingerprint": FP1}
@@ -595,7 +635,7 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
     page.locator("#add-form button[type=submit]").click()
     if asks:
         dlg.wait_for(state="visible")
-        moved = page_text(page, "connect.fpMoved", **{"from": old, "address": new})
+        moved = page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)})
         host = new.split("//")[1].rstrip("/")
         assert page.locator("#fp-text").inner_text() == moved + " " + page_text(page, "connect.movedText", address=host)
         assert page.locator("#fp-title").inner_text() == page_text(page, "connect.movedTitle")
@@ -604,9 +644,14 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
         page.locator("#fp-trust").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
     saved = bridge_calls(page, "save")[0][1]
-    assert saved["remote"] == (old if asks else new), f"saved: {saved}"
+    # typed http:// that leads to https:// on the same host: the target is saved (AP AppPages v2.2, Block 31, D57-A)
+    stepped = old.startswith("http:")
+    assert saved["remote"] == (new if stepped or not asks else old), f"saved: {saved}"
     if not asks:
         assert dlg.is_hidden() and bridge_calls(page, "trust") == [], "no question and nothing to pin"
+    elif stepped:
+        wait_toast(page, "old.example.net")
+        assert page.locator("#move-dialog").is_hidden() and bridge_calls(page, "trust") == [], "no question of plain HTTP, nothing beside"
     else:
         sid = page.evaluate("window.__fakeBridge.servers[0].id")
         assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'trust')", 3), "the target's certificate"
@@ -711,12 +756,12 @@ def test_connect_discovery(new_context, case, watch, guard):
     than the one that did not answer takes that address, at Use it of
     the move sheet."""
     moved = "http://192.168.1.11:8099/"
-    found = "http://192.168.1.30:8099/"
+    found = "https://192.168.1.30:8099/"
     config = {
         "servers": [server("s1", "Home", NODE1, lan=HOME_LAN)],
         "answers": {moved: {"node": NODE1}, found: {"node": NODE3}},
         "found": [{"name": "Home", "host": "192.168.1.11", "port": 8099, "node": NODE1, "version": "v0.0.0-test", "tls": False, "fp": ""},
-                  {"name": "massimo-box", "host": "192.168.1.30", "port": 8099, "node": NODE3, "version": "v0.0.0-test", "tls": False, "fp": ""}],
+                  {"name": "massimo-box", "host": "192.168.1.30", "port": 8099, "node": NODE3, "version": "v0.0.0-test", "tls": True, "fp": ""}],
     }
     page = open_connect(new_context, guard, watch, config)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'discover')", 3), "the page searches at its start, for the list too"
@@ -906,7 +951,7 @@ def add_typed(page, address):
 def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch, guard):
     """Add, at an address that answers with a saved server's node,
     changes nothing of that server, neither an address nor its pinned
-    certificate, and says so: a self-signed one trusted on the sheet, an
+    certificate, and says so: a self-signed one given by its fingerprint, an
     http address in an empty slot. The one address it takes fills an
     empty slot of a pinned server, where it answers with the server's
     node and its very certificate (review finding M60)."""
@@ -929,13 +974,12 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     dlg = page.locator("#fp-dialog")
 
     add_typed(page, impostor)
-    dlg.wait_for(state="visible")
-    page.locator("#fp-trust").click()
+    give(page, FP2)
     said = wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
     assert "Home" in said, "the message names the saved server"
     assert HOME_REMOTE in said, "and the address it is saved at, so that a server that squats a node can be seen and removed (D67-A)"
     assert impostor not in said, "not the address the user asked for"
-    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "a certificate trusted on the sheet goes to no saved server"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "a certificate compared goes to no saved server"
     close_toasts(page)
 
     add_typed(page, plain)
@@ -944,9 +988,8 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     close_toasts(page)
 
     add_typed(page, cabin_lan)
-    dlg.wait_for(state="visible")
-    page.locator("#fp-trust").click()
     wait_toast(page, "Cabin")
+    assert not dlg.is_visible(), "the certificate pinned for it asks nothing"
     assert ["probe", [cabin_lan], FP1] in bridge_calls(page, "probe"), "probed with the server's own pin"
     assert [c[1]["id"] for c in bridge_calls(page, "save")] == ["s2"], "the pinned server alone takes an address"
     servers = page.evaluate("window.__fakeBridge.servers")
@@ -955,21 +998,23 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     assert bridge_calls(page, "trust") == [], "no certificate is pinned anew"
 
 
-def service(name, host, node):
-    """A service discovery finds, as the adapter sends it."""
-    return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": False, "fp": ""}
+def service(name, host, node, tls=True):
+    """A service discovery finds, as the adapter sends it, with TLS unless
+    told otherwise: Add takes no plain answer from the found list (AP
+    AppPages v2.2, Block 31, D57-A)."""
+    return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": tls, "fp": ""}
 
 
-def hear(page, name, host, node):
+def hear(page, name, host, node, tls=True):
     """A found event, as discovery sends one."""
     page.evaluate("(svc) => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'found', service: svc } }))",
-                  service(name, host, node))
+                  service(name, host, node, tls))
 
 
 def test_connect_found_list_holds_what_is_heard(new_context, case, watch, guard):
     """A row's Add adds the entry the list holds at the tap: a name heard
     again is the one Add sends (AP AppPages v2.2, Block 32, D43-A)."""
-    attic = "http://192.168.1.30:8099/"
+    attic = "https://192.168.1.30:8099/"
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, attic: {"node": NODE3}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
@@ -992,7 +1037,7 @@ def test_connect_found_list_one_row_an_address(new_context, case, watch, guard):
     """Two servers heard at one address leave one row, through several
     drawings, and its Add adds the server it shows (AP AppPages v2.2,
     Block 32, D43-A)."""
-    cellar = "http://192.168.1.60:8099/"
+    cellar = "https://192.168.1.60:8099/"
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, cellar: {"node": NODE2}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
@@ -1033,14 +1078,221 @@ def test_connect_found_list_drops_a_saved_server(new_context, case, watch, guard
     assert page.evaluate("conn.found.length") == 0
 
 
+def test_connect_found_plain_server_is_not_added(new_context, case, watch, guard):
+    """A server announced without TLS has the badge "http" in the found
+    list, and its Add adds nothing over plain HTTP: it says to type the
+    address with http:// (AP AppPages v2.2, Block 31, D57-A)."""
+    shed = "http://192.168.1.60:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, shed: {"node": NODE3}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", NODE3, tls=False)
+    found = page.locator(".found-server", has_text="Shed")
+    found.wait_for()
+    badge = found.locator(".flag")
+    said = page_text(page, "connect.info.notPrivate")
+    assert [badge.get_attribute("title"), badge.locator(".visually-hidden").inner_text().strip()] == [said, said]
+    assert badge.inner_text().strip().startswith("http")
+    assert_axe(page, "a found server without TLS")
+    found.locator(".found-add").click()
+    wait_toast(page, page_text(page, "connect.plainFound", address="192.168.1.60:8099"), bad=True)
+    assert bridge_calls(page, "save") == [] and page.locator("#move-dialog").is_hidden(), "nothing added and nothing asked"
+    assert found.count() == 1, "it stays in the list"
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["tls_first", "plain_first"])
+def test_connect_found_list_keeps_the_tls_announcement(new_context, case, watch, guard, first):
+    """An announcement without TLS never replaces one with TLS of the same
+    node, in whichever order they come, and one with TLS replaces one
+    without (AP AppPages v2.2, Block 31, D57-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", NODE3, tls=first)
+    page.locator(".found-server").wait_for()
+    hear(page, "Shed", "192.168.1.60", NODE3, tls=not first)
+    assert wait_until(page, "conn.found.length === 1 && conn.found[0].url.startsWith('https:')", 3), "the one with TLS"
+    assert page.locator(".found-server").count() == 1
+    assert page.locator(".found-server").get_attribute("data-url") == "https://192.168.1.60:8099/"
+    assert page.locator(".found-server .flag").count() == 0, "no badge http"
+
+
+@pytest.mark.parametrize("same_host", [True, False], ids=["same_host", "other_host"])
+def test_connect_add_plain_redirect_without_the_scheme(new_context, case, watch, guard, same_host):
+    """An address typed without a scheme whose plain answer redirects to
+    https:// goes on at the target on the same host, with the target's
+    questions, and the https:// address is saved; a redirect to another
+    host is not followed, and is said with both addresses (AP AppPages
+    v2.2, Block 31, D57-A)."""
+    old = "http://old.example.net/"
+    new = "https://old.example.net:8443/" if same_host else "https://new.example.net/"
+    config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "moved_to": new}, new: {"node": NODE1, "fingerprint": FP1}}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, "old.example.net")
+    if not same_host:
+        wait_toast(page, page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)}), bad=True)
+        assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
+        assert page.locator("#fp-dialog").is_hidden() and page.locator("#move-dialog").is_hidden(), "and nothing asked"
+        return
+    dlg = page.locator("#fp-dialog")
+    dlg.wait_for(state="visible")
+    host = "old.example.net:8443"
+    assert page.locator("#fp-text").inner_text() == \
+        page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)}) + " " + page_text(page, "connect.movedText", address=host)
+    page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
+    saved = bridge_calls(page, "save")[0][1]
+    assert saved["remote"] == new and saved["lan"] == "", f"the https:// address: {saved}"
+    assert page.locator("#move-dialog").is_hidden(), "no question of plain HTTP"
+    assert bridge_calls(page, "trust") == [], "nothing trusted beside the address saved"
+
+
+def test_connect_add_plain_redirect_to_an_untrusted_certificate(new_context, case, watch, guard):
+    """An address typed without a scheme whose plain answer redirects to
+    https:// on the same host, with a certificate of a box's CA that the
+    phone does not trust: the sign-in that confirms it, and the
+    https:// address is saved (AP AppPages v2.2, Block 31, D57-A)."""
+    old, new = "http://old.example.net/", "https://old.example.net:8443/"
+    answer = {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1}
+    page = open_new_server(new_context, guard, watch, answers={old: dict(answer, moved_to=new), new: answer})
+    add_typed(page, "old.example.net")
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert bridge_calls(page, "save") == [] and signin_calls(page) == [], "nothing is sent before the answer"
+    sign_new(page)
+    assert wait_until(page, "window.__fakeBridge.servers.length === 1", 10), "the server is added"
+    saved = page.evaluate("window.__fakeBridge.servers[0]")
+    assert saved["remote"] == new and saved["lan"] == "", f"the https:// address: {saved}"
+    assert bridge_calls(page, "signInStart")[0][1] == new
+    assert page.locator("#move-dialog").is_hidden(), "no question of plain HTTP"
+
+def test_connect_add_takes_the_https_answer_over_an_earlier_plain_one(new_context, case, watch, guard):
+    """A host typed alone that answers plainly at a usual port and with
+    https:// at serve's is added at the https:// address (AP AppPages v2.2,
+    Block 31, D57-A)."""
+    plain, tls = "http://old.example.net/", "https://old.example.net:8099/"
+    config = {"servers": [], "answers": {plain: {"node": NODE1}, tls: {"node": NODE1, "fingerprint": FP1}}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, "old.example.net")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
+    saved = bridge_calls(page, "save")[0][1]
+    assert saved["remote"] == tls, f"the https:// answer: {saved}"
+    assert page.locator("#move-dialog").is_hidden() and page.locator("#fp-dialog").is_hidden(), "and nothing asked"
+
+
+def test_connect_found_server_without_a_node_leaves_the_list(new_context, case, watch, guard):
+    """A server found without TLS and without a node, added through its
+    redirect to https:// on the same host, leaves the found list (AP
+    AppPages v2.2, Block 31, D57-A)."""
+    old, new = "http://192.168.1.60:8099/", "https://192.168.1.60:8443/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, old: {"node": NODE3, "fingerprint": FP1, "moved_to": new}, new: {"node": NODE3, "fingerprint": FP1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", "", tls=False)
+    found = page.locator(".found-server", has_text="Shed")
+    found.wait_for()
+    found.locator(".found-add").click()
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.locator("#fp-trust").click()
+    found.wait_for(state="detached")
+    assert bridge_calls(page, "save")[0][1]["lan"] == new, "at the https:// address"
+
+
+def test_connect_found_row_columns(new_context, case, watch, guard):
+    """A found server's row is two columns, its badge there or not: the name,
+    the badge beside or below it, and the address on a line of its own at
+    the left, Add at the right, centred on the row's height; the address is
+    one line wherever it fits its column (AP AppPages v2.2, Block 31,
+    D58-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    rows = [("Shed", "192.168.1.60", NODE2, False), ("Massimo garden house", "192.168.100.160", NODE3, False),
+            ("Holiday flat", "massimo-holiday-flat.local", NODE4, False), ("Attic", "192.168.1.20", "", True)]
+    for name, host, node, tls in rows:
+        hear(page, name, host, node, tls)
+        page.locator(".found-server", has_text=name).wait_for()
+    for name, host, _, tls in rows:
+        m = page.locator(".found-server", has_text=name).evaluate("""(li) => {
+            const box = (el) => el.getBoundingClientRect().toJSON();
+            const q = (s) => li.querySelector(s);
+            const where = q(".found-where");
+            const text = document.createRange();
+            text.selectNodeContents(where);
+            const probe = where.cloneNode(true);
+            probe.style.cssText = "position: absolute; white-space: nowrap";
+            li.append(probe);
+            const natural = probe.getBoundingClientRect().width;
+            probe.remove();
+            const order = [...li.querySelectorAll(".found-name, .flag, .found-where, .found-add")]
+                .map((el) => el.matches(".flag") ? "flag" : [...el.classList].find((c) => c.startsWith("found-")));
+            return { row: box(li), column: box(q(".list-row-text")), name: box(q(".found-name")), where: box(where),
+                     add: box(q(".found-add")), flag: q(".flag") && box(q(".flag")), lines: text.getClientRects().length, natural, order };
+        }""")
+        row_, column, shown, where, add, flag = (m[k] for k in ("row", "column", "name", "where", "add", "flag"))
+        assert add["left"] >= column["right"] and add["right"] <= row_["right"] + 0.5, f"{name}: Add at the right: {m}"
+        assert abs((add["top"] + add["bottom"]) - (row_["top"] + row_["bottom"])) <= 2, f"{name}: Add centred: {m}"
+        assert abs(where["left"] - shown["left"]) <= 0.5 and where["top"] >= shown["bottom"] - 0.5, f"{name}: the address below the name: {m}"
+        assert m["lines"] == 1 or m["natural"] > column["width"], f"{name}: the address breaks only where it does not fit: {m}"
+        assert (flag is None) == tls, f"{name}: the badge: {m}"
+        if flag:
+            assert where["top"] >= flag["bottom"] - 0.5 and (flag["left"] >= shown["right"] or flag["top"] >= shown["bottom"] - 0.5), f"{name}: the badge by the name: {m}"
+        assert m["order"] == ["found-name", *([] if tls else ["flag"]), "found-where", "found-add"], f"{name}: in the order seen: {m['order']}"
+        if host.startswith("192."):
+            assert m["lines"] == 1, f"{name}: an address with its port is one line: {m}"
+    assert_axe(page, "the found list's rows")
+
+
+def test_connect_row_badge_http(new_context, case, watch, guard):
+    """The badge "http" stands where the address found is plain, and where
+    no address answers and every saved one is plain; not where one saved is
+    https://, and a probe still running keeps what the last one found (AP
+    AppPages v2.2, Block 31, D57-A)."""
+    quiet, taken = "http://192.168.1.90:8099/", "http://192.168.1.92:8099/"
+    servers = [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Quiet", NODE2, lan=quiet),
+               server("s3", "Office", NODE3, lan=quiet.replace("90", "91"), remote=OFFICE_REMOTE), server("s4", "Shed", NODE4, lan=taken)]
+    # another server answers at Shed's address
+    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}, taken: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Quiet", st["offline"])
+    wait_state(page, "Office", st["offline"])
+    assert_plain_badge(page, "Home", True, "the address found is plain")
+    assert_plain_badge(page, "Quiet", True, "no answer, every saved address plain")
+    assert_plain_badge(page, "Office", False, "a saved address is https")
+    assert_plain_badge(page, "Shed", True, "another server answers, plain")
+    assert_axe(page, "rows with the badge http")
+    said = page_text(page, "connect.info.notPrivate")
+    for name, marked in (("Home", True), ("Quiet", True), ("Office", False), ("Shed", True)):
+        panel = settings_of(page, name, "info")
+        panel.locator(".server-node, .server-node-old").first.wait_for()
+        line = panel.locator(".server-not-private")
+        assert (line.all_inner_texts() == [said]) if marked else (line.count() == 0), f"{name}: Server info says it where the badge stands"
+        close_settings(row(page, name))
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = true; window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }")
+    assert wait_until(page, "Object.values(conn.probes).every((p) => p.state === 'probing')", 3), "the probes run"
+    assert_plain_badge(page, "Home", True, "while its probe runs")
+    assert_plain_badge(page, "Quiet", True, "while its probe runs")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+
+
 def test_connect_names(new_context, case, watch, guard):
     """A server added by its address is named by it, and its row shows
     the address once; the name discovery hears for its node replaces
     that name, heard before the server is added or after, while a name
     the user gave stays; a server found without a name shows its address
     once."""
-    cellar = "http://192.168.1.20:8099/"
-    attic = "http://192.168.1.30:8099/"
+    cellar = "https://192.168.1.20:8099/"
+    attic = "https://192.168.1.30:8099/"
     config = {"servers": [], "answers": {cellar: {"node": NODE2}, attic: {"node": NODE3}},
               "found": [service("Attic", "192.168.1.30", NODE3), service("", "192.168.1.50", NODE1)]}
     page = open_connect(new_context, guard, watch, config)
@@ -1366,6 +1618,98 @@ def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case,
     wait_toast(page, "boom reopen", bad=True)
     assert home.locator(LINES[bridge]).inner_text() == "", "the reopened panel's line stays empty"
     assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
+
+
+def test_connect_closed_settings_keep_no_failure_line(new_context, case, watch, guard):
+    """The record of a failure written on a settings line (conn.lineFailures)
+    goes with the panel, closed by its ✕ or replaced by another server's
+    settings, so that nothing keeps a panel that is gone (AP AppPages v2.2,
+    Block 34)."""
+    page = failure_page(new_context, guard, watch, case, fails={"signOut": "boom kept"})
+    home = row(page, "Home")
+
+    def fail_on_the_line():
+        open_settings(home)
+        panel = home.locator(".server-panel")
+        panel.wait_for()
+        open_section(panel, "login").locator(".server-sign-out").click()
+        assert wait_until(page, f"{LINE}.includes('boom kept')", 3), "said on the panel's line"
+        assert page.evaluate("conn.lineFailures.size") == 1, "and recorded"
+
+    fail_on_the_line()
+    close_settings(home)
+    assert page.evaluate("conn.lineFailures.size") == 0, "gone with the closed panel"
+    fail_on_the_line()
+    open_settings(row(page, "Cabin"))
+    row(page, "Cabin").locator(".server-panel").wait_for()
+    assert page.evaluate("conn.lineFailures.size") == 0, "gone where another server's settings took its place"
+
+
+def lose(page, name, url, lang):
+    """A probe that changes a server: its address answers no more, a network
+    event asks for the probes, and its row says that it is not reachable."""
+    page.evaluate("""(url) => { delete window.__fakeBridgeConfig.answers[url];
+      window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }""", url)
+    wait_state(page, name, STATE[lang]["offline"])
+    assert wait_until(page, ALL_PROBED, 5), "the probes answered"
+
+
+def test_connect_open_question_stays_through_a_redraw(new_context, case, watch, guard):
+    """A question open under a server's settings or from its row's ⋯ stays
+    open when a probe changes that server: the parts follow the data and are
+    patched in place (AP AppPages v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case)
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    asked(page)
+    lose(page, "Home", HOME_LAN, case.lang)
+    box = page.locator(".float.confirm-box")
+    assert box.count() == 1 and box.is_visible(), "Forget login's question stays"
+    pressed_back(page)
+    box.wait_for(state="detached")
+    close_settings(row(page, "Home"))
+    row_item(row(page, "Cabin"), "remove").click()
+    asked(page)
+    lose(page, "Cabin", CABIN_LAN, case.lang)
+    assert box.count() == 1 and box.is_visible(), "Remove's question stays"
+
+
+def test_connect_focus_and_menu_stay_through_a_redraw(new_context, case, watch, guard):
+    """The focus stays on a button of the Login section and in a field of
+    Connection, and an open ⋯ stays open, when a probe changes that server
+    (AP AppPages v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case)
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").focus()
+    lose(page, "Home", HOME_LAN, case.lang)
+    assert page.evaluate("document.activeElement.matches('.server-sign-out')"), "the focus stays on Sign out"
+
+    open_section(panel, "connection")
+    field = panel.locator(".server-connection input").first
+    field.fill("Typed")
+    page.evaluate(f"""() => {{ window.__fakeBridgeConfig.answers[{HOME_LAN!r}] = {{ node: {NODE1!r} }};
+      window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    assert field.input_value() == "Typed" and field.evaluate("(e) => document.activeElement === e"), "and in the field, with what is typed"
+
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-menu-btn").click()
+    cabin.locator("details.dots[open]").wait_for()
+    lose(page, "Cabin", CABIN_LAN, case.lang)
+    assert cabin.locator("details.dots[open]").count() == 1, "the ⋯ stays open"
+
+
+def test_connect_failure_line_stays_through_a_redraw(new_context, case, watch, guard):
+    """A failure said on a settings line stays there, with its record
+    (conn.lineFailures), when a probe changes the panel's server (AP AppPages
+    v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case, fails={"signOut": "boom stays"})
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, f"{LINE}.includes('boom stays')", 3), "said on the panel's line"
+    lose(page, "Home", HOME_LAN, case.lang)
+    assert panel.locator(".server-login .server-msg").is_visible() and page.evaluate(f"{LINE}.includes('boom stays')"), "the line stays"
+    assert page.evaluate("conn.lineFailures.size") == 1, "and its record"
 
 
 def test_connect_failed_action_is_said_where_its_tab_is_not_shown(new_context, case, watch, guard):
@@ -2288,6 +2632,7 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     add_typed(page, LINK)
     dlg.wait_for(state="visible")
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "onerror")
     assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
     saved = bridge_calls(page, "save")[-1][1]
@@ -2295,6 +2640,13 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     assert bridge_calls(page, "trust")[-1][2:] == [FP1, True], "the certificate, and with it the CA, pinned for the server added"
     assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1
     assert page.locator("#add-address").input_value() == ""
+
+
+def other_way(page):
+    """Takes "I sign in another way" on the sign-in sheet of a link, and its
+    sentence's Add."""
+    page.locator("#signin-other").click()
+    page.locator("#move-yes").click()
 
 
 def saved_calls(page, count):
@@ -2316,6 +2668,7 @@ def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, wa
     page.locator("#link-dialog").wait_for(state="visible")
     assert bridge_calls(page, "linkKey") == [], "nothing is asked before Add"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Cabin")
     assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
     saved = saved_calls(page, 1)[-1][1]
@@ -2327,7 +2680,7 @@ def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, wa
 
 @pytest.mark.parametrize("keys, said", [
     ({LINK_REMOTE: CA2}, "connect.link.caOther"),
-    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unproven"),
+    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unshown"),
 ], ids=["another-key", "not-proven"])
 def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context, case, watch, guard, keys, said):
     """The signed answer at the public address carries another key than the
@@ -2344,42 +2697,882 @@ def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context,
     assert page.evaluate("window.__fakeBridge.servers.length") == 0
 
 
-def test_connect_link_away_from_home_without_a_ca_adds_as_before(new_context, case, watch, guard):
-    """A link with no `ca` asks nothing of the key and saves the public
-    address alone, as before."""
-    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA2}, "links": {LINK: a_link(ca="")}}
+def assert_link_added_nothing(page):
+    """Nothing of a link is saved or trusted, and no trust question is asked."""
+    assert not page.locator("#fp-dialog").is_visible(), "a link never reaches the trust question"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing is added"
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+@pytest.mark.parametrize("ca, answers, said, address", [
+    ("", {LINK_REMOTE: {"node": NODE2}}, "connect.link.unshown", None),
+    ("", {LINK_LAN: a_box()}, "connect.link.unshown", None),
+    (CA1, {LINK_REMOTE: {"node": NODE2}}, "connect.link.unshown", None),
+    (CA1, {LINK_LAN: a_box(ca=CA2)}, "connect.link.caOther", "192.168.1.60:62910"),
+    (CA1, {LINK_LAN: a_box(node=NODE3)}, "connect.link.unshown", None),
+    (CA1, {LINK_LAN: {"node": NODE2, "fingerprint": FP1, "self_signed": True}}, "connect.link.unshown", None),
+    (CA1, {}, "connect.noAnswer", "192.168.1.60:62910"),
+], ids=["no-ca-public", "no-ca-box", "address-not-asked", "another-ca", "another-node", "no-box-ca", "no-answer"])
+def test_connect_link_not_proven_adds_nothing(new_context, case, watch, guard, ca, answers, said, address):
+    """A link adds a server only where its `ca` is proven (AP AppPages v2.2,
+    Block 31, D55-A): without `ca`, at an address the app does not ask for
+    its key, under another CA or node, at a certificate no box CA signed, or
+    with no address answering, nothing is added and nothing asked."""
+    config = {"servers": [], "answers": answers, "linkKeys": {LINK_REMOTE: CA1} if not ca else {}, "links": {LINK: a_link(ca=ca)}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    if ca:
+        page.locator("#link-add").click()
+    wait_toast(page, page_text(page, said, address=address) if address else page_text(page, said), bad=True)
+    if not ca:
+        assert not page.locator("#link-dialog").is_visible(), "a link without `ca` is not asked about"
+        assert bridge_calls(page, "probe") == [] and bridge_calls(page, "linkKey") == [], "nothing is asked for a link without `ca`"
+    assert_link_added_nothing(page)
+
+
+def test_connect_link_over_plain_http_adds_nothing(new_context, case, watch, guard):
+    """A plain address proves nothing: a link whose only answer is over plain
+    HTTP adds nothing (D57-A: plain HTTP only where the user typed it)."""
+    plain = "http://192.168.1.60:8099/"
+    config = {"servers": [], "answers": {plain: {"node": NODE2}}, "linkKeys": {plain: CA1},
+              "links": {LINK: a_link(addresses=(plain,))}}
     page = open_connect(new_context, guard, watch, config)
     add_typed(page, LINK)
     page.locator("#link-add").click()
-    wait_toast(page, "Cabin")
-    saved = saved_calls(page, 1)[-1][1]
-    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
-    assert bridge_calls(page, "linkKey") == [], "no `ca` in the link: no key is asked"
-    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+    wait_toast(page, page_text(page, "connect.link.unshown"), bad=True)
+    assert_link_added_nothing(page)
 
 
-def test_connect_link_away_from_home_to_an_address_the_app_does_not_ask_adds_as_before(new_context, case, watch, guard):
-    """An address the app does not ask for its key (plain, or written as a
-    number) leaves the link's `ca` unused: the public address alone is
-    saved, as before."""
-    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "links": {LINK: a_link()}}
+def test_connect_link_saves_no_plain_address_beside_a_proven_one(new_context, case, watch, guard):
+    """A link with a plain address and an https:// one, both answering with
+    its node: the proven one alone is saved, the plain one in no slot
+    (D57-A)."""
+    plain = "http://192.168.1.60:8099/"
+    config = {"servers": [], "answers": {plain: {"node": NODE2}, LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA1},
+              "links": {LINK: a_link(addresses=(plain, LINK_REMOTE))}}
     page = open_connect(new_context, guard, watch, config)
     add_typed(page, LINK)
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Cabin")
     saved = saved_calls(page, 1)[-1][1]
-    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
-    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5), "the address is offered to the app, which asks none"
-    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE), saved
+
+
+def open_new_server(new_context, guard, watch, **more):
+    """The connect page with nothing saved and a box at LINK_LAN whose
+    certificate only the password can confirm."""
+    watch.expected += [("/api/v1/login/finish", 401)]  # a sign-in dropped (64 zero bytes as KE3)
+    config = {"servers": [], "answers": {LINK_LAN: a_box()}}
+    config.update(more)
+    return open_connect(new_context, guard, watch, config)
+
+
+def sign_new(page, password=OPERATOR_PASSWORD, user="operator"):
+    """Fills the sheet's form and presses Enter."""
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.locator("#login-user").fill(user)
+    page.locator("#login-password").fill(password)
+    page.locator("#login-password").press("Enter")
+
+
+def origin(url):
+    """An address without its path, as a redirect is named."""
+    u = urllib.parse.urlsplit(url)
+    return f"{u.scheme}://{u.netloc}"
+
+
+def nobody():
+    """A name no user has, for a sign-in a test leaves unfinished: the drop
+    counts as a failed sign-in of the name, and a shared name would reach
+    the server's lockout over the worker's tests."""
+    return "nobody-" + uuid.uuid4().hex[:8]
+
+
+def signin_says(page, text):
+    """Waits for the sheet's line to say text."""
+    assert wait_until(page, f"(document.querySelector('#login-error') || {{}}).textContent?.includes({json.dumps(text)})", 10), \
+        f"the sheet says {text!r}: {page.locator('#signin-dialog').inner_text()!r}"
+
+
+def signin_calls(page):
+    """The sign-in's calls made so far, by name."""
+    return [c[0] for c in bridge_calls(page) if c[0].startswith("signIn")]
+
+
+def assert_unproven_silent(page, what):
+    """Nothing the server presented is anywhere in the page before the check."""
+    html = page.content()
+    for secret in (FP1, CA1):
+        assert secret not in html, f"{what}: no fingerprint in the page"
+
+
+def test_connect_password_confirms_a_new_server(new_context, case, watch, guard):
+    """A new server that shows a box CA gets the sign-in sheet, not a
+    fingerprint to compare (AP AppPages v2.2, Block 31, D55-A): the right
+    password has the app check, save and sign in, and the page opens it. The
+    password leaves the page in no call, and nothing of the server is shown
+    before the check."""
+    page = open_new_server(new_context, guard, watch)
+    add_typed(page, LINK_LAN)
+    dlg = page.locator("#signin-dialog")
+    dlg.wait_for(state="visible")
+    assert page.locator("#signin-title").inner_text() == page_text(page, "connect.signin.title")
+    assert page.locator("#signin-text").inner_text() == page_text(page, "connect.signin.above", address="192.168.1.60:62910")
+    assert page.locator("#signin-moved").count() == 0
+    assert page.evaluate("document.activeElement.id") == "login-user", "the focus on the name"
+    assert not page.locator("#fp-dialog").is_visible()
+    assert_unproven_silent(page, "the form")
+    assert_axe(page, "the sign-in that confirms a server")
+    sign_new(page)
+    wait_toast(page, page_text(page, "connect.added", name="192.168.1.60:62910"))
+    dlg.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10), "its page is opened"
+    assert signin_calls(page) == ["signInStart", "signInFinish"], signin_calls(page)
+    assert bridge_calls(page, "signInStart") == [["signInStart", LINK_LAN, "operator", "", ""]]
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [] and bridge_calls(page, "keep") == [], "the app saves it; no login kept"
+    assert OPERATOR_PASSWORD not in json.dumps(bridge_calls(page)), "the password is in no call"
+    assert page.locator("#login-password").input_value() == "", "the field emptied"
+
+
+def test_connect_password_confirms_after_a_redirect(new_context, case, watch, guard):
+    """A redirect is named with both addresses above the form, and the
+    target is what is signed in at."""
+    typed, target = "https://cabin.example.org/", "https://box.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": target}})
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(typed), "address": origin(target)})
+    assert page.locator("#signin-text").inner_text() == page_text(page, "connect.signin.above", address="box.example.org")
+    sign_new(page)
+    wait_toast(page, "box.example.org")
+    assert bridge_calls(page, "signInStart")[0][1] == target
+
+
+def test_connect_password_that_does_not_open_answers_nothing(new_context, case, watch, guard):
+    """A password that does not open the server's answer says both causes,
+    saves nothing, drops the start before the next one and empties the field;
+    a second try with the right one adds the server."""
+    page = open_new_server(new_context, guard, watch)
+    add_typed(page, LINK_LAN)
+    sign_new(page, "not-the-password")
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    assert signin_calls(page) == ["signInStart", "signInDrop"]
+    assert page.locator("#login-password").input_value() == ""
+    assert wait_until(page, "document.activeElement.id === 'login-password'", 5), "the focus where it goes on"
+    assert page.locator("#signin-other").is_visible(), "another way stays for an address typed"
+    assert_unproven_silent(page, "a password that does not open")
+    page.locator("#login-password").fill(OPERATOR_PASSWORD)
+    page.locator("#login-password").press("Enter")
+    wait_toast(page, "192.168.1.60")
+    assert signin_calls(page) == ["signInStart", "signInDrop", "signInStart", "signInFinish"]
+
+
+@pytest.mark.parametrize("call, code, key", [
+    ("start", "busy", "connect.signin.busy"),
+    ("start", "unreached", "connect.signin.unreached"),
+    ("start", "something_new", "connect.signin.unreached"),
+    ("finish", "expired", "connect.signin.unreached"),
+    ("finish", "check_failed", "connect.signin.checkFailed"),
+    ("finish", "other_server", "connect.signin.otherServer"),
+    ("finish", "listed", "connect.signin.unreached"),
+], ids=["busy", "unreached", "unknown", "expired", "check-failed", "other-server", "listed-unknown"])
+def test_connect_password_refusals_say_their_own_words(new_context, case, watch, guard, call, code, key):
+    """Each refusal is told by its code in the page's words, never in the
+    app's; after the password opened the answer, no other way is offered."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {call: code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, key, address="192.168.1.60:62910"))
+    assert "_" not in code or code not in page.locator("#signin-dialog").inner_text(), "the app's message is shown nowhere"
+    assert page.locator("#signin-dialog").is_visible()
+    assert page.locator("#signin-other").count() == (1 if call == "start" else 0), "no other way once the answer opened"
+    assert page.locator("#signin-compare").count() == 0, "no comparison"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+    assert not page.locator("#fp-dialog").is_visible()
+    assert_unproven_silent(page, code)
+
+
+@pytest.mark.parametrize("call, code", [("start", "cert_dates"), ("finish", "save_failed")])
+def test_connect_password_refusals_say_the_apps_words(new_context, case, watch, guard, call, code):
+    """The dates of a certificate are the app's own words, and a failed save
+    says the phone's reason."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {call: code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    said = "the app's text of " + code
+    signin_says(page, said if code == "cert_dates" else page_text(page, "connect.saveFailed", error=said))
+
+
+@pytest.mark.parametrize("answer", [{"ksf": "m=1,t=1,p=1 SERVERWORDS"}, {"ke2": "SERVERWORDS"}], ids=["ksf", "ke2"])
+def test_connect_password_shows_no_server_words(new_context, case, watch, guard, answer):
+    """A stretching or an answer that is not of the contract's form reads as a
+    server that did not answer."""
+    page = open_new_server(new_context, guard, watch, signIn=answer)
+    add_typed(page, LINK_LAN)
+    sign_new(page, user=nobody())
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+    assert "SERVERWORDS" not in page.content()
+
+
+def test_connect_password_ceiling_runs_no_stretching(new_context, case, watch, guard):
+    """A server that asks for more stretching than the ceiling has none of it
+    run: the start is dropped and the server is confirmed another way."""
+    page = open_new_server(new_context, guard, watch, signIn={"ksf": "m=65537,t=4,p=4"})
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.stretched = 0; const k = window.keyStretching; window.keyStretching = (x) => { window.stretched++; return k(x); }; }")
+    sign_new(page, user=nobody())
+    compared(page, "connect.signin.ksf")
+    assert page.evaluate("window.stretched") == 0
+    assert wait_until(page, "window.__fakeBridge.dropped === 1", 5)
+    assert "signInFinish" not in signin_calls(page)
+
+
+@pytest.mark.parametrize("close", ["cancel", "back"])
+def test_connect_password_closed_while_a_start_runs_drops_its_handle(new_context, case, watch, guard, close):
+    """Cancel or Back while signInStart runs closes the sheet, and the handle
+    is dropped as it comes; nothing is added."""
+    page = open_new_server(new_context, guard, watch, signIn={"holdStart": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page, user=nobody())
+    assert wait_until(page, "!!window.__fakeBridge.answerStart", 10)
+    signin_says(page, page_text(page, "connect.signin.checking"))
+    if close == "cancel":
+        page.locator("#signin-cancel").click()
+    else:
+        page.evaluate("window.__fakeBridge.back()")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert wait_until(page, "document.getElementById('login-password').value === ''", 5), "the field emptied as the sheet closed"
+    page.evaluate("window.__fakeBridge.answerStart()")
+    assert wait_until(page, "window.__fakeBridge.dropped === 1", 5), "the handle dropped"
+    assert "signInFinish" not in signin_calls(page)
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+def test_connect_password_while_finish_runs_is_held(new_context, case, watch, guard):
+    """While signInFinish runs there is no Cancel and Back closes nothing: its
+    answer decides. A second Enter starts nothing."""
+    page = open_new_server(new_context, guard, watch, signIn={"holdFinish": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    page.locator("#login-password").press("Enter")
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    assert page.locator("#signin-cancel").is_disabled()
+    assert page.evaluate("window.__fakeBridge.back()"), "Back reaches the page"
+    assert page.locator("#signin-dialog").is_visible(), "and closes nothing"
+    assert signin_calls(page) == ["signInStart", "signInFinish"], "one start"
+    page.evaluate("window.__fakeBridge.answerFinish()")
+    wait_toast(page, "192.168.1.60")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+
+
+@pytest.mark.parametrize("answer, said", [({"failed": True}, "connect.signin.failed"), ({"step": "enrol"}, "connect.signin.factor"),
+                                          ({"step": "setup_code"}, "connect.signin.factor")], ids=["failed", "enrol", "setup-code"])
+def test_connect_password_sign_in_that_goes_no_further(new_context, case, watch, guard, answer, said):
+    """A sign-in that failed after the check, or a step the app does not
+    answer: the server is added, the page says so and opens it."""
+    page = open_new_server(new_context, guard, watch, signIn=answer)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    wait_toast(page, page_text(page, said))
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10)
+    assert page.evaluate("window.__fakeBridge.servers.length") == 1
+
+
+def test_connect_password_of_a_server_removed_meanwhile_opens_nothing(new_context, case, watch, guard):
+    """A server removed from the list while signInFinish ran is not opened."""
+    page = open_new_server(new_context, guard, watch, signIn={"removed": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length >= 2", 10), "the list read again"
+    assert bridge_calls(page, "open") == []
+
+
+@pytest.mark.parametrize("switch, strong", [(False, True), (True, True), (False, False)], ids=["off", "on", "no-biometric"])
+def test_connect_password_keeps_the_login_by_its_switch(new_context, case, watch, guard, switch, strong):
+    """The switch keeps the login by fingerprint after the sign-in, and
+    stands only where the phone has one."""
+    page = open_new_server(new_context, guard, watch, canStrong=strong)
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-keep").count() == (1 if strong else 0)
+    if switch:
+        page.locator("#signin-keep").check(force=True)
+    sign_new(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10)
+    assert [c[2] for c in bridge_calls(page, "keep")] == ([LINK_LAN] if switch else [])
+
+
+def test_connect_password_then_the_second_factor(new_context, case, watch, guard, after_pages):
+    """A user with a second factor gives the code in the same sheet: a wrong
+    one is said and the field emptied, the right one signs in."""
+    name = f"sf-new-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, _ = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_new_server(new_context, guard, watch)
+    add_typed(page, LINK_LAN)
+    sign_new(page, FACTOR_PASSWORD, name)
+    code = page.locator("#signin-code")
+    code.wait_for()
+    assert page.locator("#signin-dialog").is_visible()
+    code.fill(wrong_totp(secret))
+    code.press("Enter")
+    page.locator("#signin-dialog .second-error").filter(has_text=re.compile(".")).wait_for()
+    code.fill(totp_code(secret, 1))
+    code.press("Enter")
+    wait_toast(page, "192.168.1.60")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10)
+
+
+def test_connect_password_is_not_asked_for_a_server_the_list_has(new_context, case, watch, guard):
+    """An address that shows the CA of a saved server goes the way it goes
+    today: no sheet, nothing sent."""
+    home = {**server("s1", "Home", NODE2, remote=HOME_REMOTE, fp=FP2), "ca_fingerprint": CA1}
+    page = open_new_server(new_context, guard, watch, servers=[home], answers={LINK_LAN: a_box(), HOME_REMOTE: {"node": NODE2}})
+    open_add(page)
+    add_typed(page, LINK_LAN)
+    wait_toast(page, "Home")
+    assert not page.locator("#signin-dialog").is_visible() and signin_calls(page) == []
+
+
+def compared(page, why=None):
+    """Waits for the comparison in the sheet, with why it is asked."""
+    page.locator("#signin-compare").wait_for(state="visible")
+    assert page.locator("#login-form").count() == 0 and not page.locator("#fp-dialog").is_visible()
+    if why:
+        assert page.locator("#signin-why").inner_text() == page_text(page, why)
+    else:
+        assert page.locator("#signin-why").count() == 0
+
+
+def give(page, text):
+    """Gives text to the comparison."""
+    page.locator("#signin-shown").fill(text)
+    page.locator("#signin-shown").press("Enter")
+
+
+CA_LINK = "massimo:add?v=2&shown"
+OTHER_LINK = "massimo:add?v=2&other"
+BAD_LINK = "massimo:add?v=2&bad"
+
+
+@pytest.mark.parametrize("given", [CA1, CA1[len("SHA256:"):], FP1, FP1[len("SHA256:"):].replace(":", "").lower(), "  " + FP1.lower().replace(":", " "), CA_LINK],
+                         ids=["ca-key", "ca-key-bare", "certificate", "no-separators", "spaced", "link"])
+def test_connect_compare_takes_the_servers_link_or_fingerprint(new_context, case, watch, guard, given):
+    """"I sign in another way" asks for the server's link or fingerprint, and
+    that text alone adds it (D56-A): the server is pinned and saved, with no
+    Trust button and nothing of what it showed in the page before."""
+    page = open_new_server(new_context, guard, watch, links={CA_LINK: a_link()})
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-other").click()
+    compared(page)
+    said = page.locator("#signin-ask").inner_text()
+    assert " ".join(said.split()) == page_text(page, "connect.signin.compare", command="massimo tls show"), said
+    assert page.evaluate("document.activeElement.id") == "signin-shown", "the focus in the field"
+    assert page.locator("#signin-dialog").get_attribute("aria-labelledby") == "signin-ask"
+    assert_unproven_silent(page, "the comparison")
+    assert_axe(page, "the comparison")
+    assert signin_calls(page) == [], "no sign-in was started"
+    give(page, given)
+    wait_toast(page, page_text(page, "connect.added", name="192.168.1.60:62910"))
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert bridge_calls(page, "trust")[-1][2:] == [FP1, True], "pinned"
+    assert bridge_calls(page, "save")[-1][1]["node"] == NODE2
+
+
+@pytest.mark.parametrize("given", [FP2, CA2, FP1[:len(FP1) // 2], CA1.upper(), OTHER_LINK, BAD_LINK, "yes"],
+                         ids=["another-certificate", "another-key", "a-part", "key-of-another-case", "another-link", "newer-link", "words"])
+def test_connect_compare_refuses_any_other_text(new_context, case, watch, guard, given):
+    """A text that is not the server's is said so with the address alone: the
+    server is not added, and nothing of what it showed is in the page."""
+    page = open_new_server(new_context, guard, watch, links={OTHER_LINK: a_link(ca=CA2), BAD_LINK: {"error": "newer"}})
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-other").click()
+    give(page, given)
+    assert wait_until(page, "!!document.getElementById('signin-mismatch').textContent", 5)
+    assert page_text(page, "connect.signin.noMatch", address="192.168.1.60:62910") in page.locator("#signin-mismatch").inner_text()
+    assert_unproven_silent(page, "after a mismatch")
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+    page.locator("#signin-cancel").click()
+    page.locator("#signin-dialog").wait_for(state="hidden")
+
+
+def test_connect_compare_of_a_server_without_a_box_ca(new_context, case, watch, guard):
+    """A new self-signed server with no box CA is compared at once, after a
+    redirect with both addresses named; no password is asked."""
+    typed, target = "https://cabin.example.org/", "https://box.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {"node": NODE2, "fingerprint": FP1, "self_signed": True, "moved_to": target}})
+    add_typed(page, typed)
+    compared(page)
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(typed), "address": origin(target)})
+    assert FP1 not in page.content()
+    assert signin_calls(page) == []
+
+
+@pytest.mark.parametrize("code, why", [("no_users", "connect.signin.noUsers"), ("no_box_ca", None)])
+def test_connect_start_that_can_check_nothing_asks_the_comparison(new_context, case, watch, guard, code, why):
+    """A server without users, or one the app finds no box CA at, is compared,
+    a server without users said to be one."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {"start": code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    compared(page, why)
+    assert_unproven_silent(page, code)
+
+
+def open_link(page):
+    """Adds by the link typed into Add, to the sign-in sheet."""
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#signin-dialog").wait_for(state="visible")
+
+
+def cancel_sheet(page):
+    page.locator("#signin-cancel").click()
+    page.locator("#signin-dialog").wait_for(state="hidden")
+
+
+@pytest.mark.parametrize("judged", ["check_failed", "expired", "not-opened"])
+def test_connect_link_whose_answer_was_judged_offers_no_other_way(new_context, case, watch, guard, judged):
+    """Once the server's answer to a link's sign-in was judged, opened or not,
+    there is one outcome: the same link offers no other way again (D55-A).
+    After a check that failed, the focus is on Cancel."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()},
+                           signIn={} if judged == "not-opened" else {"error": {"finish": judged}})
+    open_link(page)
+    assert page.locator("#signin-other").count() == 1
+    if judged == "not-opened":
+        sign_new(page, "not-the-password", nobody())
+        key = "connect.signin.notOpened"
+    else:
+        sign_new(page)
+        key = "connect.signin.checkFailed" if judged == "check_failed" else "connect.signin.unreached"
+    signin_says(page, page_text(page, key, address="192.168.1.60:62910"))
+    assert page.locator("#signin-other").count() == 0
+    focused = "signin-cancel" if judged == "check_failed" else "login-password"
+    assert wait_until(page, f"document.activeElement.id === '{focused}'", 5), "the focus where it goes on"
+    cancel_sheet(page)
+    open_link(page)
+    assert page.locator("#signin-other").count() == 0, "nor when the link is opened again"
+
+
+def test_connect_password_mistyped_after_a_failed_check_takes_the_focus_back(new_context, case, watch, guard):
+    """The focus on Cancel is the failed check's alone: a try after it whose
+    password opens nothing puts the focus into the password again."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {"finish": "check_failed"}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, "connect.signin.checkFailed", address="192.168.1.60:62910"))
+    assert wait_until(page, "document.activeElement.id === 'signin-cancel'", 5)
+    # by the button, as on a phone: Enter would leave the focus in the field
+    page.locator("#login-user").fill(nobody())
+    page.locator("#login-password").fill("not-the-password")
+    page.locator("#login-form button[type=submit]").click()
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    assert wait_until(page, "document.activeElement.id === 'login-password'", 5)
+
+
+# what the page keeps of the judged links: each id with the time it was barred at
+STORED = "JSON.parse(localStorage.getItem('massimo.barred') || '{}')"
+NOT_OPENED = "192.168.1.60:62910"
+
+
+def judge_wrong(page):
+    """A wrong password at the open sign-in sheet of a link, which judges the
+    server's answer, and the sheet closed."""
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address=NOT_OPENED))
+    cancel_sheet(page)
+
+
+def offered(page):
+    """Opens the link again and says whether its sheet offers another way;
+    the sheet is closed again."""
+    open_link(page)
+    count = page.locator("#signin-other").count()
+    cancel_sheet(page)
+    return count == 1
+
+
+@pytest.mark.parametrize("judged", ["not-opened", "check_failed"])
+def test_connect_link_judged_is_barred_after_the_app_is_opened_again(new_context, case, watch, guard, judged):
+    """The bar is kept on the phone: a new page, as of an app closed and opened
+    again, offers no other way either (D59-D)."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, signIn={} if judged == "not-opened" else {"error": {"finish": judged}})
+    open_link(page)
+    if judged == "not-opened":
+        judge_wrong(page)
+    else:
+        sign_new(page)
+        signin_says(page, page_text(page, "connect.signin.checkFailed", address=NOT_OPENED))
+    context = page.context
+    page.close()
+    page = context.new_page()
+    guard.page = page
+    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page.goto(CONNECT)
+    page.locator("#servers").wait_for(state="visible")
+    open_add(page)
+    assert not offered(page)
+
+
+def test_connect_link_barred_ends_after_a_day(new_context, case, watch, guard):
+    """The bar holds for a day and no longer, on a page left open too."""
+    page = open_connect(new_context, guard, watch, {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link()}}, clock=True)
+    watch.expected += [("/api/v1/login/finish", 401)]
+    open_add(page)
+    open_link(page)
+    judge_wrong(page)
+    page.clock.fast_forward("23:59:00")
+    assert not offered(page), "shortly before the day ends"
+    page.clock.fast_forward("01:01")
+    assert offered(page), "a day after"
+
+
+def test_connect_link_barred_later_than_now_ends_a_day_from_now(new_context, case, watch, guard):
+    """A time later than the phone's clock, which was set back, counts as now:
+    the bar neither ends early nor lasts more than a day from then."""
+    page = open_connect(new_context, guard, watch, {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link()}}, clock=True)
+    page.evaluate("([ids, later]) => localStorage.setItem('massimo.barred', JSON.stringify(Object.fromEntries(ids.map((id) => [id, Date.now() + later]))))",
+                  [[NODE2, CA1], 10 * 24 * 3600 * 1000])
+    page.reload()
+    page.locator("#servers").wait_for(state="visible")
+    open_add(page)
+    assert not offered(page), "it does not end early"
+    assert page.evaluate(f"Object.values({STORED}).every((at) => at <= Date.now())"), "kept as now"
+    page.clock.fast_forward("24:00:01")
+    assert offered(page)
+
+
+def test_connect_link_barred_a_day_ago_is_dropped_as_the_page_starts(new_context, case, watch, guard):
+    """An entry a day old leaves the storage with the page's start, not only
+    with the next judged try."""
+    page = open_new_server(new_context, guard, watch)
+    page.evaluate("([old, fresh]) => localStorage.setItem('massimo.barred', JSON.stringify({[old]: Date.now() - 24 * 3600 * 1000, [fresh]: Date.now()}))",
+                  [NODE2, CA1])
+    page.reload()
+    page.locator("#servers").wait_for(state="visible")
+    assert page.evaluate(f"Object.keys({STORED})") == [CA1]
+
+
+def test_connect_link_judged_again_starts_the_day_anew(new_context, case, watch, guard):
+    """Each further judged try bars the link for a day from then."""
+    page = open_connect(new_context, guard, watch, {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link()}}, clock=True)
+    watch.expected += [("/api/v1/login/finish", 401)]
+    open_add(page)
+    open_link(page)
+    judge_wrong(page)
+    page.clock.fast_forward("10:00:00")
+    open_link(page)
+    judge_wrong(page)
+    page.clock.fast_forward("15:00:00")
+    assert not offered(page), "a day after the first try, within a day of the second"
+
+
+def test_connect_password_comparison_lifts_no_bar(new_context, case, watch, guard):
+    """A server added by the comparison, no password at it, keeps the bar of
+    its link."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()})
+    open_link(page)
+    judge_wrong(page)
+    before = page.evaluate(STORED)
+    assert sorted(before) == sorted([NODE2, CA1])
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-other").click()
+    compared(page)
+    give(page, CA1)
+    wait_toast(page, "192.168.1.60")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert page.evaluate(STORED) == before
+
+
+@pytest.mark.parametrize("other_ca", [False, True], ids=["the-same-ca", "a-link-of-another-ca"])
+def test_connect_password_by_address_lifts_the_bar_of_its_server(new_context, case, watch, guard, other_ca):
+    """A right password at the server's address adds it and lifts the bar of
+    its node and CA key, and of nothing else: a link of the same node that
+    names another CA key stays barred (D59-D)."""
+    other = "https://192.168.1.77:62910/"
+    link = a_link(ca=CA2, addresses=(other,)) if other_ca else a_link()
+    page = open_new_server(new_context, guard, watch, links={LINK: link}, answers={LINK_LAN: a_box(), other: a_box(NODE2, CA2)})
+    open_link(page)
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.77:62910" if other_ca else NOT_OPENED))
+    cancel_sheet(page)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    wait_toast(page, "192.168.1.60")
+    assert page.evaluate(f"Object.keys({STORED})") == ([CA2] if other_ca else [])
+    page.reload()  # the fake bridge's list is empty again: the server removed
+    page.locator("#servers").wait_for(state="visible")
+    open_add(page)
+    assert offered(page) is not other_ca
+
+
+def test_connect_link_that_added_its_server_is_not_barred(new_context, case, watch, guard):
+    """A link whose sign-in added the server offers the other way again, the
+    server removed since."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, signIn={"removed": True})
+    open_link(page)
+    sign_new(page)
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    open_link(page)
+    assert page.locator("#signin-other").count() == 1
+
+
+def test_connect_link_that_waited_behind_a_judged_one_offers_no_other_way(new_context, case, watch, guard):
+    """The bar is read as the sheet's turn comes, not as it is asked: a second
+    link of the same server, asked while the first's sheet was open."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link(name="First")}, holdProbe=True)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 1", 5)
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(name="Second"))
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5)
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
+    assert wait_until(page, "window.sheets.waiting.length === 1 && window.sheets.id === 'signin-dialog'", 5), "the second waits"
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    page.locator("#signin-cancel").click()
+    assert wait_until(page, "window.sheets.waiting.length === 0 && window.sheets.id === 'signin-dialog'", 5), "the second's turn"
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-other").count() == 0
+
+
+@pytest.mark.parametrize("code", ["no_users", "ca_other"])
+def test_connect_late_refusal_leaves_the_next_sheet_open(new_context, case, watch, guard, code):
+    """A refusal that comes after its sheet was closed does nothing to the
+    sheet open by then, and is not told."""
+    other = "https://192.168.1.77:62910/"
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, answers={LINK_LAN: a_box(), other: a_box(NODE3, CA2)},
+                           signIn={"holdStart": True, "error": {"start": code}})
+    open_link(page)
+    sign_new(page, user=nobody())
+    assert wait_until(page, "!!window.__fakeBridge.answerStart", 10)
+    cancel_sheet(page)
+    add_typed(page, other)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => window.__fakeBridge.answerStart()")  # resolves once the page has its refusal
+    frames(page)
+    assert page.locator("#signin-dialog").is_visible() and "192.168.1.77" in page.locator("#signin-text").inner_text()
+    assert page.locator("#move-dialog").is_hidden()
+    assert page.locator("#toasts .toast-card").count() == 0
+
+
+@pytest.mark.parametrize("code, key", [("check_failed", "connect.signin.checkFailed"), ("other_server", "connect.signin.otherServer"),
+                                       ("save_failed", "connect.saveFailed")])
+def test_connect_password_refusal_of_a_sheet_closed_anyway_is_told(new_context, case, watch, guard, code, key):
+    """A held sheet the browser closed all the same (Escape twice): what the
+    check found is said as a message."""
+    page = open_new_server(new_context, guard, watch, signIn={"holdFinish": True, "error": {"finish": code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    page.evaluate("document.getElementById('signin-dialog').close()")  # what the second Escape does
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
+    wait_toast(page, page_text(page, key, address="192.168.1.60:62910", error="the app's text of save_failed"), bad=True)
+
+
+@pytest.mark.parametrize("first", ["typed", "link"])
+def test_connect_password_opens_no_page_over_a_link_that_came(new_context, case, watch, guard, first):
+    """A link that came while the app checked is asked about: the server added
+    is shown and said, and its page is not opened."""
+    other = "https://192.168.1.77:62910/"
+    page = open_new_server(new_context, guard, watch, answers={LINK_LAN: a_box(), other: a_box(NODE3, CA2)}, signIn={"holdFinish": True})
+    if first == "typed":
+        add_typed(page, LINK_LAN)
+    else:
+        page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link())
+        page.locator("#link-add").click()
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(node=NODE3, ca=CA2, name="Second", addresses=(other,)))
+    page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
+    wait_toast(page, "192.168.1.60" if first == "typed" else "Cabin")
+    page.locator("#link-dialog").wait_for(state="visible")
+    # the open would come before the add ends: a typed Add's button is free then, and a link's next one is asked only after it
+    if first == "typed":
+        assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 5), "the add ended"
+    assert bridge_calls(page, "open") == []
+
+
+@pytest.mark.parametrize("listed", [None, {"id": "nosuch"}], ids=["no-id", "an-id-the-list-has-not"])
+def test_connect_password_listed_without_the_server_says_no_answer(new_context, case, watch, guard, listed):
+    home = server("s1", "Home", NODE2, remote=HOME_REMOTE, fp=FP2)
+    page = open_new_server(new_context, guard, watch, servers=[home], answers={LINK_LAN: a_box(), HOME_REMOTE: {"node": NODE2}}, signIn={"listed": listed})
+    open_add(page)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+
+
+def test_connect_password_listed_at_a_typed_address_names_the_saved_server(new_context, case, watch, guard):
+    """A typed address of a server the list has, found listed by the app
+    after the check: the sheet closes and the saved server is named."""
+    home = server("s1", "Home", NODE2, remote=HOME_REMOTE, fp=FP2)
+    page = open_new_server(new_context, guard, watch, servers=[home], answers={LINK_LAN: a_box(), HOME_REMOTE: {"node": NODE2}})
+    open_add(page)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    wait_toast(page, page_text(page, "connect.knownNotChanged", name="Home", address=HOME_REMOTE), bad=True)
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert page.evaluate("window.__fakeBridge.servers.length") == 1
+
+
+def test_connect_password_stretching_of_another_form_is_not_run(new_context, case, watch, guard):
+    """The page's own check of the stretching's form, past the app's."""
+    page = open_new_server(new_context, guard, watch, signIn={"unfiltered": True, "ksf": "m=1,t=1,p=1,SERVERWORDS"})
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.stretched = 0; const k = window.keyStretching; window.keyStretching = (x) => { window.stretched++; return k(x); }; }")
+    sign_new(page, user=nobody())
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+    assert wait_until(page, "window.__fakeBridge.dropped === 1", 5)
+    assert page.evaluate("window.stretched") == 0 and "SERVERWORDS" not in page.content()
+
+
+def test_connect_redirect_is_named_by_its_addresses_alone(new_context, case, watch, guard):
+    """A redirect's path is the server's words: the sign-in, the comparison,
+    the trust sheet and the message of a plain redirect name the addresses
+    without it."""
+    words = "Call-0900-123456-to-finish"
+    typed, target = "https://cabin.example.org/", f"https://box.example.org/{words}/"
+    trusted, plain = "https://known.example.org/", "http://plain.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": target}, plain: {"node": NODE3, "moved_to": target},
+                                                               trusted: {"node": NODE4, "fingerprint": FP2, "moved_to": target}})
+    moved = page_text(page, "connect.fpMoved", **{"from": "https://cabin.example.org", "address": "https://box.example.org"})
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-moved").inner_text() == moved
+    page.locator("#signin-other").click()
+    assert page.locator("#signin-moved").inner_text() == moved
+    cancel_sheet(page)
+    add_typed(page, "plain.example.org")
+    wait_toast(page, page_text(page, "connect.fpMoved", **{"from": "http://plain.example.org", "address": "https://box.example.org"}), bad=True)
+    add_typed(page, trusted)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert words not in page.locator("#fp-dialog").inner_text()
+
+
+def test_connect_link_whose_answer_cannot_be_read_offers_no_other_way(new_context, case, watch, guard):
+    """An answer of the right form that the password's part cannot read is
+    judged too: the same sheet offers no other way."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, signIn={"ke2": "A" * 427, "ksf": "m=0,t=0,p=0"})
+    open_link(page)
+    assert page.locator("#signin-other").count() == 1
+    sign_new(page, user=nobody())
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+    assert wait_until(page, "window.__fakeBridge.dropped === 1", 5)
+    assert page.locator("#signin-other").count() == 0
+
+
+def test_connect_link_another_way_of_a_link_judged_meanwhile_saves_nothing(new_context, case, watch, guard):
+    """A second link of the server whose answer was judged while the first's
+    "Only the link says" waited: the first saves nothing either."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link(name="First")}, holdProbe=True)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 1", 5)
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(name="Second"))
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5)
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
+    assert wait_until(page, "window.sheets.waiting.length === 1 && window.sheets.id === 'signin-dialog'", 5), "the second waits"
+    page.locator("#signin-other").click()
+    assert wait_until(page, "window.sheets.waiting.length === 1 && window.sheets.id === 'signin-dialog'", 5), "the second's sheet, the first's question behind it"
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    page.locator("#signin-cancel").click()
+    page.locator("#move-dialog").wait_for(state="visible")
+    page.locator("#move-yes").click()
+    wait_toast(page, page_text(page, "connect.link.unshown"), bad=True)
+    assert bridge_calls(page, "save") == []
+
+
+def test_connect_password_of_a_sheet_closed_anyway_that_succeeds_leaves_the_next(new_context, case, watch, guard):
+    """A held sheet the browser closed all the same, then another sheet: the
+    check that succeeds adds its server and leaves the other sheet open."""
+    other = "https://192.168.1.77:62910/"
+    page = open_new_server(new_context, guard, watch, answers={LINK_LAN: a_box(), other: a_box(NODE3, CA2)}, signIn={"holdFinish": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    page.evaluate("document.getElementById('signin-dialog').close()")  # what the second Escape does
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(node=NODE3, ca=CA2, name="Second", addresses=(other,)))
+    page.locator("#link-add").click()
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
+    wait_toast(page, "192.168.1.60")
+    assert page.locator("#signin-dialog").is_visible() and "192.168.1.77" in page.locator("#signin-text").inner_text()
+
+
+def test_connect_redirect_of_the_path_alone_names_no_redirect(new_context, case, watch, guard):
+    """A redirect to another path of the same address has no two addresses to
+    name: the sign-in, the comparison and the trust sheet leave the line out."""
+    typed, trusted = "https://cabin.example.org/", "https://known.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": typed + "start/"},
+                                                               trusted: {"node": NODE4, "fingerprint": FP2, "moved_to": trusted + "start/"}})
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-moved").count() == 0
+    page.locator("#signin-other").click()
+    page.locator("#signin-compare").wait_for(state="visible")
+    assert page.locator("#signin-moved").count() == 0
+    cancel_sheet(page)
+    add_typed(page, trusted)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.movedText", address="known.example.org")
+
+
+def test_connect_link_another_way_pins_as_the_link_says(new_context, case, watch, guard):
+    """"I sign in another way" on a link saves what the link says after its
+    sentence; Cancel saves nothing. After a password that did not open, a link
+    offers no other way, nor does the next link of that server."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()})
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#signin-other").click()
+    page.locator("#move-dialog").wait_for(state="visible")
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.signin.linkOnly")
+    page.locator("#move-no").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    assert bridge_calls(page, "save") == []
+
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    assert page.locator("#signin-other").count() == 0
+    page.locator("#signin-cancel").click()
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-other").count() == 0, "not offered again in this run"
+    assert bridge_calls(page, "save") == []
 
 
 SELFSIGNED = "https://192.168.1.14:8443/"
 SELFSIGNED2 = "https://192.168.1.15:8443/"
 
 
+def moved_elsewhere(node, fingerprint):
+    """An answer that redirected, not for good, over a certificate the phone
+    trusts: Add asks about the redirect on the trust sheet, with that
+    certificate's fingerprint."""
+    return {"node": node, "fingerprint": fingerprint, "moved_to": "https://moved.example.net/"}
+
+
 def sheet_queue_config():
     """A page with a self-signed address (its trust sheet) and a link's box."""
-    return {"servers": [], "answers": {LINK_LAN: a_box(), SELFSIGNED: {"node": NODE3, "fingerprint": FP2, "self_signed": True}},
+    return {"servers": [], "answers": {LINK_LAN: a_box(), SELFSIGNED: moved_elsewhere(NODE3, FP2)},
             "links": {LINK: a_link(name="First")}}
 
 
@@ -2486,8 +3679,9 @@ def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch,
     assert not fp.is_visible()
     assert waiting_frames(page) == 0 and line.inner_text() == "", "the line goes with what waited"
     assert waiting_frames(page, "link") == 0, "nothing waits behind the link's sheet"
-    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)  # the trust flow settled: refused
+    wait_toast(page, page_text(page, "connect.movedNotAdded"), bad=True)  # the trust flow settled: refused
     page.locator("#link-add").click()  # the link's flow settles too
+    other_way(page)
     wait_toast(page, "Second")
     assert bridge_calls(page, "save")[-1][1]["name"] == "Second"
 
@@ -2515,6 +3709,7 @@ def test_connect_two_links_in_a_row_wait_in_order(new_context, case, watch, guar
     assert page.locator("#add").is_hidden(), "the first page at the link's turn"
     assert not probed_address(page, LINK_LAN), "the first, cancelled, sent nothing"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Second")
     assert [c[1]["name"] for c in bridge_calls(page, "save")] == ["Second"]
 
@@ -2556,6 +3751,163 @@ def test_connect_a_sheet_that_fails_to_show_reaches_its_caller_and_the_queue_goe
     assert page.locator("#link-name").inner_text() == "After"
 
 
+# BREAK_SHEET makes the fingerprint sheet fail once, the next time it is drawn ("part": a text its part asks for throws)
+# or opened ("showModal"); no input of today gets there (AP AppPages v2.2, Block 34).
+BREAK_SHEET = """(what) => {
+  if (what === 'part') {
+    const real = window.t;
+    window.t = (key, params) => {
+      if (key !== 'connect.fpOld') return real(key, params);
+      window.t = real;
+      throw new Error('broken sheet');
+    };
+  } else {
+    const real = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      if (this.id !== 'fp-dialog') return real.call(this);
+      HTMLDialogElement.prototype.showModal = real;
+      throw new Error('broken sheet');
+    };
+  }
+}"""
+
+
+@pytest.mark.parametrize("what", ["part", "showModal"])
+def test_connect_a_sheet_that_breaks_ends_its_ask_and_the_queue_goes_on(new_context, case, watch, guard, what):
+    """A sheet whose part throws while it draws, or whose dialog does not
+    open, rejects its ask as the plain page's did (AP AppPages v2.2, Block 34):
+    nothing is trusted or saved, the sheet that waited behind it opens, Back
+    closes that one, the Add button is free, and the sheet shows again."""
+    second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
+    config = dict(sheet_queue_config(), found=[second], holdProbe=True)
+    config["answers"][SELFSIGNED2] = moved_elsewhere(NODE4, FP1)
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    add_typed(page, SELFSIGNED)
+    page.locator(".found-server", has_text="Shed").locator(".found-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5), "both probes are held"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    link, fp = page.locator("#link-dialog"), page.locator("#fp-dialog")
+    link.wait_for(state="visible")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 2", 10), "both trust sheets wait"
+    page.evaluate(BREAK_SHEET, what)
+    page.locator("#link-cancel").click()
+    fp.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == FP1, "the first sheet failed, the second is shown"
+    assert page.evaluate("sheets.waiting.length") == 0 and page.evaluate("document.querySelectorAll('dialog[open]').length") == 1
+    assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 3), "the failed ask ended"
+    back_open(page)
+    pressed_back(page)
+    fp.wait_for(state="hidden")
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "a failed sheet is no yes"
+    assert wait_until(page, "!sheets.active", 3)
+    # the failed ask reaches the caller of inSheets, which catches none, as before the queue
+    errors = [p for p in watch.problems if "broken sheet" in p]
+    assert len(errors) == 1, f"the ask rejected once: {watch.problems}"
+    watch.problems.remove(errors[0])
+    page.evaluate("window.__fakeBridgeConfig.holdProbe = false")
+    add_typed(page, SELFSIGNED)
+    fp.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == FP2, "the sheet shows again"
+
+
+# HALF_BREAK makes the Cancel of a sheet's dialog refuse the focus once, after the dialog has opened; CHILD_BREAK makes a
+# child of the fingerprint sheet, the fingerprint itself, throw once while it is drawn, and counts the dialog's openings
+# from then on (AP AppPages v2.2, Block 34).
+HALF_BREAK = """(id) => {
+  const real = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (...args) {
+    if (this.id !== id) return real.apply(this, args);
+    HTMLElement.prototype.focus = real;
+    throw new Error('broken sheet');
+  };
+}"""
+CHILD_BREAK = """() => {
+  window.__opened = 0;
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    if (this.id === 'fp-dialog') window.__opened++;
+    return show.call(this);
+  };
+  for (const make of ['createElement', 'createElementNS']) {
+    const real = document[make];
+    document[make] = function (...args) {
+      if (!args.includes('wbr') || window.__broke) return real.apply(this, args);
+      window.__broke = true;
+      throw new Error('broken sheet');
+    };
+  }
+}"""
+
+
+def broken_once(watch):
+    """Takes the one report of the broken sheet from the guard's problems."""
+    errors = [p for p in watch.problems if "broken sheet" in p]
+    assert len(errors) == 1, f"the ask rejected once: {watch.problems}"
+    watch.problems.remove(errors[0])
+
+
+def test_connect_a_sheet_that_breaks_half_open_answers_no_later_ask(new_context, case, watch, guard):
+    """The fingerprint sheet fails once its dialog is open, a second ask of
+    the same sheet waiting (AP AppPages v2.2, Block 34): the first ask ends,
+    the second opens and the user answers it, not the close event of the
+    failed dialog, which is still on its way."""
+    second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
+    config = dict(sheet_queue_config(), found=[second], holdProbe=True)
+    config["answers"][SELFSIGNED2] = moved_elsewhere(NODE4, FP1)
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    add_typed(page, SELFSIGNED)
+    page.locator(".found-server", has_text="Shed").locator(".found-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5), "both probes are held"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    link, fp = page.locator("#link-dialog"), page.locator("#fp-dialog")
+    link.wait_for(state="visible")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 2", 10), "both trust sheets wait"
+    page.evaluate(HALF_BREAK, "fp-cancel")
+    page.locator("#link-cancel").click()
+    fp.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == FP1, "the first sheet failed, the second is shown"
+    assert wait_until(page, "sheets.waiting.length === 0 && sheets.active !== null", 3)
+    page.evaluate("new Promise((done) => setTimeout(done, 0))")  # the failed dialog's close event, a task of its own, is past
+    assert page.evaluate("sheets.active !== null") and fp.is_visible(), "the late close event answered nothing"
+    broken_once(watch)
+    page.evaluate("window.__fakeBridgeConfig.holdProbe = false")
+    page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the user's answer counts"
+
+
+def test_connect_a_sheet_that_breaks_half_open_gives_the_focus_back(new_context, case, watch, guard):
+    """A dialog that fails once it is open is closed, not only taken off, so
+    that the focus goes back to where it was (AP AppPages v2.2, Block 34)."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    open_add(page)
+    page.locator("#add-address").focus()
+    page.evaluate(HALF_BREAK, "link-cancel")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    assert wait_until(page, "!sheets.active && !document.querySelector('dialog[open]')", 5), "the ask ended, nothing shown"
+    assert page.evaluate("document.activeElement.id") == "add-address", "the focus where it was"
+
+
+def test_connect_a_sheet_whose_child_breaks_opens_nothing(new_context, case, watch, guard):
+    """A child of a sheet that throws while it is drawn fails the sheet, and
+    the drawing that goes on opens no dialog for the failed ask (AP AppPages
+    v2.2, Block 34)."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    open_add(page)
+    page.evaluate(CHILD_BREAK)
+    add_typed(page, SELFSIGNED)
+    assert wait_until(page, "window.__broke && !sheets.active", 5), "the ask ended"
+    page.evaluate("new Promise((done) => setTimeout(done, 0))")
+    assert page.evaluate("window.__opened") == 0 and page.locator("dialog[open]").count() == 0, "nothing opened"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "and no yes"
+    broken_once(watch)
+
+
 def test_connect_back_closes_the_open_sheet_and_opens_the_next(new_context, case, watch, guard):
     """Back closes the sheet that is open as its Cancel does, the next that
     waits opening, the app told that something is open until none is, and
@@ -2573,7 +3925,7 @@ def test_connect_back_closes_the_open_sheet_and_opens_the_next(new_context, case
     link.wait_for(state="visible")
     assert not fp.is_visible() and page.locator("#link-name").inner_text() == "Second"
     back_open(page)
-    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
+    wait_toast(page, page_text(page, "connect.movedNotAdded"), bad=True)
     pressed_back(page)
     link.wait_for(state="hidden")
     back_open(page, False)
@@ -2589,7 +3941,7 @@ def test_connect_two_sheets_wait_behind_a_link(new_context, case, watch, guard):
     joined)."""
     second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
     config = dict(sheet_queue_config(), found=[second], holdProbe=True)
-    config["answers"][SELFSIGNED2] = {"node": NODE4, "fingerprint": FP1, "self_signed": True}
+    config["answers"][SELFSIGNED2] = moved_elsewhere(NODE4, FP1)
     page = open_connect(new_context, guard, watch, config)
     open_add(page)
     page.locator(".found-server", has_text="Shed").wait_for()
@@ -2656,26 +4008,10 @@ def test_connect_an_ask_that_joins_pulses_the_frames_once(new_context, case, wat
         assert "again sheet-pulse" not in page.evaluate("window.__pulses"), "no second round"
 
 
-@pytest.mark.parametrize("answer", [a_box(ca=CA2), a_box(node=NODE3)], ids=["another-ca", "another-node"])
-def test_connect_link_of_another_ca_or_node_asks(new_context, case, watch, guard, answer):
-    """A link whose CA or node id no address answers with leaves the usual
-    trust question, as an address typed does; refused, nothing is added."""
-    config = {"servers": [], "answers": {LINK_LAN: answer}, "links": {LINK: a_link()}}
-    page = open_connect(new_context, guard, watch, config)
-    add_typed(page, LINK)
-    page.locator("#link-add").click()
-    page.locator("#fp-dialog").wait_for(state="visible")
-    assert page.locator("#fp-new").inner_text() == answer["ca"]
-    assert bridge_calls(page, "save") == [], "nothing added before the question is answered"
-    page.locator("#fp-cancel").click()
-    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
-    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
-
-
 def test_connect_link_changes_nothing_of_a_saved_server(new_context, case, watch, guard):
-    """A link of a node the list has, or whose address answers with one,
-    changes nothing of that server, not even an empty address of it, and
-    says so; for a node the list has, nothing is asked either. A link
+    """A link of a node the list has changes nothing of that server, not even
+    an empty address of it, and says so, nothing asked; one whose address
+    answers with a saved node other than the link's adds nothing. A link
     newer than the app, or without a server, says so."""
     cabin = server("s1", "Cabin", NODE3, remote=HOME_REMOTE)
     other = LINK + "&other"
@@ -2692,8 +4028,8 @@ def test_connect_link_changes_nothing_of_a_saved_server(new_context, case, watch
 
     add_typed(page, other)
     page.locator("#link-add").click()
-    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
-    assert probed_address(page, LINK_LAN) and bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "the node the address answers with is saved already"
+    wait_toast(page, page_text(page, "connect.link.unshown"), bad=True)
+    assert probed_address(page, LINK_LAN) and bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "the address answers with another node than the link's"
     close_toasts(page)
 
     for text, key in (("massimo:add?v=2", "connect.link.newer"), ("massimo:add", "connect.link.none")):
@@ -2721,6 +4057,7 @@ def test_connect_link_of_an_intent(new_context, case, watch, guard):
     dlg.wait_for(state="visible")
     assert page.locator("#link-name").inner_text() == "192.168.1.60:62910", "a link without a name: its address"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "192.168.1.60")
     assert bridge_calls(page, "save")[-1][1]["node"] == NODE2
 
@@ -2762,6 +4099,7 @@ def test_connect_add_by_a_link_that_redirects(new_context, case, watch, guard):
     page.locator("#link-dialog").wait_for(state="visible")
     assert not probed_address(page, LINK_LAN), "the link's addresses not before Add"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Cabin")
     close_toasts(page)
 
@@ -3118,22 +4456,22 @@ def sign_out_page(new_context, guard, watch, case, **more):
 def redraw_session(page, sid, user):
     """Has the session check of a server answer another user: a network
     event asks for the probes, whose session check the test then waits for,
-    so that none is left to land later, and the open settings' facts are
-    drawn anew."""
+    so that none is left to land later, and the open settings are drawn
+    again, their elements patched in place."""
     page.evaluate(f"""() => {{ window.__fakeBridgeConfig.sessions[{sid!r}] = {user!r};
       window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
     page.locator(f".server-row[data-id='{sid}'] .server-session", has_text=user).wait_for()
 
 
 def redraw_facts(page):
-    """Has Home's open Login section drawn anew: its session check answers
-    another user, which changes the section's key (redraw_session)."""
+    """Has Home's open Login section drawn again: its session check answers
+    another user (redraw_session)."""
     redraw_session(page, "s1", "anne")
 
 
 def test_connect_sign_out_runs_once(new_context, case, watch, guard):
-    """A server's sign-out runs once at a time: a Sign out drawn while it
-    runs is drawn busy, a second tap and a second call do not reach the
+    """A server's sign-out runs once at a time: its Sign out stays busy
+    through a redraw while it runs, a second tap and a second call do not reach the
     bridge, and when it ends the line goes (AP AppPages v2.2, Block 32,
     D44-A)."""
     page = sign_out_page(new_context, guard, watch, case)
@@ -3142,7 +4480,7 @@ def test_connect_sign_out_runs_once(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
     redraw_facts(page)
     again = home.locator(".server-sign-out")
-    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out drawn meanwhile is busy"
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out stays busy through the redraw"
     page.evaluate("() => { signOut('s1', null, null); }")  # a tap on the disabled button sends nothing: the call proves the guard
     assert len(bridge_calls(page, "signOut")) == 1, f"one sign-out: {bridge_calls(page, 'signOut')}"
     page.evaluate("window.__fakeBridge.answerSignOut()")
@@ -3153,14 +4491,14 @@ def test_connect_sign_out_runs_once(new_context, case, watch, guard):
 
 def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guard):
     """A sign-out that fails says so, and the Sign out on the page is free
-    again, though it was drawn anew while the sign-out ran; the next tap
+    again, though the section was drawn again while the sign-out ran; the next tap
     reaches the bridge (AP AppPages v2.2, Block 32, D44-A)."""
     page = sign_out_page(new_context, guard, watch, case, fails={"signOut": "no answer"})
     home = row(page, "Home")
     home.locator(".server-sign-out").click()
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3)
     redraw_facts(page)
-    assert home.locator(".server-sign-out").is_disabled(), "the Sign out drawn meanwhile is busy"
+    assert home.locator(".server-sign-out").is_disabled(), "the Sign out stays busy through the redraw"
     page.evaluate("window.__fakeBridge.answerSignOut()")
     line = home.locator(".server-login .server-msg")
     line.wait_for(state="visible")
@@ -3172,9 +4510,110 @@ def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guar
     page.evaluate("window.__fakeBridge.answerSignOut()")
 
 
+def test_connect_sign_out_busy_in_settings_opened_meanwhile(new_context, case, watch, guard):
+    """Settings closed and opened again while a sign-out runs make their Sign
+    out busy, and free it when the sign-out has failed (AP AppPages v2.2,
+    Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, fails={"signOut": "no answer"})
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
+    close_settings(home)
+    again = settings_of(page, "Home", "login").locator(".server-sign-out")
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out made meanwhile is busy"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, "no answer", bad=True)
+    assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"
+    assert again.get_attribute("aria-busy") is None
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_connect_busy_forget_login_stays_busy_through_a_redraw(new_context, case, watch, guard, fails):
+    """A Forget login that runs stays busy when a probe changes its server,
+    and is freed at the end (AP AppPages v2.2, Block 35)."""
+    more = {"fails": {"forget": "boom busy"}} if fails else {}
+    page = failure_page(new_context, guard, watch, case, holdForget=True, **more)
+    panel = settings_of(page, "Home", "login")
+    start_forget(panel)
+    button = panel.locator(".server-login-off")
+    assert wait_until(page, "document.querySelector('.server-login-off').getAttribute('aria-busy') === 'true'", 3), "under way"
+    lose(page, "Home", HOME_LAN, case.lang)
+    assert button.get_attribute("aria-busy") == "true" and button.is_disabled(), "busy through the redraw"
+    page.evaluate("window.__fakeBridge.answerForget()")
+    if fails:
+        assert wait_until(page, "!document.querySelector('.server-login-off').disabled", 3), "freed"
+        assert button.get_attribute("aria-busy") is None
+    else:
+        button.wait_for(state="detached")
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_connect_busy_store_login_stays_busy_through_a_redraw(new_context, case, watch, guard, fails):
+    """A Store login that runs stays busy when a probe changes its server;
+    at the end it is no longer busy, off where the server does not answer,
+    or gone with the login stored (AP AppPages v2.2, Block 35)."""
+    more = {"storeLogin": ["error:boom busy"]} if fails else {}
+    page = store_login_page(new_context, guard, watch, case, holdKeep=True, **more)
+    panel = settings_of(page, "Home", "login")
+    button = panel.locator(".server-store-login")
+    button.click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 3), "under way"
+    lose(page, "Home", HOME_TLS, case.lang)
+    assert button.get_attribute("aria-busy") == "true" and button.is_disabled(), "busy through the redraw"
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    if fails:
+        assert wait_until(page, "!document.querySelector('.server-store-login').hasAttribute('aria-busy')", 3), "no longer busy"
+        assert button.is_disabled(), "off, as the server does not answer"
+    else:
+        button.wait_for(state="detached")
+
+
+@pytest.mark.parametrize("every", [False, True], ids=["sign_out", "sign_out_of_all"])
+def test_connect_sign_out_draws_no_session_gone_before_the_list_is_read(new_context, case, watch, guard, every):
+    """After a Sign out, and after Sign out of all, the open settings keep
+    the session's line until the list is read again, and never say that the
+    app holds no session and keeps no login meanwhile (AP AppPages v2.2,
+    Block 35)."""
+    page = sign_out_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    reads = len(bridge_calls(page, "servers"))
+    if every:
+        menu_entry(page, "menu-sign-out-all").click()
+        ask_yes(page)
+    else:
+        home.locator(".server-sign-out").click()
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = true; }")
+    answer = "answerSignOutAll" if every else "answerSignOut"
+    assert wait_until(page, f"!!window.__fakeBridge.{answer}", 3), "the sign-out is under way"
+    page.evaluate(f"window.__fakeBridge.{answer}()")
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length > {reads}", 3), "the list is being read"
+    assert home.locator(".server-login-none").count() == 0, "not said to hold no session before the list says so"
+    assert home.locator(".server-session").count() == 1, "the session's line stays"
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = false; window.__fakeBridge.answerServers(); }")
+    home.locator(".server-session").wait_for(state="detached")
+
+
+def test_connect_save_with_open_at_start_flashes_no_kept_value(new_context, case, watch, guard):
+    """A Save that turns Open at start on reads the list again; its settings
+    are not drawn with the saved values meanwhile, so that no field is said
+    to have been changed by the app (AP AppPages v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    panel = settings_of(page, "Home", "connection")
+    panel.locator(".server-connection input").first.fill("")  # the app names it by its address
+    panel.locator(".server-connection input[name=start] + .slider").click()
+    reads = len(bridge_calls(page, "servers"))
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = true; }")
+    panel.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length > {reads}", 3), "the list is being read"
+    assert page.locator(".field-meanwhile:visible").count() == 0, "nothing said to have changed"
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = false; window.__fakeBridge.answerServers(); }")
+    home.locator(".server-panel").wait_for(state="detached")
+
+
 def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, guard):
     """While Sign out of all runs the open settings' Sign out is busy, also
-    where it is drawn anew, and free again when it has failed (AP
+    through a redraw, and free again when it has failed (AP
     AppPages v2.2, Block 32, D44-A)."""
     page = sign_out_page(new_context, guard, watch, case, fails={"signOutAll": "no answer"})
     cabin = row(page, "Cabin")
@@ -3186,7 +4625,7 @@ def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, g
     assert cabin.locator(".server-sign-out").is_disabled(), "busy while Sign out of all runs"
     redraw_session(page, "s2", "bobby")
     again = cabin.locator(".server-sign-out")
-    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "and where it is drawn anew"
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "and through the redraw"
     page.evaluate("window.__fakeBridge.answerSignOutAll()")
     wait_toast(page, "no answer", bad=True)
     assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"
@@ -3514,7 +4953,20 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_REMOTE]]
 
 
-NOT_PRIVATE = {"en": "not private", "de": "nicht privat"}
+def assert_plain_badge(page, name, marked, what=""):
+    """The row of the server name has the badge "http", or has none: its
+    tooltip, and its name for a screen reader, say that the connection is
+    not private (AP AppPages v2.2, Block 31, D57-A)."""
+    badge = row(page, name).locator(".server-open .flag", has_text=re.compile(r"^http\b"))
+    if not marked:
+        assert badge.count() == 0, f"{name}: no badge http {what}"
+        return
+    badge.wait_for()
+    said = page_text(page, "connect.info.notPrivate")
+    assert [badge.get_attribute("title"), badge.locator(".visually-hidden").inner_text().strip()] == [said, said], f"{name}: {what}"
+    assert "warn" in badge.get_attribute("class").split(), f"{name}: amber {what}"
+    button = row(page, name).locator("button.server-open")
+    assert button.and_(row(page, name).get_by_role("button", name=re.compile(re.escape(said)))).count() == 1, f"{name}: read out {what}"
 
 
 @pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])
@@ -3525,8 +4977,8 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
     answer beside it no matter; no plain announcement moves its LAN address,
     which is not even probed; and Add refuses the step down to http://
     for its node, typed or found. A server without a CA works over plain
-    HTTP as before, marked not private on its row and on Server info, in
-    the home network too."""
+    HTTP as before, marked with the badge "http" on its row and not private
+    on Server info, in the home network too."""
     found_at = "http://192.168.1.11:8099/"
     home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE)
     office = server("s3", "Office", NODE3, lan="http://192.168.5.2:8099/", remote=OFFICE_REMOTE)
@@ -3544,9 +4996,9 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
     wait_state(page, "Home", st["offline"])
     wait_state(page, "Cabin", st["lan"])
     wait_state(page, "Office", st["cert"])
-    assert NOT_PRIVATE[case.lang] in row(page, "Cabin").locator(".flag").all_inner_texts(), "no CA and plain: marked, at home too"
-    for name in ("Home", "Office"):
-        assert NOT_PRIVATE[case.lang] not in row(page, name).locator(".flag").all_inner_texts()
+    assert_plain_badge(page, "Cabin", True, "no CA and plain: marked, at home too")
+    for name in ("Home", "Office", "Shed"):
+        assert_plain_badge(page, name, False, "a server with a CA")
 
     row(page, "Home").locator(".server-open").click()
     wait_toast(page, "Home", bad=True)
@@ -3578,7 +5030,7 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
 
 def test_connect_row_says_what_cannot_work_together(new_context, case, watch, guard):
     """A server whose /healthz names an app_contract.min above the app's
-    contract number (massimo.version, 12) shows "Update the app" on its
+    contract number (massimo.version, 12 here) shows "Update the app" on its
     row, before it is opened, and the same in Server info; one that lacks
     a feature the app needs (a need the test adds: the list begins empty)
     shows "This server is too old for this app" with the feature named;
@@ -3586,7 +5038,7 @@ def test_connect_row_says_what_cannot_work_together(new_context, case, watch, gu
     neither; and a tap still opens it (AP AppPages v1.4, Block 22,
     D30-A)."""
     old = {"node": NODE1, "app_min": 13, "features": {"vwt": "1.0"}}
-    config = {"servers": [server("s1", "Newer", NODE1, lan=HOME_LAN), server("s2", "Bare", NODE2, lan=CABIN_LAN),
+    config = {"contract": 12, "servers": [server("s1", "Newer", NODE1, lan=HOME_LAN), server("s2", "Bare", NODE2, lan=CABIN_LAN),
                           server("s3", "Level", NODE3, lan="http://192.168.5.2:8099/"), server("s4", "Silent", NODE4, lan="http://192.168.6.2:8099/")],
               "answers": {HOME_LAN: old, CABIN_LAN: {"node": NODE2}, "http://192.168.5.2:8099/": {"node": NODE3, "app_min": 12, "features": {"vwt": "1.0"}}}}
     page = open_connect(new_context, guard, watch, config)
@@ -3676,6 +5128,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
         for lang in LANGUAGES:
             page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                           "showSection(conn.panel, 'login'); }", lang)
+            section_shown(page, "login")
             panel = row(page, "Office").locator(".server-panel")
             panel.wait_for(state="visible")
             assert panel.locator(".server-session").inner_text().startswith(page_text(page, "connect.sessionDown", name="bob")), f"in {lang}"
@@ -3684,6 +5137,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
             assert not cut, f"cut or out of the window in {lang}: {cut}"
         page.evaluate("async () => { await setLanguage('auto'); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                       "showSection(conn.panel, 'login'); }")
+        section_shown(page, "login")
         panel = row(page, "Office").locator(".server-panel")
         panel.wait_for(state="visible")
 
@@ -3770,9 +5224,9 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Office", st["offline"])
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
-    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A) and the link's question; the password Store login may ask for is the shared parts', drawn at its first ask
+    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A), the link's question and the sign-in; the password Store login may ask for is the shared parts', drawn at its first ask
     dialogs = page.locator("dialog").evaluate_all("(ds) => ds.map((d) => d.id)")
-    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "link-dialog"], f"no certificate's dialog: {dialogs!r}"
+    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "link-dialog", "signin-dialog"], f"no certificate's dialog: {dialogs!r}"
     panel = settings_of(page, "Cabin", "info")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"
@@ -3795,6 +5249,7 @@ def test_connect_certificate(new_context, case, watch, guard):
         for lang in LANGUAGES:
             page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                           "showSection(conn.panel, 'info'); }", lang)
+            section_shown(page, "info")
             row(page, "Home").locator(".server-certificate .cert-fp").wait_for(state="visible")
             cut = page.evaluate(FITS, ".server-panel .server-certificate, .server-panel .server-certificate *")
             assert not cut, f"cut or out of the window in {lang}: {cut}"
@@ -3838,6 +5293,13 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certPlain"), "plain HTTP while the probe runs"
 
 
+def section_shown(page, key):
+    """Waits for the open settings' section key to be the one shown. showSection
+    only tells the panel, the part of settingspanel.tsx (AP AppPages v2.1, Block
+    27), which hides and shows the sections as it draws, a microtask later."""
+    page.wait_for_function("(key) => !!conn.panel && !!conn.panel.querySelector(`.server-section[data-section=\"${key}\"]:not(.hidden)`)", arg=key)
+
+
 def fits_in_every_language(page, name, section, shown, where):
     """At 390 px: the open settings of the server name, drawn anew in each
     of the six languages with the section shown, show shown, and nothing of
@@ -3846,11 +5308,13 @@ def fits_in_every_language(page, name, section, shown, where):
     for lang in LANGUAGES:
         page.evaluate("async ([l, key]) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                       "showSection(conn.panel, key); }", [lang, section])
+        section_shown(page, section)
         row(page, name).locator(shown).wait_for(state="visible")
         cut = page.evaluate(FITS, where)
         assert not cut, f"cut or out of the window in {lang}: {cut}"
     page.evaluate("async (key) => { await setLanguage('auto'); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                   "showSection(conn.panel, key); }", section)
+    section_shown(page, section)
     row(page, name).locator(shown).wait_for(state="visible")
 
 
@@ -5238,7 +6702,7 @@ def test_connect_back(new_context, case, watch, guard):
     other means, the settings of a server removed among them, tells it."""
     selfsigned = "https://192.168.1.14:8443/"
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
-              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, selfsigned: {"node": NODE3, "fingerprint": FP2, "self_signed": True}}}
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, selfsigned: moved_elsewhere(NODE3, FP2)}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     start = page.evaluate("history.length")
@@ -5308,7 +6772,7 @@ def test_connect_back(new_context, case, watch, guard):
     back_open(page)
     pressed_back(page)
     assert wait_until(page, "!document.getElementById('fp-dialog').open", 3), "Back closes the sheet"
-    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
+    wait_toast(page, page_text(page, "connect.movedNotAdded"), bad=True)
     assert page.locator("#add").is_visible(), "the Add card stays"
     back_open(page)
     assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
@@ -5405,7 +6869,7 @@ def test_connect_back_before_contract_10(new_context, case, watch, guard):
     assert not press_back(older), "no Back reaches the page"
     now = open_connect(new_context, guard, watch, config)
     wait_state(now, "Home", STATE[case.lang]["lan"])
-    assert now.evaluate("window.massimo.version") == 12, "the contract's version is 12"
+    assert now.evaluate("window.massimo.version") >= 10, "the app's own number, version 10 among it"
 
 
 STORE_LOGIN = {"en": "Store login", "de": "Anmeldung speichern"}
@@ -5585,7 +7049,7 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     # the eye follows the probe's answer of the address the password goes to alone: never another address's, never one still being asked
     def asked_eye(probe, url, what):
         """Whether the dialog askPassword opens at url has its eye, with the probe of s1 set to probe (JSON); the dialog is cancelled."""
-        page.evaluate("() => { conn.probes['s1'] = " + probe + "; askPassword('s1', " + json.dumps(url) + ", {user: 'operator', way: 'password'}); }")
+        page.evaluate("() => { conn.probes = {...conn.probes, s1: " + probe + "}; askPassword('s1', " + json.dumps(url) + ", {user: 'operator', way: 'password'}); }")
         assert wait_until(page, ASK_OPEN, 5), f"{what}: the dialog shows"
         page.locator("#password-ask-input").wait_for()
         has = eye_of(page, "password-ask-input").count()
@@ -5775,7 +7239,7 @@ def test_connect_store_login_says_a_code_taken_is_used(new_context, case, watch,
     ask.locator("button[type=submit]").click()
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
 
-    # the dialog asked again for the same server, as a second Store login asks (askPassword of connect.js), with the code the server
+    # the dialog asked again for the same server, as a second Store login asks (askPassword of ui/src/connect/password.ts), with the code the server
     # took a moment ago
     page.evaluate("([id, url, params]) => { askPassword(id, url, params); }", ["s1", HOME_TLS, {"user": name, "way": "password"}])
     assert wait_until(page, ASK_OPEN, 5), "the password asked again"
@@ -6880,8 +8344,8 @@ def test_connect_row_icon_is_decorative(new_context, case, watch, guard):
     title, so that axe has no image without a name to find and a screen
     reader reads the row's button from the server's name on, not "Server"
     before it; the icon is drawn all the same, in the row's first place."""
-    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, session="bob")]
-    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}}})
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_TLS, session="bob")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {HOME_TLS: {"node": NODE1}}})
     wait_state(page, "Alpha", STATE[case.lang]["lan"])
     alpha = row(page, "Alpha")
     icon = alpha.locator("button.server-open > .list-row-icon")

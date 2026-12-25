@@ -17,17 +17,17 @@ object Origins {
     const val APP_HOST = "appassets.androidplatform.net"
     const val CONNECT_URL = "$APP/ui/connect.html"
 
-    /** The connect page's fragment that opens App settings at its start (connect.js APP_HASH). */
+    /** The connect page's fragment that opens App settings at its start (APP_HASH of src/connect/state.ts). */
     const val APP_SETTINGS = "#app-settings"
 
-    /** settingsOf is the connect page's fragment that opens the settings of the server [id] at its start (connect.js openFromAddress). */
+    /** settingsOf is the connect page's fragment that opens the settings of the server [id] at its start (openFromAddress of src/connect/fragment.ts). */
     fun settingsOf(id: String): String = "#settings=" + URLEncoder.encode(id, "UTF-8")
 
     /**
      * unreachableOf is the connect page's fragment of the server [id] whose
      * page failed to load (contract version 7; AP MobileApp, D108-A): the
      * list probes it at its start and says it does not answer, with the
-     * probe's reason (connect.js unreachableFromAddress).
+     * probe's reason (unreachableFromAddress of src/connect/fragment.ts).
      */
     fun unreachableOf(id: String): String = "#unreachable=" + URLEncoder.encode(id, "UTF-8")
 
@@ -87,6 +87,8 @@ object Origins {
         "remoteOffer", "remoteAnswer",
         // within version 12 (AP ServerTrust, the link's `ca`): whether the signed answer at a link's address carries the key the link names
         "linkKey",
+        // version 13 (AP AppPages v2.2, Block 31, D55-A): the sign-in by which the password confirms a new server's CA
+        "signInStart", "signInFinish", "signInDrop", "signInSecond",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)
@@ -135,7 +137,7 @@ object Origins {
 
     /**
      * isPrivateHost reports whether [host] is on the home network, as the
-     * connect page's warning counts it (connect.js isPrivateHost): the
+     * connect page's warning counts it (isPrivateHost of src/connect/addresses.ts): the
      * private IPv4 ranges (RFC 1918), loopback, link-local, IPv6 unique
      * local and link-local addresses, a .local name or a name without a dot.
      */

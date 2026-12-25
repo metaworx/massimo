@@ -7791,6 +7791,9 @@ same kind to them replaces it.
 A device whose entry is out of date (`out_of_date`) shows nothing until the
 Cube hears it again.
 A newer configuration write replaces the values it sets of an older one.
+The copy of a room's settings and the repair that re-sends a configuration
+are not reported here;
+they replace an older write's value once the device shows theirs.
 At the deadline the log has one `unconfirmed` line at `warn` for the write,
 naming each device that does not show it, what it shows, and its `error`,
 `link_error` and `out_of_date`;

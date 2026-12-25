@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.37.0)
+# Massimo — Project Contract (v1.40.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -309,8 +309,9 @@ the ones an agent trips over most come first:
     they have no unit-test runner.
   - **The data are signals:**
     `state` of `app.js` and `themeState` of `theme.js` stay the plain scripts' objects,
-    and `shared/data.ts` makes their fields signals.
-    A field is written whole, never in place (`TestStateWrittenWhole`):
+    and `shared/data.ts` makes their fields signals;
+    the connect page's model `conn` (`src/connect/state.ts`) has its data fields signals by `shared/adopt.ts`.
+    A field of any of them is written whole, never in place (`TestStateWrittenWhole`):
     by the loads of `app.js` (the Cubes, the rooms, the settings,
     a sign-out's clearing), and beside them by `home.js` (a Cube found),
     `rooms.js` (a device's state), `header.js` (the server's answer,
@@ -336,14 +337,15 @@ the ones an agent trips over most come first:
     the rooms' actions (`rooms.js`, `tiles.js`);
     the week programme editor (`week-program.js`) and its kit (`config.js`);
     the toast and the service worker (`notify.js`, `notifytext.js`, `sw.js`);
-    and the connect page (`connect.js`),
-    which clones the `<template>`s of `connect.html`.
+    and the connect page (`src/connect/`, the typed modules of its bundle,
+    `connect-parts.js`, which `connect.html` loads after `i18n.js` and `components.js`),
+    which draws its list, its cards, its sheets and a server's settings as parts
+    and holds no `<template>`.
     A plain script builds an element with the builders of `components.js`
     and writes no copy of one (the week programme editor's own inputs
-    aside, and the connect page's: the fields its `connect.html` holds,
-    until a part draws them;
-    a server's Connection form and its tabs, the take-on's field and the
-    ☰ are parts).
+    aside; a server's Connection form and its tabs, the take-on's field,
+    the ☰ and, on the connect page, the Add form and App settings
+    are parts).
     It looks up the skeleton's ids alone (`TestUIPage`),
     and in the whole page only what every element of a kind shares,
     a part's too: the help slots of the cards' heads (`app.js`),
