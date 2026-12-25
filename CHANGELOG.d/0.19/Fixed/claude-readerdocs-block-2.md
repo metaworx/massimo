@@ -1,2 +1,2 @@
-- The help of `massimo install -purge` says that it deletes the data,
-  the key file and local backups included.
+- `install -purge`'s help says that it deletes the data, and errors and
+  logs name the key file `identity.key`.

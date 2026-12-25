@@ -599,8 +599,8 @@ export interface Provider {
   /** The client secret is set; it is never answered */
   has_secret: boolean;
   /**
-   * The client secret is set and sealed, and the key of opaque.key does not
-   * open it: it is to be entered again
+   * The client secret is set and sealed, and the key derived from identity.key
+   * does not open it: it is to be entered again
    */
   secret_lost: boolean;
   scopes: string;

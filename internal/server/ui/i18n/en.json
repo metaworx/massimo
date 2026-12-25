@@ -152,7 +152,7 @@
   "err.backup_target_no_copy": "that target holds no copy of this backup any more",
   "err.backup_target_not_found": "the target is not there, or it is switched off",
   "err.backup_target_secret_again": "these settings say where the target's secret goes: enter the secret again with the change",
-  "err.backup_target_secret_lost": "the secret of the target {target} does not open, since opaque.key changed: enter it again",
+  "err.backup_target_secret_lost": "the secret of the target {target} does not open, since identity.key changed: enter it again",
   "err.backup_target_settings_bad": "the target's settings are not taken: {reason}",
   "err.backup_target_unknown": "there is no target {target}: it may have been removed meanwhile",
   "err.backup_unknown": "the Cube {cube} keeps no backup {backup}: it may have been deleted meanwhile",
@@ -2228,7 +2228,7 @@
 
   "providers.secretNone": "None yet.",
 
-  "providers.secretLost": "Set, but it no longer opens: opaque.key beside the store is missing or another one. Enter the secret again.",
+  "providers.secretLost": "Set, but it no longer opens: identity.key beside the store is missing or another one. Enter the secret again.",
 
   "providers.scopes": "Scopes",
 
