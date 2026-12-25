@@ -1632,3 +1632,27 @@ func TestGoTestReportTimesOfManyTests(t *testing.T) {
 		t.Errorf("summary:\n%s\nwant:\n%s", summary, want.String())
 	}
 }
+
+// TestGoTestReportKeepsARaceReport: the race detector's report reaches the
+// log although -json files it under a test that then passes.
+func TestGoTestReportKeepsARaceReport(t *testing.T) {
+	bash := scriptShell(t)
+	var in strings.Builder
+	for _, line := range []string{"WARNING: DATA RACE\n", "Read at 0x1 by goroutine 1:\n", "==================\n", "a quiet line\n"} {
+		b, err := json.Marshal(map[string]string{"Action": "output", "Package": "p", "Test": "TestA", "Output": line})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Write(append(b, '\n'))
+	}
+	in.WriteString(`{"Action":"pass","Package":"p","Test":"TestA"}` + "\n")
+	cmd := exec.Command(bash, "go-test-report.sh")
+	cmd.Stdin = strings.NewReader(in.String())
+	cmd.Env = append(os.Environ(), "GITHUB_STEP_SUMMARY="+filepath.Join(t.TempDir(), "summary"))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, "log", string(out), "WARNING: DATA RACE\n", "Read at 0x1 by goroutine 1:\n")
+	lacks(t, "log", string(out), "a quiet line")
+}

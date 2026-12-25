@@ -106,6 +106,9 @@ func (s *Server) forgetAsked() {
 	defer s.mu.RUnlock()
 	for _, rt := range s.cubes {
 		rt.asked.forgetAll()
+		if run := rt.runs.current(); run != nil {
+			run.forgetRows()
+		}
 	}
 }
 

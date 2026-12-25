@@ -3506,3 +3506,30 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
   background: var(--card);
   overflow-wrap: anywhere;
 }
+
+/* The sliding switch (ui/src/shared/slide.tsx, AP HomePage v1.0, Block 3):
+   a field's choice as a pill of radio buttons, its words the row's label.
+   .slide-fill is a second copy of the labels in the accent's colours, laid
+   out as the labels are and clipped to the chosen one (the script sets the
+   clip), so that it glides with no label ever in two colours' mix; until
+   it is measured the chosen label is filled itself. Options that do not
+   fit in one row wrap, and a label too long for a row wraps within it. */
+.field > .field-label { color: var(--muted); }
+.field > .slide-line { margin-left: auto; min-width: 0; max-width: 100%; }
+.field.wide > .slide-line { flex: 0 0 100%; margin-left: 0; }
+.slide-choice, .slide-fill { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 2px; padding: 2px; }
+.slide-choice { position: relative; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: 19px; background: var(--card); }
+.slide-opt, .slide-cell { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 8px; border-radius: 16px; font-size: 0.85rem; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 360px) { .slide-opt, .slide-cell { padding-left: 5px; padding-right: 5px; } }
+.slide-opt { position: relative; margin: 0; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.slide-opt > span, .slide-cell::before { min-width: 0; }
+.slide-opt > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; background: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.slide-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); color: var(--accent-fg); pointer-events: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide-cell::before { content: attr(data-text); }
+.slide-choice:not(.measured) > .slide-fill { visibility: hidden; }
+.slide-choice:not(.measured) > .slide-opt.on { background: var(--accent); color: var(--accent-fg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide-choice.glide > .slide-fill { transition: clip-path 0.15s; }
+@media (prefers-reduced-motion: reduce) { .slide-choice.glide > .slide-fill { transition: none; } }
+@media (forced-colors: active) {
+  .slide-fill, .slide-choice:not(.measured) > .slide-opt.on { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

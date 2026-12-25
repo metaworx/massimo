@@ -26,7 +26,7 @@ import json
 from conftest import URL, api_call, backup_key_made, backups_cleaned
 from helpers import (BACKUPS_API, BACKUPS_KEEP, BACKUP_TARGETS_API, OIDC_CLIENT_ID, OIDC_SECRET, animations_done, choose_dots, data_path, dots_button,
                      first_thermostat_room, has_focus, hold, in_tile, named_buttons, open_by_key, own_id, own_page, remove_user, revoke_keys, scroll_width,
-                     settled, show_view, sign_in, undo, unhold, wait_held, wait_rooms, wait_until)
+                     settled, show_view, sign_in, slide_choice, undo, unhold, wait_held, wait_rooms, wait_until)
 
 SERIAL = "KEQ0000100"
 BOX = "#cube-backup .backup-box"
@@ -744,14 +744,14 @@ def test_appearances_menu(page, case):
     mode = page.locator("#theme-select")
     try:
         for theme in ("dark", "light"):  # the title row is muted, its ⋯ is not: the text colour of the page, as a row's ⋯ has it
-            mode.select_option(theme)
+            slide_choice(mode, theme)
             assert animations_done(page, "#appearance"), f"{theme}: the colours' change is done before they are read"
             seen = row.evaluate(TITLE_ROW)
             colours = [seen["colour"], seen["ink"], seen["muted"]]
             assert colours[0] == colours[1] != colours[2], f"{theme}: ⋯ has the page's text colour, not the title's muted one: {colours}"
             assert seen["fill"] == seen["half"] != seen["full"] == seen["below"], f"{theme}: the cell's fill is half the rows': {seen}"
     finally:
-        mode.select_option("system")
+        slide_choice(mode, "system")
 
     editor = page.locator("#scheme-editor")
     item = page.locator("#scheme-customise")
