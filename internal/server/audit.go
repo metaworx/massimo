@@ -715,6 +715,13 @@ func (s *Server) logChange(a *auditInfo) {
 	if dev, ok := strings.CutPrefix(a.target, "device:"); ok && deviceSerial.MatchString(dev) {
 		ev.Serial = strings.ToUpper(dev)
 	}
+	// A room's own change (a room setpoint, rename, config, programme,
+	// delete or repair) carries its room, for the log's room_id (C4).
+	if room, ok := strings.CutPrefix(a.target, "room:"); ok {
+		if n, err := strconv.Atoi(room); err == nil && n >= 1 && n <= 255 {
+			ev.room = uint8(n)
+		}
+	}
 	sn := a.sn
 	if c, ok := strings.CutPrefix(a.target, "cube:"); ok && sn == "" {
 		sn = c
@@ -723,6 +730,10 @@ func (s *Server) logChange(a *auditInfo) {
 	rt := s.cubes[strings.ToLower(sn)]
 	s.mu.RUnlock()
 	if rt != nil && rt.storeID.Load() != 0 {
+		if ev.Serial != "" {
+			// A device's own change line names it by its serial alone.
+			ev.room = rt.serialRoom(ev.Serial)
+		}
 		s.emitBy(rt, ev)
 		return
 	}

@@ -690,6 +690,7 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 	// store's commit included.
 	if rerr := s.restartNow(r, v); rerr != nil {
 		ans.Restart.blocking = restartFailed(rerr)
+		s.refreshRooms(r.Context())
 	} else {
 		ans.Restart.Started, ans.Restart.By = true, v.By
 	}

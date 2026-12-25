@@ -127,14 +127,22 @@ type Event struct {
 	// CommandID is the command the row belongs to, 0 for none; the
 	// prune of the command clears it.
 	CommandID int64
+	// RoomID is the room the row belongs to, the rooms.id of the device's
+	// room when the event was emitted, or of the room itself for a room's
+	// own event; 0 for none (migration 0300).
+	RoomID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
+	// SetBy is who or what changed a setpoint, on the row of a setpoint
+	// change alone; "" for any other row (migration 0300).
+	SetBy string
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
 // (CubeIDs), and with Server the server's as well: those after an id,
 // before an id or a time and at or after a time, of a kind, a source, a
-// device, a serial, a user and a command, at and above a level, of the
+// device, a serial, a room, a user and a command, the setpoint changes
+// alone, at and above a level, of the
 // read visibility and with Audit of the audit's too, at most Limit
 // (MaxEventsPage): the newest of them, or with Forward the oldest.
 type EventQuery struct {
@@ -166,6 +174,13 @@ type EventQuery struct {
 	// upTo is the newest row a walk reads, the page's bound (pageBound);
 	// 0 for none.
 	upTo int64
+
+	RoomID int64 // 0: any room's and none's; else a room's rows (rooms.id)
+	// Setpoints keeps the setpoint changes alone, the rows with a SetBy;
+	// NoProgram, with it or without, leaves out the week programme's
+	// ("program").
+	Setpoints bool
+	NoProgram bool
 }
 
 // eventWriter is the state of the writer goroutine.
@@ -386,47 +401,66 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 	return cmp.Or(err, refused)
 }
 
-// insertEvents writes a batch in one transaction. A row the store refuses
+// insertEvents writes a batch in one transaction. A row that names a
+// room a restore removed while it waited is kept without that reference
+// (clearGone; AP Apartments v1.5, D68-B). A row the store still refuses
 // for what it holds (refusedRow), such as one that names a command or a
-// user a restore removed while it waited, is dropped alone, as AddEvent
-// drops one without JSON: refused is the first such row's error, and the
-// rest of the batch is written. Any other failure, err, drops the batch.
-// Either drop is counted and logged once a minute.
+// user a restore removed, is dropped alone, as AddEvent drops one without
+// JSON: refused is the first such row's error, and the rest of the batch
+// is written. Any other failure, err, drops the batch. Either drop is
+// counted and logged once a minute.
 func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err error) {
 	var bad Event // the first row refused
 	n := 0        // the rows refused
+	kept := 0     // the rows kept without a reference
 	err = func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
+		insert := func(e Event) error {
+			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID),
+				sql.NullString{String: e.SetBy, Valid: e.SetBy != ""})
+			return err
+		}
 		for _, e := range batch {
-			at := e.Time
-			if at.IsZero() {
-				at = s.now()
+			if e.Time.IsZero() {
+				e.Time = s.now()
 			}
-			vis := e.Visibility
-			if vis == "" {
-				vis = VisibilityRead
+			if e.Visibility == "" {
+				e.Visibility = VisibilityRead
 			}
-			realID := e.RealUserID
-			if realID == 0 {
-				realID = e.EffectiveUserID
+			if e.RealUserID == 0 {
+				e.RealUserID = e.EffectiveUserID
 			}
-			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis)
+			given := e
+			err := insert(e)
+			cleared := false
+			if foreignKeyFailed(err) {
+				var lookErr error
+				if cleared, lookErr = clearGone(ctx, tx, &e); lookErr != nil {
+					return lookErr
+				}
+				if cleared {
+					err = insert(e)
+				}
+			}
 			switch {
 			case err == nil:
+				if cleared {
+					kept++
+				}
 			case refusedRow(err):
 				if n++; refused == nil {
-					bad, refused = e, fmt.Errorf("store: events: %w", err)
+					bad, refused = given, fmt.Errorf("store: events: %w", err)
 				}
 			default:
 				return err
@@ -441,6 +475,9 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 		}
 		return nil, fmt.Errorf("store: events: %w", err)
 	}
+	if kept > 0 {
+		s.log.Info("store: events kept without a reference to a removed row", "events", kept)
+	}
 	if n > 0 {
 		s.ev.dropped.Add(int64(n))
 		if s.warn("refused") {
@@ -453,6 +490,19 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 	return refused, nil
 }
 
+// clearGone clears the reference of e, a row a foreign key refused, to a
+// room the store no longer holds, and reports whether the row is to be
+// inserted again. A row refused for another reference is refused again.
+func clearGone(ctx context.Context, tx *sql.Tx, e *Event) (bool, error) {
+	var room bool
+	err := tx.QueryRowContext(ctx, `SELECT ?1 = 0 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?1)`, e.RoomID).Scan(&room)
+	if err != nil || room {
+		return false, err
+	}
+	e.RoomID = 0
+	return true, nil
+}
+
 // refusedRow reports whether err is a constraint of the log that a row
 // broke, a reference to a row the store no longer holds among them:
 // SQLite then undoes that insert alone, and the transaction goes on.
@@ -461,8 +511,19 @@ func refusedRow(err error) bool {
 	return errors.As(err, &coded) && coded.Code()&0xff == sqliteConstraint
 }
 
-// sqliteConstraint is SQLite's primary result code SQLITE_CONSTRAINT.
-const sqliteConstraint = 19
+// foreignKeyFailed reports whether err is a row refused for a reference
+// to a row the store does not hold.
+func foreignKeyFailed(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code() == sqliteConstraintForeignKey
+}
+
+// SQLite's result codes SQLITE_CONSTRAINT, the primary one, and
+// SQLITE_CONSTRAINT_FOREIGNKEY, an extended one.
+const (
+	sqliteConstraint           = 19
+	sqliteConstraintForeignKey = 787
+)
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.
@@ -769,13 +830,14 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 	out := []Event{}
 	for rows.Next() {
 		var e Event
-		var cubeID, userID, realID, commandID sql.NullInt64
-		var at sql.NullString
+		var cubeID, userID, realID, commandID, roomID sql.NullInt64
+		var at, setBy sql.NullString
 		var data string
-		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility); err != nil {
+		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &setBy); err != nil {
 			return nil, fmt.Errorf("store: events: %w", err)
 		}
 		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64
+		e.RoomID, e.SetBy = roomID.Int64, setBy.String
 		e.Time, e.Data = parseTime(at), json.RawMessage(data)
 		out = append(out, e)
 	}
@@ -833,6 +895,18 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Serial != "" {
 		where, args = append(where, "serial = ?"), append(args, q.Serial)
 	}
+	if q.RoomID != 0 {
+		where, args = append(where, "room_id = ?"), append(args, q.RoomID)
+	}
+	// The literal term: SQLite takes the partial indexes of the setpoint
+	// changes (migration 0300, log_set and log_set_room) only for terms
+	// that imply their WHERE.
+	if q.Setpoints || q.NoProgram {
+		where = append(where, "set_by IS NOT NULL")
+	}
+	if q.NoProgram {
+		where = append(where, "+set_by <> 'program'")
+	}
 	if q.UserID != 0 {
 		if q.byReal {
 			// The rows the user made acting as another: the first walk
@@ -859,7 +933,7 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Forward {
 		order = "ASC"
 	}
-	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility FROM log WHERE ` + strings.Join(where, " AND ") +
+	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by FROM log WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
 }
 

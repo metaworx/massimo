@@ -39,6 +39,10 @@ import (
 type vwtState struct {
 	mu   sync.Mutex
 	info map[uint8]view.RoomInfo // by room, through roomInfo
+	// roomIDs is each room's row in the store (rooms.id), by room number,
+	// for the log's room_id of a room's own event (AP Apartments v1.1,
+	// Block 1); syncRooms writes it, under mu (and refreshRooms clears it).
+	roomIDs map[uint8]int64
 	// pub guards last and sent: the pump publishes, and so does a change
 	// of the settings through the API.
 	pub sync.Mutex
@@ -74,10 +78,14 @@ func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 		ids = append(ids, r.ID)
 	}
 	info := map[uint8]view.RoomInfo{}
+	roomIDs := map[uint8]int64{}
 	if st, id := rt.store, rt.storeID.Load(); st != nil && id != 0 {
 		rows, err := st.SyncRooms(ctx, id, ids)
 		if err != nil {
 			s.log.Error("rooms not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
+			rt.vwt.mu.Lock()
+			roomIDs = rt.vwt.roomIDs // the rows known stay, for the log
+			rt.vwt.mu.Unlock()
 		} else {
 			for _, r := range rows {
 				ri := view.RoomInfo{UID: r.UUID, TempMethod: r.TempMethod}
@@ -87,9 +95,19 @@ func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 					}
 				}
 				info[r.RoomID] = ri
+				roomIDs[r.RoomID] = r.ID
 			}
 			rt.vwt.mu.Lock()
 			rt.vwt.info = info
+			// A room gone keeps its row here until its number is used
+			// again, so that the lines of its deletion, which may come
+			// after this, still carry it.
+			for n, row := range rt.vwt.roomIDs {
+				if _, ok := roomIDs[n]; !ok {
+					roomIDs[n] = row
+				}
+			}
+			rt.vwt.roomIDs = roomIDs
 			rt.vwt.mu.Unlock()
 			return
 		}
@@ -104,6 +122,16 @@ func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 		info[id] = ri
 	}
 	rt.vwt.info = info
+	rt.vwt.roomIDs = roomIDs
+}
+
+// roomRowID is a room's row in the store (rooms.id), by the Cube's room
+// number, for the log's room_id of a room's own event; 0 for none (a Cube
+// without a store, or a room it has no row for).
+func (rt *runtime) roomRowID(room uint8) int64 {
+	rt.vwt.mu.Lock()
+	defer rt.vwt.mu.Unlock()
+	return rt.vwt.roomIDs[room]
 }
 
 // kindOf is the request's view of the devices, ?devices=.

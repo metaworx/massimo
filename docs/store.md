@@ -564,7 +564,9 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     data       TEXT    NOT NULL,                  -- JSON: the event object as GET …/log returns it today
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
-    real_user_id INTEGER REFERENCES users (id)    -- 0024: who started it, the effective user but for an integration's user acting for a linked one
+    real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
+    room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
+    set_by     TEXT                               -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -579,6 +581,11 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
+-- migration 0300: a room's rows by time, for AP Apartments
+CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
+-- migration 0300: the setpoint changes alone, a room's and each Cube's, in id order
+CREATE INDEX log_set_room ON log (cube_id, room_id) WHERE set_by IS NOT NULL;
+CREATE INDEX log_set ON log (cube_id) WHERE set_by IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
 
@@ -855,6 +862,24 @@ Notes on the tables:
   the log's alerts show a failed sign-in also to who may settle it,
   as docs/api-v1.md says under "GET /api/v1/log/alerts";
   a page by command reads `log_command`.
+  Migration 0300 (AP SetpointHistory v1.1, Block 2) names a row's room,
+  `room_id`, set when the event is emitted: a device's row carries the room
+  the Cube's metadata has the device in then, a room's own event
+  (a room setpoint, a rename) that room;
+  the Cube's own line has none;
+  a line of a device that is in no room, or has left, has the room its event names
+  (the room it left, or a command's), else none.
+  A room's number is used again, so a line that comes late,
+  such as a "not confirmed" of a deleted room, can carry the new room of that number.
+  It also adds `set_by`, who or what changed a setpoint,
+  on the row of a setpoint change alone; nothing writes it yet.
+  A page of setpoint changes carries the literal term `set_by IS NOT NULL`,
+  as a page of warnings does its level:
+  a room's reads `log_set_room`, one without a room `log_set`,
+  a device's `log_cube_serial`, and the week programme's changes
+  (`program`) are left out by a filter on the rows read.
+  `log_room_time` serves none of these, which are in id order;
+  it is for AP Apartments' pages of a room by time.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,
   per Cube and then for the server's rows,
   30 days by default as decision 5 took it, 0 keeping everything.
@@ -1549,6 +1574,15 @@ lives out its four hours at most.
 Its down part, `0204_session_handover.down.sql`, drops them,
 taking the file back to 203;
 it loses the handover tokens held, and which sessions were moved home.
+`0300_log_setpoints.sql`, the first of the block after 0204
+("Two lines of releases"; AP SetpointHistory v1.1, Block 2),
+adds `log.room_id` and `log.set_by` with the indexes `log_room_time`,
+`log_set_room` and `log_set`, additively, keeping `min_reader` 202
+(section 5, `log`).
+A binary for 202 or later reads the file and writes its log rows without them.
+Its down part, `0300_log_setpoints.down.sql`, drops the indexes and the columns,
+taking the file back to 204;
+it loses the room and the setpoint source of every log row, and only that.
 
 Rules:
 
@@ -3948,9 +3982,16 @@ A restore, in this order:
      with the list of what is missing (a user by name, a Cube by serial, …).
      One the schema lets go (`ON DELETE SET NULL`) is cleared,
      and so is one to a session, which never comes back.
+     So a restore of the history without the Cubes keeps a line's room
+     where the store has the room still, and leaves the line without one
+     where it does not (`log.room_id`).
+     A restore of the Cubes without the history leaves a line without its room
+     where the backup does not hold that room's row,
+     and a line that waited for the writer meanwhile is written without it.
    - A live row the backup lacks is removed.
-     Where a row outside the scopes still names it and its table keeps removed
-     rows (`deleted_at`), it stays, marked removed:
+     Where a row outside the scopes still names it, by a reference the schema
+     does not let go, and its table keeps removed rows (`deleted_at`),
+     it stays, marked removed:
      a user who left since the backup stays in the audit's rows.
      What the schema removes with it (`ON DELETE CASCADE`) goes,
      the sessions of a user removed among them.
@@ -4257,6 +4298,7 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
   before a read, before a server backup and at the stop;
+  a line that names a room a restore removed while it waited is written without it;
   a line the store refuses, such as one of a command that a restore removed
   while the line waited, is dropped alone, counted and warned of;
   the paging query;

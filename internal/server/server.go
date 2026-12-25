@@ -892,9 +892,19 @@ type event struct {
 	// integration's user of a call through it (log.real_user_id).
 	userID     int64
 	realUserID int64
+	// setBy is who or what changed a setpoint, on the event of a setpoint
+	// change alone (the log's set_by); "" for any other.
+	setBy string
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
+	// room is the Cube's room number of a room's own event (a room
+	// setpoint, configuration, programme, rename or repair), set where
+	// the event is emitted; 0 for the Cube's own. A device's event, and
+	// its change line, may carry the room it is or was in. The log's
+	// room_id is set from it (remember, eventRoom)
+	// (AP Apartments v1.1, Block 1).
+	room uint8
 	// needs are the capabilities a stream's caller must hold to get the
 	// event: for a notification notifications, and the kind's own where
 	// only its holders get it (notifyCaps); none for any other event.
@@ -958,7 +968,9 @@ const logSize = 500
 // never waits for the store.
 func (rt *runtime) remember(ev event) {
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
-		rt.store.AddEvent(storedEvent(id, ev))
+		se := storedEvent(id, ev)
+		se.RoomID = rt.roomRowID(rt.eventRoom(ev))
+		rt.store.AddEvent(se)
 		return
 	}
 	rt.ring.mu.Lock()
@@ -1390,6 +1402,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					// the snapshot knew of it.
 					ev.Serial = g.Serial
 					ev.State = view.Device{RFAddress: ev.Device, Type: g.Type, Name: g.Name, RoomID: g.RoomID, Serial: g.Serial}
+					ev.room = g.RoomID
 				}
 				if e.Kind == cubelan.EventConfig {
 					confirmed = s.checkConfig(rt, e.Device, false).events // confirm_config.go
@@ -1520,10 +1533,12 @@ func (s *Server) detail(ctx context.Context, rt *runtime, e cubelan.Event, ev *e
 		case e.Greeting:
 			ev.Level, ev.Summary = "debug", listSummary(md, hidden)
 			if len(changes) > 0 {
-				ref.held = append(ref.held, event{Kind: "metadata", Source: "cube", Device: one.Device, Serial: one.Serial, ListChanges: changes, Missed: true, Time: ev.Time})
+				ref.held = append(ref.held, event{Kind: "metadata", Source: "cube", Device: one.Device, Serial: one.Serial,
+					ListChanges: changes, Missed: true, Time: ev.Time, room: metadataRoom(changes)})
 			}
 		case len(changes) > 0:
 			ev.ListChanges, ev.Device, ev.Serial = changes, one.Device, one.Serial
+			ev.room = metadataRoom(changes)
 		default:
 			ev.Level, ev.Summary = "debug", listSummary(md, hidden)
 		}
@@ -1574,6 +1589,17 @@ func sameDevice(changes []listChange) bool {
 		}
 	}
 	return true
+}
+
+// metadataRoom is the room of a metadata change that concerns one room
+// alone (a room added, renamed or deleted), for the log's room_id of a
+// room's own event (AP Apartments v1.1, Block 1); 0 for a device's or
+// for several rooms'.
+func metadataRoom(changes []listChange) uint8 {
+	if len(changes) != 1 || changes[0].Device != "" {
+		return 0
+	}
+	return changes[0].Room
 }
 
 // changedNames lists the names of the changed values, sorted.
