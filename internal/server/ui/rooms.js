@@ -215,22 +215,71 @@ function stepSetpoint(room, delta) {
   ui.timer = setTimeout(() => flushSetpoint(room), SEND_DELAY_MS);
 }
 
+// shownModes are the modes the room's thermostats show, each once, a
+// boost as itself.
+function shownModes(room) {
+  return [...new Set(room.devices.filter((d) => isThermostat(d) && d.state && d.state.mode).map((d) => d.state.mode))];
+}
+
+// modeBeforeBoost is the mode a write of the tile takes in a boost, which
+// it ends: auto where any boosting thermostat of the room was in auto
+// before it (mode_before_boost), else manual: where all were in manual or
+// on holiday, or the server saw none's boost begin (D16-C). All in the
+// boost are asked, not the room thermostat alone, as a boost can change
+// which one that is.
+function modeBeforeBoost(room) {
+  const auto = room.devices.some((d) => isThermostat(d) && d.state && d.state.mode === "boost" && d.mode_before_boost === "auto");
+  return auto ? "auto" : "manual";
+}
+
+// writeState is what a write of the tile keeps of the room, its mode and
+// a holiday's until: those of the tile's latest write the Cube took,
+// while its thermostats do not all show it yet (awaitMembers), as a
+// device's mode lags its setpoint; else the room thermostat's. A wait no
+// longer names them once every thermostat shows one mode that is neither
+// the one waited for nor one from before that write: another was set
+// since. In a boost the mode is the one from before it (modeBeforeBoost).
+function writeState(room) {
+  const want = roomUI(room).awaiting;
+  if (want) {
+    const modes = shownModes(room);
+    if (!(modes.length === 1 && modes[0] !== want.mode && !want.was.includes(modes[0]))) return want;
+  }
+  const s = roomState(room) || {};
+  return s.mode === "boost" ? { mode: modeBeforeBoost(room) } : s;
+}
+
+// stepperBody is the setpoint body of temp, the stepper's value or one
+// chosen in SET's list: in Auto, until the next switch point, where the
+// room is in Auto (writeState), else in Manual, which also ends a holiday.
+// The Hold switch is not asked: it is More's.
+function stepperBody(room, temp) {
+  return { mode: writeState(room).mode === "auto" ? "auto" : "manual", temp };
+}
+
+// stepperLabel names the write of a stepperBody.
+function stepperLabel(body) {
+  const temp = fmtSetpoint(body.temp);
+  return body.mode === "auto" ? t("label.presetAuto", { label: temp }) : t("label.manual", { temp });
+}
+
 // chooseSetpoint sends temp, a temperature chosen from SET's list or
 // typed into its field (ui/src/rooms/SetValue.tsx), at once, as Save
 // sends the stepper's value: shown with Save turning until the answer.
 // Where the room holds temp already it sends nothing, sparing the radio's
 // duty cycle, and says so (false): no write of the tile runs or waits
 // for the thermostats, every thermostat of the room with a state shows
-// manual mode (not a boost) at temp, and no write of a mode or a setpoint
-// is open on them or the room, pending or unconfirmed after its deadline
-// (confirmation); a stepped value waiting is dropped then. A room in
-// auto, on holiday or boosting, whose thermostats differ, or with such a
-// write open, is sent temp.
+// the mode it would be sent in (stepperBody) at temp, and no write of a
+// mode or a setpoint is open on them or the room, pending or unconfirmed
+// after its deadline (confirmation); a stepped value waiting is dropped
+// then. A room on holiday or boosting, whose thermostats differ, or with
+// such a write open, is sent temp.
 function chooseSetpoint(room, temp) {
   const ui = roomUI(room);
   const open = (c) => !!c && c.fields.some((f) => f === "mode" || f === "setpoint");
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
-  const held = (d) => d.state.mode === "manual" && d.state.setpoint === temp && !open(d.confirmation);
+  const { mode } = stepperBody(room, temp);
+  const held = (d) => d.state.mode === mode && d.state.setpoint === temp && !open(d.confirmation);
   if (!ui.sending && !ui.awaiting && !open(room.confirmation) && ths.length && ths.every(held)) {
     cancelSetpoint(room);
     return false;
@@ -256,7 +305,7 @@ function dropPendingSetpoints() {
   for (const room of state.rooms) {
     const ui = state.ui[room.id];
     if (!ui || !ui.timer || ui.pending === null) continue;
-    const label = t("label.manual", { temp: fmtSetpoint(ui.pending) });
+    const label = stepperLabel(stepperBody(room, ui.pending));
     cancelSetpoint(room);
     showTileResult(room.id, t("result.error", { label, error: notSentText() }), false); // app.js
   }
@@ -276,8 +325,9 @@ async function flushSetpoint(room) {
   }
   const temp = ui.pending;
   await tileWrite(room, "setpoint", async () => {
+    const body = stepperBody(room, temp);
     try {
-      return await setpointRequest(room, { mode: "manual", temp }, t("label.manual", { temp: fmtSetpoint(temp) }));
+      return await setpointRequest(room, body, stepperLabel(body));
     } finally {
       ui.pending = null;
     }
@@ -286,25 +336,39 @@ async function flushSetpoint(room) {
 
 // awaitMembers marks a setpoint the Cube took for the room as waiting
 // for the room's thermostats to show it: res is the Cube's answer, body
-// what was sent, its mode and the temperature where one was given. The
-// tile does not show its members' setpoints meanwhile (Members of
-// ui/src/rooms/Tile.tsx), as a room command reaches the devices one by
-// one. Only a write the Cube took replaces a wait: one that failed, the
-// Cube discarded or that was never sent leaves an earlier wait as it
-// is, and a boost, which changes no setpoint the line shows, starts
-// none. The wait ends once every thermostat of the room shows it
-// (settleAwaiting), after AWAIT_MS, or with the room's next write. A
-// write with a temperature that every thermostat shows already ends at
-// once. One without, such as AUTO, records each thermostat's setpoint
-// and when the server received it (before): the thermostats show the
-// mode before they take its setpoints, so it ends at a later state event
-// alone, and only once they show setpoints taken since.
+// what was sent, its mode, the temperature where one was given and a
+// holiday's until. The tile does not show its members' setpoints
+// meanwhile (Members of ui/src/rooms/Tile.tsx), as a room command reaches
+// the devices one by one. Only a write the Cube took replaces a wait: one
+// that failed, the Cube discarded or that was never sent leaves an
+// earlier wait as it is. A boost, which changes no setpoint the line
+// shows, starts none, and one the Cube took ends the earlier wait, so
+// that its mode is not the next write's any more (writeState). The wait
+// keeps the modes the thermostats may still show from before it (was):
+// theirs at the answer and those of a wait it replaces. It ends once
+// every thermostat of the room shows it (settleAwaiting), after AWAIT_MS,
+// or with the room's next write. A write with a temperature that every
+// thermostat shows already ends at once. One without, such as AUTO, and
+// one that replaces a wait of another mode, which the thermostats may
+// still show before that other one reaches them, records each
+// thermostat's setpoint and when the server received it (before), as one
+// does that replaces such a wait: it ends at a later state event alone,
+// and only once the thermostats show setpoints taken since.
 function awaitMembers(room, body, res) {
-  if (!res || res.discarded || !body || !body.mode || body.mode === "boost") return;
+  if (!res || res.discarded || !body || !body.mode) return;
   const ui = roomUI(room);
   if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
-  const want = typeof body.temp === "number" ? { mode: body.mode, setpoint: body.temp } : { mode: body.mode, before: {} };
-  if (want.before) {
+  const prev = ui.awaiting;
+  if (body.mode === "boost") {
+    ui.awaiting = null;
+    ui.awaitTimer = null;
+    return;
+  }
+  const want = { mode: body.mode, was: [...new Set([...shownModes(room), ...(prev ? [prev.mode, ...prev.was] : [])])] };
+  if (typeof body.temp === "number") want.setpoint = body.temp;
+  if (body.until) want.until = body.until;
+  if (want.setpoint === undefined || (prev && (prev.mode !== body.mode || prev.before))) {
+    want.before = {};
     for (const d of room.devices) {
       if (isThermostat(d) && d.state) want.before[d.rf_address] = { setpoint: d.state.setpoint, at: received(d, "setpoint") };
     }
@@ -315,17 +379,17 @@ function awaitMembers(room, body, res) {
     ui.awaiting = null;
     ui.awaitTimer = null;
   }, AWAIT_MS);
-  if (want.setpoint !== undefined) settleAwaiting(room, false);
+  if (!want.before) settleAwaiting(room, false);
 }
 
 // settleAwaiting ends the wait of a setpoint written to the room
 // (awaitMembers) once every thermostat of the room with a state shows
-// it: its mode and the temperature sent. A write without a temperature
-// ends at a state event alone (event), once the setpoints agree and they
-// are new since the write: at least one differs from its thermostat's
-// before it, or every one came later than its before (received); a state
-// event of another kind (a valve, a window contact, a configuration)
-// while they still show the setpoints from before ends nothing.
+// it: its mode and the temperature sent. A wait with before ends at a
+// state event alone (event), once the setpoints agree and they are new
+// since the write: at least one differs from its thermostat's before it,
+// or every one came later than its before (received); a state event of
+// another kind (a valve, a window contact, a configuration) while they
+// still show the setpoints from before ends nothing.
 function settleAwaiting(room, event) {
   const ui = state.ui[room.id];
   const want = ui && ui.awaiting;
@@ -333,7 +397,7 @@ function settleAwaiting(room, event) {
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
   if (!ths.every((d) => d.state.mode === want.mode)) return;
   if (want.setpoint !== undefined && !ths.every((d) => d.state.setpoint === want.setpoint)) return;
-  if (want.setpoint === undefined) {
+  if (want.before) {
     if (!event || new Set(ths.map((d) => d.state.setpoint)).size > 1) return;
     const was = (d) => want.before[d.rf_address];
     const changed = ths.some((d) => was(d) && d.state.setpoint !== was(d).setpoint);

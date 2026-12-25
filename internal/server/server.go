@@ -1353,7 +1353,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						// runtime for a serial. The plain lines are the
 						// other's Cube's from now on.
 						if rt.config().SeedFromFile {
-							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address())
+							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address(), "row_addr", other.config().Addr)
 							go s.plainServedAlready(rt)
 							return
 						}
@@ -1413,6 +1413,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				}
 				if e.Kind == cubelan.EventConfig {
 					confirmed = s.checkConfig(rt, e.Device, false).events // confirm_config.go
+					rt.seenLate(e.Device)                                 // followup.go
 				}
 				if _, ok := rt.client.Snapshot().State(e.Device); ok {
 					dv := view.DeviceOf(rt.client.Snapshot(), e.Device, s.staleness())
@@ -2538,8 +2539,8 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deleteRoom removes an empty room from the Cube's metadata. A room
-// with devices, visible or hidden, is refused: the devices would have to
-// be moved first, which the API does not do yet.
+// with devices, visible or hidden, is refused: the devices have to be
+// moved first (updateDevice).
 func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {

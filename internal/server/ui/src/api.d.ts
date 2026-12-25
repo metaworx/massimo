@@ -2963,6 +2963,15 @@ export interface Device {
   reported: boolean;
   state?: State;
   /**
+   * Read-only. A radiator or wall thermostat in a boost: the mode it had when
+   * the boost began. A device out of date right before the boost counts with
+   * its last report's mode. Present only where state.mode is boost and the
+   * server saw the boost begin; absent for a boost it saw first at a connect or
+   * after a held connection resumed, or with no state right before it, and for
+   * a virtual wall thermostat
+   */
+  mode_before_boost?: "auto" | "manual" | "vacation";
+  /**
    * The Cube marks the device's entry out of date, as after some minutes of
    * silence: reported is false and state absent, last_known holds its last
    * report. Present when true
@@ -3470,6 +3479,12 @@ export interface ProgramWithTag extends WeekProgram {
   pending?: boolean;
   /** False while the room's thermostats have different programmes */
   program_consistent?: boolean;
+  /**
+   * Read only. A room's alone: the days on which the thermostats the Cube holds
+   * a valid state for, by their C lines, have different programmes, a written
+   * one counted as written; empty where none differ
+   */
+  differing_days?: string[];
 }
 
 export interface DeviceDetail extends Device {
