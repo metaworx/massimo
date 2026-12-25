@@ -1,4 +1,4 @@
-# AP HomePage v1.0: A card per Cube and apartment
+# AP HomePage v1.1: A card per Cube and apartment
 
 ## TL;DR
 
@@ -17,7 +17,7 @@ and no Cube has to be chosen first.
 - Cube choice in the header → gone
 - 0.22: apartment cards, Cubes / Apartments / Both
 
-Open: D19.
+Open: nothing.
 
 ### Blocks
 
@@ -56,20 +56,16 @@ Open: D19.
 | D16-A | The switch: Cubes / Apartments / Both, Light / Dark / System (the sign-in card too), reading speed, "Shown in full". |
 | D17-C | Everything ships in 0.21 and nothing of this plan in 0.20, except Block 1, a fix for released lines. The release plan moves the apartment parts (Block 9) to 0.22. |
 | D18-C | A server setting "Cubes loaded at once": All, One or Automatic, the preset. Automatic means One on an ARM machine with one processor core, such as the Raspberry Pi 1 or the first Pi Zero, and All elsewhere. No measurement on the Pi 1 before the release; a later one can only change what Automatic picks. |
+| D19-A | ⌂, which leads to the home page, is called "Home". |
 | Release plan (owner, 2026-12-25) | 0.20: AppPages and MobileApp Blocks 1 and 7. 0.21: this plan, HouseSettings and the setpoint history. 0.22: Apartments. It sets aside the "after Apartments" of D1-A and the "from the release of Apartments" order for all but the apartment parts. |
 
 ### Open decisions
 
-- **D19: The name of ⌂,** which leads to the home page,
-  in 0.22 with apartments on it.
-  - **A (recommended).**
-    "Home".
-  - **B.**
-    It stays "Rooms".
+None.
 
 ## Analysis
 
-Read on `feat/0.21` unless a branch is named;
+Read on `feat/0.21`, since merged into `main`, unless a branch is named;
 `ui/` stands for `internal/server/ui/`.
 Nothing was run, and nothing has been tried on a real device.
 
@@ -186,10 +182,7 @@ For every block:
   naming `AP HomePage v1.0, Block <n>`.
 - A pull request of its own, titled `merge(HomePage/Block-<n>): <headline>`;
   CI by a draft pull request or a manual run.
-- Blocks 2 to 8: base and target `feat/0.21`.
-  `main` is merged into `feat/0.21`;
-  the branch is never rebased or force-pushed,
-  and goes into `main` only after `maint/0.20` is cut.
+- Blocks 2 to 8: base and target `main`, which builds 0.21.
   Fragments under `CHANGELOG.d/0.21/`.
   No block of 2 to 8 has a store migration.
 - New texts in all six files of `ui/i18n/`.
@@ -205,7 +198,7 @@ For every block:
 
 The plan is committed alone, first, on Block 1's branch,
 since `commit-msg` refuses a message naming a plan the branch does not hold;
-it reaches `feat/0.21` with the upward merges, or is committed there alike.
+it reaches `main` with the upward merges, or is committed there alike.
 
 ### Block 1: Room writes go to the Cube the tiles are of
 
@@ -225,8 +218,9 @@ Branch `claude/homepage-b1-right-cube`, base and target `maint/0.17`.
    - Device writers take `state.roomsOf` at the tap,
      before their first `await`, dialog or timer.
    - `sendCopy` takes the Cube and the names of its rooms before its loop.
-3. `selectCube` closes what is open on the tiles, as today,
-   but keeps a pending value, its timer, a running write and a wait,
+3. What is open on the other Cube's tiles closes as the new rooms are drawn,
+   and with it the House panel, whose filled-in values are dropped;
+   kept are a pending value, its timer, a running write and a wait,
    under the Cube's key.
    A value stepped on one Cube is sent to that Cube.
    `dropPendingSetpoints` goes through every tile state with a value waiting,
@@ -239,6 +233,12 @@ Branch `claude/homepage-b1-right-cube`, base and target `maint/0.17`.
    so a later read leaves it (`takeBackStale` takes back states and "not sent"
    lines);
    a "not sent" outcome there must therefore not count as one of those lines.
+   A failure stays until another message takes the line or a sign-out,
+   the latest five a line each; a success fades and takes no failure away.
+   The House panel, Copy, Delete room and the actions of a device without a room
+   say their outcomes there too.
+   The stream changes rooms only where they are its Cube's,
+   and the poll reads the rooms while those drawn are not the chosen Cube's.
 5. `state.details` is keyed by the device's path, which names the Cube:
    `deviceDetail`, `useDetail` with its `again()`,
    and the deletion in `send.ts`.
@@ -272,7 +272,7 @@ In `internal/server/ui_test.go`, beside `TestStateWrittenWhole`:
 the new tests fail on `maint/0.17` without the change and pass with it.
 
 **Upward merges,** each a pull request: `maint/0.17` → `maint/0.18`
-→ `maint/0.19` → `main` → `feat/0.21`.
+→ `maint/0.19` → `maint/0.20` → `main`.
 Each takes over the writers its line has added:
 
 | Where | What to take over |
@@ -280,7 +280,7 @@ Each takes over the writers its line has added:
 | `maint/0.18`, AP SetpointModes Blocks 1 and 2 | they rewrite `flushSetpoint`, `chooseSetpoint` and `awaitMembers`: conflicts; the captured Cube stays beside the new mode logic |
 | `maint/0.18` and up | `deviceDetail` with `forgetDetails` and `detailReader`: the details and the forgetting by path |
 | `maint/0.18`, AP SetpointModes Block 3 | `loadProgram` and `matchProgram` call `base()`: they merge without a conflict and must be changed by hand |
-| `maint/0.19` | `wakeRoom` |
+| `maint/0.19` | `wakeRoom`; the message line: `showMessage` has a third argument for a state that the next read takes back, `takeBackStale` takes "not sent" lines and `selectCube` empties the line, and none of the three may take a kept outcome; `dropPendingSetpoints` needs the label from the tap; New batteries is a hook |
 | `main`, AP SetpointModes Blocks 5 and 6 | the House panel's "until auto"; `useNextSwitches` of `ui/src/rooms/Presets.tsx`, which calls `base()` twice, once as its key (read on its branch, not yet on `main`) |
 
 Apartments takes this over at its next merge of a line that holds Block 1:
@@ -296,14 +296,6 @@ The guard in `ui_test.go` catches a `base()` a merge brought.
 
 Branch `claude/homepage-b2-shared-head`.
 
-First, a commit of its own, unless `feat/0.21` has it by then:
-`packaging/line` goes from 0.20 to 0.21,
-since the check refuses a fragment of another line
-(`GUIDELINES/shared/COMMIT.md` §5.6).
-No other file changes with it;
-the fragments under `CHANGELOG.d/0.20/` stay, as they are 0.20's.
-A freeze of `main` later writes the same value, so that merge stays clean.
-
 1. `ui/style.css`, one set of classes for a head row, no script measuring:
    - the row is a flow-root box; the name and the signs float left;
    - the end (badges or buttons) floats right,
@@ -312,9 +304,10 @@ A freeze of `main` later writes the same value, so that merge stays clean.
      edge, which is ⋯'s;
    - ⋯ lies over the spacer at the top right and comes last in the markup,
      so that the Tab order is: what precedes the row, the end, ⋯;
-   - line height, ⋯'s width and the gap are variables (36 px for a card,
-     29 px for the existing heads; the gap smaller up to 480 px);
-   - a few pixels between ⋯ and a badge right under it.
+   - line height and kept width follow ⋯'s own size, also at larger text;
+     variables on an element around the row and its ⋯ set others
+     (36 px for a card); the gap is smaller up to 480 px;
+   - a head without ⋯ keeps no place for it.
 2. The Cube's head in Cube settings (`.cube-pill`),
    the device rows (`.device-badges`,
    `ui/src/shared/listrow.tsx`) and the panels of users,
@@ -347,11 +340,14 @@ Branch `claude/homepage-b3-slide-switch`.
 2. Look: a pill; columns as wide as their labels;
    a filled part behind the chosen one that glides to the next,
    without motion under `prefers-reduced-motion`; a focus ring.
+   Options that do not fit in one row wrap; no label is cut.
    Its place and width are measured,
    again when the width or the language changes;
    until then the chosen label is filled itself.
    No dragging.
-3. It replaces the lists of Light / Dark / System (`ui/src/shared/mode.tsx`,
+3. The labels are short, in texts of their own:
+   Light, Dark, System; 25 %, 40 %, 60 % for "Shown in full".
+   It replaces the lists of Light / Dark / System (`ui/src/shared/mode.tsx`,
    My settings and the sign-in card's ☰),
    reading speed and "Shown in full" (`ui/src/prefs/Settings.tsx`).
    Their help, "only on this device" and stored values stay.
@@ -381,6 +377,7 @@ Branch `claude/homepage-b4-discover`.
    `postDiscover` calls it, after its run,
    for every served Cube that is not connected.
    A held connection stays as it is.
+   A wait ended that way does not double the backoff.
 3. System settings → Cubes: the button **Search for new Cubes**, for `cubes`.
 4. A Cube's ⋯ (`ui/src/cubes/Actions.tsx`): **Search again**,
    for `discover`, while the Cube is not connected.
@@ -435,15 +432,19 @@ Branch `claude/homepage-b5-all-stream`.
    - every event of each Cube's ring, without a list of kinds:
      connection, hello, list changes, pairing, restore, slots, clocks, devices
      and rooms among them;
-   - the Cube's serial in every event,
-     in a field of its own (`serial` is the device's, `cube` a found Cube's);
+   - the Cube's serial in every event and resync, `cube_serial`
+     (`serial` is the device's, `cube` a found Cube's);
+     a Cube whose serial is not known yet has none and gets no resync;
    - what every Cube's ring holds a copy of (server events, `cube_found`,
-     notifications) once, from the first Cube's subscription;
-   - a Cube added or removed ends the stream, and the client opens a new one.
+     notifications) once, without a Cube:
+     all copies carry one number, the cursor's item "*" the newest written,
+     as the first Cube may be the one that cannot resume or is removed;
+   - a Cube added or removed, or a serial learned, ends the stream,
+     and the client opens a new one.
 5. A server without a Cube has no stream, as today.
 6. No change of the page yet.
 
-At its next merge of `feat/0.21`,
+At its next merge of `main`,
 Apartments moves onto this merge and drops `aptCursor`, `parseAptCursor`,
 `format`, `mergeByTime`, `aptCube` and the subscribe, replay,
 resync and live loop of `apartmentEvents`,
@@ -462,7 +463,8 @@ and the time of a page's first reads (each Cube's rooms and devices).
   Stop, and ask the owner, where the merged stream costs more than 20 MB of
   memory or twice the processor time (proposals).
 
-The result goes into `docs/reports/`.
+The result is in `docs/reports/stream-of-all-cubes-2026-12-25.md`,
+within both limits; `make stream-bench` repeats it.
 
 Docs: `docs/api-v1.md` (events), `docs/api-v1-openapi.yaml`,
 `docs/reverse-proxy.md` "The event stream".
@@ -534,7 +536,9 @@ The page:
      the last update, **Cube settings** (of this Cube),
      **Search again** while not connected,
      and links to the whole-house pages once they exist (D10-A):
-     the menu takes further entries, which AP HouseSettings adds.
+     the menu takes further entries, which AP HouseSettings Block 9 adds.
+     "Search again" can be the only entry an operator has:
+     as the Cube connects and ⋯ goes, the focus goes to the card's head.
    - Duty cycle, free slots, pending and the like in expert mode only.
    - A Cube that is not connected shows its last values greyed,
      with the home notice inside its card.
@@ -697,14 +701,15 @@ it keeps a choice for apartments alone until this block.
    The title is "Apartments" for who sees apartments alone.
 2. For who sees Cubes and apartments, the switch
    Cubes / Apartments / Both (Block 3) in the row, in the title's place,
-   Both at first, the last choice kept in the browser.
+   Both at first, the last choice kept in the browser;
+   `SlideChoice` gets a form without a visible label for it.
 3. The order (Block 7) takes apartment uids too;
    Cubes and apartments are ordered each among themselves.
 4. A user limited to apartments gets one stream of all their apartments:
    `GET /api/v1/apartments/events` and its ticket route (proposal),
    on Block 5's merge with Apartments' room filter and scope rules.
    Who sees Cubes uses the all-Cubes stream for both.
-5. Guests' settings (D14-A): a migration in 0.22's block (05xx),
+5. Guests' settings (D14-A): a migration in 0.22's block (04xx),
    numbered after Apartments' own, gives the default role `guest` `preferences`,
    with its down part; a user may keep at most 32 preference keys (proposal;
    the page uses fewer than ten),
@@ -713,7 +718,7 @@ it keeps a choice for apartments alone until this block.
 6. ECO and COMFORT for a user limited to apartments: "Until {time}" reads the
    next switch time through the apartment's programme route.
 7. The events `config_run` and `config_run_room` pass the apartment's room
-   filter (`aptKinds`), as AP HouseSettings Block 8 expects.
+   filter (`aptKinds`), as AP HouseSettings Block 10 expects.
 8. `GET /api/v1/events` and its ticket stay closed to a scoped user,
    which is Apartments' default for a route without a scope mode.
 9. Apartments' own choice ends: `state.apt`, `massimo.apt`, `massimo.aptName`,
@@ -739,14 +744,19 @@ and their order shows on a second browser.
 
 ## Proposed commit message
 
-    chore(aps): +HomePage v1.0, a card per Cube and apartment
+    chore(aps): HomePage v1.1, what Blocks 1 to 5 settled
 
-    The home page shows every Cube as a card, and from 0.22 every apartment, so that no Cube has to be chosen first, and room writes go to the Cube of the tile they were made on.
+    The blocks go into main, ⌂ is called "Home", the switch has short labels, the stream of all Cubes numbers what every Cube's ring holds, and Block 1's upward merges name what 0.19 and 0.20 need.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_02-41_AP_HomePage_a_card_per_cube_and_apartment.md::v1.0::2026-12-25::All::Nine blocks, D1-A to D18-C taken, D19 open
-    Assisted-by: claude-code:claude-sonnet-5-6
+    File-revision-v1: GUIDELINES/wip/2026-12-25_02-41_AP_HomePage_a_card_per_cube_and_apartment.md::v1.1::2026-12-25::1-6,9::D19-A taken; what Blocks 1 to 5 settled as built
+    Assisted-by: claude-code:claude-opus-5-6
 
 ## Change History
 
 - **v1.0** (2026-12-25): first revision,
   after the EVALs and gates of 2026-12-24 and 2026-12-25.
+- **v1.1** (2026-12-25): D19-A taken, nothing open;
+  Blocks 1 to 5 as built and reviewed;
+  `maint/0.20` in the upward merges; the block numbers of AP HouseSettings v1.4;
+  0.22's migrations are 04xx;
+  base and target are `main`, as `feat/0.21` is retired.
