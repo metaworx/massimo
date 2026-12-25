@@ -6,7 +6,11 @@ package server
 // The log's unsettled problems (AP LogAlerts v1.0): GET /api/v1/log/alerts
 // answers the warnings and errors of every Cube's log and the server's
 // that nothing has settled yet, so that the web UI's log button can show
-// the worst one its person has not marked seen. A warning or an error is
+// the worst of them. Whether one is settled is on its row in the store,
+// set as the line that settles it is written, by the rules below
+// (settler.go; AP AlertsStored; docs/store.md section 9 (d), "The open
+// alerts"): the alerts read the open rows, a page at a time, however old
+// they are. A warning or an error is
 // settled by its counterpart, a later event that says the condition is
 // over, of the same Cube, or of the server for the server's own lines: a
 // disconnect by the next connect, also one the link held. settleRules
@@ -25,9 +29,8 @@ package server
 // name, since the account was made (D11-A). Who may settle it by users
 // or guests has it among the alerts also without audit (D9-A); a
 // person's own are in GET /api/v1/me (D5-B). Its settled line is the
-// audit's, as its own line is, and the alerts read the settled lines
-// whatever their reader may see, so that a settle holds for everyone
-// (D10-A). A reset of a user's second factor (second_factor_reset) is the
+// audit's, as its own line is, and settles the row whoever reads it, so
+// that a settle holds for everyone (D10-A). A reset of a user's second factor (second_factor_reset) is the
 // audit's line too, but a person with audit alone settles it, and neither
 // the user's own new factor nor users nor guests do; whoever made the reset
 // does not, an owner excepted, unless the setting says otherwise (AP

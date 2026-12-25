@@ -4404,6 +4404,32 @@ and one whose settling line was pruned stays settled.
   Until it is through, `AlertsSettled` says no and the prune takes nothing,
   since a line it has not read may settle a row that would then stay open.
 
+The server's settler is `internal/server/settler.go`:
+`settleRules` of `logalerts.go`, a person's settled line beside them,
+and `settleVersion`, which a change of a rule raises
+(`TestSettleVersion` fails where it does not).
+The server gives it to the store in `New`,
+and runs the backfill in the background as it starts
+and after each restore of the history, a failed one again after a minute.
+
+The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
+`GET /api/v1/me` and a settle read the open rows, through `log_open`:
+
+- The list reads a page of them, newest first,
+  and the worst level of all of them as one aggregate.
+  A hold or a lockout that has ended since the daily pass is left out at the read.
+- It used to read the newest 1000 warnings and the newest 1000 lines that may
+  settle one, and to work out from those which are open:
+  a flood of either hid an open alert, or kept a settled one open.
+  Both numbers are gone.
+- What is left is the size of an answer, a page of 1000 with a cursor,
+  and its work, ten reads of 1000 rows at most:
+  a reader who may see few of them gets a short page and goes on from its cursor.
+- A device's flag is no row of the log's open ones:
+  it is an alert while the device has it, at the line that set it,
+  looked for in the device's newest 200 state lines (`flagScan`).
+- Until the backfill is through, the list says `pending` and a settle is refused.
+
 ### (e) Backup history
 
 Implemented on 2026-11-07 (AP StoreBackups v1.0).
