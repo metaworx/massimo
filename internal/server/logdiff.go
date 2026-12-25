@@ -36,6 +36,9 @@ type listChange struct {
 	To     string `json:"to,omitempty"`     // the room after a move or an add
 	Device string `json:"device,omitempty"` // a device's radio address
 	Serial string `json:"serial,omitempty"`
+	// leftRoom is the room a device_left device was in, for the log's
+	// room_id (eventRoom); not part of the line.
+	leftRoom uint8
 }
 
 // listChanges lists what differs between two room and device lists, the
@@ -115,7 +118,7 @@ func listChanges(old, cur *cube.Metadata, hidden view.Hidden) []listChange {
 	}
 	for _, d := range old.Devices {
 		if !curDevices[d.RFAddress] && !hidden[d.RFAddress] {
-			out = append(out, listChange{What: "device_left", Device: d.RFAddress.String(), Serial: d.Serial, Name: d.Name, From: roomName(old, d.RoomID)})
+			out = append(out, listChange{What: "device_left", Device: d.RFAddress.String(), Serial: d.Serial, Name: d.Name, From: roomName(old, d.RoomID), leftRoom: d.RoomID})
 		}
 	}
 	return out
