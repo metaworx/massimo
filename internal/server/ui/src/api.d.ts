@@ -1342,7 +1342,10 @@ export interface RepairPlan {
   }[];
   /** The s: lines */
   radiograms: number;
-  /** About what they cost of the hourly radio budget, 1.25 % each */
+  /**
+   * About what they and the wakeups cost of the hourly radio budget, 1.25 % a
+   * radiogram and 3 % a wakeup: an estimate that errs high
+   */
   duty_cost_pct: number;
   /**
    * The memory slots they take, one each and a room radiogram one per member of
@@ -1494,8 +1497,9 @@ export interface RestorePlan {
   /** Radiograms of all steps */
   radio_commands: number;
   /**
-   * About what the radio commands will cost of the hourly radio budget, 1.25 %
-   * each
+   * About what the radio commands and their wakeups will cost of the hourly
+   * radio budget, 1.25 % a radiogram and 3 % a wakeup: an estimate that errs
+   * high
    */
   duty_cost_pct: number;
   budget: Budget;
