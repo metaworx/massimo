@@ -322,7 +322,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
 | `rename` | room and device names | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name` |
-| `structure` | move and remove devices, delete rooms | `PUT …/devices/{rf}` with `room_id`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
+| `structure` | move and remove devices, delete rooms | `PUT …/devices/{rf}` with `room_id` or `room_name`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it | `POST`/`DELETE …/pairing` |
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
@@ -897,9 +897,10 @@ waits for it, and is refused with `structure_change_running` once its own wait i
 | `structure_change_running` | 503 | – | another change of the Cube's rooms and devices did not end within the request's time |
 | `name_empty` | 400 | – | a room's or a device's name is empty |
 | `name_too_long` | 400 | `max` | the name is longer than `max` bytes, the Cube's limit |
+| `room_ids_full` | 409 | – | a `room_name` asks for a new room and every id from 1 to 254 is taken |
 | `room_not_empty` | 409 | `room`, `device` | a room to delete still has a device, `device` the first |
 | `room_wall_thermostat_taken` | 409 | `room`, `device` | a wall thermostat moved, added, placed or listed into a room that has one, `device` |
-| `device_room_needed` | 409 | `device` | a device in no room yet, written without a `room_id` |
+| `device_room_needed` | 409 | `device` | a device in no room yet, written without a `room_id` or `room_name` |
 | `device_settings_not_copied` | 502, 409 | `device`, `room`, `reason` | the device is in the room, but copying the room's settings to it stopped, for `reason`, with its status |
 | `setpoint_mode_invalid` | 400 | – | a setpoint's `mode` is none of `auto`, `manual`, `vacation`, `boost` |
 | `device_zero_address` | 400 | – | the path names the radio address 000000, which a Cube may list but is no device |
@@ -6412,7 +6413,9 @@ A metadata write; answers `{"ok": true}`.
 ### PUT /api/v1/cubes/{sn}/devices/{rf}
 
 Rename a device and/or move it to another room:
-`{"name": "Thermostat Küche", "room_id": 2}`, either field alone is fine.
+`{"name": "Thermostat Küche", "room_id": 2}`, either field alone is fine,
+or `room_name` in place of `room_id`,
+which makes a new room ("A new room", below).
 A move is done as the original software moved one in its capture of 2026-11-04:
 after a wakeup of the old room, and of the device itself (`z:1e,D,<rf>`)
 where its C line names another room or none,
@@ -6442,7 +6445,7 @@ a device outside every room would be a device that blocks no room but cannot be
 addressed by one either.
 
 A device that is paired but in no room yet (`"unlisted": true`,
-such as one just paired, see Pairing) needs `room_id`;
+such as one just paired, see Pairing) needs `room_id` or `room_name`;
 `name` alone answers `409`.
 It is added to the room as the original software adds a new device:
 after a wakeup of the room (`z:1e,G,<room>`) and of the device,
@@ -6465,6 +6468,42 @@ A device whose C line names another room (paired long ago and never listed) is
 first unlinked from that room with 0x23 remove group and 0x21 remove link partner,
 as in a move.
 
+**A new room.**
+`{"room_name": "Bad"}` makes a room and moves or adds the device into it
+in one request (AP NewRoom, Block 1); no room is made empty.
+The name is taken trimmed, not empty and of at most 32 bytes,
+as a room's rename takes it (`name_empty`, `name_too_long`).
+The server picks the id:
+the lowest from 1 to 254 that no room of the room list, hidden rooms included,
+no device's entry in the list and no device's C line names,
+hidden devices' among them,
+so that the new room takes over no other room's device;
+where none is left the request is refused with `409` `room_ids_full`.
+`room_name` needs the capability `structure`, as `room_id` does,
+and a body with both is refused with `400`.
+The lines to the Cube are those of a move or an add into an empty room,
+so the link half is 0x22 set group alone, after the wakeups,
+and the metadata written lists the new room.
+Its master is set by the rule below:
+the device where it is a radiator or wall thermostat, else 000000.
+Nothing is copied, the room having nothing to copy from:
+`copy` is not read and `configure` is not needed.
+The answer names the room:
+
+```json
+{"ok": true, "room_id": 7, "budget": {…}}
+```
+
+A room a move leaves empty stays in the list (`DELETE …/rooms/{id}` removes it).
+
+The metadata is written after the links, as in any move or add.
+Where that write fails,
+the device's group is the new id while the list lacks the room:
+once its C line is read again,
+the `list` repair with `room_name` ("Repairs", below)
+lists the room with the device,
+or the same request again makes a room, under the next free id.
+
 **The rooms' masters.**
 A move, an add and a removal (`DELETE …/devices/{rf}`)
 set the master of each room whose members they change,
@@ -6479,7 +6518,7 @@ and a room left with its wall thermostat alone gets the wall thermostat,
 where the original software writes 000000.
 The other rooms keep their masters.
 
-A thermostat put into a room, by an add or a move,
+A thermostat put into a room that existed before, by an add or a move,
 then gets the room's state and settings, in the order of the copy
 the original software gives a device it pairs or moves (RoomMajority, Block 2):
 0x40 with the room's state from before the change, to the device directly,
@@ -9366,6 +9405,9 @@ See [proxy.md](proxy.md).
 
 ## Not in version 1
 
-Removing devices, creating rooms, and ownership per Cube.
-Removing needs the original software for now; `massimo restore` or
-`POST …/restore` from an edited backup covers everything else in bulk.
+Creating an empty room, and ownership per Cube.
+A room is made only together with a device:
+by `room_name` of `PUT …/devices/{rf}`,
+or of the `list` repair (`…/devices/{rf}/repair/list`)
+for a room a device's C line names and the list lacks;
+`massimo restore` or `POST …/restore` from an edited backup covers the rest in bulk.

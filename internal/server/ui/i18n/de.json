@@ -386,6 +386,7 @@
   "err.role_name_long": "der Anzeigename der Rolle ist zu lang: höchstens {max} Bytes, ein Umlaut oder Akzent zählt doppelt",
   "err.role_not_found": "diese Rolle gibt es nicht",
   "err.role_owner_only": "nur ein Eigentümer vergibt die Rolle Eigentümer",
+  "err.room_ids_full": "der Cube hat keine freie Raumnummer für einen neuen Raum (1 bis 254 sind belegt)",
   "err.room_name_needed": "der Raum {room} ist nicht in der Raumliste des Cubes: einen Namen angeben, um ihn dort als neuen Raum aufzunehmen",
   "err.room_no_thermostat": "der Raum {room} hat kein Thermostat",
   "err.room_not_empty": "der Raum {room} hat noch {device}: es zuerst in einen anderen Raum verschieben",

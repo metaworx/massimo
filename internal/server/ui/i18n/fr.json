@@ -388,6 +388,7 @@
   "err.role_name_long": "le nom affiché du rôle est trop long : {max} octets au plus, une lettre accentuée comptant pour deux",
   "err.role_not_found": "ce rôle n'existe pas",
   "err.role_owner_only": "seul un propriétaire donne le rôle propriétaire",
+  "err.room_ids_full": "le Cube n'a plus de numéro de pièce libre pour une nouvelle pièce (1 à 254 sont pris)",
   "err.room_name_needed": "la pièce {room} n'est pas dans la liste des pièces du Cube : donnez-lui un nom pour l'y ajouter comme nouvelle pièce",
   "err.room_no_thermostat": "la pièce {room} n'a pas de thermostat",
   "err.room_not_empty": "la pièce {room} contient encore {device} : déplacez-le d'abord dans une autre pièce",

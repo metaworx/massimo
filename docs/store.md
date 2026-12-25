@@ -1887,7 +1887,7 @@ also checks that every route has a capability;
 the OpenAPI file documents the capability per operation.
 The two routes whose capability depends on the body (`PUT …/devices/{rf}`:
 `name` is `rename`,
-`room_id` is `structure`) are checked in the handler after decoding,
+`room_id` or `room_name` is `structure`) are checked in the handler after decoding,
 and the table of docs/api-v1.md names the route in both rows.
 The list of capabilities is Go code, not a table,
 because a capability is a line in the route table;

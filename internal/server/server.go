@@ -2505,8 +2505,8 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deleteRoom removes an empty room from the Cube's metadata. A room
-// with devices, visible or hidden, is refused: the devices would have to
-// be moved first, which the API does not do yet.
+// with devices, visible or hidden, is refused: the devices have to be
+// moved first (updateDevice).
 func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
