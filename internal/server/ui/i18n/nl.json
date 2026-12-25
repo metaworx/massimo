@@ -1269,7 +1269,7 @@
   "discover.failed": "Zoeken mislukt: {error}",
   "discover.show": "Tonen",
   "discover.hint": "„Toevoegen” bedient een Cube meteen, hier. Een Massimo-proxy hoort bij een andere server: hij staat hier zodat zijn Cube niet twee keer wordt toegevoegd. De andere weg is het instellingenbestand van de server, met een herstart:",
-  "discover.hintFile": "Het instellingenbestand is /etc/massimo/env voor een server die met „massimo install” is geïnstalleerd (op Windows C:\\ProgramData\\Massimo\\env), anders .env in de werkmap van de server of het bestand dat met -env is opgegeven. Bij meerdere Cubes heeft elke ook een _PROXY-adres nodig; de variabelen staan beschreven op https://massimo.metaworx.ch/docs/, in de README onder „Cube variables”.",
+  "discover.hintFile": "Het instellingenbestand is /etc/massimo/env voor een server die met „massimo install” of het Debian-pakket is geïnstalleerd (op Windows C:\\ProgramData\\Massimo\\env), anders .env in de werkmap van de server of het bestand dat met -env is opgegeven. Bij meerdere Cubes heeft elke ook een _PROXY-adres nodig; de variabelen staan beschreven op https://massimo.metaworx.ch/docs/, in de README onder „Cube variables”.",
   "discover.log": "Cube {serial} op {address}, niet ingesteld",
 
   "cubes.title": "Cubes",
