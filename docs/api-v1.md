@@ -6006,10 +6006,12 @@ the same source key of another integration is another unit.
 
 - `DELETE /api/v1/units/{id}` removes the unit, so that a mistyped key
   does not count for ever; `404` `unit_unknown` for a key without one.
-  The unit is in no answer any more and its place is free;
+  The unit is in no answer any more, for anyone, and its place is free;
   the same key put again is a new unit, with a new id.
+  The store keeps the deleted unit's description, its state emptied,
+  as long as a command or log row names it.
   It is an audit row (`unit.delete`), no command row and no log line.
-  Command and log rows that named the unit stay, naming none.
+  Command and log rows that named the unit stay, and go on naming it.
 
 The writes of a description and a state answer
 `{"id": "<uuid>", "source_key": "boiler", "available": true}`,

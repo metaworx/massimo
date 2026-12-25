@@ -581,10 +581,9 @@ func TestAdditiveMigration0306Units(t *testing.T) {
 	}, []string{"units"})
 }
 
-// An integration has at most units.MaxUnits units: of puts at once for the
-// last place one passes; a put of a key it has passes at the cap; another
-// integration's places are its own; and a delete removes the unit's row
-// alone, frees its place and leaves what named it without a unit.
+// An integration has at most units.MaxUnits live units: of puts at once for
+// the last place one passes; a put of a key it has passes at the cap;
+// another integration cannot delete one; and a delete frees its place.
 func TestUnitCapAndDelete(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -617,22 +616,14 @@ func TestUnitCapAndDelete(t *testing.T) {
 	if err := put("boiler"); err != nil {
 		t.Errorf("a put of a key it has: %v", err)
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO log (uuid, time, kind, source, level, data, unit_id) VALUES ('x', ?, 'change', 'server', 20, '{}', ?)`, s.nowText(), u.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler"); err == nil {
+	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler", 0); err == nil {
 		t.Error("another integration removed the unit")
 	}
-	if id, err := s.DeleteUnit(ctx, i.ID, "boiler"); err != nil || id != u.UUID {
+	if id, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil || id != u.UUID {
 		t.Fatalf("delete: %s %v", id, err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler"); !errors.Is(err, ErrNoUnit) {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); !errors.Is(err, ErrNoUnit) {
 		t.Errorf("a second delete: %v", err)
-	}
-	var rows, orphaned int
-	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM units WHERE uuid = ?), (SELECT count(*) FROM log WHERE uuid = 'x' AND unit_id IS NULL)`, u.UUID).
-		Scan(&rows, &orphaned); err != nil || rows != 0 || orphaned != 1 {
-		t.Errorf("after the delete: %d rows of the unit, %d log rows without it, %v", rows, orphaned, err)
 	}
 	if err := put("new"); err != nil {
 		t.Errorf("the freed place: %v", err)
@@ -645,11 +636,106 @@ func TestDeletedUnitIDNotReused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, i, u := unitBox(t)
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler"); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
 		t.Fatal(err)
 	}
 	next, err := s.PutUnit(ctx, i.ID, "other", []byte(boilerDescription), i.UserID)
 	if err != nil || next.ID <= u.ID {
 		t.Errorf("the unit after a delete has id %d, the deleted one had %d: %v", next.ID, u.ID, err)
+	}
+}
+
+// A deleted unit that history names is kept, its description and no state,
+// in no read but HistoryUnit, and goes once nothing names it; one that
+// nothing names goes with its delete, so that puts and deletes of a key do
+// not grow the table.
+func TestDeletedUnitKeptWhileNamed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	rows := func() (n int) {
+		t.Helper()
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM units`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, nil, i.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO log (uuid, time, kind, source, level, data, unit_id) VALUES ('x', ?, 'change', 'server', 20, '{}', ?)`,
+		s.nowText(), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil {
+		t.Fatal(err)
+	}
+	old, ok, err := s.HistoryUnit(ctx, u.ID)
+	if err != nil || !ok || !old.Deleted || old.Available || len(old.State) != 0 || old.UUID != u.UUID || old.SourceKey != "boiler" || old.Description.Labels["de"] != "Pelletsheizung" {
+		t.Fatalf("for history: %+v %v %v", old, ok, err)
+	}
+	if _, ok, err := s.UnitByUUID(ctx, u.UUID); err != nil || ok || len(shown(t, s)) != 0 {
+		t.Errorf("a deleted unit is read: %v %v", ok, err)
+	}
+	again, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	if err != nil || again.ID == u.ID || again.UUID == u.UUID || !again.Available {
+		t.Fatalf("the key again: %+v %v", again, err)
+	}
+	for range 3 { // nothing names these: no row stays
+		if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := rows(); n != 2 {
+		t.Errorf("%d rows: the live unit and the named one", n)
+	}
+	if n, err := s.PruneUnits(ctx); err != nil || n != 0 {
+		t.Errorf("a named unit pruned: %d %v", n, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM log WHERE uuid = 'x'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PruneEvents(ctx, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.HistoryUnit(ctx, u.ID); err != nil || ok || rows() != 1 {
+		t.Errorf("an unnamed unit kept: %v %v, %d rows", ok, err, rows())
+	}
+}
+
+// A backup carries a deleted unit as it is, and an integration the restore
+// removes keeps its deleted units as its live ones (D6-C), in no read, its
+// history's among them.
+func TestRestoreAndRemovalWithADeletedUnit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	without := backupDir(t, s) // before the integration
+	i := integrationOnly(t, s)
+	u, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO log (uuid, time, kind, source, level, data, unit_id) VALUES ('x', ?, 'change', 'server', 20, '{}', ?)`,
+		s.nowText(), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil {
+		t.Fatal(err)
+	}
+	other := open(t, t.TempDir())
+	restore(t, other, backupDir(t, s), ScopeIntegrations, ScopeUnits)
+	if rows(t, other, "units WHERE deleted_at IS NOT NULL") != 1 || len(shown(t, other)) != 0 {
+		t.Error("the backup's deleted unit is not carried as it is")
+	}
+	restore(t, s, without, ScopeIntegrations)
+	if rows(t, s, "integrations WHERE deleted_at IS NOT NULL") != 1 || rows(t, s, "units WHERE deleted_at IS NOT NULL") != 1 {
+		t.Fatal("the integration's row or its deleted unit went")
+	}
+	if _, ok, err := s.HistoryUnit(ctx, u.ID); err != nil || ok {
+		t.Errorf("a unit of a removed integration for history: %v %v", ok, err)
 	}
 }

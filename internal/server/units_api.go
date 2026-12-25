@@ -147,7 +147,7 @@ func (s *Server) unitVisible(ctx context.Context, v *unitViewer, u store.Unit) (
 // units.control and unitVisible; a later filter of single controls (D4-A)
 // is a change here alone.
 func (s *Server) unitItemAllowed(ctx context.Context, v *unitViewer, u store.Unit, item string) (bool, error) {
-	if v.p == nil || !v.p.has("units.control") {
+	if v.p == nil || !v.p.has("units.control") || u.Deleted {
 		return false, nil
 	}
 	if visible, err := s.unitVisible(ctx, v, u); !visible || err != nil {
@@ -442,7 +442,8 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 
 // deleteUnit handles DELETE /api/v1/units/{source key}: the source removes
 // its unit, which is then in no read and counts no more against
-// units.MaxUnits. It writes an audit row, no command row and no log line.
+// units.MaxUnits; its row stays for the history that names it
+// (store.DeleteUnit). It writes an audit row, no command row and no log line.
 // The units' stream (the plan's Block 4) is to send its unit_gone from here.
 func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	p, err := unitSource(r)
@@ -457,7 +458,7 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	if !units.ValidKey(key) {
 		return fail(http.StatusBadRequest, "%q is no source key", units.Cut(key, units.MaxEcho))
 	}
-	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key)
+	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key, p.userID())
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}

@@ -1126,7 +1126,8 @@ paths:
       description: |
         The source integration's own key alone, as for the put. The unit is
         in no read any more and its place among the integration's 32 is
-        free; command and log rows that named it stay, naming none.
+        free. The server keeps its description, its state emptied, for as
+        long as a command or log row names it.
       parameters: [{name: id, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128}}]
       responses:
         "200":

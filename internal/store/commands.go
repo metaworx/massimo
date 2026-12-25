@@ -466,6 +466,9 @@ func (s *Store) pruneCommandChunks(ctx context.Context, now time.Time, between f
 	}
 	stopped := false
 	defer func() {
+		if err == nil {
+			_, err = s.PruneUnits(ctx) // the deleted units the rows named last
+		}
 		if err != nil || stopped {
 			s.commandsPruned.Store(0) // the next write prunes
 		} else {

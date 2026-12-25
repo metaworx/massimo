@@ -3835,9 +3835,15 @@ Its units go to other integrations only where
 `units_to_integrations` is on.
 An integration has at most 32 units, counted in the transaction
 that inserts one.
-The delete of a unit by its source removes its row from `units`, and no
-other: `commands.unit_id` and `log.unit_id` of the rows that named it
-become NULL.
+The delete of a unit by its source keeps its row in `units`
+(HeatSource.D22-D): `deleted_at` is set, the state emptied and the unit
+unavailable, while its id, uuid, source key and description with its
+labels stay, so that `commands.unit_id` and `log.unit_id` go on naming
+it. No read returns it but `HistoryUnit`, for the rows that name it, and
+it does not count against the 32. The row of a deleted unit is removed
+once no command and no log row names it: at the delete itself where none
+does, else by the next prune of the log or of the commands
+(`PruneUnits`).
 
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,

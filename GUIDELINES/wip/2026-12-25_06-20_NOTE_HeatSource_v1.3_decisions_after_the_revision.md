@@ -49,4 +49,13 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
 - The plan's "a foreign source key refused" is met this way:
   keys are per integration, so a `PATCH` of a key the caller does not hold answers `404`,
   and a `PUT` makes the caller's own unit.
-- The next free decision number is D22.
+- **D22-D (Block 3).**
+  A deleted unit's row is kept and marked as gone, its description kept and its state emptied,
+  and it is pruned once no history names it:
+  history lines keep their unit, so the visibility rule still decides who sees them
+  and can still name the unit, and the stream can name the unit that went.
+  Rejected: A, the same with the description emptied;
+  B, the row removed and the history shown to holders of `audit` alone;
+  C, the row removed and the history shown to every holder of `read`.
+  A line whose unit is unknown (after a restore, from an older binary) still falls back to `audit`.
+- The next free decision number is D23.

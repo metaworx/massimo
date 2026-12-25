@@ -645,10 +645,16 @@ func (s *Store) PruneEvents(ctx context.Context, now time.Time) (int, error) {
 
 // pruneEvents is PruneEvents with between, when given, run after each
 // chunk that removed rows; the prune stops where it returns false.
-func (s *Store) pruneEvents(ctx context.Context, now time.Time, between func() bool) (int, error) {
+func (s *Store) pruneEvents(ctx context.Context, now time.Time, between func() bool) (_ int, err error) {
 	if err := s.writable(); err != nil {
 		return 0, err
 	}
+	// after the rows, the deleted units they named last
+	defer func() {
+		if err == nil {
+			_, err = s.PruneUnits(ctx)
+		}
+	}()
 	days, err := s.LogKeepDays(ctx)
 	if err != nil || days <= 0 {
 		return 0, err

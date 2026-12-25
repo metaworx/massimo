@@ -509,11 +509,41 @@ func TestUnitDeleteAndLimit(t *testing.T) {
 	}
 	writtenUnit(t, r, "PUT", unitPath, key, unitDesc)
 	writtenUnit(t, r, "PATCH", unitPath+"/state", key, `{"available":true}`)
+	// a line of history names the unit
+	var row int64
+	if err := storekit.Raw(t, r.st).QueryRowContext(t.Context(), `INSERT INTO log (uuid, time, kind, source, level, data, unit_id)
+		SELECT 'x', '2026-12-25T00:00:00Z', 'change', 'server', 20, '{}', id FROM units WHERE uuid = ? RETURNING unit_id`, u.ID).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
 	if code, text := callAPI(t, r.ts, "DELETE", unitPath, key, ""); code != 200 {
 		t.Fatalf("delete: %d %s", code, text)
 	}
 	if code, _ := callAPI(t, r.ts, "GET", "/api/v1/units/"+u.ID, owner, ""); code != 404 {
 		t.Errorf("the deleted unit: %d", code)
+	}
+	// its row, kept for the line that names it, is judged by its source as a
+	// live one's is, and nothing of it is to control
+	old, ok, err := r.st.HistoryUnit(t.Context(), row)
+	if err != nil || !ok || !old.Deleted {
+		t.Fatalf("for history: %+v %v %v", old, ok, err)
+	}
+	for who, c := range map[string]struct {
+		key  string
+		want bool
+	}{"the owner": {owner, true}, "a user the source made": {made, false}} {
+		tok, ok, err := r.st.TokenByHash(t.Context(), store.HashToken(c.key))
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		p, err := r.s.principalFor(t.Context(), tok, r.s.now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		visible, err := r.s.unitVisible(t.Context(), r.s.newUnitViewer(p), old)
+		control, err2 := r.s.unitItemAllowed(t.Context(), r.s.newUnitViewer(p), old, unitFieldItem+"mode")
+		if err != nil || err2 != nil || visible != c.want || control {
+			t.Errorf("%s: visible %v, control %v, %v %v", who, visible, control, err, err2)
+		}
 	}
 	if again := writtenUnit(t, r, "PUT", unitPath, key, unitDesc); again.ID == u.ID {
 		t.Errorf("the key again is the old unit")
