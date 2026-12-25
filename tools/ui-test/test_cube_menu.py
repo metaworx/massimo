@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import api_call
-from helpers import (CUBES, boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
+from helpers import (ends_by_menu, CUBES, boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
                      show_view, stub_me, undo, unhold, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
@@ -78,15 +78,15 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     pill and at its top right, at 390 px too, and the body has no row of
     buttons; the pill is in the name's box and comes before ⋯ in the
     markup, so that the Tab key goes as the head is drawn, and it is left
-    of ⋯ by its place, not by its top (it may be on a line of its own, AP
-    Dropdowns v1.4, Block 15). A click in its box, on its padding, folds
+    of ⋯ or under it (it may be on a line of its own, AP HomePage v1.0,
+    Block 2); Tab from the pill goes to ⋯. A click in its box, on its padding, folds
     nothing; Escape gives ⋯ the focus."""
     panel = panel_at(page, where)
     button = dots_button(panel, own=True)
     pill = panel.locator(":scope > summary .cube-pill")
     head = panel.locator(":scope > summary")
     d, p, h = boxes(page, button, pill, head)
-    assert p["x"] + p["width"] <= d["x"] + 1, f"the pill left of ⋯: {p} {d}"
+    ends_by_menu(page, panel.locator(":scope > summary .cube-head-who"), "the pill")
     assert d["y"] < h["y"] + 12, f"⋯ at the top of the head: {d} {h}"
     assert abs(d["x"] + d["width"] - h["x"] - h["width"]) < 2, f"⋯ at the head's right end: {d} {h}"
     right = head.evaluate(
@@ -95,6 +95,9 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     assert pill.evaluate("(e) => e.parentElement.matches('.cube-head-who') && e === e.parentElement.lastElementChild"), "the pill the last item of the name's box"
     assert pill.evaluate("(e) => !!(e.compareDocumentPosition(e.closest('summary').querySelector(':scope > details.dots')) & Node.DOCUMENT_POSITION_FOLLOWING)"), \
         "the pill before ⋯ in the markup, the Tab order"
+    panel.locator(":scope > summary .cube-pill .problems-sum").focus()
+    page.keyboard.press("Tab")
+    assert has_focus(page, PANELS[where] + OWN_DOTS + " > summary"), "Tab goes from the pill to ⋯"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     assert panel.locator(".cube-actions, .cube-refresh, .cube-reboot, .cube-clock, .cube-remove, .cube-repair").count() == 0, "no row of buttons in the body"
     assert menu_of(panel) == ALL, f"the menu: {menu_of(panel)}"
@@ -152,15 +155,16 @@ LIST_LOOK = """([sel, list]) => {
 
 
 def top_right_dots(g, width):
-    """⋯ the head's right-most item at its top, the pile and the name's box left of it, nothing sticking out of the window."""
-    return (g["dots"]["top"] < g["head"]["top"] + 12 and abs(g["dots"]["right"] - g["head"]["right"]) < 2 and g["who"]["right"] <= g["dots"]["left"] + 1
-            and g["pile"]["right"] <= g["dots"]["left"] + 1 and g["scroll"] <= width)
+    """⋯ the head's right-most item at its top, the pile left of it or under it, nothing sticking out of the window."""
+    return (g["dots"]["top"] < g["head"]["top"] + 12 and abs(g["dots"]["right"] - g["head"]["right"]) < 2
+            and g["who"]["right"] <= g["dots"]["right"] + 1
+            and (g["pile"]["right"] <= g["dots"]["left"] + 1 or g["pile"]["top"] >= g["dots"]["bottom"] - 1) and g["scroll"] <= width)
 
 
-def on_its_own_line(g):
-    """The pile under everything else in the name's box, at its right edge."""
-    return (all(o["bottom"] <= g["pile"]["top"] + 1 for o in g["others"]) and abs(g["pile"]["right"] - g["who"]["right"]) <= 1
-            and g["pile"]["left"] >= g["who"]["left"] - 1)
+def under_the_menu(g):
+    """The pile under the name and under ⋯, ending where ⋯ does."""
+    return (g["pile"]["top"] >= g["name"]["bottom"] - 1 and g["pile"]["top"] >= g["dots"]["bottom"] - 1
+            and abs(g["pile"]["right"] - g["dots"]["right"]) <= 1 and g["pile"]["left"] >= g["who"]["left"] - 1)
 
 
 def middle(box):
@@ -169,9 +173,9 @@ def middle(box):
 
 
 def on_the_names_line(g):
-    """The pile on the name's line, right of the name, at the box's right end."""
+    """The pile on the name's line, right of the name, just left of ⋯."""
     return (abs(middle(g["pile"]) - middle(g["name"])) <= 4 and g["pile"]["left"] >= g["name"]["right"] - 1
-            and abs(g["pile"]["right"] - g["who"]["right"]) <= 1)
+            and 0 <= g["dots"]["left"] - g["pile"]["right"] <= 12)
 
 
 @pytest.mark.parametrize("where", ["list", "page"])
@@ -179,10 +183,10 @@ def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, rea
     """AP Dropdowns v1.4, Block 15 (D39-E), for the owner: a Cube with
     several problems. On a phone, with a long name, the pile does not fit
     beside the name, serial and radio budget and is on a line of its own
-    under them, right-aligned, its right edge left of ⋯'s left edge, ⋯ the
-    head's right-most item at its top, no horizontal scroll; its list opens
+    under them and under ⋯, ending where ⋯ does (AP HomePage v1.0, Block 2),
+    ⋯ the head's right-most item at its top, no horizontal scroll; its list opens
     inside the window and not over ⋯. Where it fits (1100 px, the Cube's
-    own name) it stays on the name's line, at the box's right end."""
+    own name) it stays on the name's line, left of ⋯."""
     phone = case.width < 600
     reads.cube(SERIAL, **(dict(SEVERAL, name=LONG_NAME) if phone else SEVERAL))
     try:
@@ -191,7 +195,7 @@ def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, rea
         sel = PANELS[where]
         assert wait_until(page, f"!!document.querySelector(\"{sel} > summary .cube-pill .problems-sum .conn-sign.tone-bad\")", 5), "the pile with its problems"
         assert not phone or wait_until(page, f"document.querySelector(\"{sel} .panel-name\").textContent === {json.dumps(LONG_NAME)}", 5), "the long name"
-        place = on_its_own_line if phone else on_the_names_line
+        place = under_the_menu if phone else on_the_names_line
         ok, got = settled(page, lambda: page.evaluate(HEAD_LOOK, sel), lambda g: place(g) and top_right_dots(g, case.width))
         assert ok, f"the pile {'on a line of its own under the name' if phone else 'on the name line, at its right end'}, ⋯ right-most at the top: {got}"
         page.locator(sel + " > summary .cube-pill .problems-sum").click()
@@ -205,6 +209,35 @@ def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, rea
         page.keyboard.press("Escape")
     finally:
         reads.clear(CUBES)
+    load_cubes(page)
+    show_view(page, "tiles")
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_a_head_without_a_menu_keeps_no_place_for_one(page, case, reads):
+    """AP HomePage v1.0, Block 2: a Cube head without ⋯ (a role that holds
+    none of its items) keeps no place for one, and a long name has the
+    head's whole width."""
+    stub_me(page, ["read", "roles"])
+    try:
+        reads.cube(SERIAL, name=LONG_NAME)
+        page.evaluate("MassimoParts.cubes.render()")
+        show_view(page, "system")
+        load_cubes(page)
+        sel = PANELS["list"]
+        assert wait_until(page, f"document.querySelector(\"{sel} .panel-name\")?.textContent === {json.dumps(LONG_NAME)}", 5), "the long name"
+        look = """(sel) => {
+          const s = document.querySelector(sel + ' > summary'), who = s.querySelector('.cube-head-who');
+          return { dots: !!s.querySelector('details.dots'), kept: getComputedStyle(who, '::before').content,
+                   spare: who.getBoundingClientRect().width - who.querySelector('.panel-name').getBoundingClientRect().width,
+                   gap: parseFloat(getComputedStyle(who).getPropertyValue('--hr-gap')) };
+        }"""
+        ok, got = settled(page, lambda: page.evaluate(look, sel), lambda g: not g["dots"] and g["kept"] == "none" and g["spare"] <= g["gap"] + 1)
+        assert ok, f"the name at the head's whole width: {got}"
+    finally:
+        reads.clear(CUBES)
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
     load_cubes(page)
     show_view(page, "tiles")
 

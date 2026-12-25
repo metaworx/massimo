@@ -916,27 +916,23 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 /* a Cube's radio budget in its head, between its serial and its badges */
 .cube-head-stats { font-variant-numeric: tabular-nums; }
 /* a Cube's panel's head (ui/src/cubes/Panel.tsx Head): the cube, its
-   name, serial and radio budget at the left and its problems in one pill
-   at the right end of the same wrapping box (.cube-head-who), the pill on a
-   line of its own under them, right-aligned, where it does not fit beside
-   them, as a device row's badges are (.device-badges; AP Dropdowns v1.4,
-   Block 15, D39-E); its menu ⋯ (the Cube's actions) in a cell of its own,
-   the right-most item of the head, as a room tile's is (AP Dropdowns v1.3,
-   D28-B), top-right whatever wraps, the pill led by its sign, which stands
-   for the green check where nothing else is wrong; the neutral source badge
-   a line of its own under them; its own badges the top line of the open
-   panel. A role without an action has no ⋯ and no cell for it: the box is
-   the last column then. A question of the menu (.cube-asks) takes no cell:
-   it floats. */
+   name, serial and radio budget at the left and its problems in one pill at
+   the right end of the same head row (.cube-head-who, .head-row below), the
+   pill under ⋯ where it does not fit beside them, as a device row's badges
+   are; its menu ⋯ (the Cube's actions) over the row's top right, the pill before
+   it in the markup and led by its sign, which stands for the green
+   check where nothing else is wrong; the neutral source badge a line of its
+   own under them; its own badges the top line of the open panel. A role
+   without an action has no ⋯ and no cell for it: the row is the last column
+   then. A question of the menu (.cube-asks) takes no cell: it floats. */
 .panel.cube-panel > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: auto minmax(0, 1fr); }
 .panel.cube-panel > summary::before { grid-column: 1; grid-row: 1; }
-.cube-head-who { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-.cube-head-who > .cube-icon { flex: none; }
-.cube-dots { grid-column: -2; grid-row: 1; align-self: start; }
+.cube-head-who { grid-column: 2 / -1; grid-row: 1; }
+.cube-dots { grid-column: -2; grid-row: 1; align-self: start; justify-self: end; }
 .cube-dots > summary { line-height: 1.2; }
 .cube-asks { display: contents; }
-.cube-pill { display: inline-flex; margin-left: auto; }
+.cube-pill { display: inline-flex; }
 .cube-pill:empty { display: none; }
 .cube-pill .problems-list { right: 0; left: auto; }
 .panel.cube-panel > summary > .panel-badges { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; margin-left: 0; }
@@ -967,7 +963,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .backups-cubes { display: grid; gap: 8px; }
 .backup-fold > summary > .conn-sign, .backup-fold > summary > .cube-icon { width: 18px; height: 18px; flex: none; }
 .backup-fold > summary > .panel-badges { margin-left: auto; }
-.cube-page .cube-head-who { grid-column: 1; }
+.cube-page .cube-head-who { grid-column: 1 / -1; }
 .cube-page .cube-dots { grid-column: -2; }
 .cube-page .panel.cube-panel > summary > .panel-badges { grid-column: 1 / -1; }
 .cube-cols > p.needs-cubes { grid-area: settings; }
@@ -1280,12 +1276,12 @@ dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
 .panel > summary > .mono, .panel-head > .mono, .cube-head-who > .mono { color: var(--muted); }
 /* A panel's head with its menu ⋯ (FoldHead's menu, shared/fold.tsx; AP
    Dropdowns v1.3, Block 10: a server backup's, a provider's, a role's and an
-   integration's): the chevron, the head, which wraps, and ⋯ top right
-   whatever wraps, as a Cube's ⋯ */
+   integration's): the chevron, the head, a head row (.head-row below), and ⋯
+   over its top right whatever wraps, as a Cube's ⋯ */
 .panel > summary:has(> .panel-head) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
 .panel > summary:has(> .panel-head)::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
-.panel-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-.panel-head + details.dots { grid-column: 3; grid-row: 1; align-self: start; }
+.panel-head { grid-column: 2 / -1; grid-row: 1; }
+.panel-head + details.dots { grid-column: 3; grid-row: 1; align-self: start; justify-self: end; }
 .panel-head + details.dots > summary { line-height: 1.2; }
 .panel-name { font-weight: 600; }
 .panel-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
@@ -2056,7 +2052,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-top: 1px solid var(--line);
 }
 .device:first-child { border-top: none; }
-/* A list row's head (shared/listrow.tsx, AP Dropdowns v1.5, Block 19; the first lines of AP Dropdowns v1.3, Block 13): its icon, its who (the title, then the badges), which wrap in a column of their own, and its menu ⋯, always the right-most item of the head, top right whatever wraps; or, with main "button", one button that holds the icon, the who and the sub-line, with ⋯ beside it, never inside. A text given as the title or the sub-line (the plain code's) is a span of its own (.list-row-title, .list-row-sub) that breaks anywhere, an address among it. A row's own classes (.device-head, .device-main, .sb-row-head, .notify-device-head) add what is theirs alone, and the root takes no rule here. */
+/* A list row's head (shared/listrow.tsx, AP Dropdowns v1.5, Block 19; the first lines of AP Dropdowns v1.3, Block 13): its icon, its who (the title, then the badges), which wrap in a column of their own (a device's row is a head row instead, .head-row below), and its menu ⋯, always the right-most item of the head, top right whatever wraps; or, with main "button", one button that holds the icon, the who and the sub-line, with ⋯ beside it, never inside. A text given as the title or the sub-line (the plain code's) is a span of its own (.list-row-title, .list-row-sub) that breaks anywhere, an address among it. A row's own classes (.device-head, .device-main, .sb-row-head, .notify-device-head) add what is theirs alone, and the root takes no rule here. */
 .list-row-head { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 4px 8px; }
 .list-row-icon { display: inline-flex; flex: none; }
 .list-row-who { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
@@ -2064,10 +2060,65 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
 .list-row-open { display: flex; flex: 1 1 auto; align-items: flex-start; gap: 4px 8px; min-width: 0; text-align: start; }
 .list-row-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .list-row-title, .list-row-sub { overflow-wrap: anywhere; }
-/* a device's first line: its icon placed on the name's first line */
-.device-head > .device-type-icon { margin-top: 0.15em; }
 .device-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .device-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+/* The head row (AP HomePage v1.0, Block 2, D15-A): the one layout of a head
+   with a name, signs and an end of badges before its menu ⋯: a Cube's, a
+   device's and every panel with a ⋯. No script measures: the row is a box of
+   its own (flow-root); the name and the signs float left, the end (.head-end)
+   right, after a spacer (::before) that keeps ⋯'s place on the first line, so
+   that an end that does not fit goes under the spacer and ends where ⋯ does.
+   ⋯ lies over the spacer at the row's top right and comes after the end in the
+   markup, the Tab order: it is the row's child (a device's) or its next
+   sibling in a grid whose cells the row spans (a panel's, a Cube's), as a
+   card's head has to place it too. A row that neither holds ⋯ nor has it as a
+   sibling keeps no place for it.
+   The line is ⋯'s own height and the kept width ⋯'s own width, from the rem,
+   padding and border of .menu summary, so that both grow with the text; a
+   wider ⋯ glyph takes from the gap. A head sets another size by the variables
+   --head-line, --head-dots and --head-gap, on an element around
+   the row and its ⋯ (a card's 36 px): ⋯ takes the line and the width too. */
+.head-row {
+  --hr-line: var(--head-line, calc(1.2rem * 1.4 + 2px));
+  --hr-dots: var(--head-dots, calc(1.02rem + 18px));
+  --hr-gap: var(--head-gap, 10px);
+  --hr-keep: calc(var(--hr-dots) + var(--hr-gap)); /* what ⋯ takes of the first line */
+  --hr-icon: 18px; /* a device's type icon */
+  display: flow-root; position: relative; min-width: 0;
+}
+/* a panel's ⋯ is of line-height 1.2 */
+.panel-head.head-row { --hr-line: var(--head-line, calc(1.2rem * 1.2 + 2px)); }
+@media (max-width: 480px) {
+  .head-row { --hr-gap: var(--head-gap, 6px); }
+}
+.head-row::before { content: ""; float: right; width: var(--hr-dots); height: var(--hr-line); margin-left: var(--hr-gap); }
+/* no ⋯: no place kept, and the line is the text's own */
+.head-row:not(:has(> details.dots, ~ details.dots)) { --hr-keep: 0px; --hr-line: var(--head-line, 0px); }
+.head-row:not(:has(> details.dots, ~ details.dots))::before { content: none; }
+.head-row > details.dots { position: absolute; top: 0; right: 0; }
+.head-row > details.dots > summary, .head-row ~ details.dots > summary {
+  display: flex; align-items: center; justify-content: center; min-width: var(--head-dots, 0); min-height: var(--head-line, 0);
+}
+.head-row > .list-row-who { display: contents; }
+/* Every float's line is as tall as the spacer, so that a second line starts
+   under ⋯ and not beside it; no margin parts the lines, which would stay under
+   the last one (a negative one is not taken back in the columns of the System
+   page). The first rule weighs nothing beyond the class,
+   so that what hides a child still does. */
+:where(.head-row > :not(details, .list-row-who), .head-row > .list-row-who > :not(.head-end)) { display: flex; align-items: center; }
+.head-row > :not(details, .list-row-who, .head-end), .head-row > .list-row-who > :not(.head-end) {
+  float: left; min-height: var(--hr-line); max-width: calc(100% - var(--hr-keep) - var(--hr-gap)); margin: 0 var(--hr-gap) 0 0;
+}
+/* a text's first line is centred on the head's line, also where it wraps */
+.head-row > .panel-name, .head-row > .mono, .head-row > .cube-head-stats, .head-row > .list-row-who > .device-name {
+  align-items: flex-start; padding-top: max(0px, (var(--hr-line) - 1lh) / 2);
+}
+/* a device's name wraps beside its icon, and does not drop under it */
+.head-row .device-type-icon .ni { width: var(--hr-icon); height: var(--hr-icon); }
+.head-row > .list-row-icon ~ .list-row-who > .device-name { max-width: calc(100% - var(--hr-keep) - var(--hr-gap) - var(--hr-icon)); margin-right: 0; }
+.head-row .head-end { float: right; min-height: var(--hr-line); max-width: 100%; margin: 0; align-items: center; align-content: center; justify-content: flex-end; }
+.device-head.head-row .head-end { margin-left: var(--hr-gap); }
+.head-row .head-end:empty { display: none; }
 .device-sub { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0 6px; }
 .device-sub .device-type::after { content: " ·"; }
 /* a device's serial and radio address (components.js deviceIds) */
@@ -3454,4 +3505,31 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
   border-radius: 10px;
   background: var(--card);
   overflow-wrap: anywhere;
+}
+
+/* The sliding switch (ui/src/shared/slide.tsx, AP HomePage v1.0, Block 3):
+   a field's choice as a pill of radio buttons, its words the row's label.
+   .slide-fill is a second copy of the labels in the accent's colours, laid
+   out as the labels are and clipped to the chosen one (the script sets the
+   clip), so that it glides with no label ever in two colours' mix; until
+   it is measured the chosen label is filled itself. Options that do not
+   fit in one row wrap, and a label too long for a row wraps within it. */
+.field > .field-label { color: var(--muted); }
+.field > .slide-line { margin-left: auto; min-width: 0; max-width: 100%; }
+.field.wide > .slide-line { flex: 0 0 100%; margin-left: 0; }
+.slide-choice, .slide-fill { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 2px; padding: 2px; }
+.slide-choice { position: relative; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: 19px; background: var(--card); }
+.slide-opt, .slide-cell { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-width: 0; max-width: 100%; min-height: 30px; padding: 3px 8px; border-radius: 16px; font-size: 0.85rem; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 360px) { .slide-opt, .slide-cell { padding-left: 5px; padding-right: 5px; } }
+.slide-opt { position: relative; margin: 0; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.slide-opt > span, .slide-cell::before { min-width: 0; }
+.slide-opt > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; background: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.slide-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); color: var(--accent-fg); pointer-events: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide-cell::before { content: attr(data-text); }
+.slide-choice:not(.measured) > .slide-fill { visibility: hidden; }
+.slide-choice:not(.measured) > .slide-opt.on { background: var(--accent); color: var(--accent-fg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide-choice.glide > .slide-fill { transition: clip-path 0.15s; }
+@media (prefers-reduced-motion: reduce) { .slide-choice.glide > .slide-fill { transition: none; } }
+@media (forced-colors: active) {
+  .slide-fill, .slide-choice:not(.measured) > .slide-opt.on { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
