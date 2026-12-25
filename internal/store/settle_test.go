@@ -355,7 +355,7 @@ func TestSetSettlerOnce(t *testing.T) {
 		x.AddEvent(say(x.a, "backup", i%2*LevelWarn, settledDoc{}))
 	}
 	wg.Wait()
-	flush(t, x.Store)
+	testkit.Eventually(t, "the lines written", func() bool { return x.FlushEvents(t.Context()) == nil })
 	refused := slices.DeleteFunc(errs, func(err error) bool { return !errors.Is(err, ErrSettlerSet) })
 	if len(refused) != 3 {
 		t.Errorf("%d of 4 settlers refused, want 3: %v", len(refused), refused)
@@ -700,18 +700,22 @@ func TestSettlingPlans(t *testing.T) {
 			bound string // of the walk's ids
 			build func() (string, []any)
 		}{
+			"a page of one group": {"", func() (string, []any) { return openQuery(EventQuery{}, cube, groups[:1], 1000) }},
 			"a page of open rows": {"", func() (string, []any) { return openQuery(EventQuery{}, cube, groups, 1000) }},
 			"its next page":       {" AND id<?", func() (string, []any) { return openQuery(EventQuery{BeforeID: at}, cube, groups, 1000) }},
 			"a page after a line, by its newest row": {" AND id>? AND id<?", func() (string, []any) {
 				return openQuery(pageBound(EventQuery{AfterID: 1}, at), cube, groups, 1000)
 			}},
-			"the settler's read":         {" AND id<?", func() (string, []any) { return settleQuery(cube, at, groups, nil) }},
-			"the settler's, of a device": {" AND id<?", func() (string, []any) { return settleQuery(cube, at, groups, &device) }},
+			"the settler's read":         {" AND id<?", func() (string, []any) { return settleQuery(groups[0], at, nil) }},
+			"the settler's, of a device": {" AND id<?", func() (string, []any) { return settleQuery(groups[0], at, &device) }},
 			"the daily pass":             {" AND id>?", func() (string, []any) { return endedQuery(cube, 0, groups) }},
 		} {
 			query, args := c.build()
 			plan := queryPlan(t, x.Store, query, args...)
 			walk := "SEARCH log USING INDEX log_open (cube_id=? AND kind=? AND visibility=? AND level=?" + c.bound + ")"
+			if plan == walk {
+				continue // of one group
+			}
 			if strings.Count(plan, walk) != len(groups) || !strings.Contains(plan, "SEARCH log USING INTEGER PRIMARY KEY (rowid=?)") || strings.Contains(plan, "SCAN log") || strings.Contains(plan, walk+"; USE TEMP") {
 				t.Errorf("%s of cube %d: %s", name, cube, plan)
 			}
