@@ -1745,7 +1745,7 @@ the owner adds the provider in System settings → Sign-in providers
 and assigns users their e-mail in System settings → Users;
 what to register at the provider is in docs/oidc.md.
 
-Every variable has a per-Cube form with the serial in it,
+Only the Cube's own settings have a per-Cube form with the serial in it,
 `MASSIMO_CUBE_<SERIAL>_ADDRESS` for `MASSIMO_CUBE_ADDRESS`,
 which wins for that Cube;
 the plain form applies to any Cube unless the table says otherwise.
@@ -1759,6 +1759,10 @@ the plain form applies to any Cube unless the table says otherwise.
 | `MASSIMO_CUBE_<SERIAL>_NAME` | A user-friendly name the API and the UI show next to the serial. For `serve` the plain form only with a single Cube in the file. |
 | `MASSIMO_CUBE_SN` | The Cube to use when no `-sn` is given. |
 | `MASSIMO_DATA` | The data directory, where `serve` keeps `massimo.db` (also `-data <dir>` before the command name); default the current directory, `/var/lib/massimo` for the service user. |
+| `MASSIMO_ACME_EMAIL` | With `-tls acme`: the certificate authority account's contact address (`-acme-email`). |
+| `MASSIMO_ACME_DIRECTORY` | With `-tls acme`: the certificate authority's directory, default Let's Encrypt's (`-acme-directory`). |
+| `MASSIMO_ACME_DNS_HOOK` | With `-tls acme`: the script for the DNS-01 challenge, by its absolute path (`-acme-dns-hook`, "Server"). |
+| `MASSIMO_GITHUB_TOKEN` | Optional GitHub token for `massimo update` and the server's update checks: it raises GitHub's limit of 60 requests an hour per address. |
 
 `-sn <serial>` selects a Cube:
 every command then reads that Cube's variables and, without an address,
