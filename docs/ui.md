@@ -3096,6 +3096,9 @@ without the switches.
   French, Italian, Dutch and Polish are machine-translated and not yet reviewed
   by a native speaker; a note under the choice says so,
   in the language and in English.
+  A mail to the user is written in the language chosen here;
+  with **from the browser**, in the one the last sign-in asked for,
+  else in English.
 - **Messages stay until closed**:
   no message at the page's foot goes by itself ("Toasts"),
   off at first;
@@ -6107,6 +6110,19 @@ or from an effect of the data they count.
 The texts are in `ui/i18n/<lang>.json`, one flat table per language,
 English the base; a new text is a key in all six files,
 which `go test ./internal/server` checks against the skeleton and the parts.
+
+The server writes the account mails from the same files:
+the keys `mail.<kind>.*` of a kind of mail (`mailKinds`),
+its subject `mail.<kind>.subject` without a placeholder,
+laid out by `internal/server/mail/<kind>.tmpl`,
+a Go `text/template` that names them with `{{t "<kind>.<key>"}}`
+(`mail_texts.go`).
+`TestMailTexts` holds every `mail.*` key to all six languages
+with the same placeholders;
+a text missing in a language is sent in English, with a warning line.
+A name a user set is shown as letters, digits and spaces,
+at most 40 characters, at the end of its line after fixed words.
+
 A new region is a directory under `ui/src/`, its place in the skeleton,
 its row in the table above and a section of this document;
 a new frame is a partial, listed in `uiPartials`.

@@ -639,7 +639,7 @@ func (s *session) clean(line string) string {
 			line = strings.ReplaceAll(line, secret, "***")
 		}
 	}
-	line = oneLine(maskText(line), len(line)+1)
+	line = OneLine(maskText(line), len(line)+1)
 	if len(line) > maxLine {
 		cut := maxLine
 		for cut > 0 && !utf8.RuneStart(line[cut]) {

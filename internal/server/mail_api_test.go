@@ -107,7 +107,7 @@ func TestMailSettingsAndTestMail(t *testing.T) {
 	}
 	msgs := fake.Messages()
 	if len(msgs) != 1 || msgs[0].From != "massimo@example.org" || len(msgs[0].To) != 1 || msgs[0].To[0] != mailTo || !msgs[0].TLS ||
-		!strings.Contains(msgs[0].Data, "Subject: "+mailTestSubject) {
+		!strings.Contains(msgs[0].Data, "Subject: Massimo test mail") {
 		t.Fatalf("messages: %+v", msgs)
 	}
 

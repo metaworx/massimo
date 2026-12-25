@@ -126,6 +126,15 @@ func (l *labelSet) Language() string {
 
 // callerLanguage is the language of a caller by the rule above.
 func callerLanguage(ctx context.Context, st *store.Store, userID int64, accept string, log *slog.Logger) string {
+	if lang := uiLanguage(ctx, st, userID, log); lang != "" {
+		return lang
+	}
+	return acceptedLanguage(accept)
+}
+
+// uiLanguage is the "lang" of a user's "ui" preference where it is one of
+// the six UI languages; else "".
+func uiLanguage(ctx context.Context, st *store.Store, userID int64, log *slog.Logger) string {
 	if st != nil && userID != 0 {
 		p, ok, err := st.Preference(ctx, userID, "ui")
 		if err != nil {
@@ -139,7 +148,7 @@ func callerLanguage(ctx context.Context, st *store.Store, userID int64, accept s
 			}
 		}
 	}
-	return acceptedLanguage(accept)
+	return ""
 }
 
 // acceptedLanguage is the first of an Accept-Language header's ranges, by

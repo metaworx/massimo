@@ -89,10 +89,25 @@ type outgoingMail struct {
 	Expires  time.Time // of its link; zero for none
 }
 
-// mailKinds are the kinds of mail, each with its class: its limits and its
-// turn. A later kind of mail is added here.
-var mailKinds = map[string]store.MailClass{
-	kindTestMail: store.MailNormal,
+// mailKind is what a kind of mail is: its class, and the placeholders its
+// texts take (mail_texts.go).
+type mailKind struct {
+	class store.MailClass
+	// serverValues are written by the server, such as a time or the client's
+	// address, and the login name in a mail to that account's own verified
+	// address, which stays whole. Nothing a user typed may go here: a
+	// name a user set goes into names alone.
+	serverValues []string
+	// names are set by a user, such as a display name: a mail shows them as
+	// plain words (mailName).
+	names []string
+}
+
+// mailKinds are the kinds of mail. A later kind of mail is added here,
+// with its template mail/<kind>.tmpl and its texts mail.<kind>.* in
+// ui/i18n.
+var mailKinds = map[string]mailKind{
+	kindTestMail: {class: store.MailNormal},
 }
 
 // kindTestMail is the kind of the test mail.
@@ -100,8 +115,8 @@ const kindTestMail = "test"
 
 // mailClass is the class of a kind; false for one that is none.
 func (s *Server) mailClass(kind string) (store.MailClass, bool) {
-	if c, ok := mailKinds[kind]; ok {
-		return c, true
+	if k, ok := mailKinds[kind]; ok {
+		return k.class, true
 	}
 	c, ok := s.opts.mailKinds[kind]
 	return c, ok

@@ -904,6 +904,29 @@ func (s *Store) NoteLogin(ctx context.Context, id int64) error {
 	return nil
 }
 
+// NoteLanguage records lang as the language a user's sign-in asked for.
+// Like the last login it is no change of the user: the row keeps its
+// version and update time.
+func (s *Store) NoteLanguage(ctx context.Context, id int64, lang string) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET lang_seen = ? WHERE id = ? AND lang_seen <> ?`, lang, id, lang); err != nil {
+		return fmt.Errorf("store: language of user %d: %w", id, err)
+	}
+	return nil
+}
+
+// SeenLanguage is the language NoteLanguage recorded of a user; "" for none.
+func (s *Store) SeenLanguage(ctx context.Context, id int64) (string, error) {
+	var lang string
+	err := s.db.QueryRowContext(ctx, `SELECT lang_seen FROM users WHERE id = ?`, id).Scan(&lang)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("store: language of user %d: %w", id, err)
+	}
+	return lang, nil
+}
+
 // DeleteUser removes a user: a tombstone that keeps its name, with every
 // token of the user revoked, and the keys they made, and theirs, of any
 // user (revokeHeirs, AP KeyLife, D5-A), its second factor and recovery

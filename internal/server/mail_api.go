@@ -48,13 +48,6 @@ const (
 	maxPerLimit = 100_000
 )
 
-// The test mail's text, fixed English until the mail texts come (Block 4).
-const (
-	mailTestSubject = "Massimo test mail"
-	mailTestBody    = "This is a test mail from your Massimo server.\n\n" +
-		"It was sent from the E-mail settings. If it reached you, the server can send mail through the smarthost.\n"
-)
-
 // mailView is the mail settings as GET and PUT /api/v1/mail answer them.
 type mailView struct {
 	On       bool   `json:"on"`
@@ -342,7 +335,13 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: mailTestSubject, Body: mailTestBody, MessageID: id}
+	// the asker tries its own set-up: the mail is in its language, by what
+	// the store holds of it, not by the request's header
+	subject, text, err := s.mailText(r.Context(), principalOf(r).userID(), kindTestMail, nil)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: subject, Body: text, MessageID: id}
 	// a send begun is not cut short by a client that leaves, but ends within
 	// mailTestDeadline, before the page gives up
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.mailDeadline)
@@ -355,7 +354,7 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("test mail sent", "to", mail.Mask(to), "remote", s.clientIP(r))
 		// it counts into the server's limit of the outbox
 		if !st.ReadOnly() {
-			if err := st.SentMail(context.WithoutCancel(r.Context()), id, kindTestMail, mailKinds[kindTestMail], s.mailClock().Now()); err != nil {
+			if err := st.SentMail(context.WithoutCancel(r.Context()), id, kindTestMail, mailKinds[kindTestMail].class, s.mailClock().Now()); err != nil {
 				s.log.Warn("test mail not counted", "error", err)
 			}
 		}
