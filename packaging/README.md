@@ -1428,6 +1428,8 @@ It holds:
   its `docs/` still held the working documents.
 
 The build fails on a document under `docs/` missing from the list (for `main`),
+unless `site.py` names it as left unlisted on purpose
+(the test plans and their reports),
 on a link to a file the commit does not have,
 and on a link to a page or a heading that is not there.
 CI's `Site` job builds the pages and the docs of every pull request that way,

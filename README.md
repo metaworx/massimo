@@ -53,9 +53,10 @@ the web UI in any current browser, on a phone or a desktop.
 ## Documentation
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_documents.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-Every document of the project, in the README and on the site's docs index
-(`packaging/site/build.sh` builds a page of each one listed here, and fails
-on a document under `docs/` that is not).
+The documents of the project, in the README and on the site's docs index.
+`packaging/site/build.sh` builds a page of each one listed here,
+and fails on a document under `docs/` that is neither listed here
+nor named in `packaging/site/site.py` as left unlisted.
 
 ### Using it
 
@@ -108,14 +109,6 @@ on a document under `docs/` that is not).
 - [docs/testing.md](docs/testing.md): the front page of the tests:
   every suite and how it runs, the rules of a steady test, the authors' rule,
   the kits' helpers by pattern, then how a Go test waits
-- [docs/testing-writes.md](docs/testing-writes.md):
-  the test plan for the configuration writes on real hardware,
-  [docs/reports/write-test-2026-11-05.md](docs/reports/write-test-2026-11-05.md)
-  its results
-- [docs/testing-windows.md](docs/testing-windows.md):
-  the test plan for the Windows service on a real PC,
-  [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md) its
-  results
 - [tools/ui-test/README.md](tools/ui-test/README.md): `make ui-test`,
   the web UI smoke test with Playwright, and its setup
 - [docs/ui-testing.md](docs/ui-testing.md): testing the web UI:

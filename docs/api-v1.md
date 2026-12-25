@@ -6467,13 +6467,13 @@ and room 255 is not found.
 
 ### PUT /api/v1/cubes/{sn}/rooms/{id}
 
-Rename a room: `{"name": "Küche"}`, up to 32 bytes.
+Rename a room: `{"name": "Bath"}`, up to 32 bytes.
 A metadata write; answers `{"ok": true}`.
 
 ### PUT /api/v1/cubes/{sn}/devices/{rf}
 
 Rename a device and/or move it to another room:
-`{"name": "Thermostat Küche", "room_id": 2}`, either field alone is fine.
+`{"name": "Radiator 1", "room_id": 2}`, either field alone is fine.
 A move is done as the original software moved one in its capture of 2026-11-04:
 after a wakeup of the old room, and of the device itself (`z:1e,D,<rf>`)
 where its C line names another room or none,
@@ -8130,7 +8130,7 @@ whoever changed it, the server, another client or someone at the device:
 
 ```
 event: state
-data: {"kind":"state","device":"05cdc6","state":{…},
+data: {"kind":"state","device":"0a0102","state":{…},
        "changes":{"window_open":{"from":false,"to":true},"setpoint":{"from":18,"to":5}},"time":"…"}
 ```
 
