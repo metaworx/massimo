@@ -50,14 +50,15 @@ func TestUIServed(t *testing.T) {
 		t.Fatalf("GET /ui/connect.html: %d %s %q", code, ct, connect[:min(80, len(connect))])
 	}
 	// Its page is its bundle (ui/src/connect.tsx and ui/src/connect/), loaded
-	// after the two plain scripts it calls, i18n.js and components.js, and
+	// after the two plain scripts it calls, i18n.js and components.js (the
+	// browser check ahead of them), and
 	// with no script of the web page, and it holds the symbols a confirmation
 	// draws its marks with.
 	var loaded []string
 	for _, m := range regexp.MustCompile(`<script src="(ui/[^"]+\.js)"`).FindAllStringSubmatch(connect, -1) {
 		loaded = append(loaded, m[1])
 	}
-	if want := []string{"ui/i18n.js", "ui/components.js", "ui/connect-parts.js"}; !slices.Equal(loaded, want) {
+	if want := []string{"ui/browser-probe.js", "ui/browser-check.js", "ui/i18n.js", "ui/components.js", "ui/connect-parts.js"}; !slices.Equal(loaded, want) {
 		t.Errorf("ui/connect.html loads %v, want %v", loaded, want)
 	}
 	for _, symbol := range []string{"mark-warn", "mark-x"} {
@@ -1268,6 +1269,52 @@ func partHeader(lines []string, want string) string {
 		}
 	}
 	return fmt.Sprintf("the @file header from line %d is never closed", i+1)
+}
+
+// The check of the browser (browser-check.js) runs where the rest cannot,
+// so it is old JavaScript, and both pages load it, after the probe of the
+// parts' syntax, ahead of every other script, and hold the warning it shows.
+func TestUIBrowserCheck(t *testing.T) {
+	t.Parallel()
+	b, err := uiFiles.ReadFile("ui/browser-check.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Arrows, const, let, class, async, templates, spread and rest, ?. and
+	// ??, a catch without binding, for-of, **, default parameters and the
+	// library calls of ES2015 and later that are easy to write by habit.
+	newer := regexp.MustCompile(strings.Join([]string{
+		"=>", "`", `\.\.\.`, `\?\.`, `\?\?`, `\*\*`,
+		`\b(?:const|let)(?:\s|[\[{])`, `\b(?:class|async)\s`,
+		`\bcatch\s*\{`, `\bfor\s*\([^;)]*\sof\s`,
+		`\bfunction\b[^(]*\([^)]*=`,
+		`\.(?:includes|startsWith|endsWith|find|padStart)\(`, `\bObject\.assign\b`, `\bArray\.from\b`,
+	}, "|"))
+	for n, line := range jsCode(strings.Split(string(b), "\n")) {
+		if m := newer.FindString(line); m != "" {
+			t.Errorf("ui/browser-check.js:%d: %q is newer than ES5: %s", n+1, m, strings.TrimSpace(line))
+		}
+	}
+	connect, err := uiFiles.ReadFile("ui/connect.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := regexp.MustCompile(`<script src="([^"]+)"`)
+	for name, page := range map[string]string{"the page": string(assembledPage(t)), "ui/connect.html": string(connect)} {
+		var first []string
+		for _, m := range src.FindAllStringSubmatch(page, 2) {
+			first = append(first, m[1])
+		}
+		if want := []string{"ui/browser-probe.js", "ui/browser-check.js"}; !slices.Equal(first, want) {
+			t.Errorf("%s loads %v first, want %v", name, first, want)
+		}
+		ids := pageIDs(t, name, page)
+		for _, id := range []string{"browser-warning", "browser-missing", "browser-close"} {
+			if !ids[id] {
+				t.Errorf("%s has no id %s, which ui/browser-check.js looks up", name, id)
+			}
+		}
+	}
 }
 
 // No file of the web UI puts markup into the page from a string, and

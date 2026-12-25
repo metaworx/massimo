@@ -5191,9 +5191,14 @@ System info's card, the Cube page, the devices without a room
 and the messages' region.
 A frame that would be one element, the place a part draws into,
 is in `index.html` itself.
+So is, in `connect.html` too, the warning of a browser too old,
+`#browser-warning` ("The plain scripts"): hidden, a child of `body` outside
+`div#page-root` and before `#boot`, at the top of the window over the
+loading state when shown, with what is missing and a **Close** button that
+hides it until the next load.
 The page's own content is in one element, `div#page-root`:
 the header, the sections, the sign-in's card and the messages,
-all but the loading state (`#boot`)
+all but the loading state (`#boot`), the warning of a browser too old
 and the places the dialogs are drawn into
 (`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`),
 so that a dialog outside the browser's top layer can make it inert
@@ -5638,6 +5643,22 @@ applies every source in every region (docs/ui-testing.md, sections 1 and 2).
 The plain scripts are classic scripts sharing the page's global scope,
 in the order the page loads them:
 
+- `browser-probe.js`, loaded first in `<head>`, on the connect page too:
+  one small use of each syntax the parts' bundles hold (ES2022,
+  `tools/uibundle`), then `window.massimoSyntax = true`,
+  which a browser that cannot parse the file never reaches;
+  a raised target of the bundler brings its new syntax into this file,
+  and so does a part's first use of a syntax that ES2022 lets through
+  and this file lacks (private `#x` members, `static {}` blocks);
+- `browser-check.js`, next, on both pages, in ES5 so that an old browser
+  runs it: it asks by presence for what the page needs
+  (the probe's flag, the library, the page's and the elements' calls,
+  `WebAssembly`, the style sheet's `:has()`, `dialog:modal` and `inset`;
+  nothing cosmetic, no list of versions), and where something is missing
+  shows the skeleton's warning (`#browser-warning`) with its names;
+  where the page cannot translate it (no probe flag, `fetch`, `Promise`
+  or `String.prototype.matchAll`), it reads the language's JSON itself;
+  its one name on the page is `window.massimoBrowser`, `{missing}`;
 - `boot.js`, loaded in `<head>`: the stored Light or Dark choice on `<html>`
   before the first paint, and the error of the loading state after 15 s.
   Until `login.js` knows who is in (`endLoading`) the body is `loading`
@@ -5645,7 +5666,7 @@ in the order the page loads them:
   no answer to the read of who is in in 15 s shows the error there, with Retry;
   a read that fails ends the state as it always did;
   and the link of a session handed over, `#handover=…&user=…`,
-  read and removed from the address bar before any other script runs
+  read and removed from the address bar before any other script reads the address
   (`handedOver`);
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
@@ -7050,7 +7071,8 @@ comments are left out, so that prose may name them.
 served at `/ui/connect.html` as it is, not assembled:
 its markup, its templates and `<base href="../">`,
 so that its URLs resolve as those of the page at `/`;
-it loads `i18n.js`, `components.js` and its bundle `connect-parts.js`, not `app.js`.
+it loads `browser-probe.js` and `browser-check.js` in `<head>`, then `i18n.js`,
+`components.js` and its bundle `connect-parts.js`, not `app.js`.
 `go test ./internal/server` checks the ids and templates its modules look up
 (`ui/src/connect.tsx` and `ui/src/connect/`, read as sources, the bundle being
 minified) against it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.
