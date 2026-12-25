@@ -1,4 +1,4 @@
-# AP ConfigWrites v1.1: Lost and late configuration writes
+# AP ConfigWrites v1.2: Lost and late configuration writes
 
 ## TL;DR
 
@@ -11,15 +11,17 @@ nor does the copy of a room's settings or the repair of a configuration.
 - lost change: one configuration write at a time per Cube,
   merged over the values still on their way (D3-A)
 - copy and repair: built over the values on their way,
-  what they send remembered, not reported (D4-A, D5-A)
+  what they send remembered, not reported (D4-A, D5-A);
+  an older write ends once the device shows theirs
 - line: `maint/0.17`, then merged upward;
-  Blocks 1 and 2 are on 0.17, 0.18 and `main`, which all need Block 3
+  Blocks 1 to 3 are on 0.17, 0.18, 0.19 and `main`, which all need Block 4
 
 ### Blocks
 
 1. The late send (merged)
 2. The lost change (merged)
-3. The copy and the repair
+3. The copy and the repair (merged)
+4. The write a copy or a repair replaces
 
 ## Analysis
 
@@ -42,7 +44,7 @@ nor does the copy of a room's settings or the repair of a configuration.
 - The open writes of `confirms` hold the values on their way,
   with those of the LAN proxy's clients.
 
-### Decisions (owner, 2026-12-24)
+### Decisions (owner, 2026-12-24 and 2026-12-25)
 
 - **D1-A.** A write not begun by its time limit is withdrawn,
   and the budget is read again after the hold it was in.
@@ -50,7 +52,6 @@ nor does the copy of a room's settings or the repair of a configuration.
 - **D2-A.** A client that goes away does not end its write.
 - **D3-A.** A write reported not confirmed no longer counts as on its way:
   the next one starts from what the device shows.
-
 - **D4-A.** The copy of a room's settings and the repair that re-sends
   a configuration are looked into here, as Block 3.
 - **D5-A.** What a copy or that repair sent is remembered for the next write
@@ -67,6 +68,24 @@ and what they sent was not recorded as on its way:
   and the copy's 0x11 put them back on the room's other thermostats;
 - the re-sent configuration did so to its device;
 - a write made soon after either put back part of what it had sent.
+
+### The write a copy or a repair replaces (Block 4)
+
+Block 3 remembered what a copy or a repair sent
+beside the older writes to the device, and ended none of them
+(found by the session of AP SetpointModes):
+
+- a pending change of another value came back with the next write
+  once the device showed the repair's;
+- a change not confirmed stayed reported after a repair the device took,
+  and the room checks stayed paused;
+- the second part of a long day stayed open after a shorter day replaced it,
+  by any write.
+
+An older write ends when the device **shows** the value that replaced it,
+not when that is sent:
+where the device takes neither, "not confirmed" stays true,
+and a copy that only repeats a pending change leaves it reported.
 
 ### Not in this plan
 
@@ -111,7 +130,18 @@ and what they sent was not recorded as on its way:
   `TestConfigWriteKeepsTheResent`, `TestConfigWriteReplacesTheResent`,
   `TestProgramWaitsItsTurn`; `TestCopyKeepsTheRoomsManualSetpoint` stays green
 
-A pull request into `maint/0.17` for Blocks 1 and 2, and one for Block 3;
+### Block 4: The write a copy or a repair replaces
+
+- `settleLocked`, before a C line is judged (`judgeConfig`)
+  and before a write is merged (`writtenConfig`)
+- `sets`: a day's first part replaces its second too
+- `docs/api-v1.md`, "Writes confirmed by the devices"
+- **Verification:** `TestRepairReplacesThePendingConfig`,
+  `TestRepairEndsTheUnconfirmedOnceTaken`,
+  `TestCopyLeavesTheSameChangeReported`, `TestShortDayReplacesALongOne`
+
+A pull request into `maint/0.17` for Blocks 1 and 2,
+and one each for Blocks 3 and 4;
 the full suite is CI's.
 
 ## Proposed commit messages
@@ -119,9 +149,11 @@ the full suite is CI's.
 - `fix(api): A write answered as timed out is not sent afterwards`
 - `fix(api): A configuration write keeps the one still on its way`
 - `fix(api): A copy or repair of settings keeps the changes still on their way`
+- `fix(api): A repair or copy the device took ends the older write it replaced`
 
 ## Change History
 
+- v1.2 (2026-12-25): Block 4 added; Block 3 merged.
 - v1.1 (2026-12-24): Block 3 added with D4-A and D5-A;
   Blocks 1 and 2 merged.
 - v1.0 (2026-12-24): first revision.
