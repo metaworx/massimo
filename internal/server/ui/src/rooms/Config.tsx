@@ -35,6 +35,7 @@ import { FormFooter, TextField, numberNorm, useDraft } from "../shared/field";
 import { IconButton } from "../shared/icon";
 import { Island } from "../shared/island";
 import { NAME_BYTES } from "../shared/name";
+import { busyProps } from "../shared/question";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import { unsetReason } from "./facts";
@@ -44,6 +45,7 @@ import {
   closeConfig,
   configOf,
   configWrite,
+  matchProgram,
   reloadProgram,
   sending,
   sendCopy,
@@ -142,20 +144,17 @@ function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
 
 /**
  * kept is the programme the tab edits, kept in its form's place: the one
- * loaded the first time, and a programme loaded later where nothing of
- * the kept one differs from what it was loaded as, or where the user
- * loaded it again (replace); otherwise the edits stay, with the tag they
- * were loaded with, which a write then names.
+ * loaded, once nothing of the kept one differs from what it was loaded as,
+ * or where the user loaded it again (replace); otherwise the edits stay,
+ * with the tag they were loaded with, which a write then names.
  */
 function kept(slot: { base: Programme | null; value: Programme | null; stored: Programme | null }, loaded: Programme | null): Programme | null {
-  if (slot.stored !== loaded) {
-    const edited = slot.value;
-    if (loaded && (loaded.replace || !edited || MassimoWeekProgram.dirtyDays(edited.model).length === 0)) {
-      slot.value = loaded;
-      slot.base = loaded;
-    }
-    slot.stored = loaded;
+  const edited = slot.value;
+  if (loaded && edited !== loaded && (!edited || (slot.stored !== loaded && loaded.replace) || MassimoWeekProgram.dirtyDays(edited.model).length === 0)) {
+    slot.value = loaded;
+    slot.base = loaded;
   }
+  slot.stored = loaded;
   return slot.value;
 }
 
@@ -167,6 +166,10 @@ function kept(slot: { base: Programme | null; value: Programme | null; stored: P
  * programme loaded, and from a key typed in the editor until its change
  * says whether it does, never in a room that cannot be set. Its form's
  * Cancel puts every day back as loaded.
+ * Where the programme loaded names days on which the room's thermostats
+ * differ, a notice above the editor offers Make them match (matchProgram),
+ * off while the editor holds edits, while a write runs and in a room that
+ * cannot be set.
  */
 function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
@@ -210,6 +213,15 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       at.changed();
     }}>
       {cs.programError && <StateLine text={t("prog.cannotLoad", { error: cs.programError })} ok={false} cls="tile-result" />}
+      {prog && !!cs.program?.differing.length && (
+        <div class="prog-differs">
+          <p class="small">{t("prog.differs")}</p>
+          <button type="button" {...busyProps("prog-match", sending(cs, "match").busy)} disabled={changed || !!cs.sending || unset} onClick={() => {
+            void configWrite(cs, "match", () => matchProgram(room, cs, prog)).then(() => editor.current?.render());
+          }}>{t("prog.match")}</button>
+          {changed && <p class="muted small">{t("prog.matchEdited")}</p>}
+        </div>
+      )}
       {p && <Island cls="prog-slot" keys={[p, storedOn]} fill={(el) => {
         let ed = editor.current;
         if (!ed) {

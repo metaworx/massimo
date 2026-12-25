@@ -360,3 +360,38 @@ func TestKernelHold(t *testing.T) {
 		}
 	}
 }
+
+// A boost that began while a connection was held was not seen to begin:
+// the device list the resumption brings, without a greeting, does not
+// give the mode before it, here auto where it was manual by then (AP
+// SetpointModes v1.0, Block 2).
+func TestABoostBegunWhileHeldHasNoModeBefore(t *testing.T) {
+	t.Parallel()
+	const rf cube.RFAddress = 0x0a010d
+	c, srv, _, _ := heldClient(t, Options{Hold: time.Minute})
+	set := func(mode string) {
+		t.Helper()
+		reported := true
+		if err := srv.SetState(rf, fakecube.State{Reported: &reported, Mode: &mode}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(mode cube.Mode) {
+		t.Helper()
+		testkit.Eventually(t, mode.String()+" read", func() bool {
+			st, _ := c.Snapshot().State(rf)
+			return st.Valid && st.Mode == mode
+		})
+	}
+	set("auto")
+	read(cube.ModeAuto)
+	srv.SetSilent(true)
+	testkit.Eventually(t, "the loss", c.Held)
+	set("manual")
+	set("boost")
+	srv.SetSilent(false)
+	read(cube.ModeBoost)
+	if tm, _ := c.Snapshot().Times(rf); tm.ModeBeforeBoost != "" {
+		t.Errorf("%q before a boost begun while held, want none", tm.ModeBeforeBoost)
+	}
+}

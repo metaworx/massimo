@@ -222,25 +222,42 @@ type Temperatures struct {
 }
 
 // RoomAgreement is the configuration of room that rf's is re-sent from
-// (D163-A, as AP RoomMajority's D9 changes it): RoomConfig over every
-// thermostat whose C line names the room, rf included, the devices in
-// skip left out, the room's master the metadata's, the reference the
-// server's report of members that differ judges rf by, so that the
-// repair sends what the report named. others counts the room's other
-// thermostats the Cube holds a valid state for; false, and nothing to
-// re-send, where it has none.
-func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (s RoomSettings, others int, ok bool) {
+// (D163-A, as AP RoomMajority's D9 and AP SetpointModes' D6-B change
+// it): RoomConfig over the thermostats whose C line names the room, the
+// devices in skip left out, the room's master the metadata's. Where the
+// room has exactly two thermostats by their C lines, rf and one other the
+// Cube holds a valid state for, rf is left out, so that the configuration
+// is that one's, whichever of the two is repaired: two that differ can be
+// made to match from either side, where the order of a tie would give one
+// of them nothing to send; source is that other one. In a room of three
+// or more, one silent among them too, rf counts among them, the reference
+// the server's report of members that differ judges it by, so that the
+// repair sends what the report named; source is then 0. others counts the
+// room's other thermostats the Cube holds a valid state for; false, and
+// nothing to re-send, where it has none.
+func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (s RoomSettings, source cube.RFAddress, others int, ok bool) {
 	members := ConfigMembers(snap, room, skip)
+	var other cube.RFAddress
+	thermostats := 0
 	for _, d := range members {
-		if d.RFAddress != rf && d.Type.IsThermostat() && snap.Config(d.RFAddress) != nil && !roomorder.Dead(snap, d.RFAddress) {
+		if !d.Type.IsThermostat() {
+			continue
+		}
+		thermostats++
+		if d.RFAddress != rf && snap.Config(d.RFAddress) != nil && !roomorder.Dead(snap, d.RFAddress) {
 			others++
+			other = d.RFAddress
 		}
 	}
 	if others == 0 {
-		return RoomSettings{}, 0, false
+		return RoomSettings{}, 0, 0, false
 	}
-	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, 0, config)
-	return s, others, ok
+	var leave cube.RFAddress
+	if thermostats == 2 && others == 1 {
+		leave, source = rf, other
+	}
+	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, leave, config)
+	return s, source, others, ok
 }
 
 // temperatures are the shared temperatures of a thermostat's C line,
@@ -282,15 +299,18 @@ func (e *NoMajorityError) Error() string {
 }
 
 // Resent says what a re-sent configuration sends: whether the
-// temperatures, and which days of the week programme.
+// temperatures, and which days of the week programme; Source is the one
+// other thermostat it is copied from (RoomAgreement), 0 where it is
+// decided over the room's.
 type Resent struct {
 	Temperatures bool           `json:"temperatures"`
 	Days         []cube.Weekday `json:"days"`
+	Source       cube.RFAddress `json:"-"`
 }
 
 // ResendCommands builds the re-sent configuration of rf, a thermostat
 // of room, from its room's (RoomAgreement: D163-A as AP RoomMajority's
-// D9 changes it): after a wakeup of the room, the days of the room's
+// D9 and AP SetpointModes' D6-B change it): after a wakeup of the room, the days of the room's
 // week programme that differ from its own, then 0x11 with the room's
 // temperatures, its own offset and window-open minutes kept, where its
 // own temperatures or a day differ, as a copy of a room's settings sends
@@ -309,7 +329,7 @@ func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip 
 	if _, ok := temperaturesOf(c); !ok {
 		return nil, Resent{}, RoomSettings{}, 0, fmt.Errorf("device %s is a %s and has no configuration to re-send", rf, c.Type)
 	}
-	a, others, ok := RoomAgreement(snap, rf, room, skip, config)
+	a, source, others, ok := RoomAgreement(snap, rf, room, skip, config)
 	if !ok {
 		dead := 0
 		for _, d := range ConfigMembers(snap, room, skip) {
@@ -329,7 +349,7 @@ func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip 
 	if err != nil {
 		return nil, Resent{}, a, others, fmt.Errorf("the room's temperatures for %s: %w", rf, err)
 	}
-	sent = Resent{Temperatures: !a.SameTemperatures(c)}
+	sent = Resent{Temperatures: !a.SameTemperatures(c), Source: source}
 	var lines []cube.Message
 	for _, d := range a.Days(c) {
 		ls, err := cube.CmdSetDayProgram(cube.Target{RFAddress: rf}, d, a.Program[d])
