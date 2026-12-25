@@ -581,7 +581,7 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0301: the open ones among them
-CREATE INDEX log_open ON log (cube_id, id, kind) WHERE level >= 4 AND settled_by_id IS NULL;
+CREATE INDEX log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a room's rows by time, for AP Apartments
@@ -1138,7 +1138,9 @@ else rows of their own, as `TestEventsPageQuery` fills them,
 No writer runs, so nothing is pruned,
 and each batch adds its rows to the store the pages read.
 `BenchmarkLogSettled` makes a store of its own of `MASSIMO_STORE_BENCH_ROWS` rows
-and times migration 0301, its backfill and its downgrade on it, once.
+at 204, the version before 0300,
+and times migration 0301's statements, the open that takes 0300 and 0301,
+the backfill and the downgrade to 204 on it, once.
 CI runs each once, to see that it still runs, and compares no time.
 
 On one of the owner's boxes, only with the owner's go:
@@ -4434,6 +4436,10 @@ and one whose settling line was pruned stays settled.
   and reads nothing for a line whose kinds have none;
   it reads them again once a day, after a failed batch,
   and once another connection has written to the file (`PRAGMA data_version`).
+  It reads nothing either for a line that can settle no row at all,
+  as a command only sent, which the settler says from the line alone.
+  Of a kind that only its own device's lines settle
+  it reads that device's rows alone, found in `log_open`.
 - A store without a settler, the command line's, writes its rows open and
   settles nothing.
 - The rows that end by their time, a hold and a lockout,

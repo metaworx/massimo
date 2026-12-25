@@ -897,28 +897,18 @@ func TestEventsStartAfterKeepDays(t *testing.T) {
 func TestEventsPrunePlan(t *testing.T) {
 	t.Parallel()
 	s, a, _ := eventsStore(t, t.TempDir())
-	for _, cube := range []int64{a.ID, 0} {
-		query, args := pruneWalk(cube, formatTime(time.Now()), nil)
-		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var plan []string
-		for rows.Next() {
-			var id, parent, unused int
-			var detail string
-			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-				t.Fatal(err)
+	by := testSettler()
+	for name, by := range map[string]*Settler{"without a settler": nil, "with the settler": &by} {
+		for _, cube := range []int64{a.ID, 0} {
+			query, args := pruneWalk(cube, formatTime(time.Now()), by)
+			plan := queryPlan(t, s, query, args...)
+			if !strings.Contains(plan, "USING COVERING INDEX log_cube_time (cube_id=? AND time<?)") ||
+				by != nil && !strings.Contains(plan, "SEARCH log USING INDEX log_open (cube_id=?)") ||
+				strings.Contains(plan, "SCAN") || strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "CORRELATED") {
+				t.Errorf("%s, cube %d: %s", name, cube, plan)
+			} else {
+				t.Logf("%s, cube %d: %s", name, cube, plan)
 			}
-			plan = append(plan, detail)
-		}
-		rows.Close()
-		joined := strings.Join(plan, "; ")
-		if !strings.Contains(joined, "USING COVERING INDEX log_cube_time (cube_id=? AND time<?)") ||
-			strings.Contains(joined, "SCAN") || strings.Contains(joined, "TEMP B-TREE") {
-			t.Errorf("cube %d: %s", cube, joined)
-		} else {
-			t.Logf("cube %d: %s", cube, joined)
 		}
 	}
 }
