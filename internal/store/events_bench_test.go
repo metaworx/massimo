@@ -93,7 +93,7 @@ func makeBenchStore(b *testing.B) {
 		if testing.Short() {
 			rows = 3000
 		}
-		cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+		cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 		if err != nil {
 			b.Fatal(err)
 		}
