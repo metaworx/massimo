@@ -355,10 +355,11 @@ as the same user.
 
 ### Not encrypted
 
-Over a plain `http://` address outside your home network,
+Over a plain `http://` address, at home too,
 the app never sends the key: anyone on the way could read it there.
 The sign-in form then says so and offers your password only.
-At home, on the local network, plain `http://` works as usual.
+The login by fingerprint needs `https://`;
+where the server answers plain `http://`, your password still signs you in.
 
 ### Forgetting a login
 
