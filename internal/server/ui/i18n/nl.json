@@ -391,6 +391,7 @@
   "err.role_name_long": "de weergavenaam van de rol is te lang: hoogstens {max} bytes, een letter met accent telt voor twee",
   "err.role_not_found": "deze rol bestaat niet",
   "err.role_owner_only": "alleen een eigenaar geeft de rol eigenaar",
+  "err.room_ids_full": "de Cube heeft geen vrij ruimtenummer voor een nieuwe ruimte (1 tot 254 zijn bezet)",
   "err.room_name_needed": "de ruimte {room} staat niet in de ruimtelijst van de Cube: geef haar een naam om haar daar als nieuwe ruimte op te nemen",
   "err.room_no_thermostat": "de ruimte {room} heeft geen thermostaat",
   "err.room_not_empty": "de ruimte {room} bevat nog {device}: verplaats het eerst naar een andere ruimte",

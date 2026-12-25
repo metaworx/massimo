@@ -3143,11 +3143,17 @@ paths:
         A move unlinks the device from its old room's partners and relinks
         it with the new room's, as the original software does, then writes
         the metadata. room_id 0 is refused. A device in no room yet
-        (unlisted, for example just paired) needs room_id and is linked
+        (unlisted, for example just paired) needs room_id or room_name and is linked
         with the room's members (0x20 both ways, after a wakeup), given
         the room's group (0x22) and listed under name, without name under
         the default "<room name> <type> <n>" a repair's listing gives;
-        without room_id it answers 409. The metadata of a move or an add
+        without either it answers 409. room_name, in place of room_id (400
+        with both), makes a room of that name and moves or adds the device
+        into it: the id is the lowest from 1 to 254 that no listed room,
+        hidden ones included, no listed device and no C line names (409
+        room_ids_full where none is left), nothing is copied, and the
+        answer names it as room_id. It needs structure, as room_id does.
+        The metadata of a move or an add
         sets the master of the room left and of the room entered: a master
         still a radiator or wall thermostat of the room stays, else the
         room's wall thermostat, else its first radiator thermostat, never
@@ -3184,6 +3190,10 @@ paths:
               properties:
                 name: {type: string, maxLength: 32}
                 room_id: {type: integer, minimum: 1, maximum: 255}
+                room_name:
+                  type: string
+                  maxLength: 32
+                  description: In place of room_id, a new room's name.
                 copy:
                   type: boolean
                   default: true
@@ -3197,6 +3207,9 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
+                  room_id:
+                    type: integer
+                    description: With room_name, the id of the room made.
                   copied:
                     type: object
                     description: What of the room's state and settings was sent; present where the copy ran.
@@ -3233,7 +3246,7 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: The device is paired but not assigned to a room
+          description: The device is paired but not assigned to a room, or no room id is free for room_name (room_ids_full)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

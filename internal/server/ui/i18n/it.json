@@ -392,6 +392,7 @@
   "err.role_name_long": "il nome visualizzato del ruolo è troppo lungo: al massimo {max} byte, una lettera accentata conta per due",
   "err.role_not_found": "questo ruolo non esiste",
   "err.role_owner_only": "solo un proprietario assegna il ruolo proprietario",
+  "err.room_ids_full": "il Cube non ha più numeri liberi per una nuova stanza (da 1 a 254 sono occupati)",
   "err.room_name_needed": "la stanza {room} non è nell'elenco delle stanze del Cube: dalle un nome per aggiungerla lì come nuova stanza",
   "err.room_no_thermostat": "la stanza {room} non ha alcun termostato",
   "err.room_not_empty": "la stanza {room} contiene ancora {device}: spostalo prima in un'altra stanza",
