@@ -346,7 +346,7 @@ def test_a_guest_role_never_sends_what_it_cannot_hold(page, case):
         with page.expect_response(lambda res: res.request.method == "PUT" and res.url.endswith("/api/v1/roles/guest")):
             panel.locator("form button[type=submit]").click()
         assert sent, "the save was sent"
-        assert sent[0]["capabilities"] == ["read"], f"the set sent: {sent[0]}"
+        assert sent[0]["capabilities"] == ["read", "units.read"], f"the set sent: {sent[0]}"
     finally:
         page.unroute("**/api/v1/roles**", routed)
     show_view(page, "tiles")
