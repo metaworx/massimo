@@ -1460,6 +1460,7 @@ answers its code with `502`:
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
+| `server_restore_units_only` | 409 | – | `units` alone asked of a restricted backup, which never restores them |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
 | `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
@@ -10759,7 +10760,7 @@ held in memory for the request alone, never written, and kept by no audit row,
 
 `accounts_confirm` is for a restricted backup alone, below.
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
-`scopes` of `settings`, `users`, `integrations`,
+`scopes` of `settings`, `users`, `integrations`, `units`,
 `cubes` (every Cube of the backup), `cube:<serial>`, `apartments`, `history` and `all`;
 `take_identity` the backup's node id and tenant id,
 this box keeping its own without (the key file is no part of it:
@@ -10862,6 +10863,12 @@ asked for, the three are `409` `server_restore_restricted`.
 `integrations` the integrations that are missing,
 both without anything to sign in with,
 and `settings` changes only how long things are kept and when backups are made.
+`units` is not restored: the box's units stay,
+and each integration sends its own again;
+asked for, the `report` names it in `left_out`
+and the `scopes` of the plan and of the restore do not.
+Asked for alone it is refused, `409` `server_restore_units_only`,
+and nothing is changed.
 The `report` then has `accounts_only`:
 
 ```json

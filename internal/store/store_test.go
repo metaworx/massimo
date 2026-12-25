@@ -119,12 +119,12 @@ func TestSyncColumns(t *testing.T) {
 		}
 		return out
 	}
-	for _, table := range []string{"users", "tokens", "cubes", "preferences", "log", "audit", "backups", "roles", "user_identities"} {
+	for _, table := range []string{"users", "tokens", "cubes", "preferences", "log", "audit", "backups", "roles", "user_identities", "units"} {
 		if !cols(table)["uuid"] {
 			t.Errorf("%s has no uuid", table)
 		}
 	}
-	for _, table := range []string{"users", "tokens", "cubes", "settings", "preferences", "backups", "roles", "user_identities"} {
+	for _, table := range []string{"users", "tokens", "cubes", "settings", "preferences", "backups", "roles", "user_identities", "units"} {
 		c := cols(table)
 		for _, want := range []string{"version", "deleted_at", "origin"} {
 			if !c[want] {
@@ -132,7 +132,7 @@ func TestSyncColumns(t *testing.T) {
 			}
 		}
 	}
-	for _, table := range []string{"users", "roles", "cubes", "settings"} {
+	for _, table := range []string{"users", "roles", "cubes", "settings", "units"} {
 		c := cols(table)
 		if !c["updated_at"] || !c["updated_by"] {
 			t.Errorf("%s lacks updated_at or updated_by", table)

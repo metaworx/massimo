@@ -77,6 +77,8 @@ var (
 		"the accounts would come back without a password, and this server has no user: it would ask for a sign-in that nobody has; add its owner first")
 	codeServerRestoreRestricted = errorCode("server_restore_restricted",
 		"this backup is from before this box's key, so nothing of it that lets someone in is restored: its env file, its TLS files and its identity stay out")
+	codeServerRestoreUnitsOnly = errorCode("server_restore_units_only",
+		"this backup is from before this box's key, so its heating units are not restored: each integration sends its own again; nothing else is asked for and nothing is changed")
 )
 
 // A restore that cannot put a file of the backup in place, or did not
@@ -134,6 +136,7 @@ var sbResults = []sbOwn{
 	{store.ErrRestoreAccountsChanged, codeServerRestoreAccountsChanged},
 	{store.ErrRestoreAccountsNoUsers, codeServerRestoreAccountsNoUsers},
 	{serverbackup.ErrRestrictedBackup, codeServerRestoreRestricted},
+	{serverbackup.ErrRestrictedUnitsOnly, codeServerRestoreUnitsOnly},
 }
 
 // sbOwnCode is the code and the params of the first error of table that

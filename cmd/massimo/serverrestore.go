@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -706,6 +707,9 @@ func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 		} else {
 			fmt.Fprintln(c.out, "This backup is from before this box's key, so nothing of it that lets someone in comes back.")
 		}
+	}
+	if slices.Contains(r.Report.LeftOut, store.ScopeUnits) {
+		fmt.Fprintln(c.out, "The heating units are not restored: each integration sends its own again.")
 	}
 	if plan {
 		if r.Refused != "" {

@@ -4131,7 +4131,7 @@ export interface ServerRestoreRequest {
    */
   identity_key?: string;
   /**
-   * settings, users, integrations, cubes (every Cube of the backup),
+   * settings, users, integrations, units, cubes (every Cube of the backup),
    * cube:<serial>, apartments, history, or all; each item may list several,
    * separated by commas
    */
@@ -4186,6 +4186,11 @@ export interface ServerRestoreReport {
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
   cubes?: ServerRestoreCube[];
+  /**
+   * Scopes asked for that this restore does not take: units for a restricted
+   * backup; absent for none
+   */
+  left_out?: string[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A
    * backup from before the box's key"); absent for any other

@@ -23,6 +23,9 @@ package store
 //   - settings: those of restrictedSettings alone; no targets, no backup
 //     keys.
 //
+// The units are not taken at all (AP HeatSource, D15-A): the box's own
+// stay as they are, and each integration sends its units again.
+//
 // The Cubes and the history are replaced as by any restore. What the
 // users and sign-in and the integrations bring back is listed
 // (RestoreReport.AccountsOnly) and written only where the caller confirms
@@ -455,8 +458,9 @@ func (r *restorer) addIntegrations(ctx context.Context, list *AccountsOnly, ids 
 		}
 		now := r.s.nowText()
 		id, err := r.write(ctx, "integrations", g.uuid, []string{"kind", "name", "instance_id", "pending_instance", "url", "app_version", "max_caps", "state",
-			"request_code", "request_expires_at", "request_remote", "key_issued_at", "merged_into", "key_from", "created_at", "updated_at", "updated_by", "origin"},
-			[]any{g.Kind, g.Name, g.instance, "", g.url, g.version, "[]", IntegrationDisabled, "", nil, "", nil, nil, nil, g.created, now, nil, r.s.nodeID})
+			"request_code", "request_expires_at", "request_remote", "key_issued_at", "merged_into", "key_from", "created_at", "updated_at", "updated_by", "origin",
+			"units_to_integrations"}, // off also on a removed row this revives
+			[]any{g.Kind, g.Name, g.instance, "", g.url, g.version, "[]", IntegrationDisabled, "", nil, "", nil, nil, nil, g.created, now, nil, r.s.nodeID, 0})
 		if err != nil {
 			return err
 		}
