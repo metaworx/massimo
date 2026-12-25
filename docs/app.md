@@ -1172,10 +1172,12 @@ An unknown `type` is ignored by the page.
   with the invitation's fragment;
   with addresses of the home network alone it says so and offers the first.
   They are published by a workflow of the host's own repository,
-  `metaworx/massimo-app-host`, which the owner runs once the DNS record is there
-  and Google Play's signing fingerprint is given;
-  until the host serves `assetlinks.json`, the `https://` link does not open
-  the app by itself, and a link is pasted into the Add form.
+  `metaworx/massimo-app-host`, and served at `app.massimo.metaworx.ch`.
+  The served `assetlinks.json` names the release's and the nightly's keys,
+  so that Android opens the host's `https://` links in an app signed with them;
+  Google Play's app signing fingerprint is not in it yet,
+  so that an install from Play does not open such a link by itself,
+  and the link is pasted into the Add form.
 
   A pasted `https://` address that holds no data is probed as a server's address;
   where nothing answers, `followLink` asks it where it moved.
@@ -2250,6 +2252,18 @@ the app lists, makes and revokes its keys under
 which the server answers a scoped user as its own profile's routes
 (docs/api-v1.md, "Your own profile"; AP Apartments v1.6, D69-A).
 
+A guest who joins by an invitation ("An invitation's link")
+ends at the password step of the one-time code,
+in a session that has given no second factor.
+Where no capability of the guest's role needs one
+(docs/api-v1.md, "Needing a second factor") and the guest has none,
+the login is kept at once.
+A guest who needs one is led to set a factor up at that sign-in:
+set up, the session has passed it and makes the key;
+put off, the session is limited,
+and the key is refused until it is unlocked with the new one-time code,
+or a factor is set up (the next paragraph).
+
 A user with a second factor, or who needs one,
 makes a key only with a session that passed it
 (docs/api-v1.md, "Tokens"; AP SecondFactor v1.2, Block 5);
@@ -2969,6 +2983,8 @@ The pytest suite of `tools/ui-test/` covers the connect page with a fake
 bridge in `test_connect.py`, put into the page by Playwright's
 `add_init_script` as the token is (`tools/ui-test/README.md`):
 the page holds no code for tests.
+The join by an invitation's link runs on an emulator too,
+against a real server (`InvitationTest.kt`, `tools/app-emulator/README.md`).
 The same fake bridge checks the server's page's `token` and `setToken`,
 the sign-in form's login by fingerprint and its "Cancel",
 the Cube choice's "Select server", Sign out to the list,

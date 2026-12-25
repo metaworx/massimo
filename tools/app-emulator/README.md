@@ -182,6 +182,9 @@ the serial `KEQ0000100`), with no proxy,
 no announcement and no search but at its fake Cube.
 The owner's key, the servers' `MASSIMO_API_TOKEN`, is made for the run;
 the user `tester` (role operator) signs in with a password.
+`tester-maker` (role owner) is the maker of `InvitationTest`'s invitations,
+added by the command line:
+the settings key has no password, so the API makes it none.
 Server `b` takes a new key before it starts (`massimo store new-key`),
 its old CA's public key handed to the tests as `massimoOldCaB`:
 `ServerCaTest` follows it from that CA to the new one by the statement the old
@@ -480,6 +483,8 @@ In the suite's own run `EnrollTest` passes at once.
 | `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 9, a server's call refused | 3, 19 |
 | `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
 | `PasswordConfirmsTest` (four tests) | the password confirms a new server: added, pinned and signed in at, with a second factor of a user of its own (`<user>-factor` at both servers); a relay with a CA of its own gets no sign-in; a drop and the page loaded anew end one (AP AppPages v2.2, Block 31) | 31 |
+| `InvitationTest.aNewServerJoinsByTheCodeAndTheGuestsKeyIsMadeAndRevoked` | an invitation's link with the code at a new server: the last question and no password sheet, the sign-in card filled, a password chosen, the guest's apartment shown, the code not in the app's log or files, and not in the activity's saved state; then the guest's key made and revoked by Remove (AP Apartments v1.6, Blocks 15, 16) | Apartments 16 |
+| `InvitationTest.aSavedServerAsksFirstAndTheNameAloneAsksForThePassword` | the same link at a saved server asks first and opens nothing before the tap; the name alone brings the password sheet, the name filled in; the empty code asks for the code on the page. The name alone starts the app cold (`onCreate`); a cold start by a link with `invite` is not tested, the app dropping such an intent's data, by which `ActivityScenario` follows the activity | Apartments 16 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),
@@ -717,7 +722,7 @@ The classes are balanced by the means of five passing runs of 2026-12-12:
 |---|---|---|
 | 1 | `BoundTest`, `HeldTest` | about 280 s |
 | 2 | `TapTest`, `CodesTest` | about 256 s |
-| 3 | `ListTest`, `SessionsTest`, `ForgetAllTest`, `KeepTest`, `ConnectPageTest` | about 245 s |
+| 3 | `ListTest`, `SessionsTest`, `ForgetAllTest`, `KeepTest`, `ConnectPageTest`, `InvitationTest` | about 245 s without `InvitationTest`, not yet measured |
 
 Each leg's job adds about 215 s of builds, boot and enrollment,
 so a leg should take about 8 to 9 minutes where the one job took about 16
