@@ -187,7 +187,9 @@ jobs:
         run: |
           flags=()
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
-          sentence="Flavour: \`${FLAVOUR}\`, which boxes on the channel \`${FLAVOUR}\` and on every less stable one take. Install or update with \`massimo update\`, or install the Debian package with \`apt install ./massimo_<version>_<arch>.deb\` (see packaging/README.md); verify a download by hand with \`sha256sum -c SHA256SUMS\`, and SHA256SUMS with its signature, SHA256SUMS.sig (README.md, \"Installing\")."
+          formula=massimo
+          if [ "$FLAVOUR" != stable ]; then formula="massimo-${FLAVOUR}"; fi
+          sentence="Flavour: \`${FLAVOUR}\`, which boxes on the channel \`${FLAVOUR}\` and on every less stable one take. Install or update with \`massimo update\`, or install the Debian package with \`apt install ./massimo_<version>_<arch>.deb\`. From the project's apt repository, \`sudo apt install massimo\`, and with Homebrew, \`brew install metaworx/massimo/${formula}\`, install the newest release of the channel (see packaging/README.md); verify a download by hand with \`sha256sum -c SHA256SUMS\`, and SHA256SUMS with its signature, SHA256SUMS.sig (README.md, \"Installing\")."
           # The notes are the tag message's body, the release's CHANGELOG.md
           # section as changelog.sh wrote it, then the sentence; an old tag's
           # channel: line is not part of them, and a tag with no body gets

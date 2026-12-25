@@ -6206,17 +6206,13 @@ a Cube's rooms read by a part of their own beside the page's,
 the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
 which could be one store of them beside `state.rooms`;
-the stepped setpoint's end, `apiUntil` of `rooms.js`,
-which stays with its users beside `time.ts`; a room's write's outcome in words,
+a room's write's outcome in words,
 built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
 `configuration.ts` `sendCopy`);
 a failed save's error with its unsaved form's item (its tooltip),
 which `actionRunner`'s `run` does not hand back:
 it says only whether the request was taken,
-and the error is in the message line; the page's modal dialog:
-`FormsDialog` is the list of forms with a title,
-and a later modal takes its shell out of it (its opening by a property,
-the focus, its closing);
+and the error is in the message line;
 a sign-in through a provider after a 401 leaves the page while drafts are kept,
 so the browser's prompt asks there too,
 and staying shows the dialog above the sign-in,

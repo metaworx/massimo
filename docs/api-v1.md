@@ -5149,6 +5149,8 @@ as of an address the host does not carry yet;
 `budget` is what the Cube last reported:
 the share of the hourly radio budget already used,
 and the free memory slots (each unacknowledged radiogram occupies one).
+`max_memory_slots` is the most free slots the Cube has reported,
+at least 50: its capacity as far as it is known.
 `pending_radiograms` is the number of slots in use,
 that is commands the Cube has sent and no device has acknowledged yet,
 all 50 when no slot is free, and 0 until the Cube has reported its budget;
@@ -5213,7 +5215,7 @@ changes those fields and leaves the others; an unknown field is `400`,
 so a typo is not taken for "no change".
 `"proxy_virtual": true` makes the Cube's proxy show its clients the rooms'
 virtual wall thermostats (docs/proxy.md, "Virtual wall thermostats"),
-kept apart from the Cube's row and off by default;
+off by default;
 the Cube object says it as `proxy_virtual`.
 The row's `source` becomes `ui`, and the change applies at once:
 a new address reconnects,

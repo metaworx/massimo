@@ -1764,6 +1764,9 @@ Both run as `_massimo`, the owner of `massimo.db`:
 the helper, root, opens no store itself.
 The result is in the update's status and output,
 and the file as it was stays as `massimo.db.before-downgrade-<version>`.
+Massimo removes neither copy;
+delete one by hand once you will not need it
+(docs/store.md, "Migrations", says what each gives back).
 A binary up to v0.16 has no such rollback:
 after the update from it to one that raised `min_reader`, a failed health check
 leaves the service down, and the newer binary takes the store back by hand,
