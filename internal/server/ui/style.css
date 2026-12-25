@@ -1066,6 +1066,14 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .password-ask .password-ask-error:not(.bad) { margin: 0; }
 .password-ask .password-ask-error.bad { color: var(--bad); }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
+/* the dialogs of the server on the phone (ui/src/connect/coredialogs.tsx, AP MobileApp
+   v2.0, D205-C, D206-C): the words, the fields apart from one another, and a
+   refusal's line, which keeps no place while there is none */
+.phone-dialog h3 { margin: 0 0 8px; }
+.phone-dialog p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.phone-dialog .field { margin-bottom: 8px; }
+.phone-dialog .phone-error:not(.bad) { margin: 0; }
+.phone-dialog .phone-error.bad { color: var(--bad); }
 /* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
    place and in the password's dialog: the way past a step a link in the
    text's flow */
@@ -2898,6 +2906,18 @@ massimo-week-program { display: contents; }
 .found-line > :empty { display: none; }
 .add-form .field { margin-bottom: 8px; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* the server on the phone's modes (ui/src/connect/corecard.tsx): a radio and its label on a row, the
+   mode's hint under the label, so that each choice says what it brings without opening anything */
+.core-modes { display: grid; gap: 10px; margin: 8px 0 12px; }
+.core-mode { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 8px; }
+.core-mode > input { margin: 0; accent-color: var(--accent); }
+.core-mode > label { color: var(--fg); }
+.core-mode > .core-mode-hint { grid-column: 2; margin: 2px 0 0; }
+#core-card .field { margin-bottom: 8px; }
+/* the state of the server and the way to its page on one line, wrapping where the room is short */
+.core-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 4px 0 10px; }
+.core-now > p { margin: 0; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.core-now > button { margin-left: auto; }
 /* the comparison of the sign-in sheet (ui/src/connect/signin.tsx): its one field is as wide as the sheet */
 #signin-shown { display: block; width: 100%; box-sizing: border-box; }
 .warn-text { color: var(--warn); }

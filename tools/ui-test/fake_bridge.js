@@ -79,7 +79,48 @@
 //            keep that asks for the password first, answer at once, the
 //            keep with its proof held (AP AppPages v2.2, Block 32, D48-A)
 //   found    the services a search finds, sent as found events
-//   core     the server on the phone's status, for a bridge with core
+//   core     the server on the phone's status, for a bridge with core (contract
+//            within version 13; AP MobileApp v2.0, Block 7): {addon, needs_setup, owner,
+//            mode, lan, boot, running, starting, address, url, version, error,
+//            notifications, battery}, what the test gives over these defaults:
+//            the add-on app "Massimo Server" fine (addon "ok"), set up, with an
+//            owner, off, nothing on, not running, notifications and battery
+//            granted. Where
+//            addon is not "ok" the status is as the adapter gives it then: the
+//            mode off, every boolean false and every string empty, whatever
+//            the test holds beside it, and setMode, setLan, setBoot and setup
+//            reject with the code err_no_addon. core.status(),
+//            setMode(mode), setLan(on) and setBoot(on) answer the status as
+//            window.__fakeBridge.core holds it, which a test may set at any
+//            time, and send the event `core` with the new status only where
+//            the test calls window.__fakeBridge.coreEvent(), as the adapter
+//            does when the state moves by itself (a user's answer to a
+//            permission, a core that stopped). setMode takes "off", "foreground"
+//            and "permanent", any other rejects with the code err_bad_call; the
+//            core runs for foreground and permanent, at 127.0.0.1:8099 (the page
+//            is open, so the app is in front), and permanent leaves
+//            notifications and battery as they are, the user's answers to the
+//            phone's dialogs being the test's to set. setLan and setBoot take a
+//            boolean alone. core.users() resolves cfg.coreUsers (["anna",
+//            "bert"]), none without an owner; core.createOwner(name, password)
+//            and core.setPassword(name, password, secondFactorOff) resolve
+//            cfg.coreAnswers.createOwner or .setPassword, read at each call ({}:
+//            done), and a createOwner that was done, or refused owner_exists,
+//            gives the server its owner. core.install() (the add-on's download page) and
+//            core.setup() (Massimo Server's setup) resolve null, the status
+//            changing by an event of the test's alone. coreFails {status, setMode,
+//            setLan, setBoot, users, createOwner, setPassword, install, setup}: the message the
+//            call rejects with, read at each call, also for status; holdCore true: the next
+//            setMode, setLan or setBoot answers only once the test calls
+//            window.__fakeBridge.answerCore(), the state set at once, so that a
+//            test sees the page while a change is sent; answerCore(status) answers
+//            with that status instead of the state as it stands, as the adapter's
+//            answer is the state of the moment it was taken, which an event posted
+//            since may have left behind. status() answers the state as
+//            it was when it was asked, and window.__fakeBridge.coreAnswered counts its
+//            answers. The fake's default
+//            contract is 13 (below); a bridge with core has it whatever the
+//            number
 //   fails    {signOut, signOutAll, forget, remove}: the message the call rejects with, read at each call and said where it answers: after 20 to 30 ms, or held
 //            with holdSignOut, holdForget, holdRemove (a row's ⋯ says it in the toast; AP AppPages v2.2, Block 32);
 //            {open: {error, code}}: what open rejects with, as the app's check of a server with a CA does
@@ -1033,21 +1074,103 @@
   }
   if (cfg.push) window.massimo.push = {};
   if (cfg.core) {
-    const st = copy(cfg.core);
+    // the server on the phone (within contract version 13; AP MobileApp v2.0, Block 7), as docs/app.md says the adapter answers
+    const st = Object.assign({ addon: "ok", needs_setup: false, owner: true, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "v0.0.0-test", error: "", notifications: true, battery: true }, copy(cfg.core));
+    rec.core = st;
+    // the status as the adapter gives it: the state held, or, where the add-on is not fine, nothing on and nothing said but which way it is not
+    const view = () =>
+      st.addon === "ok"
+        ? copy(st)
+        : { addon: st.addon, needs_setup: false, owner: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "", error: "", notifications: false, battery: false };
+    rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: view() } }));
+    const MODES = ["off", "foreground", "permanent"];
+    const noAddon = () => refused("Massimo Server is not available on this phone.", "err_no_addon", {}, 20);
+    // one call that changes the state: its rejection (a refusal of the argument as the bridge's err_bad_call, no add-on, or the test's failure),
+    // the state set, and its answer at once or where the test says (holdCore); the answer is the status as it stands then
+    const change = (name, bad, apply) => {
+      const e = bad ? Object.assign(new Error("The page asked the app for something it does not know."), { code: "err_bad_call" }) : null;
+      if (e) return new Promise((_, reject) => setTimeout(() => reject(e), 20));
+      if (st.addon !== "ok") return noAddon();
+      const fail = (cfg.coreFails || {})[name];
+      if (fail) return answerOf("error:" + fail, 20);
+      apply();
+      if (!cfg.holdCore) return later(view(), 20);
+      return new Promise((resolve) => {
+        rec.answerCore = (status) => resolve(copy(status || view()));
+      });
+    };
+    // one of the calls that opens something of the phone's and answers nothing
+    const opens = (name) => {
+      const fail = (cfg.coreFails || {})[name];
+      return fail ? answerOf("error:" + fail, 20) : later(null, 20);
+    };
+    // a write of the server's users: refused as the test says (coreFails), else the answer it gives, the state then changed
+    const write = (name, apply) => {
+      if (st.addon !== "ok") return noAddon();
+      const fail = (cfg.coreFails || {})[name];
+      if (fail) return answerOf("error:" + fail, 20);
+      const answer = copy((cfg.coreAnswers || {})[name] || {});
+      apply(answer);
+      return later(answer, 20);
+    };
     window.massimo.core = {
       status() {
         call("core.status");
-        return later(st);
+        const fail = (cfg.coreFails || {}).status;
+        if (fail) return answerOf("error:" + fail, 20);
+        // the state as it is when the app is asked, answered a moment later; coreAnswered counts the answers, for a test that
+        // waits for one that an event overtook
+        return later(view(), 20).then((v) => {
+          rec.coreAnswered = (rec.coreAnswered || 0) + 1;
+          return v;
+        });
       },
-      start() {
-        call("core.start");
-        st.running = true;
-        return later(st, 50);
+      setMode(mode) {
+        call("core.setMode", mode);
+        return change("setMode", !MODES.includes(mode), () => {
+          st.mode = mode;
+          st.error = "";
+          st.running = mode !== "off";
+          st.starting = false;
+          st.address = st.running ? "127.0.0.1:8099" : "";
+          st.url = st.running ? "http://127.0.0.1:8099/" : "";
+        });
       },
-      stop() {
-        call("core.stop");
-        st.running = false;
-        return later(st, 50);
+      setLan(on) {
+        call("core.setLan", on);
+        return change("setLan", typeof on !== "boolean", () => {
+          st.lan = on;
+        });
+      },
+      setBoot(on) {
+        call("core.setBoot", on);
+        return change("setBoot", typeof on !== "boolean", () => {
+          st.boot = on;
+        });
+      },
+      users() {
+        call("core.users");
+        if (st.addon !== "ok") return noAddon();
+        const fail = (cfg.coreFails || {}).users;
+        return fail ? answerOf("error:" + fail, 20) : later(st.owner ? copy(cfg.coreUsers || ["anna", "bert"]) : [], 20);
+      },
+      createOwner(name, password) {
+        call("core.createOwner", name, password);
+        return write("createOwner", (a) => {
+          if (!a.refused || a.refused === "owner_exists") st.owner = true;
+        });
+      },
+      setPassword(name, password, secondFactorOff) {
+        call("core.setPassword", name, password, secondFactorOff);
+        return write("setPassword", () => {});
+      },
+      install() {
+        call("core.install");
+        return opens("install");
+      },
+      setup() {
+        call("core.setup");
+        return st.addon === "ok" ? opens("setup") : noAddon();
       },
     };
   }

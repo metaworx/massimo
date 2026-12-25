@@ -565,7 +565,9 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
-    settled_by_id INTEGER                         -- 0300: the line that settled a warning or an error, its own id where it ended by its time; NULL: open, or no alert
+    room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
+    set_by     TEXT,                              -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
+    settled_by_id INTEGER                         -- migration 0301: the line that settled a warning or an error, its own id where it ended by its time; NULL: open, or no alert
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -578,10 +580,15 @@ CREATE INDEX log_user ON log (effective_user_id) WHERE effective_user_id IS NOT 
 CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;  -- 0024
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
--- migration 0300: the open ones among them
+-- migration 0301: the open ones among them
 CREATE INDEX log_open ON log (cube_id, id, kind) WHERE level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
+-- migration 0300: a room's rows by time, for AP Apartments
+CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
+-- migration 0300: the setpoint changes alone, a room's and each Cube's, in id order
+CREATE INDEX log_set_room ON log (cube_id, room_id) WHERE set_by IS NOT NULL;
+CREATE INDEX log_set ON log (cube_id) WHERE set_by IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
 
@@ -858,6 +865,28 @@ Notes on the tables:
   the log's alerts show a failed sign-in also to who may settle it,
   as docs/api-v1.md says under "GET /api/v1/log/alerts";
   a page by command reads `log_command`.
+  Migration 0300 (AP SetpointHistory v1.1, Block 2) names a row's room,
+  `room_id`, set when the event is emitted: a device's row carries the room
+  the Cube's metadata has the device in then, a room's own event
+  (a room setpoint, a rename) that room;
+  the Cube's own line has none;
+  a line of a device that is in no room, or has left, has the room its event names
+  (the room it left, or a command's), else none.
+  A room's number is used again, so a line that comes late,
+  such as a "not confirmed" of a deleted room, can carry the new room of that number.
+  A room that the Cube's list no longer holds is on no line but those of its deletion
+  and of the devices that left with it.
+  Where a number is removed and used again before the server has read the list between,
+  the new room keeps the old one's row, as it keeps its uid and settings.
+  It also adds `set_by`, who or what changed a setpoint,
+  on the row of a setpoint change alone; nothing writes it yet.
+  A page of setpoint changes carries the literal term `set_by IS NOT NULL`,
+  as a page of warnings does its level:
+  a room's reads `log_set_room`, one without a room `log_set`,
+  a device's `log_cube_serial`, and the week programme's changes
+  (`program`) are left out by a filter on the rows read.
+  `log_room_time` serves none of these, which are in id order;
+  it is for AP Apartments' pages of a room by time.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,
   per Cube and then for the server's rows,
   30 days by default as decision 5 took it, 0 keeping everything.
@@ -865,7 +894,7 @@ Notes on the tables:
   `id < (SELECT max(id) FROM log)`, which SQLite reads at the table's end:
   its last chunk, which finds nothing, reads no row but the one it keeps
   (`TestEventsPrunePlan`).
-  Since migration 0300 it spares the open rows of the kinds a person settles,
+  Since migration 0301 it spares the open rows of the kinds a person settles,
   however old, and waits for the backfill (section 9 (d), "The open alerts").
   Measured in `TestEventSize` (stage (d), and again with 0009's columns):
   a state event of about 420 bytes of JSON takes about 730 bytes in the file,
@@ -1109,7 +1138,7 @@ else rows of their own, as `TestEventsPageQuery` fills them,
 No writer runs, so nothing is pruned,
 and each batch adds its rows to the store the pages read.
 `BenchmarkLogSettled` makes a store of its own of `MASSIMO_STORE_BENCH_ROWS` rows
-and times migration 0300, its backfill and its downgrade on it, once.
+and times migration 0301, its backfill and its downgrade on it, once.
 CI runs each once, to see that it still runs, and compares no time.
 
 On one of the owner's boxes, only with the owner's go:
@@ -1556,24 +1585,32 @@ lives out its four hours at most.
 Its down part, `0204_session_handover.down.sql`, drops them,
 taking the file back to 203;
 it loses the handover tokens held, and which sessions were moved home.
-`0300_log_settled.sql`, the first of 0.21,
-after 0204 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
+`0300_log_setpoints.sql`, the first of the block after 0204
+("Two lines of releases"; AP SetpointHistory v1.1, Block 2),
+adds `log.room_id` and `log.set_by` with the indexes `log_room_time`,
+`log_set_room` and `log_set`, additively, keeping `min_reader` 202
+(section 5, `log`).
+A binary for 202 or later reads the file and writes its log rows without them.
+Its down part, `0300_log_setpoints.down.sql`, drops the indexes and the columns,
+taking the file back to 204;
+it loses the room and the setpoint source of every log row, and only that.
+`0301_log_settled.sql`, after 0300 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
 adds `log.settled_by_id`, the line that settled a warning or an error,
 and the index of the open rows, `log_open`
 (section 9 (d), "The open alerts").
-It raises `min_reader` to 300 though it only adds:
-a binary for 202 writes the lines that settle a row without saying so on the row,
+It raises `min_reader` to 301 though it only adds:
+a binary for 300 or before writes the lines that settle a row without saying so on the row,
 and the backfill, once through, would not look at them again,
 so that the alert would stay open for good after a rollback and back.
 The rows that are there are not touched in the migration;
 the server brings them to the same state in the background.
-Its down part, `0300_log_settled.down.sql`,
-drops the index and the column, taking the file back to 204;
+Its down part, `0301_log_settled.down.sql`,
+drops the index and the column, taking the file back to 300;
 it loses which line settled what,
-which a binary for 204 works out at each read,
+which a binary for 300 works out at each read,
 and which the backfill works out again after an update.
 Both delete the setting `log.settled`, how far the backfill is,
-so that it reads the rows a binary for 204 wrote meanwhile.
+so that it reads the rows a binary for 300 wrote meanwhile.
 On a log of 1,000,000 rows, 520 MB, a third of them warnings
 (`BenchmarkLogSettled`, a busy PC),
 the migration's statements took 2.3 s, and the open with them 16 s,
@@ -2774,6 +2811,11 @@ of the settings now and those added by hand,
 never those of the certificate before.
 A start issues it again where the settings gave it a name
 that they give no more; a changed host name or address alone does not.
+On a phone, where no command makes a certificate,
+the server there also issues it again, at a start and while it runs,
+for an IPv4 address on the LAN that it lacks,
+where it listens for other devices ([docs/app.md](app.md), "The core").
+Where that certificate is not written, the old one is served.
 A name that moved to the names of `-tls acme` stays listed
 until Let's Encrypt's certificate for it is loaded.
 
@@ -3983,9 +4025,16 @@ A restore, in this order:
      with the list of what is missing (a user by name, a Cube by serial, …).
      One the schema lets go (`ON DELETE SET NULL`) is cleared,
      and so is one to a session, which never comes back.
+     So a restore of the history without the Cubes keeps a line's room
+     where the store has the room still, and leaves the line without one
+     where it does not (`log.room_id`).
+     A restore of the Cubes without the history leaves a line without its room
+     where the backup does not hold that room's row,
+     and a line that waited for the writer meanwhile is written without it.
    - A live row the backup lacks is removed.
-     Where a row outside the scopes still names it and its table keeps removed
-     rows (`deleted_at`), it stays, marked removed:
+     Where a row outside the scopes still names it, by a reference the schema
+     does not let go, and its table keeps removed rows (`deleted_at`),
+     it stays, marked removed:
      a user who left since the backup stays in the audit's rows.
      What the schema removes with it (`ON DELETE CASCADE`) goes,
      the sessions of a user removed among them.
@@ -4008,7 +4057,7 @@ A restore, in this order:
      and the alert a person's `settled` line names in its summary.
      The setting `log.settled` is deleted in the same transaction,
      so that the backfill runs over the restored rows,
-     which a backup from before migration 0300 brings without their state:
+     which a backup from before migration 0301 brings without their state:
      after a restore by the server at once, else at its next start.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
@@ -4299,6 +4348,7 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
   before a read, before a server backup and at the stop;
+  a line that names a room a restore removed while it waited is written without it;
   a line the store refuses, such as one of a command that a restore removed
   while the line waited, is dropped alone, counted and warned of;
   the paging query;
@@ -4391,7 +4441,7 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-- `BackfillSettled` brings the rows from before migration 0300,
+- `BackfillSettled` brings the rows from before migration 0301,
   and a restored log's, to the same state:
   the same rules, in id order, up to the newest row there was when it began,
   at most 5000 ids or about 200 ms a transaction,

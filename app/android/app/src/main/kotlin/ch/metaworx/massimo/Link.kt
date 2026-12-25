@@ -152,7 +152,7 @@ object Link {
     // whether [host] is the phone's own: a loopback address, or the unspecified one, which reaches it too. A name's last
     // label starts with no digit; a number is a dotted quad written in full, any other being read by each resolver its
     // own way. No name is resolved.
-    private fun phoneItself(host: String): Boolean {
+    internal fun phoneItself(host: String): Boolean {
         val h = host.lowercase().removePrefix("[").removeSuffix("]").trimEnd('.')
         if (':' in h) {
             return try {

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 300
+-- min_reader: 301
 --
 -- Whether a warning or an error of the log is settled, on its own row (AP
 -- AlertsStored v1.3, Block 1, D1-A, D3-A; docs/store.md section 9 (d),
@@ -14,9 +14,10 @@
 -- log_open holds the open rows alone, each Cube's in id order, with their
 -- kind, so that a read of a few kinds passes the others over in the index.
 --
--- It raises min_reader: a binary for 202 writes the lines that settle a
--- row without saying so on the row, and the backfill, once through, would
--- not look at them again: the alert would stay open for good.
+-- It raises min_reader: a binary for 300, or before, writes the
+-- lines that settle a row without saying so on the row, and the backfill,
+-- once through, would not look at them again: the alert would stay open
+-- for good. So 301, and not 300, which knows no settled_by_id.
 --
 -- The rows that are there are brought to the same state by the server in
 -- the background (BackfillSettled), not here; log.settled says how far,

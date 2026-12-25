@@ -29,7 +29,8 @@ name: Build
 # provenance, through Sigstore), and hands the files to release.yml as
 # the run's artifact `release`; `app` builds the Android app of a tag,
 # of the devel build or of the nightly build, unsigned, as the artifact
-# `release-app`.
+# `release-app`, and `addon` builds its add-on Massimo Server, which runs
+# the server on a phone, as the artifact `release-addon`.
 on:
   workflow_call:
     # nightly.yml's answers, which the nightly build ships; ci.yml gives
@@ -264,7 +265,8 @@ jobs:
   # The image's JDK 17 and Android SDK, Gradle through the
   # committed wrapper, Go for the connect page's bundle, which the app
   # carries and Gradle makes itself (its task makeUi runs the bundler; AP
-  # Dropdowns, Block 6), no cache, no secret. The files are attested
+  # Dropdowns, Block 6), no cache, no secret. The app holds no library of
+  # the core, which the add-on carries (packaging/app-libs.sh). The files are attested
   # unsigned and handed over as the artifact release-app, apart from
   # release, whose files sign publishes as they are. Its failure fails no
   # release (continue-on-error): the boxes' files go out, and the signing
@@ -310,12 +312,14 @@ jobs:
             gradle :app:assembleFossRelease :app:bundlePlayRelease
             cp "${out}/apk/foss/release/app-foss-release-unsigned.apk" app-dist/massimo-android-unsigned.apk
             cp "${out}/bundle/playRelease/app-play-release.aab" app-dist/massimo-android-play-unsigned.aab
+            packaging/app-libs.sh none app-dist/massimo-android-unsigned.apk app-dist/massimo-android-play-unsigned.aab
           else
             v="$(packaging/app-version.sh describe "$SHA")"
             read -r name code <<<"$v"
             echo "the ${KIND} build's app, the nightly app: ${name}, versionCode ${code}"
             gradle :app:assembleNightlyRelease -Pmassimo.version="$name" -Pmassimo.versionCode="$code"
             cp "${out}/apk/nightly/release/app-nightly-release-unsigned.apk" "app-dist/massimo-android-${KIND}-unsigned.apk"
+            packaging/app-libs.sh none "app-dist/massimo-android-${KIND}-unsigned.apk"
           fi
           sha256sum app-dist/*
 
@@ -329,4 +333,90 @@ jobs:
         with:
           name: release-app
           path: app-dist/
+          if-no-files-found: error
+
+  # Massimo Server, the add-on app that runs the server on a phone (AP
+  # MobileApp v2.0, Block 7, D204-J): app/android/server, built for a tag,
+  # for the devel build and for the nightly build, unsigned, as the artifact
+  # release-addon. Its library is the core bound for arm64 alone (make
+  # APP_CORE_ANDROID_TARGETS=android/arm64 app-core-android, with the image's
+  # NDK, whose revision it prints), and the APK holds that ABI and no other
+  # (packaging/app-libs.sh). It is a job of its own, so that a failed gomobile
+  # bind never drops the app (job app, continue-on-error as a whole), and its
+  # own failure fails no release either: the signing jobs then say that the
+  # release carries no add-on. Its version is the app's, from the same source
+  # (a tag's app/version.json, or packaging/version.sh's name and
+  # packaging/app-version.sh's versionCode for a rolling build), and the devel
+  # build's is the nightly flavour, as the app's is. The image's JDK 17,
+  # Android SDK and NDK, Gradle through the committed wrapper, Go for the
+  # bundle the core embeds (make ui), for gomobile and for the build; no
+  # cache, no secret.
+  addon:
+    name: Android add-on, Massimo Server
+    needs: meta
+    if: needs.meta.outputs.kind == 'release' || needs.meta.outputs.kind == 'nightly' || needs.meta.outputs.kind == 'devel'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          fetch-depth: 0 # the versionCode counts the commits since a tag
+
+      # As in the build job above: the same toolchain, and no cache.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+
+      - name: Build the add-on, unsigned
+        env:
+          KIND: ${{ needs.meta.outputs.kind }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          SHA: ${{ needs.meta.outputs.sha }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?the runner image has no JDK 17}"
+          ndk="${ANDROID_NDK_HOME:?the runner image has no Android NDK}"
+          # The image's NDK changes with the image, and a build of a tag
+          # elsewhere is the same only with the same NDK.
+          rev="$(sed -n 's/^Pkg\.Revision *= *//p' "${ndk}/source.properties" 2>/dev/null || true)"
+          echo "the NDK of the image: ${ndk}, revision ${rev:-unknown}"
+          make APP_CORE_ANDROID_TARGETS=android/arm64 app-core-android
+          out=app/android/server/build/outputs/apk
+          mkdir -p addon-dist
+          gradle() { (cd app/android && ./gradlew --no-daemon --no-build-cache --console=plain "$@"); }
+          if [ "$KIND" = release ]; then
+            packaging/app-version.sh check "$TAG"
+            gradle :server:assembleFossRelease
+            apk="${out}/foss/release/server-foss-release-unsigned.apk"
+            name_of=massimo-server-android-unsigned.apk
+          else
+            v="$(packaging/app-version.sh describe "$SHA")"
+            read -r name code <<<"$v"
+            echo "the ${KIND} build's add-on, the nightly app's: ${name}, versionCode ${code}"
+            gradle :server:assembleNightlyRelease -Pmassimo.version="$name" -Pmassimo.versionCode="$code"
+            apk="${out}/nightly/release/server-nightly-release-unsigned.apk"
+            name_of="massimo-server-android-${KIND}-unsigned.apk"
+          fi
+          # The APK holds the core's library of arm64 and nothing of another
+          # ABI; an .aar that the build did not take would leave none.
+          packaging/app-libs.sh core arm64-v8a "$apk"
+          cp "$apk" "addon-dist/${name_of}"
+          sha256sum addon-dist/*
+
+      - name: Attest the unsigned add-on's provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: addon-dist/*
+
+      - name: Hand the add-on to the signing jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-addon
+          path: addon-dist/
           if-no-files-found: error

@@ -36,6 +36,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/slogx"
 	"go.metaworx.ch/massimo/internal/view"
@@ -1136,7 +1137,7 @@ func broadcast(n *net.IPNet) net.IP {
 // hostNetworks returns the host's IPv4 networks, but the loopback's,
 // each with the host's address in it.
 func hostNetworks() []*net.IPNet {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := netif.InterfaceAddrs()
 	if err != nil {
 		return nil
 	}

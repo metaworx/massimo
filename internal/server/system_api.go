@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/password"
 )
 
@@ -56,7 +57,7 @@ type systemView struct {
 	Now      time.Time `json:"now"`
 	TimeZone string    `json:"time_zone,omitempty"`
 	// ClockSynced says whether a time service keeps the clock, on Linux
-	// (clockSynced); absent where that is not known.
+	// but Android (clockSynced); absent where that is not known.
 	ClockSynced *bool `json:"clock_synced,omitempty"`
 	// FQDN is the host's full name, as hostname -f gives it (fullName).
 	FQDN string `json:"fqdn,omitempty"`
@@ -230,14 +231,14 @@ type hostInterface struct {
 
 // hostInterfaces reads this host's interfaces; a variable for tests.
 var hostInterfaces = func() ([]hostInterface, error) {
-	ifs, err := net.Interfaces()
+	ifs, err := netif.Interfaces()
 	if err != nil {
 		return nil, err
 	}
 	out := make([]hostInterface, 0, len(ifs))
 	for _, ifc := range ifs {
 		h := hostInterface{Name: ifc.Name, MAC: ifc.HardwareAddr.String(), Up: ifc.Flags&net.FlagUp != 0, Loopback: ifc.Flags&net.FlagLoopback != 0}
-		addrs, _ := ifc.Addrs()
+		addrs, _ := netif.Addrs(ifc)
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok {
 				h.IPs = append(h.IPs, n.IP)
