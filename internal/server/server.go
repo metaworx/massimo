@@ -1334,7 +1334,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						// runtime for a serial. The plain lines are the
 						// other's Cube's from now on.
 						if rt.config().SeedFromFile {
-							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address())
+							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address(), "row_addr", other.config().Addr)
 							go s.plainServedAlready(rt)
 							return
 						}

@@ -1986,8 +1986,8 @@ Every room has a tile:
   A click on it, from any page, chooses the Cube where another is chosen,
   shows the rooms,
   opens the room's device list and puts the focus into the settings.
-  A device that has not been heard from for more than 24 hours has a "Not seen
-  for …" badge.
+  A thermostat that has not been heard from for longer than the stale threshold
+  of its kind has a "Not seen for …" badge.
 - The cog button opens the room's configuration.
   In a room with no device,
   **Temperatures**, **Devices**, **Week programme** and **Copy** are greyed,
