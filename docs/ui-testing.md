@@ -447,8 +447,13 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `opaque_factor_user`:
   `factor_user`, its password then of version 2 (the app's proof needs it),
   the factor's current code spent.
+- `confirm_factor`:
+  the first code of a secret a session asked for, the step before now's, sent
+  again once with a new code where a step passed meanwhile (a 403): the retry
+  of `enrol_factor`, for a test that sends the code itself.
 - `enrol_factor`:
-  a user's second factor turned on through its session, with the step retry.
+  a user's second factor turned on through its session, with the step retry
+  (`confirm_factor`).
 - `code_user`:
   a user made anew with a one-time code in place of a password, and the code.
 - `code_factor_user`:
@@ -619,8 +624,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the line of a save, naming a value as its list names it.
   ("The helpers the test files shared")
 - `row_top`:
-  the top of a list's row from the page's top.
-  ("The helpers the test files shared")
+  the top of a list's row from the page's top,
+  first measured after `answered(page)` where a later measure is compared with it.
+  ("The helpers the test files shared"; "The page's reads all answered")
 - `settings_change`:
   a match of `Stream.wait` for the change event of a PUT of the settings.
   ("The helpers the test files shared")
@@ -1577,10 +1583,15 @@ Block 7):
   A box compared with nothing else the page draws,
   the place of a click or the window's width, is read alone.
   Where the page may still be drawing as the test reads (after a click,
-  an animation or a list drawn above), the read is the look of `settled`
-  (`under_dots` of `test_cube_menu.py`):
+  an animation, a list drawn above, a sign-in or a redraw of a list),
+  the read is the look of `settled`, repeated until it holds
+  (`ok, got = settled(page, lambda: boxes(page, a, b), lambda g: g[0]["y"] < g[1]["y"])`;
+  `under_dots` of `test_cube_menu.py`):
   one `boxes` call is one moment, not a still layout.
   `assert_over_rooms(page, target)` is that look for a notice above the rooms.
+  The idioms guard fails two `bounding_box()` reads of different elements
+  whose results are used together outside such a look (`separate_boxes.txt`,
+  "The old idioms counted").
 - **A result line's ×** (`x_room`, `assert_error_x` of `helpers.py`;
   AP UiCleanup, Block 6):
   the × of a result line (`shared/result.tsx`) makes nothing taller:
@@ -2565,6 +2576,22 @@ the server's and the test's, in order,
   the 200 ms are not scaled, its ceiling is.
   `ApiReads.answered` is the same wait, for a test that makes its own.
 
+  A row whose top a later measure is compared with (`row_top`) is measured after it,
+  on Maintenance too:
+  the Software update card draws its channel and automatic rows
+  only once two reads have answered, the versions and then the settings,
+  the second sent when the first has answered (`onView("maint")` of `software/index.tsx`),
+  and a wait for a value that the Limits card's or the Cube intervals' own read brings
+  returns before the second.
+  The rows push every row below them down by their height, 194 px on CI,
+  so that a row measured before them was that far above where it stood after:
+  `test_a_saved_line_names_its_value_and_fades` failed on CI,
+  1100-en, 2026-12-25, and passed on the repeat:
+  "the alert's row still while the save runs: 1913.65625 after 1719.875",
+  and `test_the_default_comes_first_and_is_sent_as_null` measured its row the same way.
+  With the versions' read held until after the first measure both fail at once,
+  and with `answered(page)` before it both pass with that read answered late.
+
   A read that the page's document had open when the main frame got a new document,
   by `page.goto` (one that loads from the network, not `about:blank`),
   `page.reload()` or a link, is forgotten, not waited for.
@@ -2868,6 +2895,27 @@ the server's and the test's, in order,
   `inner_text` of a selector of the messages at the page's foot
   or of a part of a card, in a test file:
   its list, `toast_text.txt`, is empty ("A message's words, not its rendered text").
+  One more counts the boxes of two elements read apart (2026-12-25):
+  in one function of a Python file of the suite, the kit's among them,
+  two `bounding_box()` reads of different locator expressions
+  whose results are used together,
+  in one statement, or by two names that one statement uses both
+  (an assertion with an `and` of two separate checks included).
+  A test reads them with `boxes(page, a, b)` ("One moment for several boxes"),
+  inside `settled(page, lambda: boxes(page, a, b), ok)`
+  where the layout may still be moving.
+  Not counted:
+  a read inside a `settled(…)` look, its `lambda`
+  or a function given to `settled` by its name, or inside a `boxes(…)` call;
+  two reads of the same expression, a box before and after an action;
+  a box read alone against a fixed expectation or for a click;
+  a `bounding_box()` beside a rect that an `evaluate` gave;
+  and a function that pauses the page's clock (`pause_clock`,
+  or the `column` fixture, which calls it),
+  where no timer and no frame of the page's runs between two calls:
+  the tests of the column of messages read so.
+  Its list, `separate_boxes.txt`, is empty;
+  the failure names each function by the line of its first read.
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

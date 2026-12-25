@@ -78,7 +78,7 @@ type rebuildRig struct {
 func startRebuild(t *testing.T) *rebuildRig {
 	t.Helper()
 	r := startServer(t, stored())
-	row, err := r.st.AddCube(t.Context(), store.Cube{Serial: rebuildSerial})
+	row, err := r.st.AddCube(t.Context(), store.Cube{Serial: rebuildSerial}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
