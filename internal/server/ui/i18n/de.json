@@ -53,6 +53,7 @@
   "handover.title": "Weiter als {name}?",
   "handover.text": "Dieser Browser übernimmt deine Sitzung. Die Seite, von der du kommst, wird abgemeldet.",
   "handover.continue": "Weiter",
+  "handover.refused": "Sitzung nicht übernommen",
   "header.cubeTime": "Cube-Zeit",
   "header.pending": "{n} ausstehend, Zustände können sich noch ändern",
   "header.pendingExpert.one": "{n} Funktelegramm noch nicht bestätigt, Zustände können sich noch ändern",

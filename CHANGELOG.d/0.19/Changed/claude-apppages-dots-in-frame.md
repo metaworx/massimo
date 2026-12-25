@@ -1,1 +1,0 @@
-- A server's row in the app has one frame, with the ⋯ at its right end.

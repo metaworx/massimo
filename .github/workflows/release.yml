@@ -56,7 +56,7 @@ name: Release
 # build's own release. `site`
 # (site.yml) builds the site around it, with the docs of every channel,
 # and puts it on GitHub Pages, also for a run that releases nothing, from
-# the newest release's signed index, with each rolling release's index
+# the signed index made last, with each rolling release's index
 # beside it, and the F-Droid repositories' the same way, the rolling one
 # from the newest rolling index, after the two jobs above. The tag's message
 # is the release's CHANGELOG.md section, which is also the GitHub
@@ -109,8 +109,6 @@ jobs:
     environment: signing
     permissions:
       contents: write
-    outputs:
-      newest: ${{ steps.newest.outputs.newest }}
     env:
       TAG: ${{ inputs.tag }}
       SHA: ${{ inputs.sha }}
@@ -211,19 +209,11 @@ jobs:
           packaging/release-assets.sh "$TAG" dist/massimo-* dist/*.deb dist/SHA256SUMS dist/SHA256SUMS.sig
 
       # A release of an older line, maint/<x.y>, leaves the release branch
-      # and the site to the newer release that has them
+      # of a flavour a newer release has to that one
       # (packaging/newer-release.sh).
       - name: Look for a newer release
-        id: newest
         run: |
           tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
-          newer="$(packaging/newer-release.sh "$TAG" <<<"$tags")"
-          if [ -n "$newer" ]; then
-            echo "::notice::${newer} is newer than ${TAG}: the site stays as it is."
-            echo "newest=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "newest=true" >> "$GITHUB_OUTPUT"
-          fi
           echo "NEWER_OF_FLAVOUR=$(packaging/newer-release.sh "$TAG" "$FLAVOUR" <<<"$tags")" >> "$GITHUB_ENV"
 
       # The release branch follows the published release: release/<flavour>
@@ -905,7 +895,7 @@ jobs:
   # The apt repository: the packages of the newest releases of every
   # flavour, one suite per flavour, signed with the repository key
   # (MASSIMO_APT_KEY, with its passphrase, in the signing environment)
-  # and handed to the site as the artifact apt; nothing of it runs
+  # for the site, which takes it from the release; nothing of it runs
   # without the key. It has no state: every release rebuilds it from
   # GitHub.
   # The signed index also goes onto the release as
@@ -923,8 +913,6 @@ jobs:
     permissions:
       contents: write
       actions: read
-    outputs:
-      built: ${{ steps.site.outputs.built }}
     env:
       HAS_APT_KEY: ${{ secrets.MASSIMO_APT_KEY != '' }}
     steps:
@@ -939,6 +927,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: packaging/wait-for-job.sh "Sign and publish"
 
+      # Whose publish.sh, keys and certificates (packaging/newer-line.sh):
+      # the run's own, or those of the newest release, checked out into
+      # newer-line/, where a newer one is out. Chosen after the wait, so
+      # that this run's own release is among those listed.
+      - name: Choose the apt scripts
+        id: line
+        if: env.HAS_APT_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # The releases before the choice and before publish.sh lists them:
+          # the index is attached only where they are still the same.
+          packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"
+          choice="$(packaging/newer-line.sh "$TAG" massimo-apt-index.tar.gz)"
+          printf '%s\n' "$choice" | tee -a "$GITHUB_OUTPUT"
+          if grep -qx 'state=none' <<<"$choice"; then
+            echo "::error::A newer release is out and none carries an apt index: ${TAG} builds none."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_APT_KEY == 'true' && steps.line.outputs.state == 'newer'
+        with:
+          ref: ${{ steps.line.outputs.commit }}
+          path: newer-line
+          persist-credentials: false
+
       # nfpm, for the keyring package, through go run at the Makefile's
       # version; no cache in a job that holds the apt key.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -949,12 +965,12 @@ jobs:
           cache: false
 
       - name: Build the apt repository from the releases
-        id: site
         if: env.HAS_APT_KEY == 'true'
         env:
           APT_KEY: ${{ secrets.MASSIMO_APT_KEY }}
           APT_KEY_PASSPHRASE: ${{ secrets.MASSIMO_APT_KEY_PASSPHRASE }}
           GH_TOKEN: ${{ github.token }}
+          SCRIPTS: ${{ steps.line.outputs.dir }}
         run: |
           umask 077
           GNUPGHOME="$(mktemp -d)"
@@ -962,23 +978,23 @@ jobs:
           printf '%s\n' "$APT_KEY" | gpg --batch --quiet --import
           key="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
           command -v apt-ftparchive >/dev/null || sudo apt-get -qq install -y apt-utils
-          packaging/apt/publish.sh --out site --key "$key" --index-asset "$RUNNER_TEMP/massimo-apt-index.tar.gz"
-          echo "built=true" >> "$GITHUB_OUTPUT"
+          "$SCRIPTS/packaging/apt/publish.sh" --out site --key "$key" --index-asset "$RUNNER_TEMP/massimo-apt-index.tar.gz"
 
       - name: Attach the signed index to the release
         if: env.HAS_APT_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" --clobber "$RUNNER_TEMP/massimo-apt-index.tar.gz"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.HAS_APT_KEY == 'true'
-        with:
-          name: apt
-          path: site/apt
-          if-no-files-found: error
-          retention-days: 1
+        run: |
+          # A run that listed before another release was published, and
+          # attaches after that one's run, would leave a newer-looking index
+          # without it.
+          packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.now"
+          if ! cmp -s "$RUNNER_TEMP/releases.before" "$RUNNER_TEMP/releases.now"; then
+            echo "::error::The releases changed while the apt repository was built: nothing is attached. Run this job again."
+            exit 1
+          fi
+          gh release upload "$TAG" --clobber "$RUNNER_TEMP/massimo-apt-index.tar.gz"
 
   # The F-Droid repository (packaging/README.md, "The F-Droid repository";
   # AP MobileApp, Block 23), made from the releases without a key:
@@ -998,11 +1014,12 @@ jobs:
   # takes the newest index there is where it fails: a failure here holds
   # back no binary, no apt and no app, and fails no release
   # (continue-on-error, as build.yml's Android app). Without the certificate
-  # it makes nothing, as the signing job signs nothing. Nor where a newer
-  # release is out (packaging/newer-release.sh): a release of an older line
-  # would write an index with that line's scripts, and the site takes the
-  # index made last. The signing job then finds no artifact and signs
-  # nothing; the next newer release's repository holds this one's app too.
+  # it makes nothing, as the signing job signs nothing. Where a newer
+  # release is out, it is made with that one's scripts
+  # (packaging/newer-line.sh), since the site takes the index made last: a
+  # release of an older line reaches F-Droid too, and drops nothing that
+  # only the newer scripts know of. Where no newer release carries an
+  # index, it makes nothing.
   fdroid-index:
     name: Index the F-Droid repository
     needs: app-publish
@@ -1016,16 +1033,34 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Whose scripts, requirements and certificates
+      # (packaging/newer-line.sh): the run's own, or those of the newest
+      # release, checked out into newer-line/, where a newer one is out.
+      - name: Choose the index scripts
+        id: line
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          choice="$(packaging/newer-line.sh "$TAG" massimo-fdroid-index.tar.gz)"
+          printf '%s\n' "$choice" | tee -a "$GITHUB_OUTPUT"
+          if grep -qx 'state=none' <<<"$choice"; then
+            echo "::warning::A newer release is out and none carries an F-Droid index: no F-Droid repository is made, and the site keeps the one it has."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.line.outputs.state == 'newer'
+        with:
+          ref: ${{ steps.line.outputs.commit }}
+          path: newer-line
+          persist-credentials: false
+
       - name: Check the certificate
         id: cert
+        if: steps.line.outputs.state != 'none'
+        env:
+          SCRIPTS: ${{ steps.line.outputs.dir }}
         run: |
-          tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
-          newer="$(packaging/newer-release.sh "$TAG" <<<"$tags")"
-          if [ -n "$newer" ]; then
-            echo "::notice::${newer} is newer than ${TAG}: no F-Droid repository is made, and the site keeps the newer one."
-            exit 0
-          fi
-          if [ ! -f app/android/signing/fdroid-cert.pem ]; then
+          if [ ! -f "$SCRIPTS/app/android/signing/fdroid-cert.pem" ]; then
             echo "::warning::app/android/signing/fdroid-cert.pem is not committed: no F-Droid repository is made, and the site keeps the one of the newest index."
             exit 0
           fi
@@ -1033,10 +1068,12 @@ jobs:
 
       - name: Install fdroidserver from its hashed requirements
         if: steps.cert.outputs.present == 'true'
+        env:
+          SCRIPTS: ${{ steps.line.outputs.dir }}
         run: |
           python3 -m venv "$RUNNER_TEMP/fdroid-venv"
           "$RUNNER_TEMP/fdroid-venv/bin/pip" install --disable-pip-version-check -q --timeout 120 --retries 5 \
-            --require-hashes -r packaging/fdroid/requirements.txt
+            --require-hashes -r "$SCRIPTS/packaging/fdroid/requirements.txt"
 
       # The runner's JDK 17 for keytool and jar, and the Android SDK's
       # build-tools 36.0.0 for aapt2 and apksigner, as the Debian package
@@ -1045,6 +1082,9 @@ jobs:
         if: steps.cert.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SCRIPTS: ${{ steps.line.outputs.dir }}
+          COMMIT: ${{ steps.line.outputs.commit }}
+          SHA: ${{ inputs.sha }}
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:?the runner image has no JDK 17}"
           export PATH="${JAVA_HOME}/bin:${PATH}"
@@ -1053,13 +1093,18 @@ jobs:
             exit 1
           fi
           export FDROID="${RUNNER_TEMP}/fdroid-venv/bin/fdroid"
-          packaging/fdroid/publish.sh --out fdroid-out --cert app/android/signing/fdroid-cert.pem --repo "$GITHUB_REPOSITORY"
+          "$SCRIPTS/packaging/fdroid/publish.sh" --out fdroid-out --cert "$SCRIPTS/app/android/signing/fdroid-cert.pem" --repo "$GITHUB_REPOSITORY"
+          # Whose scripts made it, for Sign the F-Droid repository, which
+          # chooses for itself and must come to the same.
+          printf '%s\n' "${COMMIT:-$SHA}" > fdroid-out/scripts-commit
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.cert.outputs.present == 'true'
         with:
           name: fdroid-index
           path: fdroid-out
+          # The job run again on its own replaces its artifact.
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
 
@@ -1073,9 +1118,8 @@ jobs:
   # needs no fdroidserver, so that no Python package and no cache runs beside
   # the key (as apt-build). The signed index goes onto the release as
   # massimo-fdroid-index.tar.gz, without the APKs and with the list of where
-  # each came from, so that a site rebuilt from main serves the repository
-  # without the key, which only the tags reach, and the repository goes to
-  # the site as the artifact fdroid. Without the key's two secrets or its
+  # each came from, so that the site, this run's included, serves the
+  # repository without the key, which only the tags reach. Without the key's two secrets or its
   # certificate it warns and signs nothing, as Sign the Android app does.
   # It starts beside sign under the one approval, and waits inside for Index
   # the F-Droid repository (packaging/wait-for-job.sh), which comes after
@@ -1083,9 +1127,7 @@ jobs:
   # succeed, or its artifact is not to be had, this job warns and signs
   # nothing, and the site takes the newest index there is. A refusal of
   # sign.sh, on the other hand, fails it: an index that is not the releases'
-  # is what the owner must see. The output built, which the site reads to ask
-  # for the artifact fdroid, is the last step's, after the index is attached
-  # and the repository uploaded.
+  # is what the owner must see.
   # actions: the wait reads this run's jobs.
   fdroid-sign:
     name: Sign the F-Droid repository
@@ -1095,25 +1137,18 @@ jobs:
     permissions:
       contents: write
       actions: read
-    outputs:
-      built: ${{ steps.handed.outputs.built }}
     env:
       HAS_FDROID_KEY: ${{ secrets.MASSIMO_FDROID_KEYSTORE != '' && secrets.MASSIMO_FDROID_KEYSTORE_PASSWORD != '' }}
       TAG: ${{ inputs.tag }}
     steps:
-      # The script, the certificates and the waiting script; nothing from
-      # here is built.
+      # The waiting and choosing scripts; nothing from here is built.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check the key and the certificate
+      - name: Check the key
         id: ready
         run: |
           if [ "$HAS_FDROID_KEY" != true ]; then
             echo "::warning::MASSIMO_FDROID_KEYSTORE or its password is not set in signing: the F-Droid repository is not signed, and the site keeps the one of the newest index."
-            exit 0
-          fi
-          if [ ! -f app/android/signing/fdroid-cert.pem ]; then
-            echo "::warning::app/android/signing/fdroid-cert.pem is not committed: the F-Droid repository's signer cannot be checked, and it is not signed."
             exit 0
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -1143,13 +1178,62 @@ jobs:
         run: |
           echo "::warning::The repository of Index the F-Droid repository is not there (the job did not succeed, or its artifact was not had): the F-Droid repository is not signed, and the site keeps the one of the newest index."
 
+      # The scripts again, chosen and verified here, where the key is
+      # (packaging/newer-line.sh); none of these steps may continue on error.
+      - name: Choose the signing scripts
+        id: line
+        if: steps.download.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          choice="$(packaging/newer-line.sh "$TAG" massimo-fdroid-index.tar.gz)"
+          printf '%s\n' "$choice" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.download.outcome == 'success' && steps.line.outputs.state == 'newer'
+        with:
+          ref: ${{ steps.line.outputs.commit }}
+          path: newer-line
+          persist-credentials: false
+
+      - name: Check that both jobs chose the same scripts
+        if: steps.download.outcome == 'success'
+        env:
+          STATE: ${{ steps.line.outputs.state }}
+          COMMIT: ${{ steps.line.outputs.commit }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          made="$(cat fdroid-index/scripts-commit)"
+          # From the other job's artifact: printed only once it is a commit.
+          if [[ ! $made =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::fdroid-index/scripts-commit names no commit: nothing is signed."
+            exit 1
+          fi
+          if [ "$STATE" = none ] || [ "$made" != "${COMMIT:-$SHA}" ]; then
+            echo "::error::The repository was made with the scripts of ${made}, and this job chooses others (${STATE} ${COMMIT:-$SHA}): a release was published in between. Nothing is signed. Re-run Index the F-Droid repository on its own, then this job; the repository goes online with the next deploy of another commit."
+            exit 1
+          fi
+
+      - name: Check the certificate
+        id: cert
+        if: steps.download.outcome == 'success'
+        env:
+          SCRIPTS: ${{ steps.line.outputs.dir }}
+        run: |
+          if [ ! -f "$SCRIPTS/app/android/signing/fdroid-cert.pem" ]; then
+            echo "::warning::app/android/signing/fdroid-cert.pem is not committed: the F-Droid repository's signer cannot be checked, and it is not signed."
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
       - name: Check the repository again and sign it
         id: sign
-        if: steps.download.outcome == 'success'
+        if: steps.cert.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           FDROID_KEYSTORE: ${{ secrets.MASSIMO_FDROID_KEYSTORE }}
           FDROID_KS_PASS: ${{ secrets.MASSIMO_FDROID_KEYSTORE_PASSWORD }}
+          SCRIPTS: ${{ steps.line.outputs.dir }}
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
           export PATH="${JAVA_HOME:+${JAVA_HOME}/bin:}${PATH}"
@@ -1157,8 +1241,8 @@ jobs:
           keys="$(mktemp -d)"
           trap 'rm -rf "${keys:?}"' EXIT
           printf '%s' "$FDROID_KEYSTORE" | base64 -d > "${keys}/fdroid.p12"
-          packaging/fdroid/sign.sh --in fdroid-index --out fdroid-signed --keystore "${keys}/fdroid.p12" \
-            --cert app/android/signing/fdroid-cert.pem --repo "$GITHUB_REPOSITORY" \
+          "$SCRIPTS/packaging/fdroid/sign.sh" --in fdroid-index --out fdroid-signed --keystore "${keys}/fdroid.p12" \
+            --cert "$SCRIPTS/app/android/signing/fdroid-cert.pem" --repo "$GITHUB_REPOSITORY" \
             --index-asset "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
 
       - name: Attach the signed index to the release
@@ -1166,23 +1250,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" --clobber "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.sign.outcome == 'success'
-        with:
-          name: fdroid
-          path: fdroid-signed/fdroid/repo
-          if-no-files-found: error
-          retention-days: 1
-
-      # The output the site reads is set last: a run that fails in the
-      # attaching or the uploading leaves it empty, and the site then takes
-      # the newest index there is, and does not ask for an artifact that was
-      # never uploaded.
-      - name: Hand the repository to the site
-        id: handed
-        if: steps.sign.outcome == 'success'
-        run: echo "built=true" >> "$GITHUB_OUTPUT"
 
   # The rolling F-Droid repository (packaging/README.md, "The F-Droid
   # repository"; AP MobileApp, Block 24): the app of the devel and the
@@ -1253,6 +1320,8 @@ jobs:
         with:
           name: fdroid-rolling-index
           path: fdroid-rolling-out
+          # The job run again on its own replaces its artifact.
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
 
@@ -1378,10 +1447,9 @@ jobs:
 
   # The site (site.yml): after the release and the rolling build, so
   # that the docs of release/devel and release/nightly are the ones just
-  # published; the apt repository apt-build has just signed, or else the
-  # newest release's signed index, and the F-Droid repository Sign the
-  # F-Droid repository has just signed, or else the newest signed index of
-  # that too, and the rolling F-Droid repository from the newest rolling
+  # published; the apt and the F-Droid repository from the signed index of
+  # each made last, which apt-build and Sign the F-Droid repository have
+  # attached, and the rolling F-Droid repository from the newest rolling
   # index, which Sign the rolling F-Droid repository has just attached. For
   # every run, so that a push to main
   # brings its docs onto the site (one of the site's documents alone has no
@@ -1405,7 +1473,6 @@ jobs:
     needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling, fdroid-rolling-index, fdroid-rolling-sign ]
     if: >-
       ${{ !cancelled() && inputs.site != 'false'
-      && needs.sign.outputs.newest != 'false'
       && contains(fromJSON('["success","skipped"]'), needs.sign.result)
       && contains(fromJSON('["success","skipped"]'), needs.apt-build.result)
       && contains(fromJSON('["success","skipped"]'), needs.rolling.result) }}
@@ -1413,7 +1480,15 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    uses: ./.github/workflows/site.yml
+    # main's workflow and main's tree, not the tag's: a deploy replaces the
+    # whole site, and an older line's site.yml and build.sh would drop what
+    # it does not know of, the rolling F-Droid repository among it, and put
+    # older docs over newer ones.
+    uses: metaworx/massimo/.github/workflows/site.yml@main
     with:
-      apt-artifact: ${{ needs.apt-build.outputs.built == 'true' && 'apt' || '' }}
-      fdroid-artifact: ${{ needs.fdroid-sign.outputs.built == 'true' && 'fdroid' || '' }}
+      ref: main
+      # No artifact: both repositories from the index made last, which the
+      # jobs above have attached to the release, so that a re-run of an
+      # older release's run deploys nothing stale over a newer release.
+      apt-artifact: ''
+      fdroid-artifact: ''

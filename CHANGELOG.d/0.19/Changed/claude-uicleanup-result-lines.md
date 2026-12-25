@@ -1,1 +1,0 @@
-- A success line goes by itself, an error stays, and each has a ×.

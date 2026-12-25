@@ -38,6 +38,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -99,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var back: OnBackPressedCallback
     private lateinit var biometric: Biometric
     private lateinit var cover: View
+    private lateinit var busy: View // the sign of work while the server to open at start is looked for
     private var covered = false
     private val returnAsk = ReturnAsk()
     private var shown: String? = null // the origin of the page the WebView shows
@@ -249,6 +251,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun routes(s: Server): Boolean = this@MainActivity.routes(s)
 
+                override fun network(): Net? = DeviceNet.current(applicationContext)
+
                 override fun load(s: Server, publicUrl: String, route: Route, url: String) = loadBy(s, publicUrl, route, url)
 
                 override fun unroute(id: String, publicUrl: String) {
@@ -320,7 +324,8 @@ class MainActivity : AppCompatActivity() {
         listen() // once for this WebView, before any page loads or is restored
         swipe = pullDown(web)
         cover = coverView()
-        setContentView(insetted(swipe, cover))
+        busy = busyView()
+        setContentView(insetted(swipe, busy, cover))
 
         back = object : OnBackPressedCallback(false) {
             // on the list, the page closes its top layer (the event back); on a server's page, the page is asked to
@@ -397,21 +402,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     // openAtStart opens the server marked "Open at start" at the address
-    // it answers at, the LAN one first (Addresses.pick), in place of the
-    // list; the list where it answers at neither, as a changed certificate
-    // does not. Only an https:// address is asked: a server with a plain
-    // address alone is not opened by itself and waits for a tap (AP
-    // ServerTrust, Block 1). The window shows the app's background while it
-    // asks. A session held there owed a trade for one of the kept login's key
-    // is traded first, behind the login's prompt, as a tap does
-    // (Bridge.retrade, AP MobileApp D166-A); its prompt cancelled, the page
-    // opens at its card.
+    // it answers at, by its ways or the LAN one first (Routes.atStart), in
+    // place of the list; the list where nothing answers, as a changed
+    // certificate does not. Only an https:// address is asked: a server with a
+    // plain address alone is not opened by itself and waits for a tap (AP
+    // ServerTrust, Block 1). The window shows a sign of work from its first
+    // frame while it asks. A session held there owed a trade for one of the
+    // kept login's key is traded first, behind the login's prompt, as a tap
+    // does (Bridge.retrade, AP MobileApp D166-A); its prompt cancelled, the
+    // page opens at its card.
     private fun openAtStart(first: Server) {
+        busy.visibility = View.VISIBLE
         io.execute {
-            val probe = { u: String -> prober.probe(listOf(u), first.pin).first() }
+            val probe = { u: String, via: String? -> prober.probe(listOf(u), first.pin, via).first() }
             // by its ways where it has them (Routes): the page at its public address, the app's requests at the way's
-            val way = if (routes(first)) Routes.choose(first, { u, via -> prober.probe(listOf(u), first.pin, via).first() }) else null
-            val url = if (way != null) Routes.publicUrl(first) else Addresses.pick(first, probe)
+            val (way, url) = Routes.atStart(first, routes(first), probe) { ask ->
+                (application as MassimoApp).servers.chooseWay(first, DeviceNet.current(applicationContext), ask)
+            }
             val api = way?.api ?: url
             if (way != null && url != null) (application as MassimoApp).dialer.take(url, way.via)
             // as the probe left it: a CA pinned, an address a redirect led to
@@ -698,7 +705,9 @@ class MainActivity : AppCompatActivity() {
         checkingWay = true
         try {
             io.execute {
-                val way = runCatching { Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() }) }.getOrNull()
+                val way = runCatching {
+                    (application as MassimoApp).servers.chooseWay(s, DeviceNet.current(applicationContext)) { u, via -> prober.probe(listOf(u), s.pin, via).single() }
+                }.getOrNull()
                 main.post {
                     checkingWay = false
                     wayChecked = SystemClock.elapsedRealtime()
@@ -813,6 +822,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // busyView is a spinner in the middle of the window, hidden until something is looked for.
+    private fun busyView(): View = FrameLayout(this).apply {
+        visibility = View.GONE
+        addView(ProgressBar(this@MainActivity), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    }
+
     // coverView is what covers a page asked at each return while the app
     // is hidden: the app's background, a line, and Unlock.
     private fun coverView(): View {
@@ -876,6 +891,11 @@ class MainActivity : AppCompatActivity() {
             followBack()
         }
 
+        // what was looked for at the start is on the screen
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            busy.visibility = View.GONE
+        }
+
         // The page shown decides whether Recents may keep its picture. The
         // list in a server's page's place withholds the session of a server
         // asked at each return, so that its page reached again without a
@@ -904,6 +924,7 @@ class MainActivity : AppCompatActivity() {
         // starts no load. The list's back callback is the page's state's,
         // never canGoBack()'s (followBack).
         override fun onPageFinished(view: WebView, url: String?) {
+            busy.visibility = View.GONE
             if (url?.let(Origins::of) != Origins.APP || !listLoading) return
             listLoading = false
             view.clearHistory()

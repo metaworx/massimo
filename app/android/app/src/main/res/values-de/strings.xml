@@ -40,6 +40,7 @@
     <string name="err_server">Der Server hat nicht wie erwartet geantwortet: %1$s</string>
     <string name="err_internal">In der App ist etwas schiefgegangen: %1$s</string>
     <string name="probe_unreachable">Nicht erreichbar: %1$s</string>
+    <string name="probe_no_name">Der Name des Servers lässt sich nicht auflösen: Prüfe die Internetverbindung des Telefons.</string>
     <string name="probe_timeout">Keine Antwort innerhalb von vier Sekunden.</string>
     <string name="probe_not_massimo">Das ist kein Massimo-Server.</string>
     <string name="probe_status">Der Server hat mit Status %1$d geantwortet.</string>

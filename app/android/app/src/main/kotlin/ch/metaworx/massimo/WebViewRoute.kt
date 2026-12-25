@@ -47,8 +47,15 @@ class WebViewOverride(private val context: Context) : ProxyOverride {
 }
 
 /** DeviceNet is a network of the phone's, whose names it resolves and whose sockets end with it. */
-class DeviceNet(private val network: Network) : Net {
+class DeviceNet(private val network: Network, private val manager: ConnectivityManager) : Net {
     override val key: Any get() = network
+
+    override val facts: NetFacts
+        get() {
+            val links = runCatching { manager.getLinkProperties(network) }.getOrNull() ?: return NetFacts()
+            val ranges = links.linkAddresses.map { LinkRange(it.address, it.prefixLength) }
+            return NetFacts(ranges, links.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway })
+        }
 
     override fun addresses(host: String): Array<InetAddress> = network.getAllByName(host)
 
@@ -56,7 +63,8 @@ class DeviceNet(private val network: Network) : Net {
 
     companion object {
         /** current is the phone's default network, null for none. */
-        fun current(context: Context): DeviceNet? =
-            runCatching { context.getSystemService(ConnectivityManager::class.java)?.activeNetwork }.getOrNull()?.let(::DeviceNet)
+        fun current(context: Context): DeviceNet? = runCatching {
+            context.getSystemService(ConnectivityManager::class.java)?.let { m -> m.activeNetwork?.let { DeviceNet(it, m) } }
+        }.getOrNull()
     }
 }

@@ -4276,6 +4276,10 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
   1.3 s at 90,000 events, while it held the store's one connection.
   The writer stops after the server's other goroutines,
   so that what they emit as they stop is written.
+  It starts before the Cubes connect:
+  `StartEvents` registers it before it returns,
+  so that a read of the log (`FlushEvents`) waits for it,
+  and `Run` writes the events queued before it before it starts a listener or a Cube.
 - API: `GET …/log?before=&limit=&kind=&device=`,
   `before` an event's `id` or a time, `limit` 1 to 1000 (200),
   each event with its `id`, oldest first; the stream is unchanged.

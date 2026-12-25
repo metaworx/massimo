@@ -2048,7 +2048,7 @@ jobs:
   # The site's documents alone (What to test's site), pushed to main: no
   # build and so no Release, but the site is deployed (site.yml) once All
   # tests passed has succeeded, as release.yml's Site does for every other
-  # push, from the newest release's signed apt index and the rolling
+  # push, from the signed apt index made last and the rolling
   # suites'. pages and id-token to deploy; a pull request never does.
   deploy-site:
     name: Deploy site

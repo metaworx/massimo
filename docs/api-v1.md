@@ -955,10 +955,21 @@ a value out of the range the original software offers:
 | `command_unwanted` | 502 | – | the command was no longer wanted when its turn came |
 | `cube_not_connected` | 502, 503 | – | the server's connection to the Cube is down: a command's result `502`; `503` for a request that needs the connection before it sends, as pairing, a removal, a repair, a backup or a restore |
 | `cube_busy` | 502 | – | another command is waiting for the Cube's reply |
-| `command_timed_out` | 502 | – | the command's time ran out before the Cube answered, waiting for the radio budget or its turn |
+| `command_timed_out` | 502 | – | the command's time ran out while it waited for the radio budget or its turn: it was withdrawn, and nothing of it is sent later |
 | `cube_no_reply` | 502 | – | the Cube left a line of the command unanswered within the reply timeout |
 | `command_failed` | 502 | `reason` | the command failed for another `reason`, the link's own words: the connection dropped, a reconnect failed |
 | `server_restarted` | 503 | – | a command's row the server's start dropped while its request ran; a replay of its `Idempotency-Key` answers it |
+
+A write has its time, two minutes, or five for a room's configuration,
+a week programme and a device's move, the wait for its turn included.
+One not begun by then is withdrawn;
+one the queue is sending by then is answered with the Cube's result.
+While the Cube has few free memory slots (under 5) or its duty cycle is used up,
+the queue holds radio commands for longer than that,
+so a write is refused then, not sent late.
+A client that goes away does not end its setpoint, key lock,
+configuration or week programme:
+it is still sent within its time, and confirmed.
 
 **A Cube added, changed or removed**
 (`POST /api/v1/cubes`, `PUT` and `DELETE /api/v1/cubes/{sn}`),
@@ -1584,7 +1595,12 @@ and say "Update the app" below it.
 The answer is not signed, so the field only shows a message:
 nothing is allowed, loosened or hidden by it, and no step of a client asks it.
 `tls`, over TLS, describes the certificate the connection showed,
-and is absent over plain HTTP:
+and is absent over plain HTTP
+and to a request that came through a reverse proxy
+(as `GET /ca.crt` says it, "The CA certificate"):
+there the browser sees the proxy's certificate,
+so that the web page says nothing of the box's own,
+neither under its header nor on its sign-in card:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
 `self-signed` (the server's own certificate)
@@ -2198,7 +2214,7 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
-### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
 takes its session to the box's home address
@@ -2237,7 +2253,24 @@ so that its first change that gives access answers `403` `password_needed`
 and a label that names the old one.
 It gets no handover token of its own.
 
-The exchange is taken at home alone; anything else is `403`
+`POST /api/v1/login/handover/check` with `{"token": "…"}`, without a bearer,
+answers `204` where the exchange of this token would be taken now,
+and else exactly what the exchange would answer, status, code and words:
+the page at home asks it before it asks its user,
+so that a link the box refuses is not asked about.
+It uses the token up not and ends no session.
+It tells nothing the exchange would not tell, and less where the exchange
+succeeds: no name and no session.
+It is bounded as the exchange is:
+a token the box does not know counts toward the address's lockout,
+a locked address is `429`,
+and a check that passes lifts no count, unlike an exchange,
+so that a token held buys no guesses.
+Its audit action is `session.handover_check`,
+whose detail names the session the exchange would end, `from_token`,
+never the token.
+
+The exchange, and with it the check, is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
@@ -2286,12 +2319,16 @@ nginx at its default is thought to send none, and the project's browser
 checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
 a Go proxy at their defaults are thought to send none, and Apache to offer
 `http/1.1`, none of them verified.
-The box logs a refusal for no ALPN at warn once in five minutes for an
-address, and at debug otherwise.
 "Refused" proves no proxy, and "not refused" no browser.
 Browsers are expected to offer `h2` and `http/1.1`;
 that is not yet verified in Chrome, Firefox and Safari.
-The discard route has the same test.
+The check and the discard route have the same test.
+
+Every refusal of the three routes is a line of the box's log,
+`api: handover refused, <reason>`, with the peer's address, the path and the
+`Host`, never the token:
+at warn once in five minutes for an address and a reason, and at debug
+otherwise, since these requests need no sign-in.
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,
@@ -6587,7 +6624,10 @@ Such a device is parked in room 255 instead, and hidden (above).
 ### PUT /api/v1/cubes/{sn}/devices/{rf}/config
 
 Write a thermostat's settings.
-Every field is optional and merged into the device's current configuration:
+Every field is optional and merged into the device's current configuration,
+the writes still on their way to it (`confirmation` `pending`) counted as written;
+one reported not confirmed no longer counts.
+A Cube's configuration writes, a device's and a room's, run one after the other:
 
 ```json
 {"comfort_temp": 21, "eco_temp": 17, "max_setpoint": 30.5, "min_setpoint": 4.5,
