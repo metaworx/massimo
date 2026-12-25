@@ -23,6 +23,14 @@ import (
 // interval is how often the responder announces itself unasked.
 const interval = 2 * time.Minute
 
+// retry is how often the responder asks for the group again while no
+// interface has joined it, as before the network is up.
+const retry = 10 * time.Second
+
+// ErrNoInterface says that no interface has joined the mDNS group, so
+// that nothing is announced until one does.
+var ErrNoInterface = errors.New("announce: no interface joined the mDNS group (no network with multicast)")
+
 // Responder answers for one service until it is stopped.
 type Responder struct {
 	svc   Service
@@ -32,6 +40,7 @@ type Responder struct {
 	conns []*conn
 
 	cancel  context.CancelFunc
+	joined  chan struct{} // closed once an interface has joined the group
 	done    chan struct{} // closed once the goodbye is sent and the sockets closed
 	readers sync.WaitGroup
 }
@@ -47,12 +56,19 @@ type conn struct {
 
 	mu     sync.Mutex // the multicast interface is set before each send
 	joined map[int]net.Interface
+	// refused is the error last logged for an interface that did not take
+	// the group.
+	refused map[int]string
 }
 
 // options are the responder's, for the tests.
 type options struct {
 	port     int           // the mDNS port, Port when 0
 	interval time.Duration // between announcements, interval when 0
+	retry    time.Duration // between tries while nothing has joined, retry when 0
+	// join joins the group and returns how many interfaces are joined; when
+	// nil the responder's own, or, with sendTo, one that counts one.
+	join func() int
 	// listen opens a family's socket; listenShared when nil.
 	listen func(network string, port int) (net.PacketConn, error)
 	// sendTo, where set, takes the announcements instead of the groups,
@@ -66,8 +82,9 @@ type options struct {
 // Start announces svc on every interface that takes multicast, answers
 // the queries for it, and announces it again every two minutes until ctx
 // ends or Stop is called; then it says goodbye. It fails when no socket
-// can be opened or no interface joins the group, and the server then
-// runs unannounced.
+// can be opened, and the server then runs unannounced. Where no interface
+// takes the group, as before the network is up, it asks again every ten
+// seconds until one does, and announces from then on; Joined says when.
 func Start(ctx context.Context, svc Service, log *slog.Logger) (*Responder, error) {
 	return start(ctx, svc, log, options{})
 }
@@ -82,6 +99,9 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 	if o.interval == 0 {
 		o.interval = interval
 	}
+	if o.retry == 0 {
+		o.retry = retry
+	}
 	if o.listen == nil {
 		o.listen = listenShared
 	}
@@ -92,7 +112,7 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 	if err != nil {
 		return nil, err
 	}
-	r := &Responder{svc: svc, n: n, log: log, opts: o, done: make(chan struct{})}
+	r := &Responder{svc: svc, n: n, log: log, opts: o, joined: make(chan struct{}), done: make(chan struct{})}
 	var errs []error
 	for _, f := range []struct {
 		network string
@@ -104,7 +124,7 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 			errs = append(errs, fmt.Errorf("%s: %w", f.network, err))
 			continue
 		}
-		c := &conn{pc: pc, v6: f.v6, group: &net.UDPAddr{IP: f.group, Port: o.port}, joined: map[int]net.Interface{}}
+		c := &conn{pc: pc, v6: f.v6, group: &net.UDPAddr{IP: f.group, Port: o.port}, joined: map[int]net.Interface{}, refused: map[int]string{}}
 		if f.v6 {
 			c.p6 = ipv6.NewPacketConn(pc)
 			c.p6.SetMulticastHopLimit(255)
@@ -119,9 +139,14 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 	if len(r.conns) == 0 {
 		return nil, fmt.Errorf("announce: no mDNS socket on port %d: %w", o.port, errors.Join(errs...))
 	}
-	if len(o.sendTo) == 0 && r.join() == 0 {
-		r.close()
-		return nil, errors.New("announce: no interface joined the mDNS group (no network with multicast)")
+	if r.opts.join == nil {
+		r.opts.join = r.join
+		if len(o.sendTo) > 0 {
+			r.opts.join = func() int { return 1 } // nothing joins a group
+		}
+	}
+	if r.opts.join() > 0 {
+		close(r.joined)
 	}
 	for _, err := range errs {
 		log.Info("mdns: one address family not announced", "error", err)
@@ -135,6 +160,11 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 	return r, nil
 }
 
+// Joined is closed once an interface has joined the group: before Start
+// returns where one did at once, else when one does, and never where the
+// responder is stopped first.
+func (r *Responder) Joined() <-chan struct{} { return r.joined }
+
 // Stop says goodbye and closes the sockets; it returns once they are
 // closed. A second Stop does nothing.
 func (r *Responder) Stop() {
@@ -142,10 +172,15 @@ func (r *Responder) Stop() {
 	<-r.done
 }
 
-// run announces the service at the start, a second later and then every
-// interval, and says goodbye when ctx ends.
+// run announces the service once an interface has joined, a second later
+// and then every interval, and says goodbye when ctx ends.
 func (r *Responder) run(ctx context.Context) {
 	defer close(r.done)
+	if !r.awaitJoin(ctx) { // stopped with nothing announced
+		r.close()
+		r.readers.Wait()
+		return
+	}
 	r.announce(false)
 	t := time.NewTimer(time.Second)
 	defer t.Stop()
@@ -157,11 +192,32 @@ func (r *Responder) run(ctx context.Context) {
 			r.readers.Wait()
 			return
 		case <-t.C:
-			if len(r.opts.sendTo) == 0 {
-				r.join() // an interface that came up since
-			}
+			r.opts.join() // an interface that came up since
 			r.announce(false)
 			t.Reset(r.opts.interval)
+		}
+	}
+}
+
+// awaitJoin returns true once an interface has joined the group, asking
+// for it again every retry until one does, and false where ctx ends first.
+func (r *Responder) awaitJoin(ctx context.Context) bool {
+	select {
+	case <-r.joined:
+		return true
+	default:
+	}
+	t := time.NewTicker(r.opts.retry)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			if r.opts.join() > 0 {
+				close(r.joined)
+				return true
+			}
 		}
 	}
 }
@@ -191,7 +247,7 @@ func (r *Responder) join() int {
 				err = c.p4.JoinGroup(&ifi, &net.UDPAddr{IP: groupV4})
 			}
 			if err != nil {
-				r.log.Debug("mdns: group not joined", "interface", ifi.Name, "error", err)
+				r.notJoined(c, ifi, err)
 				continue
 			}
 			c.joined[ifi.Index] = ifi
@@ -200,6 +256,15 @@ func (r *Responder) join() int {
 		c.mu.Unlock()
 	}
 	return total
+}
+
+// notJoined logs that ifi did not take the group, once for each error:
+// while nothing has joined, it is asked again every few seconds.
+func (r *Responder) notJoined(c *conn, ifi net.Interface, err error) {
+	if msg := err.Error(); c.refused[ifi.Index] != msg {
+		c.refused[ifi.Index] = msg
+		r.log.Debug("mdns: group not joined", "interface", ifi.Name, "error", err)
+	}
 }
 
 // set is the service's records for these addresses: legacy for an
