@@ -676,6 +676,9 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 			return res, err
 		}
 	}
+	// What the store left out is not named as restored.
+	leftOut := func(s string) bool { return slices.Contains(res.Report.LeftOut, s) }
+	res.Selection.Scopes = slices.DeleteFunc(slices.Clone(sel.Scopes), leftOut)
 	res.Committed, res.At = true, c.now()
 	var failed []error
 	rename := safefile.Rename
@@ -693,7 +696,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 		}
 		res.Files = append(res.Files, f)
 	}
-	c.log().Info("server restored from a backup", "backup", ob.m.UUID, "scopes", strings.Join(ss.Scopes, ","), "files", len(res.Files))
+	c.log().Info("server restored from a backup", "backup", ob.m.UUID, "scopes", strings.Join(slices.DeleteFunc(ss.Scopes, leftOut), ","), "files", len(res.Files))
 	if len(failed) > 0 {
 		why := errors.Join(failed...)
 		return res, fault(ErrFilesNotPlaced, map[string]any{"reason": why}, "serverbackup: the store is restored, but not every file: %w", why)

@@ -23,6 +23,9 @@ package store
 //   - settings: those of restrictedSettings alone; no targets, no backup
 //     keys.
 //
+// The units are not taken at all (AP HeatSource, D15-A): the box's own
+// stay as they are, and each integration sends its units again.
+//
 // The Cubes and the history are replaced as by any restore. What the
 // users and sign-in and the integrations bring back is listed
 // (RestoreReport.AccountsOnly) and written only where the caller confirms

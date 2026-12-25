@@ -436,6 +436,17 @@ func TestStoreRestoreAfterNewKey(t *testing.T) {
 	if err != nil || !bob() {
 		t.Fatalf("confirmed: %v\n%s", err, got)
 	}
+	// the units, asked for, are not taken and not named as restored
+	for scopes, said := range map[string]string{"users,units": "restored users (", "units": "restored nothing ("} {
+		out.Reset()
+		c.in = pipe(t, "restore accounts\n")
+		if err := c.restore(ctx, file, restoreArgs{scopes: strings.Split(scopes, ","), keyFile: keyFile, force: true}); err != nil {
+			t.Fatalf("%s: %v\n%s", scopes, err, out.String())
+		}
+		if !strings.Contains(out.String(), said) || !strings.Contains(out.String(), "heating units are not restored") {
+			t.Errorf("%s:\n%s", scopes, out.String())
+		}
+	}
 	out.Reset()
 	if err := c.restore(ctx, file, restoreArgs{keyFile: keyFile, plan: true}); err != nil {
 		t.Fatal(err)
@@ -443,6 +454,19 @@ func TestStoreRestoreAfterNewKey(t *testing.T) {
 	if !strings.Contains(out.String(), "from before this box's key") {
 		t.Errorf("the plan does not say so:\n%s", out.String())
 	}
+}
+
+// pipe is a reader that gives input once.
+func pipe(t *testing.T, input string) io.Reader {
+	t.Helper()
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pr.Close() })
+	pw.WriteString(input)
+	pw.Close()
+	return pr
 }
 
 // Through serve the confirmation is asked on the plan's list and goes to

@@ -10501,6 +10501,10 @@ asked for, the three are `409` `server_restore_restricted`.
 `integrations` the integrations that are missing,
 both without anything to sign in with,
 and `settings` changes only how long things are kept and when backups are made.
+`units` is not restored: the box's units stay,
+and each integration sends its own again;
+asked for, the `report` names it in `left_out`
+and the answer's `scopes` do not.
 The `report` then has `accounts_only`:
 
 ```json

@@ -404,6 +404,67 @@ func TestRestoreHistoryAndUnits(t *testing.T) {
 	}
 }
 
+// A restricted restore takes no units, asked for or not: it succeeds
+// where the units would have been refused as missing, the box's own stay
+// as they are, and the restored commands and log rows of the backup's
+// units name none (D15-A).
+func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	// the same installation, registered on the box under another uuid
+	_, _, theirs, again := restoreUnits(t)
+	// a backup that holds the units of an integration removed since
+	gone := open(t, t.TempDir())
+	before := backupDir(t, gone)
+	i := integrationOnly(t, gone)
+	u, err := gone.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gone.AddCommand(ctx, Command{UnitID: u.ID, Action: "unit.set"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gone.InsertEvent(ctx, Event{Kind: "unit_mode", Data: json.RawMessage(`{}`), UnitID: u.ID}); err != nil {
+		t.Fatal(err)
+	}
+	restore(t, gone, before, ScopeIntegrations)
+	removed := backupDir(t, gone)
+
+	for name, c := range map[string]struct {
+		from, unit string
+	}{
+		"another uuid": {again, theirs.UUID},
+		"removed":      {removed, u.UUID},
+	} {
+		box, _, own := unitBox(t)
+		sel := RestoreSelection{Restricted: true, Scopes: []string{ScopeIntegrations, ScopeUnits, ScopeHistory}, Source: c.from, DryRun: true}
+		rep, err := box.Restore(ctx, sel)
+		if err != nil {
+			t.Fatalf("%s: plan: %v %+v", name, err, rep.Missing)
+		}
+		sel.DryRun, sel.AccountsConfirm = false, rep.AccountsOnly.Hash
+		if rep, err = box.Restore(ctx, sel); err != nil {
+			t.Fatalf("%s: %v %+v", name, err, rep.Missing)
+		}
+		got, err := box.Units(ctx)
+		if err != nil || len(got) != 1 || got[0].UUID != own.UUID || got[0].ID != own.ID || rows(t, box, "units") != 1 {
+			t.Errorf("%s: the box's units: %+v %v", name, got, err)
+		}
+		if _, ok, err := box.UnitByUUID(ctx, c.unit); err != nil || ok {
+			t.Errorf("%s: the backup's unit arrived: %v %v", name, ok, err)
+		}
+		for _, tb := range []string{"commands", "log"} {
+			if all, kept := rows(t, box, tb), rows(t, box, tb+" WHERE unit_id IS NOT NULL"); all == 0 || kept != 0 {
+				t.Errorf("%s: %s: %d rows, %d with a unit, want none", name, tb, all, kept)
+			}
+		}
+		if !slices.ContainsFunc(rep.Cleared, func(cl RestoreCount) bool { return cl.Column == "unit_id" }) {
+			t.Errorf("%s: cleared: %+v", name, rep.Cleared)
+		}
+	}
+}
+
 // Migration 0306 is additive, and its down part drops the units table, the
 // unit of a command and of a log row and the integrations' flag, taking the
 // file back to 305.

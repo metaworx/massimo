@@ -11436,6 +11436,10 @@ components:
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}
+        left_out:
+          type: array
+          description: 'Scopes asked for that this restore does not take: units for a restricted backup; absent for none'
+          items: {type: string}
         accounts_only:
           type: object
           description: 'For a restricted backup, what it adds that is not here (docs/store.md, "A backup from before the box''s key"); absent for any other'

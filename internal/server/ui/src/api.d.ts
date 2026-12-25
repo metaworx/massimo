@@ -4115,6 +4115,11 @@ export interface ServerRestoreReport {
   secrets_lost?: number;
   cubes?: ServerRestoreCube[];
   /**
+   * Scopes asked for that this restore does not take: units for a restricted
+   * backup; absent for none
+   */
+  left_out?: string[];
+  /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A
    * backup from before the box's key"); absent for any other
    */

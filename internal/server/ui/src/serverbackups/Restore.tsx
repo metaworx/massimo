@@ -358,6 +358,7 @@ function DoneStep({ focus }: { focus: Ref<HTMLElement> }) {
     <div class="sb-restore-step sb-restore-done">
       <h4 ref={focus as Ref<HTMLHeadingElement>} tabIndex={-1} class="sb-restore-h">{t("serverbackup.restore.doneTitle")}</h4>
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
+      {r.report?.left_out?.includes("units") && <Notice id="sb-restore-units-left-out" role="note" text={t("serverbackup.restore.unitsLeftOut")} />}
       {r.error && <ResultLine id="sb-restore-error" cls="small" res={outcomeOf(r, { text: t("serverbackup.restore.error", { error: refusalText(r) }), ok: false, from: HEADING })} />}
       {lost > 0 && <Notice role="note" text={tn("serverbackup.restore.secretsLost", lost)} />}
       {(r.report?.accounts_only?.accounts || []).length > 0 && <Notice id="sb-restore-no-passwords" role="note" text={t("serverbackup.restore.restrictedDone")} />}

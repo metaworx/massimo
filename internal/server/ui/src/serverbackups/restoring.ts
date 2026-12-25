@@ -219,9 +219,10 @@ export function cubeName(p: ServerRestorePlan | null, serial: string): string {
   return c?.name ? t("serverbackup.restore.cube", { name: c.name, serial }) : serial;
 }
 
-/** choiceList is what is ticked, in the page's words: the scopes, each Cube, the identity, the env file and the TLS files. */
+/** choiceList is what is ticked and restored, in the page's words: the scopes, each Cube, the identity, the env file and the TLS files. A restricted restore takes no units, so they are not named. */
 export function choiceList(): string[] {
-  const out = rs.scopes.map((s) => (s.startsWith("cube:") ? cubeName(rs.plan, s.slice(5)) : t("serverbackup.restore.scope." + s)));
+  const taken = rs.scopes.filter((s) => !(s === "units" && rs.plan?.restricted));
+  const out = taken.map((s) => (s.startsWith("cube:") ? cubeName(rs.plan, s.slice(5)) : t("serverbackup.restore.scope." + s)));
   if (rs.identity) out.push(t("serverbackup.restore.identityItem"));
   if (rs.env) out.push(t("serverbackup.restore.envItem"));
   if (rs.tls) out.push(t("serverbackup.restore.tlsItem"));
@@ -473,7 +474,9 @@ function awayOutcome(): void {
   const r = rs.result;
   let outcome: Outcome;
   if (r) {
-    const lines = [t("serverbackup.restore.doneSaid", { what: choiceList().join(", ") })];
+    const what = choiceList();
+    const lines = what.length ? [t("serverbackup.restore.doneSaid", { what: what.join(", ") })] : [];
+    if (r.report?.left_out?.includes("units")) lines.push(t("serverbackup.restore.unitsLeftOut"));
     if (r.error) lines.push(t("serverbackup.restore.error", { error: refusalText(r) }));
     if (!r.restart?.started) lines.push(t("serverbackup.restore.restartBlocked", { blocked: blockedText(r.restart) }));
     outcome = { text: lines.join(" "), ok: !r.error && !!r.restart?.started };

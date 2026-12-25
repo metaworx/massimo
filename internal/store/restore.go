@@ -407,6 +407,9 @@ type RestoreReport struct {
 	AccountsOnly *AccountsOnly `json:"accounts_only,omitempty"`
 	// Cubes are the Cubes of ScopeCubes, as the store holds them after.
 	Cubes []RestoredCube `json:"cubes"`
+	// LeftOut are the scopes asked for that this restore does not take:
+	// ScopeUnits of a restricted one.
+	LeftOut []string `json:"left_out,omitempty"`
 }
 
 // RestoreTable is a table's rows in a scope: Restored taken from the
@@ -824,6 +827,12 @@ func (r *restorer) restore(ctx context.Context) error {
 	delete(whole, ScopeSettings)
 	delete(whole, ScopeUsers)
 	delete(whole, ScopeIntegrations)
+	// The units are never taken: the box's stay, and each integration
+	// sends its own again (AP HeatSource, D15-A).
+	if whole[ScopeUnits] {
+		r.rep.LeftOut = []string{ScopeUnits}
+		delete(whole, ScopeUnits)
+	}
 	if len(whole) == 0 {
 		return nil
 	}
