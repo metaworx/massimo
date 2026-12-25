@@ -279,6 +279,8 @@ var scopeTables = []scopeTable{
 	{table: "backup_pending"},
 	{table: "server_backups"},
 	{table: "server_backup_copies"},
+	// the mail queued and sent: a restore must not send old mail
+	{table: "mail_outbox"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -293,14 +295,15 @@ type sealedColumn struct {
 
 // sealedColumns are the sealed secrets of the store: a provider's client
 // secret, a target's secret, a second factor's secret and the key of its
-// recovery codes, the key of a setup code, and the settings of
-// sealedSettings.
+// recovery codes, the key of a setup code, a mail's body, and the settings
+// of sealedSettings.
 var sealedColumns = []sealedColumn{
 	{table: "auth_providers", column: "client_secret", aad: "uuid"},
 	{table: "server_backup_targets", column: "secret", aad: "uuid"},
 	{table: "user_factors", column: "secret", aad: "uuid"},
 	{table: "user_factors", column: "recovery_key", aad: "uuid"},
 	{table: "setup_codes", column: "key", aad: "uuid"},
+	{table: "mail_outbox", column: "body", aad: "uuid"},
 	{table: "settings", column: "value", aad: "key", where: `key IN (` + quotedList(sealedSettings) + `)`, json: true},
 }
 
@@ -898,6 +901,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.expireCodes(ctx); err != nil {
+		return err
+	}
+	if err := r.cancelMail(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1680,6 +1686,19 @@ func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) erro
 		}
 	}
 	return nil
+}
+
+// cancelMail cancels the waiting mails of a user that the restore removed
+// or disabled, their bodies erased. The outbox is never restored, and repair
+// would only clear such a row's user_id, so that the mail still went out.
+func (r *restorer) cancelMail(ctx context.Context) error {
+	if !r.scopes[ScopeUsers] && !r.scopes[ScopeIntegrations] {
+		return nil
+	}
+	_, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+		WHERE state IN (?, ?) AND user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main.users WHERE deleted_at IS NULL AND disabled = 0)`,
+		MailCancelled, r.s.nowText(), MailQueued, MailSending)
+	return err
 }
 
 // keepRemoved puts back the removed row a violation names, marked

@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 )
 
 // The settings of account mail (AP Mail v1.0, Block 2): MailKey is every
@@ -218,4 +220,296 @@ func (s *Store) writeSettingIn(ctx context.Context, tx *sql.Tx, key, value strin
 		return fmt.Errorf("setting %s: %w", key, err)
 	}
 	return nil
+}
+
+// The outbox of account mail (AP Mail v1.0, Block 3): the rows of
+// mail_outbox. The server's worker decides when a mail is sent or given
+// up; the store keeps the rows, seals each body with the row's uuid as its
+// additional data, and erases it once the mail is sent or given up. The
+// recipient is a content column: it is compared in Go and no query filters
+// on it. Every time is the caller's, of the worker's clock.
+
+// MailClass is a mail's place in the outbox: its limits and its turn.
+type MailClass int
+
+// The classes, in the order they are sent.
+const (
+	MailNotice MailClass = iota // a security notice, with a budget of its own
+	MailNormal                  // any other mail
+	MailReset                   // a password reset, sent after the others
+)
+
+// The states of a mail of the outbox.
+const (
+	MailQueued    = "queued"
+	MailSending   = "sending"
+	MailSent      = "sent"
+	MailFailed    = "failed"
+	MailCancelled = "cancelled"
+)
+
+// OutboxMail is a row of the outbox.
+type OutboxMail struct {
+	ID        int64
+	UUID      string
+	MessageID string
+	Kind      string
+	Class     MailClass
+	Recipient string
+	UserID    int64  // 0 for none
+	Body      string // sealed; OpenMailBody
+	State     string
+	Tries     int
+	ReplyCode int
+	Expires   time.Time // zero for none
+	GiveUp    time.Time
+	HeldSince time.Time // zero when not held
+	NextTry   time.Time
+	SentAt    time.Time
+	Created   time.Time
+}
+
+const outboxColumns = `id, uuid, message_id, kind, class, recipient, user_id, body, state, tries, reply_code, expires_at, give_up_at, held_since, next_try, sent_at, created_at`
+
+// outboxMeta is outboxColumns with every body left unread: what counting and
+// choosing a mail need (MailBody reads the one that is sent).
+var outboxMeta = strings.Replace(outboxColumns, " body,", " '',", 1)
+
+func scanOutbox(rows *sql.Rows) ([]OutboxMail, error) {
+	defer rows.Close()
+	var out []OutboxMail
+	for rows.Next() {
+		var m OutboxMail
+		var user sql.NullInt64
+		var expires, giveUp, held, next, sent, created sql.NullString
+		if err := rows.Scan(&m.ID, &m.UUID, &m.MessageID, &m.Kind, &m.Class, &m.Recipient, &user, &m.Body, &m.State, &m.Tries,
+			&m.ReplyCode, &expires, &giveUp, &held, &next, &sent, &created); err != nil {
+			return nil, err
+		}
+		m.UserID = user.Int64
+		m.Expires, m.GiveUp, m.HeldSince = parseTime(expires), parseTime(giveUp), parseTime(held)
+		m.NextTry, m.SentAt, m.Created = parseTime(next), parseTime(sent), parseTime(created)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// outbox reads the rows where selects, without their bodies.
+func (s *Store) outbox(ctx context.Context, q querier, where string, args ...any) ([]OutboxMail, error) {
+	return s.outboxOf(ctx, q, outboxMeta, where, args...)
+}
+
+func (s *Store) outboxOf(ctx context.Context, q querier, columns, where string, args ...any) ([]OutboxMail, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+columns+` FROM mail_outbox WHERE `+where+` ORDER BY id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: mail outbox: %w", err)
+	}
+	out, err := scanOutbox(rows)
+	if err != nil {
+		return nil, fmt.Errorf("store: mail outbox: %w", err)
+	}
+	return out, nil
+}
+
+// querier is a database or a transaction.
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// NewMail is a mail to queue: m's message ID, kind, class, recipient, user,
+// expiry, first try and give-up time, its Created the time now, and body,
+// which is stored sealed. admit is given the mails queued since since, the
+// cancelled ones left out, and every mail that waits, however old, all
+// without their bodies, and refuses with an error, which is returned as
+// it is; counting and adding are one transaction.
+func (s *Store) NewMail(ctx context.Context, m OutboxMail, body string, since time.Time, admit func([]OutboxMail) error) (string, error) {
+	fail := func(err error) (string, error) { return "", fmt.Errorf("store: mail outbox: %w", err) }
+	if err := s.writable(); err != nil {
+		return "", err
+	}
+	uuid := newUUID()
+	sealed, err := s.sealSecret(uuid, body)
+	if err != nil {
+		return fail(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fail(err)
+	}
+	defer tx.Rollback()
+	recent, err := s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
+	if err != nil {
+		return "", err
+	}
+	if err := admit(recent); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, body, state, expires_at, give_up_at, next_try, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid, m.MessageID, m.Kind, m.Class, m.Recipient, nullID(m.UserID), sealed, MailQueued,
+		nullTime(m.Expires), formatTime(m.GiveUp), formatTime(m.NextTry), formatTime(m.Created), formatTime(m.Created)); err != nil {
+		return fail(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fail(err)
+	}
+	return uuid, nil
+}
+
+// SentMail records a mail that was sent outside the outbox, the test mail,
+// so that it counts into the server's limit: no body and no recipient.
+func (s *Store) SentMail(ctx context.Context, messageID, kind string, class MailClass, at time.Time) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	now := formatTime(at)
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, state, give_up_at, next_try, sent_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), messageID, kind, class, MailSent, now, now, now, now, now); err != nil {
+		return fmt.Errorf("store: mail outbox: %w", err)
+	}
+	return nil
+}
+
+// QueuedMail returns the mails that wait, the oldest first, without their
+// bodies.
+func (s *Store) QueuedMail(ctx context.Context) ([]OutboxMail, error) {
+	return s.outbox(ctx, s.db, `state = ?`, MailQueued)
+}
+
+// OutboxMails returns every row of the outbox, the oldest first, with the
+// sealed bodies.
+func (s *Store) OutboxMails(ctx context.Context) ([]OutboxMail, error) {
+	return s.outboxOf(ctx, s.db, outboxColumns, `1`)
+}
+
+// MailBody returns the sealed body of the mail id.
+func (s *Store) MailBody(ctx context.Context, id int64) (string, error) {
+	var body string
+	if err := s.db.QueryRowContext(ctx, `SELECT body FROM mail_outbox WHERE id = ?`, id).Scan(&body); err != nil {
+		return "", fmt.Errorf("store: mail outbox: %w", err)
+	}
+	return body, nil
+}
+
+// SentMailSince returns the mails sent after since, the oldest first,
+// without their bodies.
+func (s *Store) SentMailSince(ctx context.Context, since time.Time) ([]OutboxMail, error) {
+	return s.outbox(ctx, s.db, `sent_at > ?`, formatTime(since))
+}
+
+// OpenMailBody opens the body of m; lost where it does not open.
+func (s *Store) OpenMailBody(m OutboxMail) (body string, lost bool) {
+	plain, lost := s.openSecret(m.UUID, m.Body)
+	// one kept plain is no body this server wrote
+	if lost || plain == m.Body {
+		return "", true
+	}
+	return plain, false
+}
+
+// MailUserGone reports whether the user of a mail is removed or disabled.
+func (s *Store) MailUserGone(ctx context.Context, userID int64) (bool, error) {
+	var gone bool
+	err := s.db.QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL OR disabled FROM users WHERE id = ?`, userID).Scan(&gone)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("store: mail outbox: %w", err)
+	}
+	return gone, nil
+}
+
+// execMail runs a write of the outbox.
+func (s *Store) execMail(ctx context.Context, query string, args ...any) (int64, error) {
+	if err := s.writable(); err != nil {
+		return 0, err
+	}
+	res, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, fmt.Errorf("store: mail outbox: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: mail outbox: %w", err)
+	}
+	return n, nil
+}
+
+// ClaimMail marks a queued mail as being sent; false where it is not queued
+// any more, cancelled meanwhile.
+func (s *Store) ClaimMail(ctx context.Context, id int64, at time.Time) (bool, error) {
+	n, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, updated_at = ? WHERE id = ? AND state = ?`, MailSending, formatTime(at), id, MailQueued)
+	return n == 1, err
+}
+
+// RequeueSending puts back the mails a server that ended left as being sent:
+// they are sent again, with the same Message-ID.
+func (s *Store) RequeueSending(ctx context.Context, at time.Time) (int64, error) {
+	return s.execMail(ctx, `UPDATE mail_outbox SET state = ?, updated_at = ? WHERE state = ?`, MailQueued, formatTime(at), MailSending)
+}
+
+// MailDelivered marks a mail as sent and erases its body.
+func (s *Store) MailDelivered(ctx context.Context, id int64, at time.Time) error {
+	now := formatTime(at)
+	_, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, body = '', reply_code = 250, held_since = NULL, sent_at = ?, updated_at = ? WHERE id = ?`, MailSent, now, now, id)
+	return err
+}
+
+// MailRetry puts a claimed mail back into the queue: with its tries, the
+// code of the reply and its next try.
+func (s *Store) MailRetry(ctx context.Context, id int64, tries, code int, next, at time.Time) error {
+	_, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, tries = ?, reply_code = ?, next_try = ?, updated_at = ? WHERE id = ? AND state = ?`,
+		MailQueued, tries, code, formatTime(next), formatTime(at), id, MailSending)
+	return err
+}
+
+// EndMail ends a mail that waits or is being sent, as MailFailed or
+// MailCancelled, and erases its body.
+func (s *Store) EndMail(ctx context.Context, id int64, state string, tries, code int, at time.Time) error {
+	_, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, body = '', tries = ?, reply_code = ?, held_since = NULL, updated_at = ? WHERE id = ? AND state IN (?, ?)`,
+		state, tries, code, formatTime(at), id, MailQueued, MailSending)
+	return err
+}
+
+// HoldMail marks a queued mail, or with id 0 every one, as waiting for a
+// limit or a paused outbox since at, which its 24 h do not run; one held
+// keeps the time it was held.
+func (s *Store) HoldMail(ctx context.Context, id int64, at time.Time) error {
+	now := formatTime(at)
+	_, err := s.execMail(ctx, `UPDATE mail_outbox SET held_since = ?, updated_at = ? WHERE state = ? AND held_since IS NULL AND (? = 0 OR id = ?)`,
+		now, now, MailQueued, id, id)
+	return err
+}
+
+// ReleaseMail ends the wait of a queued mail, or with id 0 of every one:
+// its give-up time is put off by how long it waited.
+func (s *Store) ReleaseMail(ctx context.Context, id int64, at time.Time) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	held, err := s.outbox(ctx, s.db, `state = ? AND held_since IS NOT NULL AND (? = 0 OR id = ?)`, MailQueued, id, id)
+	if err != nil {
+		return err
+	}
+	for _, m := range held {
+		giveUp := m.GiveUp.Add(max(at.Sub(m.HeldSince), 0))
+		if _, err := s.execMail(ctx, `UPDATE mail_outbox SET give_up_at = ?, held_since = NULL, updated_at = ? WHERE id = ?`,
+			formatTime(giveUp), formatTime(at), m.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PruneMail deletes the rows of mails sent or given up before before.
+func (s *Store) PruneMail(ctx context.Context, before time.Time) error {
+	_, err := s.execMail(ctx, `DELETE FROM mail_outbox WHERE state IN (?, ?, ?) AND updated_at < ?`, MailSent, MailFailed, MailCancelled, formatTime(before))
+	return err
+}
+
+// cancelUserMail cancels the queued mails of a user removed or disabled.
+func (s *Store) cancelUserMail(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ? WHERE user_id = ? AND state IN (?, ?)`,
+		MailCancelled, s.nowText(), userID, MailQueued, MailSending)
+	return err
 }

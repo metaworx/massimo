@@ -80,6 +80,16 @@ var (
 // kind's words.
 func eventMessage(ev event) string {
 	switch ev.Kind {
+	case "mail":
+		switch ev.Summary["state"] {
+		case "paused":
+			return "mail paused: the mail settings or the smarthost's set-up are wrong"
+		case "failing":
+			return "mail not sent, tried again later"
+		case "refusing":
+			return "mail refused for one recipient after another: the smarthost's set-up may be wrong"
+		}
+		return "mail goes out again"
 	case "key_file":
 		if ev.Summary["occasion"] == store.OccasionNewKey {
 			return keyFileNewKeyMessage

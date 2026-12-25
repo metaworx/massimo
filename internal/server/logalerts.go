@@ -126,6 +126,9 @@ var settleRules = map[string]settleRule{
 	// retried: a later success of its step on the same target
 	// (serverbackups.go)
 	"server_backup": {by: []string{"server_backup"}, match: serverBackupSettles},
+	// mail failing or the outbox paused: mail going out again, or a person,
+	// since mail switched off never does (mail_outbox.go)
+	"mail": {by: []string{"mail"}, hand: true},
 	// the proxy refused a client while the Cube was not yet connected
 	"proxy_refused": {by: []string{"connected", "proxy_connected"}},
 	// the proxy saw the original software's pairing go wrong

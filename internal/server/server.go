@@ -476,6 +476,13 @@ type Options struct {
 	// time.Local.
 	serverBackupClock notify.Clock
 	serverBackupZone  *time.Location
+	// mailClock is the outbox's clock (mail_outbox.go), for the tests;
+	// mailCrash, where it says so, ends a send before it is written as
+	// sent, as a server that stops then does.
+	mailClock notify.Clock
+	mailCrash func() bool
+	// mailKinds are further kinds of mail, for the tests (mailKinds).
+	mailKinds map[string]store.MailClass
 	// asksOff keeps the password's asks off (asks.go; AP KeyLife, D40-A):
 	// for the tests that predate the asks alone, which storeOptions
 	// builds. Nothing outside the package sets it: no flag, setting or
@@ -567,6 +574,7 @@ type Server struct {
 	// mailTests bounds the test mails, of every caller together
 	mailDeadline time.Duration // of a whole test mail
 	mailTests    requestLimit
+	outbox       mailState         // the outbox's worker (mail_outbox.go)
 	integFound   foundIntegrations // integrations_found.go
 	logins       opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
 	factorMu     sync.Mutex        // one code of a second factor judged at a time (second_api.go)
@@ -1162,7 +1170,8 @@ func New(opts Options) *Server {
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery},
-		mailDeadline: mailTestDeadline, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow}}
+		mailDeadline: mailTestDeadline, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
+		outbox: mailState{wake: make(chan struct{}, 1)}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -1296,6 +1305,8 @@ func (s *Server) Run(ctx context.Context) error {
 		if !s.opts.Store.ReadOnly() {
 			s.wg.Add(1)
 			go func() { defer s.wg.Done(); s.sendLastPush(ctx) }()
+			s.wg.Add(1)
+			go func() { defer s.wg.Done(); s.mailOutboxLoop(ctx) }()
 		}
 	}
 	<-ctx.Done()

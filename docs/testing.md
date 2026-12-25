@@ -689,6 +689,7 @@ and none could be extended to SMTP:
 | `smtpfake.Start(t, options)`, `smtpfake.Server`, `smtpfake.Options` | a fake SMTP server on a loopback port, closed at the test's end, with `testkit.CertPair`'s certificate for `localhost`; the options: implicit TLS, no STARTTLS, the AUTH mechanisms and the credentials that pass, AUTH only over TLS, further EHLO lines, the newest TLS version, a connection dropped at the handshake, a reply of the test's own for a step, the step held at the server's `Gate` (a `testkit.Gate`), a delay before each reply; it refuses MAIL before AUTH where a user is set, RCPT before MAIL and DATA before RCPT; its `Lines` is the watch of every line received |
 | `smtpfake.Step`, `smtpfake.Greeting`, `smtpfake.EHLO`, `smtpfake.HELO`, `smtpfake.STARTTLS`, `smtpfake.AUTH`, `smtpfake.MAIL`, `smtpfake.RCPT`, `smtpfake.DATA`, `smtpfake.End` | the points at which the server answers, `End` being the reply to the message's final dot: keys of `Options.Replies`, the value of `Options.Hold` |
 | `smtpfake.Server.Port()`, `smtpfake.Server.CA()` | the port it listens on, and its certificate as PEM text; a client that verifies it connects to `localhost` |
+| `smtpfake.Server.SetReply(step, reply)` | the reply to a step from now on, `""` for its own: a smarthost put right, or one that fails, while the client waits |
 | `smtpfake.Server.Messages()`, `smtpfake.Message` | the mails it took: the envelope's sender and recipients, the data with its dots unstuffed, whether over TLS |
 
 `what` names what the test waits for, as the failure will read:

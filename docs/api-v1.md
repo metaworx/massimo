@@ -5353,6 +5353,31 @@ and, where the smarthost answered with an SMTP reply,
 its `code` and first `line`, addresses masked;
 anything else it sent is in the server's log alone, at the debug level.
 The audit holds the row `mail.test` without the recipient.
+A test mail the smarthost took counts into the server's limits below.
+
+Mail that the server itself sends waits in an outbox (docs/store.md,
+`mail_outbox`), sent one at a time, at least once, with one Message-ID.
+Nothing is queued or sent while mail is off or the server has no user.
+A temporary failure is tried again after 1, 5 and 30 minutes, 2 hours and
+then every 6 hours, and given up after 24 hours, or at the mail's expiry
+if sooner; a `5xx` to RCPT or DATA gives the mail up at once.
+No mail waits longer than 72 hours, whatever stopped its 24.
+A configuration fault (a `5xx` at the greeting, EHLO, STARTTLS, AUTH or MAIL
+FROM, a TLS failure, a password that does not open) pauses the outbox:
+it keeps its mails, tries the oldest again after 1, 5 and 30 minutes and
+then hourly, and at once when the settings change.
+A mail waits for the server's limits (`per_hour`, `per_day`; password
+resets take at most a third of each, one at least), and the 24 hours run
+neither then nor in a pause.
+A mail is not queued while twice `per_day` mails already wait
+(security notices: twice their 200).
+Security notices are sent first and have limits of their own
+(30 an hour, 200 a day), which no other mail counts against.
+A recipient gets at most 10 mails a day (20 security notices),
+3 password resets, and 2 while its address is unverified.
+The log's line of kind `mail` says that mail fails, that three recipients
+in a row were refused for good, or that the outbox is paused, and another
+that it goes out again ("The log", below).
 
 ### Preferences: /api/v1/me/preferences
 
@@ -9174,6 +9199,7 @@ of the same Cube, or of the server for the server's own:
 | `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 | `proxy_apartments`, a Cube proxy listening while an apartment has a user | the server's own `settled` line once either ends, or a holder of `settings` by hand (below, "The shared-LAN alert") |
+| `mail`, account mail failing, refused or paused | the next `mail` whose `state` is `ok`, once a mail goes out again, or a person's settle |
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
@@ -9451,7 +9477,7 @@ which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
 each naming its lines by their numbers, never a value,
 and after the refusals where both stand:
-`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user; `key_file` at `warn` (`occasion`), `time_zone` at `warn` (`zone`, `occasion`) and `time_zone_ok` (`zone`), and `proxy_apartments` at `warn` (`occasion`, `listeners`, `apartments`; "The shared-LAN alert", above);
+`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `mail` (account mail: `state` `failing`, `refusing` or `paused` at `warn`, with the `stage` of the exchange and its `code`, and `ok` at `info` once mail goes out again; no address), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user; `key_file` at `warn` (`occasion`), `time_zone` at `warn` (`zone`, `occasion`) and `time_zone_ok` (`zone`), and `proxy_apartments` at `warn` (`occasion`, `listeners`, `apartments`; "The shared-LAN alert", above);
 `settled`, an alert settled by a person (POST /api/v1/log/alerts/{id}/settle):
 the `line` and its `kind`, with `by`, in the log of the alert's line,
 a Cube's or the server's;

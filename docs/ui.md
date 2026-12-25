@@ -2328,6 +2328,11 @@ still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
+Account mail that fails, is refused for one recipient after another or is
+paused is a warning line, **mail**,
+with the step of the exchange and the reply's code and no address,
+and an alert until a line says it goes out again,
+or a person settles it ("System settings" sets it up).
 The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
 a sign-in that waits for its second step is a **sign-in waiting** line
 ("anna signed in from 192.0.2.7, waiting for the app's code"), and the line
