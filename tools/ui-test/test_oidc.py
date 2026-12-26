@@ -9,6 +9,7 @@ which goes to the provider and back signed in as that user, the identity
 then bound. Each case has a provider and a user of its own, removed at
 the end."""
 import json
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -304,12 +305,14 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
 
 
 @pytest.mark.fresh_session
-def test_link_from_my_profile(page, case, provider):
+def test_link_from_my_profile(page, case, watch, provider):
     """The signed-in user links its own account in My profile (AP Oidc v1.1,
     Block 7): Link goes to the provider and back to My profile, which says
     so and lists the account with what the provider said. The page holds a
     session of the owner's, its password just entered (fresh_session), so
-    that nothing is asked (AP KeyLife v1.3, Block 9)."""
+    that the start asks nothing (AP KeyLife v1.3, Block 9); the owner has
+    no e-mail address, which this account would give it, so the
+    confirmation asks for the password itself (AP Mail v1.0, Block 6)."""
     key = f"link-{case.width}-{case.lang}"
     name = "Link " + case.lang
     api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
@@ -317,6 +320,8 @@ def test_link_from_my_profile(page, case, provider):
         page.goto(URL)  # the providers read again
         wait_rooms(page)
         show_view(page, "profile")
+        pending = []
+        page.on("request", lambda r: pending.append(r.url) if "/identities/link/pending/" in r.url else None)
         button = page.locator(f"#profile-identities .profile-link-buttons button[data-provider='{key}']")
         button.wait_for(state="visible")
         assert button.inner_text() == page.evaluate(f"t('profile.link', {{name: {name!r}}})"), "Link names the provider"
@@ -333,7 +338,10 @@ def test_link_from_my_profile(page, case, provider):
         me = page.evaluate("state.me.user.name")
         assert not any(i["provider"] == key for i in api_call("GET", f"api/v1/users/{me}/identities")), "nothing stored yet"
         named_buttons(page, "the link's confirmation")
+        assert address_of(me) == "", "no address yet"
+        watch.expected.append((urlsplit(pending[0]).path, 403))  # the ask is the test's
         confirm.locator(".confirm-link").click()
+        answer_ask(page, me, OWNER_PASSWORD)
         assert wait_until(page, "!document.getElementById('profile-msg').classList.contains('hidden')", 10), \
             "My profile says how it went"
         assert page.evaluate("document.getElementById('profile-msg').textContent") == page.evaluate(f"t('profile.linkDone', {{name: {name!r}}})"), \

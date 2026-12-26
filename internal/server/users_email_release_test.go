@@ -278,7 +278,7 @@ func TestEmailReleaseWaitsForMail(t *testing.T) {
 }
 
 // A link to the address before lives as long as that address still lasts,
-// not seven days anew, and the profile names no kept address while a
+// not seven days anew, and the profile names that address also while a
 // verified one stands.
 func TestEmailReleaseLinkLivesAsLongAsTheOldAddress(t *testing.T) {
 	t.Parallel()
@@ -289,7 +289,7 @@ func TestEmailReleaseLinkLivesAsLongAsTheOldAddress(t *testing.T) {
 	a.confirmed(t, "b@example.org", v)
 	a.clock.Add(3 * 24 * time.Hour)
 	second, _ := a.confirmed(t, "c@example.org", v)
-	if got := a.call(t, "GET", ownRoute, a.annSession, "", ""); got.status != 200 || strings.Contains(got.text, "email_kept") {
+	if got := a.call(t, "GET", ownRoute, a.annSession, "", ""); got.status != 200 || !strings.Contains(got.text, `"email_kept": "`+v+`"`) {
 		t.Errorf("the profile: %d %s", got.status, got.text)
 	}
 	a.clock.Add(4*24*time.Hour - time.Second)

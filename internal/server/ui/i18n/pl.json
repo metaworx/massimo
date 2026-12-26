@@ -2933,7 +2933,7 @@
   "email.pending": "niepotwierdzony",
   "email.inEffect": "Potwierdzony adres: {address}",
   "email.limit": "Dopóki adres nie jest potwierdzony, trafiają na niego najwyżej 4 wiadomości dziennie. Jeśli żadna nie przyjdzie w ciągu kilku minut, sprawdź adres i folder ze spamem; potem spróbuj ponownie jutro albo zapytaj administratora.",
-  "email.kept": "Usunięty adres, otrzymuje jeszcze do {until} wiadomości dotyczące bezpieczeństwa konta: {address}",
+  "email.kept": "Poprzedni adres, otrzymuje jeszcze do {until} wiadomości dotyczące bezpieczeństwa konta: {address}",
   "email.pendingLine": "{address} nie jest jeszcze potwierdzony. Otwórz link z wiadomości na ten adres po zalogowaniu jako ten użytkownik; link jest ważny 24 godziny. Brak wiadomości? Wyślij ponownie.",
   "email.ownHint": "Massimo pisze na ten adres, gdy go potwierdzisz. Zmiana wymaga Twojego obecnego hasła.",
   "email.otherHint": "Użytkownik potwierdza adres, zalogowany, linkiem z wiadomości; do tego czasu adres jest niepotwierdzony.",

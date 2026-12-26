@@ -2848,7 +2848,7 @@
   "email.pending": "nicht bestätigt",
   "email.inEffect": "Bestätigte Adresse: {address}",
   "email.limit": "Bis eine Adresse bestätigt ist, gehen höchstens 4 E-Mails pro Tag an sie. Kommt innert weniger Minuten keine an, prüfen Sie die Adresse und den Spam-Ordner; versuchen Sie es dann morgen wieder oder fragen Sie einen Administrator.",
-  "email.kept": "Entfernte Adresse, erhält noch bis {until} die Sicherheits-E-Mails des Kontos: {address}",
+  "email.kept": "Frühere Adresse, erhält noch bis {until} die Sicherheits-E-Mails des Kontos: {address}",
   "email.pendingLine": "{address} ist noch nicht bestätigt. Öffne den Link in der E-Mail an diese Adresse, als dieser Benutzer angemeldet; ein Link gilt 24 Stunden. Keine E-Mail da? Sende sie erneut.",
   "email.ownHint": "Massimo schreibt an diese Adresse, sobald du sie bestätigt hast. Eine Änderung braucht dein aktuelles Passwort.",
   "email.otherHint": "Der Benutzer bestätigt die Adresse angemeldet mit dem Link aus der E-Mail; bis dahin ist sie nicht bestätigt.",

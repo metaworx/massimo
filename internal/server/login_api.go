@@ -93,8 +93,8 @@ type userView struct {
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
 	EmailPending  string `json:"email_pending,omitempty"`
-	// EmailKept is a removed address that still gets the account's security
-	// notices, EmailKeptUntil until when; only where none is confirmed.
+	// EmailKept is an earlier address, removed or replaced, that still gets
+	// the account's security notices, EmailKeptUntil until when.
 	EmailKept      string `json:"email_kept,omitempty"`
 	EmailKeptUntil string `json:"email_kept_until,omitempty"`
 	// EmailBlocked says why no verification mail can go to the address that

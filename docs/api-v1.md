@@ -3598,6 +3598,8 @@ an address that waits receives the mail with its link and nothing else.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
   and an address that was the account's in between goes at once.
+  Where the address before is confirmed again,
+  the one it replaces becomes the address before, with 7 days of its own.
 - **The address before.**
   It only receives the account's security notices, and the release mail (below).
   It never counts as the account's address:
@@ -3612,8 +3614,9 @@ an address that waits receives the mail with its link and nothing else.
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
   user is void, the account has no address,
-  and a confirmed one removed receives the security notices for 7 days more,
-  shown as `email_kept` with `email_kept_until`.
+  and a confirmed one removed receives the security notices for 7 days more.
+  An earlier address, removed or replaced, is shown as `email_kept`
+  with `email_kept_until` for as long as it receives them.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
 - **The mail.**
@@ -3678,11 +3681,14 @@ an address that waits receives the mail with its link and nothing else.
   by the rule that the oldest keeps its end,
   and receives security notices alone for 7 days, with its release mail;
   the account then has no address, and no provider fills one in
-  (where an address waits, that one stays and no such mark is set);
-  an address before that stands on the identity goes at once.
+  (where an address waits, that one stays and no such mark is set).
+  No action removes the address before:
+  where it stands on the identity, it keeps its 7 days, whatever the field says,
+  so that the password alone cannot cut the oldest address off.
   Kept, the address counts as the user's own, with no new wait.
-  An identity's `addresses` in the list name what stands on it,
-  and a provider's `confirmed_addresses` counts them.
+  An identity's `addresses` in the list name the account's address
+  where it stands on it,
+  and a provider's `confirmed_addresses` counts those.
   Where an older binary unlinked an identity or removed a provider,
   and where a restore brings no identity for an address,
   the server removes the address at its start or in the restore;
@@ -4530,6 +4536,14 @@ one's own with the password
 another's by a caller who may set it, asked as any change that gives;
 a session that still owes its second factor makes neither.
 A link confirmed in place of that identity asks the same.
+
+A link of one's own that could give the account its first address
+asks for the password itself, never a session's mark:
+a confirmed link, an identity assigned to oneself or changed on one,
+at a provider whose `email_counts` is true,
+where the account has no address, waits for none and has removed none,
+and the user has a password.
+The next sign-in through that account would set the address.
 
 `POST /api/v1/users/{name}/identities/link/{key}` with `{"redirect": …}`,
 the user's own only (`403` for another's),
