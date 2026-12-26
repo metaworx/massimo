@@ -538,7 +538,8 @@ func TestMailLinkActRefusalCounted(t *testing.T) {
 func TestMailLinkLifetimes(t *testing.T) {
 	t.Parallel()
 	l := startLinks(t, func(o *Options) { o.linkKinds = nil })
-	want := map[string]time.Duration{store.LinkVerify: 24 * time.Hour, store.LinkReset: 30 * time.Minute, store.LinkInvite: 7 * 24 * time.Hour}
+	want := map[string]time.Duration{store.LinkVerify: 24 * time.Hour, store.LinkReset: 30 * time.Minute, store.LinkInvite: 7 * 24 * time.Hour,
+		store.LinkRelease: 7 * 24 * time.Hour}
 	if len(linkKinds) != len(want) {
 		t.Errorf("%d kinds", len(linkKinds))
 	}

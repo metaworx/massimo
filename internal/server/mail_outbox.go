@@ -89,6 +89,9 @@ type outgoingMail struct {
 	Subject string
 	Body    string
 	Expires time.Time // of its link; zero for none
+	// perKind is the most mails of Kind that one user's recipient gets a
+	// day; 0 for no such limit.
+	perKind int
 	// add, where not nil, stores the row in place of store.NewMail, with what
 	// the same transaction must do (store.QueueVerification).
 	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
@@ -123,7 +126,13 @@ var mailKinds = map[string]mailKind{
 	// the login name is set by whoever made the user, and the mail goes to
 	// an address nobody has verified: it is a name, shown as plain words
 	kindVerifyMail: {class: store.MailNormal, serverValues: []string{"link"}, names: []string{"user"}, link: true, unverified: true},
+	// to the address before, which was verified: the link that drops it;
+	// release_removed holds its texts after a removal, and is queued as it
+	kindReleaseMail:    releaseKind,
+	kindReleaseRemoved: releaseKind,
 }
+
+var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link", "when", "until"}, names: []string{"user"}, link: true}
 
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
@@ -290,7 +299,7 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		if queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
-		if overRecipient(s.opts.Store, rows, since, q, class, verified) {
+		if overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q) {
 			return errMailLimit
 		}
 		return nil
@@ -324,6 +333,21 @@ func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool 
 		}
 	}
 	return n >= bound
+}
+
+// overKind reports whether q's recipient has had q.perKind mails of q's kind
+// for q's user since since.
+func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail) bool {
+	if q.perKind == 0 {
+		return false
+	}
+	n := 0
+	for _, m := range rows {
+		if m.Kind == q.Kind && m.UserID == q.UserID && st.SentTo(m, q.To) && m.Created.After(since) && m.State != store.MailCancelled {
+			n++
+		}
+	}
+	return n >= q.perKind
 }
 
 // overRecipient reports whether q's recipient has had what one day gives it,
@@ -454,6 +478,7 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 		if err := st.PruneEmailOld(ctx, now); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the addresses replaced not forgotten", "error", err)
 		}
+		s.sendReleases(ctx)
 		next, err := w.pass(ctx)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the outbox failed", "error", err)

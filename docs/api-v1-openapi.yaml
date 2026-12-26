@@ -9797,11 +9797,11 @@ components:
       type: object
       required: [purpose, user, name, sign_in]
       properties:
-        purpose: {type: string, description: "What the link does: verify, reset or invite"}
+        purpose: {type: string, description: "What the link does: verify, reset, invite or release"}
         user: {type: string, description: "The login name"}
         name: {type: string, description: "The display name, the login name where there is none"}
         sign_in: {type: boolean, description: "It needs the user's own session"}
-        address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to"}
+        address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to; for release: the old address it drops"}
     MailWrite:
       type: object
       properties:

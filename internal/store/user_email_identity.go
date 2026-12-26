@@ -59,10 +59,12 @@ func (s *Store) dropUnvouched(ctx context.Context, tx *sql.Tx, by int64) error {
 	for id, e := range gone {
 		was := e.Email
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
-		e.changed(now)
 		e.expireOld(now)
 		if strings.EqualFold(e.Old, was) {
 			e.Old, e.OldUntil = "", time.Time{}
+		}
+		if err := s.moved(ctx, tx, id, &e, now); err != nil {
+			return failed(err)
 		}
 		// the links mailed to it; the one of an address that waits stays
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind != ?`, id, LinkVerify); err != nil {

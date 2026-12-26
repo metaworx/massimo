@@ -239,6 +239,7 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	if (was.Email != "") != (e.Email != "") {
 		auditChange(r, "email", was.Email != "", e.Email != "")
 	}
+	s.wakeMail() // for the release link of a change
 	s.log.Info("address changed", "user", u.Name, "by_self", a.self, "pending", mail.Mask(e.Pending), "removed", e.Email == "" && e.Pending == "", "dropped", req.DropPending != nil, "mail", sent, "remote", s.clientIP(r))
 	if u, _, err = st.User(ctx, u.Name); err != nil {
 		return userFail(err)
@@ -401,6 +402,7 @@ func verifyLink(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) er
 
 // verifiedByLink logs a verification that is written.
 func verifiedByLink(s *Server, l store.MailLink) {
+	s.wakeMail()
 	s.log.Info("address verified by its link", "user", l.UserName, "address", mail.Mask(l.Address))
 }
 
@@ -452,6 +454,7 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 		return
 	}
 	if took {
+		s.wakeMail()
 		s.log.Info("address verified by a provider", "provider", v.provider, "user", u.Name, "address", mail.Mask(v.address))
 	}
 }

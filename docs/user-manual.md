@@ -801,6 +801,11 @@ then try again the next day or ask an administrator.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
   the address stays in use for seven days, and the fold says until when.
+- After a change or a removal the old address gets a mail with a link
+  that drops it at once, in place of after seven days.
+  Open it only if you made the change yourself, signed in to your account.
+  If you did not, leave the link alone, change your password
+  and tell an administrator.
 - While an address is not confirmed, its line says where no mail can go:
   e-mail is off, the server has no public `https` address,
   or the user is disabled or has ended.

@@ -720,7 +720,7 @@ export interface EmailMail {
 }
 
 export interface MailLink {
-  /** What the link does: verify, reset or invite */
+  /** What the link does: verify, reset, invite or release */
   purpose: string;
   /** The login name */
   user: string;
@@ -729,7 +729,8 @@ export interface MailLink {
   /** It needs the user's own session */
   sign_in: boolean;
   /**
-   * For verify: the e-mail address the link confirms, the one it was mailed to
+   * For verify: the e-mail address the link confirms, the one it was mailed to;
+   * for release: the old address it drops
    */
   address?: string;
 }

@@ -280,6 +280,7 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	s.wakeMail()
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider changed", "provider", p.Key, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewProvider(p))
@@ -305,6 +306,7 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) error {
 	if err := st.DeleteProvider(r.Context(), key, principalOf(r).userID()); err != nil {
 		return providerFail(err)
 	}
+	s.wakeMail() // for an address that went with it
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider removed", "provider", p.Key, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": p.Key})
@@ -502,6 +504,7 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err := st.DeleteIdentity(r.Context(), u.ID, id); err != nil {
 		return providerFail(err)
 	}
+	s.wakeMail() // for an address that went with it
 	auditSubject(r, identitySubject(gone, u))
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})

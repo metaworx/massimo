@@ -960,6 +960,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 		return providerFail(err)
 	}
 	s.noteWayIn(r.Context())
+	s.wakeMail()
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewIdentity(i))

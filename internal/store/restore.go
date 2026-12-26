@@ -1710,6 +1710,10 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 		MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
 		return err
 	}
+	// a restore mails no release link
+	if _, err := r.exec(ctx, `UPDATE main.users SET email_release_due = 0`); err != nil {
+		return err
+	}
 	// a provider's address whose identity or provider did not come with it
 	if err := r.s.dropUnvouched(ctx, r.tx, 0); err != nil {
 		return fmt.Errorf("store: restore: %w", err)

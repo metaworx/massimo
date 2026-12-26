@@ -123,3 +123,36 @@ def test_a_late_answer_leaves_the_newer_link(page):
         answer(held[0], "older")
     page.evaluate("new Promise((done) => setTimeout(done, 0))")
     assert "newer" in text.inner_text(), "the later link stays"
+
+
+def test_release_link_cancel_is_the_default(page, case):
+    """A link that drops the old address names it alone; Cancel is the
+    default button, and only the other one redeems."""
+    redeemed = []
+    old = "old@example.org"
+    safe_route(page, OPEN, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(
+        {"purpose": "release", "user": "anna", "name": "Anna", "sign_in": False, "address": old})))
+
+    def answer_redeem(route):
+        redeemed.append(route.request.post_data_json)
+        route.fulfill(status=204)
+
+    safe_route(page, REDEEM, answer_redeem)
+    page.goto(URL + "#mail=" + TOKEN)
+    dialog = page.locator(ASK)
+    go = dialog.locator(".mail-link-go")
+    go.wait_for()
+    assert dialog.locator(".mail-link-text").inner_text() == page.evaluate("t('mailLink.release', {address: 'old@example.org'})")
+    assert go.inner_text() == page.evaluate("t('mailLink.releaseAct')")
+    assert "primary" in dialog.locator(".mail-link-cancel").get_attribute("class"), "Cancel is the default"
+    assert "primary" not in go.get_attribute("class")
+    assert wait_until(page, "document.activeElement?.classList.contains('mail-link-cancel')", 5), "and has the focus"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.keyboard.press("Enter")
+    assert wait_until(page, f"!document.querySelector({ASK!r})", 5), "cancelled"
+    assert redeemed == [], "Enter drops nothing"
+    page.goto(URL + "#mail=" + TOKEN + "-again")
+    go.wait_for()
+    go.click()
+    dialog.locator(".mail-link-done").wait_for()
+    assert redeemed == [{"token": TOKEN + "-again", "purpose": "release"}]

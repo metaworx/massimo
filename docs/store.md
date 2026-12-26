@@ -423,7 +423,8 @@ CREATE TABLE users (
     email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
     email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0310: 1, the address was removed and none set since
     email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
-    email_identity INTEGER                       -- migration 0312: the identity that verified email; NULL for a link
+    email_identity INTEGER,                      -- migration 0312: the identity that verified email; NULL for a link
+    email_release_due INTEGER NOT NULL DEFAULT 0 -- migration 0314: 1, email_old is still to be mailed its release link
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -886,7 +887,7 @@ CREATE TABLE mail_address_resets (            -- migration 0313: addresses confi
 
 CREATE TABLE mail_links (                     -- migration 0308: the links mailed, not yet used
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind                TEXT    NOT NULL,            -- verify, reset or invite
+    kind                TEXT    NOT NULL,            -- verify, reset, invite or release
     user_id             INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     address             TEXT    NOT NULL DEFAULT '', -- the address it was mailed to
     hash                TEXT    NOT NULL,            -- SHA-256 of the token, hex
@@ -1424,6 +1425,10 @@ Notes on the tables:
   in the transaction of each such write, and in a restore's;
   while it stands, `Store.ProviderEmail` writes nothing.
   A removed user's are cleared, the mark with them.
+  Every change of the address in effect that leaves `email_old` sets
+  `email_release_due` and voids the user's `release` link and waiting mail;
+  the mail worker mails the old address a new link
+  and clears the mark, and a restore clears it unsent.
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
@@ -2262,6 +2267,10 @@ Its down part drops the column: a provider's address then stays when its identit
 `0313_mail_address_resets.sql` (AP Mail v1.0, Block 6) adds the table `mail_address_resets`
 (section 6), and keeps `min_reader` 305.
 Its down part drops the table.
+
+`0314_users_email_release.sql` (AP Mail v1.0, Block 6) adds `users.email_release_due`,
+and keeps `min_reader` 305: additive, 0 where not written.
+Its down part drops the column.
 
 #### Two lines of releases
 

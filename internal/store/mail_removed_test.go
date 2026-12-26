@@ -128,3 +128,27 @@ func TestRestoreBringsTheRemovedAddressMark(t *testing.T) {
 		t.Errorf("restored: %+v", e)
 	}
 }
+
+// A restore mails no release link: what was due is not any more.
+func TestRestoreBringsNoReleaseDue(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	ctx := context.Background()
+	bob, ok, err := b.s.User(ctx, "bob")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	verifyBy(t, b.s, bob.ID, "one@example.org", b.s.Now())
+	verifyBy(t, b.s, bob.ID, "two@example.org", b.s.Now())
+	if due, err := b.s.ReleaseDue(ctx); err != nil || len(due) != 1 {
+		t.Fatalf("due: %v %v", due, err)
+	}
+	dir := backupDir(t, b.s)
+	if _, err := b.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+		t.Fatal(err)
+	}
+	due, err := b.s.ReleaseDue(ctx)
+	if e := addressNow(t, b.s, bob.ID); err != nil || len(due) != 0 || e.Old != "one@example.org" {
+		t.Errorf("restored: %v %v %+v", due, err, e)
+	}
+}

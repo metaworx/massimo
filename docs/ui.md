@@ -4472,6 +4472,9 @@ which consumes nothing, and shows it in a dialog (`signin/MailLink.tsx`)
 with one button, which alone does it.
 A link that confirms an address asks for the user's own sign-in first,
 and the dialog names the address.
+A link that drops an old address (Block 6) asks for that sign-in too
+and names the old address alone;
+there **Cancel** is the default button, beside **Drop the old address**.
 
 ## Maintenance
 

@@ -3631,6 +3631,18 @@ an address that waits receives the mail with its link and nothing else.
   A mail held back by it is answered `sent` all the same,
   so that the answer never tells whether another account has the address;
   the page says the limit beside every address that waits.
+- **Dropping the old address at once.**
+  After each change or removal that leaves an old address,
+  made by whatever way, the old address is mailed a `release` link,
+  where mail is on, the server has a public `https` address and the user is enabled;
+  at most 2 a day.
+  It lives until the old address's end, a later change replaces it,
+  and it is redeemed by the user signed in.
+  Redeemed, the old address receives nothing more and counts no more
+  (after a removal no address is in effect);
+  mails to it that already wait still go,
+  and the time of the last change stays.
+  A restore mails no such link.
 - **Who is shown it.**
   The user itself, and a caller that may set it: `may.email` says so.
   For anyone else the three fields are absent;
@@ -5532,7 +5544,7 @@ the page removes it from the address at once.
 A link is bound to what it does, its user
 and the address it was mailed to, lives for a limited time
 (24 hours to confirm an address, 30 minutes to reset a password,
-7 days for an invitation, each at most),
+7 days for an invitation and for dropping an old address, each at most),
 and is used once.
 A newer link of the same kind replaces the older one.
 It ends when its user is removed or disabled;
@@ -5543,7 +5555,8 @@ The three routes are public and take the token in the body:
 
 - `POST /api/v1/mail-links/open`, `{"token"}`, answers
   `{"purpose", "user", "name", "sign_in"}` and consumes nothing;
-  for a `verify` link also `address`, the one it confirms.
+  for a `verify` link also `address`, the one it confirms,
+  and for a `release` link the old address it drops.
 - `POST /api/v1/mail-links/register`, `{"token", "request"}`,
   answers `{"response", "ksf"}`, the first half of a password's registration
   with a reset link.
@@ -5554,6 +5567,9 @@ The three routes are public and take the token in the body:
   A link that confirms an address takes the user's own session
   (`403 mail_link_sign_in`; `403 2fa_full_session` for a session
   that has given no second factor where its user needs one).
+  A `release` link takes that session too,
+  and of a user who has a second factor a session that has given it,
+  whatever their role needs.
   It signs nobody in.
   What the act refuses keeps the link.
 

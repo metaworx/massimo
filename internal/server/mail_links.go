@@ -65,6 +65,9 @@ type linkKind struct {
 	// session says that the link is redeemed only with the user's own
 	// session (the address's verification).
 	session bool
+	// factor says that the session of a user with a second factor has given
+	// it, whatever their role needs.
+	factor bool
 	// register says that the register route serves the kind (a new
 	// password).
 	register bool
@@ -80,9 +83,10 @@ type linkKind struct {
 // link's act is Block 6's (verifyLink); Blocks 9 and 10 give the others
 // theirs.
 var linkKinds = map[string]linkKind{
-	store.LinkVerify: {life: verifyLife, session: true, act: verifyLink, done: verifiedByLink},
-	store.LinkReset:  {life: 30 * time.Minute, register: true},
-	store.LinkInvite: {life: 7 * 24 * time.Hour},
+	store.LinkVerify:  {life: verifyLife, session: true, act: verifyLink, done: verifiedByLink},
+	store.LinkReset:   {life: 30 * time.Minute, register: true},
+	store.LinkRelease: {life: releaseLife, session: true, factor: true, act: releaseLink, done: releasedByLink},
+	store.LinkInvite:  {life: 7 * 24 * time.Hour},
 }
 
 // linkKindOf is the kind of link name, one of the tests' first.
@@ -200,8 +204,8 @@ type linkView struct {
 	Name string `json:"name"`
 	// SignIn says that the link needs the user's own session.
 	SignIn bool `json:"sign_in"`
-	// Address is the one a verification link confirms; absent for the other
-	// kinds.
+	// Address is the one a verification link confirms, or the old one a
+	// release link drops; absent for the other kinds.
 	Address string `json:"address,omitempty"`
 }
 
@@ -305,7 +309,7 @@ func (s *Server) postLinkOpen(w http.ResponseWriter, r *http.Request) error {
 		name = l.UserName
 	}
 	v := linkView{Purpose: l.Kind, User: l.UserName, Name: name, SignIn: k.session}
-	if l.Kind == store.LinkVerify {
+	if l.Kind == store.LinkVerify || l.Kind == store.LinkRelease {
 		// the token was mailed to this address: it says nothing new
 		v.Address = l.Address
 	}
@@ -393,7 +397,7 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 		return s.refuseLink(ctx, c)
 	}
 	if k.session {
-		if err := s.ownSession(r, l.UserID); err != nil {
+		if err := s.ownSession(r, l.UserID, k.factor); err != nil {
 			return err
 		}
 	}
@@ -421,8 +425,9 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 
 // ownSession refuses a request that carries no full session of the user's:
 // a limited session, which has given no second factor, is refused as the
-// other routes refuse it.
-func (s *Server) ownSession(r *http.Request, userID int64) error {
+// other routes refuse it. With factor, a user who has a second factor is
+// refused a session that has not given it, too.
+func (s *Server) ownSession(r *http.Request, userID int64, factor bool) error {
 	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return refuse(http.StatusForbidden, codeMailLinkSignIn)
@@ -434,6 +439,15 @@ func (s *Server) ownSession(r *http.Request, userID int64) error {
 	}
 	if p.limited {
 		return refuse(http.StatusForbidden, code2FAFullSession)
+	}
+	if factor && !p.token.Factor {
+		_, has, err := s.opts.Store.Factor(r.Context(), userID)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		if has {
+			return refuse(http.StatusForbidden, code2FAFullSession)
+		}
 	}
 	return nil
 }
