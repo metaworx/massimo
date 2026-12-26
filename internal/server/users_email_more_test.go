@@ -34,18 +34,33 @@ func (a *addressRig) resend(t *testing.T, want string) {
 	}
 }
 
+// otherMailsTwice has another account, ben, mail address twice, the two
+// gone out: half of an unverified address's share of a day.
+func (a *addressRig) otherMailsTwice(t *testing.T, address string) {
+	t.Helper()
+	bobKey, _ := keyWithPassword(t, a.st, "ben", store.RoleViewer, "ben's password 1")
+	for _, want := range []string{store.MailSent, store.MailSent + " " + store.MailSent} {
+		a.mailed(t, address, func() {
+			a.call(t, "PUT", ownRoute, bobKey, `{"email":"`+address+`","current_password":"ben's password 1"}`, "")
+		})
+		a.outboxStates(t, want)
+	}
+}
+
 // A resend that the recipient's limit holds back keeps the link of the mail
 // before it: the answer says sent, no mail goes, and the last link redeems.
 func TestEmailHeldBackResendKeepsLink(t *testing.T) {
 	t.Parallel()
 	a := startAddress(t)
+	a.otherMailsTwice(t, "ann@example.org")
+	sent := store.MailSent + " " + store.MailSent + " " + store.MailSent
 	a.mailed(t, "ann@example.org", func() { a.own(t, "ann@example.org") })
-	a.outboxStates(t, store.MailSent)
+	a.outboxStates(t, sent)
 	second := a.mailed(t, "ann@example.org", func() { a.resend(t, emailMailSent) })
-	a.outboxStates(t, store.MailSent+" "+store.MailSent)
+	a.outboxStates(t, sent+" "+store.MailSent)
 	a.resend(t, emailMailSent)
-	if rows := a.rows(t); len(rows) != 2 {
-		t.Errorf("%d rows after the held-back resend, want 2", len(rows))
+	if rows := a.rows(t); len(rows) != 4 {
+		t.Errorf("%d rows after the held-back resend, want 4", len(rows))
 	}
 	if code, why := a.redeem(t, a.annSession, second); code != 204 {
 		t.Errorf("the second link: %d %s", code, why)
@@ -71,18 +86,20 @@ func TestEmailSameAddressSetAgainKeepsLink(t *testing.T) {
 		}
 		return got
 	}
+	a.otherMailsTwice(t, "ann@example.org")
+	sent := store.MailSent + " " + store.MailSent + " " + store.MailSent
 	a.mailed(t, "ann@example.org", func() { again() })
-	a.outboxStates(t, store.MailSent)
+	a.outboxStates(t, sent)
 	second := a.mailed(t, "ann@example.org", func() { again() })
-	a.outboxStates(t, store.MailSent+" "+store.MailSent)
+	a.outboxStates(t, sent+" "+store.MailSent)
 	// held back by the address's limit, then by the account's
 	for _, want := range []string{emailMailSent, emailMailLimited} {
 		if got := again(); got.EmailMail != want {
 			t.Errorf("again: %s, want %s", got.EmailMail, want)
 		}
 	}
-	if rows := a.rows(t); len(rows) != 2 {
-		t.Errorf("%d rows, want 2", len(rows))
+	if rows := a.rows(t); len(rows) != 4 {
+		t.Errorf("%d rows, want 4", len(rows))
 	}
 	if code, why := a.redeem(t, a.annSession, second); code != 204 {
 		t.Errorf("the second link: %d %s", code, why)
@@ -114,41 +131,56 @@ func TestEmailResendReplacesTheWaitingMail(t *testing.T) {
 	a.outboxStates(t, store.MailSent+" "+store.MailCancelled+" "+store.MailQueued)
 }
 
-// The limit of an unverified address is an account's own: another account
-// that set it twice leaves this one's mail to it going out. Over all
-// accounts there is a higher bound.
-func TestEmailLimitPerAccountAndAddress(t *testing.T) {
-	t.Parallel()
-	a := startAddress(t)
-	bobKey, _ := keyWithPassword(t, a.st, "bob", store.RoleViewer, "bob's password 1")
-	set := func(bearer, password string) {
-		a.call(t, "PUT", ownRoute, bearer, `{"email":"x@example.org","current_password":"`+password+`"}`, "")
-	}
-	a.mailed(t, "x@example.org", func() { set(bobKey, "bob's password 1") })
-	a.outboxStates(t, store.MailSent)
-	a.mailed(t, "x@example.org", func() { set(bobKey, "bob's password 1") })
-	a.outboxStates(t, store.MailSent+" "+store.MailSent)
-	a.mailed(t, "x@example.org", func() { a.own(t, "x@example.org") })
+// unverifiedRig is the address rig with a mail that is never sent: the
+// outbox holds what it admits.
+type unverifiedRig struct {
+	*addressRig
+	n int
 }
 
-// The bound over all accounts: a seventh mail a day to one unverified
-// address is held back, whoever asks, and answered as sent.
-func TestEmailLimitOverAllAccounts(t *testing.T) {
-	t.Parallel()
-	a := startAddress(t)
-	a.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
-	for i := range mailUnverifiedPerAddressAll + 1 {
-		name := "u" + strconv.Itoa(i)
-		key, _ := keyWithPassword(t, a.st, name, store.RoleViewer, name+"'s password 1")
-		got := a.call(t, "PUT", ownRoute, key, `{"email":"x@example.org","current_password":"`+name+`'s password 1"}`, "")
+// account adds a user and returns its own request setting the address
+// shared by all of them.
+func (r *unverifiedRig) account(t *testing.T) func() {
+	t.Helper()
+	r.n++
+	name := "u" + strconv.Itoa(r.n)
+	key, _ := keyWithPassword(t, r.st, name, store.RoleViewer, name+"'s password 1")
+	return func() {
+		t.Helper()
+		got := r.call(t, "PUT", ownRoute, key, `{"email":"x@example.org","current_password":"`+name+`'s password 1"}`, "")
 		if got.status != 200 || got.EmailMail != emailMailSent {
 			t.Errorf("%s: %d %s", name, got.status, got.text)
 		}
 	}
-	waiting, err := a.st.QueuedMail(t.Context())
-	if err != nil || len(waiting) != mailUnverifiedPerAddressAll {
-		t.Errorf("%d mails wait, want %d: %v", len(waiting), mailUnverifiedPerAddressAll, err)
+}
+
+// admitted checks how many mails of the shared address the outbox took.
+func (r *unverifiedRig) admitted(t *testing.T, what string, want int) {
+	t.Helper()
+	if rows := r.rows(t); len(rows) != want {
+		t.Errorf("%s: %d mails admitted, want %d", what, len(rows), want)
 	}
+}
+
+// Four accounts fill the address's share of a day; an account that mailed it
+// nothing is still admitted once, up to eight; a ninth is held back and
+// answered as sent all the same. The count stands after a restart.
+func TestEmailLimitOfAnUnverifiedAddress(t *testing.T) {
+	t.Parallel()
+	a := &unverifiedRig{addressRig: startAddress(t)}
+	a.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	var sets []func()
+	for range mailUnverifiedPerAddressCap {
+		set := a.account(t)
+		sets = append(sets, set)
+		set()
+	}
+	a.admitted(t, "a first mail each", mailUnverifiedPerAddressCap)
+	a.account(t)()
+	a.admitted(t, "the ninth", mailUnverifiedPerAddressCap)
+	a.clock.Add(24 * time.Hour)
+	sets[0]()
+	a.admitted(t, "a day later", mailUnverifiedPerAddressCap+1)
 }
 
 // A user added with an e-mail address is refused, and the address is in no
@@ -714,4 +746,29 @@ func TestEmailDropPendingNamesIt(t *testing.T) {
 	if e := o.address(t); e.Pending != "" || !e.Removed {
 		t.Errorf("the only one: %+v", e)
 	}
+}
+
+// A confirmation of the address by another account lets every account mail
+// it anew.
+func TestEmailLimitStartsAnewAtAConfirmation(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	a.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	q := testMail("new")
+	q.Kind = "test"
+	fill := func() {
+		t.Helper()
+		for range mailUnverifiedPerAddress {
+			a.add(t, q, mailQueued)
+		}
+		a.add(t, q, mailLimited)
+	}
+	fill()
+	a.clock.Add(time.Minute)
+	_, ben := keyWithPassword(t, a.st, "ben", store.RoleViewer, "ben's password 1")
+	if took, err := a.st.ProviderEmail(t.Context(), ben.ID, mailIdentityOf(t, a.st, ben.ID), q.To, a.clock.Now()); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	a.clock.Add(time.Minute)
+	fill()
 }

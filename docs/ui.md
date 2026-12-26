@@ -2842,6 +2842,7 @@ and a change taken after it takes the message away with the line's failure:
   a removed one that is still in effect with its end,
   and for an address that waits a line saying that the link in the mail to it
   is to be opened, signed in, within 24 hours, with **Send again**;
+  under it, always, a line saying the limit of the mails to such an address;
   where no mail can go, the line says why instead
   (e-mail off, no public address, the user disabled or ended);
   a restored address that waits has no link, and Send again mails a new one.

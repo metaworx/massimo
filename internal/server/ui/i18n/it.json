@@ -2721,6 +2721,7 @@
   "email.verified": "confermato",
   "email.pending": "non confermato",
   "email.inEffect": "Indirizzo confermato: {address}",
+  "email.limit": "Finché un indirizzo non è confermato, riceve al massimo 4 e-mail al giorno. Se non ne arriva nessuna entro pochi minuti, controlli l’indirizzo e la cartella dello spam; poi riprovi domani o chieda a un amministratore.",
   "email.kept": "Indirizzo rimosso, ancora valido fino al {until}: {address}",
   "email.pendingLine": "{address} non è ancora confermato. Apri il link nell'e-mail inviata a questo indirizzo, con l'accesso di questo utente; un link vale 24 ore. Nessuna e-mail? Inviala di nuovo.",
   "email.ownHint": "Massimo scrive a questo indirizzo dopo che l'hai confermato. Una modifica richiede la tua password attuale.",

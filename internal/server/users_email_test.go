@@ -402,6 +402,7 @@ func TestEmailResendAndLimits(t *testing.T) {
 	if got := a.call(t, "POST", ownVerify, a.annSession, "", ""); got.status != 409 || got.code != "email_none_pending" {
 		t.Errorf("nothing waits: %d %s", got.status, got.text)
 	}
+	a.otherMailsTwice(t, "ann@example.org")
 	first := a.mailed(t, "ann@example.org", func() { a.own(t, "ann@example.org") })
 	second := a.mailed(t, "ann@example.org", func() {
 		if got := a.call(t, "POST", ownVerify, a.annSession, "", ""); got.status != 200 || got.EmailMail != emailMailSent {

@@ -283,6 +283,8 @@ var scopeTables = []scopeTable{
 	{table: "mail_outbox"},
 	// the links mailed: a restore must not make one valid again
 	{table: "mail_links"},
+	// the confirmations of the last day, as the outbox they count
+	{table: "mail_address_resets"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with

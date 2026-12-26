@@ -159,6 +159,7 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
       {open && pending && (
         <div class="email-pending">
           <p class="small email-pending-line">{pendingSaid(u, pending)}</p>
+          <p class="muted small email-limit">{t("email.limit")}</p>
           <BusyButton cls="email-resend" label={t("email.resend")} run={resend} />
         </div>
       )}

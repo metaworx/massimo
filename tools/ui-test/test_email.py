@@ -158,6 +158,7 @@ def test_a_waiting_address_beside_the_confirmed_one(new_context, case, watch, gu
         page.locator(FOLD + "-title").wait_for()
         open_fold(page, FOLD)
         current = page.locator(FOLD + "-current")
+        assert page.locator(FOLD + " .email-limit").inner_text() == page_text(page, "email.limit"), "the limit, always said"
 
         current.fill(FACTOR_PASSWORD)
         page.locator(FOLD + " .email-drop").click()

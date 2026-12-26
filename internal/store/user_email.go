@@ -378,6 +378,10 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 	}
 	e.Email, e.VerifiedAt, e.Pending, e.Identity = address, now, "", identity
 	e.changed(now)
+	// its confirmation starts the address's counting anew, for every account
+	if err := s.countAnew(ctx, tx, address, now); err != nil {
+		return err
+	}
 	if err := dropMailLinks(ctx, tx, userID); err != nil {
 		return err
 	}

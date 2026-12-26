@@ -3622,10 +3622,15 @@ an address that waits receives the mail with its link and nothing else.
   An address set and a mail sent again count together,
   3 an hour and 6 a day for one account (`429 email_verify_limit`,
   with `Retry-After` until the account has room again).
-  One account's mails to an unconfirmed address are at most 2 a day,
-  all accounts' together at most 6;
-  a mail held back by that is answered `sent` all the same,
-  so that the answer never tells whether another account has the address.
+  An unconfirmed address gets at most 4 mails in 24 hours,
+  over all accounts and kinds together;
+  an account that mailed it none within them is admitted once beyond the 4,
+  up to 8 for the address.
+  Any confirmation of the address, by a link or a provider,
+  starts that count anew for every account.
+  A mail held back by it is answered `sent` all the same,
+  so that the answer never tells whether another account has the address;
+  the page says the limit beside every address that waits.
 - **Who is shown it.**
   The user itself, and a caller that may set it: `may.email` says so.
   For anyone else the three fields are absent;
@@ -5505,7 +5510,8 @@ A mail is not queued while twice `per_day` mails already wait
 Security notices are sent first and have limits of their own
 (30 an hour, 200 a day), which no other mail counts against.
 A recipient gets at most 10 mails a day (20 security notices),
-3 password resets, and 2 while its address is unverified.
+and 3 password resets;
+an unverified address has a limit of its own ("The e-mail address", above).
 The log's line of kind `mail` says that mail fails, that three recipients
 in a row were refused for good, or that the outbox is paused, and another
 that it goes out again ("The log", below).

@@ -879,6 +879,11 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     PRIMARY KEY (backup_id, target_id)
 );
 
+CREATE TABLE mail_address_resets (            -- migration 0313: addresses confirmed within a day
+    mark     TEXT PRIMARY KEY,                -- the address's keyed mark, never the address
+    reset_at TEXT NOT NULL
+);
+
 CREATE TABLE mail_links (                     -- migration 0308: the links mailed, not yet used
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     kind                TEXT    NOT NULL,            -- verify, reset or invite
@@ -1422,6 +1427,14 @@ Notes on the tables:
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
+- `mail_address_resets` (migration 0313; AP Mail, Block 6) holds,
+  for an address confirmed within the last 24 hours,
+  its keyed mark (as a forgotten recipient of `mail_outbox`) and when.
+  It is written in the transaction that confirms the address,
+  and the mails to the address queued until then
+  count into no limit of the address.
+  The mail worker removes a row after 24 hours.
+  The table is never restored.
 - `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
   "Mailed links") holds the links that can still be used, the token's hash only.
   The row is looked up by that hash, which is unique.
@@ -2245,6 +2258,10 @@ Its down part drops the column.
 `0312_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,
 and keeps `min_reader` 305.
 Its down part drops the column: a provider's address then stays when its identity goes.
+
+`0313_mail_address_resets.sql` (AP Mail v1.0, Block 6) adds the table `mail_address_resets`
+(section 6), and keeps `min_reader` 305.
+Its down part drops the table.
 
 #### Two lines of releases
 

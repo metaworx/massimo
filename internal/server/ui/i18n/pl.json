@@ -2802,6 +2802,7 @@
   "email.verified": "potwierdzony",
   "email.pending": "niepotwierdzony",
   "email.inEffect": "Potwierdzony adres: {address}",
+  "email.limit": "Dopóki adres nie jest potwierdzony, trafiają na niego najwyżej 4 wiadomości dziennie. Jeśli żadna nie przyjdzie w ciągu kilku minut, sprawdź adres i folder ze spamem; potem spróbuj ponownie jutro albo zapytaj administratora.",
   "email.kept": "Usunięty adres, obowiązuje do {until}: {address}",
   "email.pendingLine": "{address} nie jest jeszcze potwierdzony. Otwórz link z wiadomości na ten adres po zalogowaniu jako ten użytkownik; link jest ważny 24 godziny. Brak wiadomości? Wyślij ponownie.",
   "email.ownHint": "Massimo pisze na ten adres, gdy go potwierdzisz. Zmiana wymaga Twojego obecnego hasła.",

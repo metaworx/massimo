@@ -2720,6 +2720,7 @@
   "email.verified": "bevestigd",
   "email.pending": "niet bevestigd",
   "email.inEffect": "Bevestigd adres: {address}",
+  "email.limit": "Zolang een adres niet is bevestigd, gaan er hoogstens 4 mails per dag naartoe. Komt er binnen een paar minuten geen aan, controleer dan het adres en de map met ongewenste mail; probeer het daarna morgen opnieuw of vraag een beheerder.",
   "email.kept": "Verwijderd adres, nog geldig tot {until}: {address}",
   "email.pendingLine": "{address} is nog niet bevestigd. Open de link in de e-mail aan dit adres, aangemeld als deze gebruiker; een link is 24 uur geldig. Geen e-mail? Verzend opnieuw.",
   "email.ownHint": "Massimo schrijft naar dit adres zodra je het hebt bevestigd. Een wijziging vraagt je huidige wachtwoord.",

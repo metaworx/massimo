@@ -785,6 +785,10 @@ with the current password.
 Massimo mails a link to it; open the link, signed in as yourself, within 24 hours.
 Until then the address is **not confirmed** and receives nothing else.
 **Send again** mails a new link, at most three an hour and six a day.
+Until an address is confirmed, at most 4 mails a day go to it,
+counted over every account that gave it;
+where none arrives, check the address and the spam folder,
+then try again the next day or ask an administrator.
 
 - A change takes the password again.
   The old address stays the one in use until the new one is confirmed,

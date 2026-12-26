@@ -48,9 +48,10 @@ const (
 	mailNoticesPerRecipient  = 20  // a day
 	mailPerRecipient         = 10  // any other mail, a day
 	mailResetsPerRecipient   = 3   // a day
-	mailUnverifiedPerAddress = 2   // a day, of one account
-	// mailUnverifiedPerAddressAll bounds the above over all accounts, a day
-	mailUnverifiedPerAddressAll = 6
+	mailUnverifiedPerAddress = 4   // a day, of all accounts together
+	// mailUnverifiedPerAddressCap bounds, a day, what an account with no
+	// mail to the address yet is still admitted beyond the above
+	mailUnverifiedPerAddressCap = 8
 	mailRefusedRecipients       = 3 // in a row, before the warning (refused)
 )
 
@@ -330,7 +331,7 @@ func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool 
 func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
 	notices, others, resets, own := 0, 0, 0, 0
 	for _, m := range rows {
-		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
+		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled || m.Reset {
 			continue
 		}
 		if m.UserID == q.UserID {
@@ -346,10 +347,11 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 			others++
 		}
 	}
-	// An unverified address is held to its share whatever the kind: each
-	// account's mails to it, so that no account keeps another's from
-	// going, and over all accounts a higher bound.
-	if !verified && (own >= mailUnverifiedPerAddress || notices+others >= mailUnverifiedPerAddressAll) {
+	// An unverified address is held to its share whatever the kind, over all
+	// accounts; an account that mailed it nothing within the day is admitted
+	// once beyond it, so that others do not keep it from confirming.
+	all := notices + others
+	if !verified && (all >= mailUnverifiedPerAddressCap || all >= mailUnverifiedPerAddress && own > 0) {
 		return true
 	}
 	if class == store.MailNotice {
@@ -442,6 +444,9 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 		}
 		if err := st.PruneMail(ctx, now.Add(-mailKeep)); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: old rows not removed", "error", err)
+		}
+		if err := st.PruneMailResets(ctx, now); err != nil && ctx.Err() == nil {
+			s.log.Warn("mail: old confirmations not removed", "error", err)
 		}
 		if err := st.PruneMailLinks(ctx, now); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: expired links not removed", "error", err)
