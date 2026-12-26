@@ -3661,6 +3661,8 @@ an address that waits receives the mail with its link and nothing else.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
   and an address that was the account's in between goes at once.
+  A notice already queued to it is still sent: it tells of what happened while
+  the address was the account's, which a later change must not suppress.
   Where the address before is confirmed again,
   the one it replaces becomes the address before, with 7 days of its own.
 - **The address before.**
@@ -5795,6 +5797,8 @@ and the address it was mailed to, lives for a limited time
 (24 hours to confirm an address, 30 minutes to reset a password,
 7 days for an invitation and for dropping an old address, each at most),
 and is used once.
+No invitation is mailed yet: nothing makes a link of the kind `invite`,
+for which the server and the page are prepared.
 A newer link of the same kind replaces the older one,
 but for reset links ("Password reset by mail").
 It ends when its user is removed or disabled;

@@ -9980,7 +9980,7 @@ components:
       type: object
       required: [purpose, user, name, sign_in]
       properties:
-        purpose: {type: string, description: "What the link does: verify, reset, invite or release"}
+        purpose: {type: string, description: "What the link does: verify, reset or release; invite is reserved, and no link of it is made yet"}
         user: {type: string, description: "The login name"}
         name: {type: string, description: "The display name, the login name where there is none"}
         sign_in: {type: boolean, description: "It needs the user's own session"}

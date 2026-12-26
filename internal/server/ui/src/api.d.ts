@@ -748,7 +748,10 @@ export interface EmailMail {
 }
 
 export interface MailLink {
-  /** What the link does: verify, reset, invite or release */
+  /**
+   * What the link does: verify, reset or release; invite is reserved, and no
+   * link of it is made yet
+   */
   purpose: string;
   /** The login name */
   user: string;
