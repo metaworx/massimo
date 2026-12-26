@@ -23,6 +23,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -354,24 +355,46 @@ var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", 
 	"PUT /api/v1/mail":       {"ca"},
 	"POST /api/v1/mail/test": {"to"},
 	// a user's address is in no row (AP Mail v1.0, Block 6): the change
-	// line says only whether one waits and whether one is in effect
-	"POST /api/v1/users":       {"email"},
-	"PUT /api/v1/users/{name}": {"email"},
-	"PUT /api/v1/me/profile":   {"email"}}
+	// line says only whether one waits and whether one is in effect. The
+	// address a provider account is assigned by is one too
+	"POST /api/v1/users":                       {"email", "drop_pending"},
+	"PUT /api/v1/users/{name}":                 {"email", "drop_pending"},
+	"PUT /api/v1/me/profile":                   {"email", "drop_pending"},
+	"POST /api/v1/users/{name}/identities":     {"email"},
+	"PUT /api/v1/users/{name}/identities/{id}": {"email"},
+	"POST /api/v1/me/profile/identities":       {"email"},
+	"PUT /api/v1/me/profile/identities/{id}":   {"email"}}
+
+// userAddressFields are the fields of a user's answer that hold an address,
+// or say something of one: none is kept by a command row.
+var userAddressFields = []string{"email", "email_pending", "email_kept", "email_kept_until", "email_blocked"}
+
+// identityAddressFields are the fields of an identity's answer that hold an
+// address.
+var identityAddressFields = []string{"email", "addresses"}
 
 // answerSecrets are the fields of one route's answer that its command row
 // never keeps, beside secretFields: a user's address (AP Mail v1.0, Block
 // 6), which a replay of the request then answers without.
 var answerSecrets = map[string][]string{
-	"PUT /api/v1/users/{name}": {"email", "email_pending"},
-	"PUT /api/v1/me/profile":   {"email", "email_pending"}}
+	"PUT /api/v1/users/{name}":                                 userAddressFields,
+	"PUT /api/v1/me/profile":                                   userAddressFields,
+	"POST /api/v1/users/{name}/email/verify":                   userAddressFields,
+	"POST /api/v1/me/profile/email/verify":                     userAddressFields,
+	"POST /api/v1/users/{name}/identities":                     identityAddressFields,
+	"PUT /api/v1/users/{name}/identities/{id}":                 identityAddressFields,
+	"POST /api/v1/users/{name}/identities/link/pending/{code}": identityAddressFields,
+	"POST /api/v1/me/profile/identities":                       identityAddressFields,
+	"PUT /api/v1/me/profile/identities/{id}":                   identityAddressFields,
+	"POST /api/v1/me/profile/identities/link/pending/{code}":   identityAddressFields}
 
-// addressWrite reports whether a request sets or removes a user's address,
-// which leaves no command row: the row keeps an unsalted hash of the body,
-// from which the address can be guessed, as mail's routes keep none
-// (noCommand).
+// addressWrite reports whether a request sets or removes an address, which
+// leaves no command row: the row keeps an unsalted hash of the body, from
+// which the address can be guessed, as mail's routes keep none (noCommand).
+// The routes that take one are those of routeSecrets naming "email".
 func addressWrite(a *auditInfo) bool {
-	if a.pattern != "PUT /api/v1/users/{name}" && a.pattern != "PUT /api/v1/me/profile" {
+	also := routeSecrets[a.pattern]
+	if !slices.Contains(also, "email") {
 		return false
 	}
 	var body map[string]any
@@ -382,7 +405,7 @@ func addressWrite(a *auditInfo) bool {
 	}
 	for k := range body {
 		// in any case of its letters, as encoding/json takes it
-		if strings.EqualFold(k, "email") {
+		if secretKey(map[string]bool{"email": true, "drop_pending": true}, k) {
 			return true
 		}
 	}

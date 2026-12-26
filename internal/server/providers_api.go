@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/mail"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -379,7 +380,12 @@ func viewIdentity(i store.Identity) identityView {
 }
 
 func identitySubject(i store.Identity, u store.User) map[string]any {
-	m := map[string]any{"id": i.ID, "uuid": i.UUID, "provider": i.Provider, "email": i.Email, "user": u.Name}
+	// the address masked: no change line holds one (AP Mail v1.0, Block 6)
+	email := i.Email
+	if email != "" {
+		email = mail.Mask(email)
+	}
+	m := map[string]any{"id": i.ID, "uuid": i.UUID, "provider": i.Provider, "email": email, "user": u.Name}
 	if i.Subject != "" {
 		m["subject"] = i.Subject
 	}

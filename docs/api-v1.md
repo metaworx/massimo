@@ -3724,7 +3724,12 @@ an address that waits receives the mail with its link and nothing else.
   For anyone else the three fields are absent;
   a scoped user is shown its own alone.
   The audit row of a change says that an address waits, was confirmed or was removed,
-  never the address; the log shows it masked (`a***@example.org`).
+  never the address; the log shows it masked (`a***@example.org`),
+  a linked account's too.
+  A command row keeps no address either,
+  so a repeated `Idempotency-Key` answers without the fields that hold one:
+  `email`, `email_pending`, `email_kept`, `email_kept_until` and `email_blocked`
+  of a user, `email` of an identity.
 - **A provider's address.**
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
@@ -6301,7 +6306,8 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
 `current_password`, `token`, `code` and `recovery` replaced by `…`
 (and the `pending` of the second step,
-and the mail routes' `ca` and `to`),
+the mail routes' `ca` and `to`,
+and the `email` and `drop_pending` of the routes of users and identities),
 however the field's letters are capitalised,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
