@@ -1,4 +1,4 @@
-# AP SetpointModes v1.2: A temperature keeps the mode
+# AP SetpointModes v1.3: A temperature keeps the mode
 
 ## TL;DR
 
@@ -16,7 +16,8 @@ and two thermostats that differ can be made to match again.
 - House: rooms on holiday are named before a send ends their holiday
 
 Blocks 1 to 4 go into maint/0.18,
-blocks 5 and 6 into maint/0.20 since its cut.
+block 5 into maint/0.20 since its cut,
+block 6 into main (0.21) since 0.20's freeze (D20-A).
 One pull request each, none merged by the run.
 Nothing has been tried on a real device.
 
@@ -77,6 +78,19 @@ The owner extended it the same day:
 So the line stands wherever the panel sends `auto` or `manual`,
 and not where it sends a holiday (**Until** a date, **Holiday**).
 
+D20, asked on 2026-12-26, with 0.20 frozen and v0.20.0-alpha.2 out:
+which line does Block 6 go into?
+
+| Id | Option |
+|----|--------|
+| **D20-A** | **Taken**: Block 6 goes into `main` (0.21). |
+| D20-B | Block 6 goes into `maint/0.20`. |
+
+It replaces D10's 0.20 for the House tile; Block 5 stays in 0.20.
+0.20 therefore lacks Block 6:
+its House tile has no **Until {time} (then Auto)** for Eco and Comfort,
+and names no holiday that a send ends.
+
 The manu end of a boost that began in a holiday follows from D1-B.
 
 ## Analysis
@@ -126,8 +140,10 @@ and `programOfRoom` the room's programme.
 0.20 has been cut to `maint/0.20`, which holds Blocks 1 to 3,
 and completions for it target that branch (`AGENTS.md`,
 "Branches and pull requests").
-So blocks 5 and 6 go into `maint/0.20`
-and write their fragment under `CHANGELOG.d/0.20/`.
+So block 5 goes into `maint/0.20`
+and writes its fragment under `CHANGELOG.d/0.20/`.
+Block 6 goes into `main` instead (D20-A),
+its fragment under `CHANGELOG.d/0.21/`.
 
 ## Implementation Plan
 
@@ -419,7 +435,8 @@ temperature, such as midnight; only a real device can say.
 ### Block 6: House until auto
 
 Branch `claude/setpointmodes-b6-house-until-auto`,
-base Block 5's branch (stacked). **Draft** (D10).
+base `main` (D20-A);
+it stands on Block 5, which reaches `main` with `maint/0.20`.
 
 1. `House.tsx`: ECO and COMFORT get a third duration beside
    "Permanently" and "Until"; MANU and Holiday keep theirs.
@@ -459,7 +476,7 @@ base Block 5's branch (stacked). **Draft** (D10).
    else those of the rooms on holiday, for `auto` and `manual` alone.
 
 Docs: `docs/ui.md` (the House tile).
-Fragment: `CHANGELOG.d/0.20/Added/claude-setpointmodes-b6-house-until-auto.md`.
+Fragment: `CHANGELOG.d/0.21/Added/claude-setpointmodes-b6-house-until-auto.md`.
 
 Tests: `tools/ui-test/test_send.py` (the panel's bodies; a mode changed
 from ECO with "until auto" to MANU sends permanently;
@@ -472,11 +489,15 @@ with a room on holiday it names that room before an `auto` or `manual` send.
 
 ## Proposed commit message
 
-    feat(ui/rooms): The House tile names the holidays a send ends, and reads again first
+    chore(aps): +SetpointModes v1.3
 
-    An auto or manual send of the House tile ends the holiday of a room on holiday, which nothing said, and it went by what the panel had last read.
+    Block 6 goes into main (0.21), not maint/0.20, which is frozen with v0.20.0-alpha.2 out.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.2::2026-12-25::TL;DR, Discussion, Block 6, Change History::D19-B and its extension to AUTO, MANU and Permanently, Block 6 as built
+    Key changes:
+    - The plan records D20, D20-A taken: 0.20 goes without the House tile's "Until {time} (then Auto)" and without the holidays named before a send.
+    - Block 6's changelog fragment moves under 0.21.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.3::2026-12-26::TL;DR, Discussion, Analysis, Block 6, Change History::D20-A taken, Block 6 into main
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -488,3 +509,4 @@ with a room on holiday it names that room before an `auto` or `manual` send.
 - **v1.2** (2026-12-25): D19-B and the owner's extension
   to AUTO, MANU and Permanently;
   Block 6 as built, with the send's re-read.
+- **v1.3** (2026-12-26): D20-A, Block 6 into `main` (0.21).
