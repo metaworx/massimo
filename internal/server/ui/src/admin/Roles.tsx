@@ -105,7 +105,8 @@ function RoleForm({ r }: { r: Role }) {
       {ask.asking ? (
         <Question text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {
-            if (!(await removeRole(r))) ask.done();
+            await removeRole(r);
+            ask.done(); // taken or refused: a reload that failed leaves the row
           }} />
       ) : (
         <FormFooter submit={owner ? undefined : t("action.save")} look={form.look} reset={owner ? undefined : form.reset} off={!changed} extra={left} />

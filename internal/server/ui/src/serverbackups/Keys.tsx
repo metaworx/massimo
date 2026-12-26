@@ -127,7 +127,8 @@ function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
       {ask.asking ? (
         <Question text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} no={t("action.keep")} boxRef={ask.box}
           onNo={() => ask.done()} onYes={async () => {
-            if (!(await removeKey(k))) ask.done();
+            await removeKey(k);
+            ask.done(); // taken or refused: a reload that failed leaves the row
           }} />
       ) : (
         <FormFooter submit={t("serverbackup.key.saveLabel")} look={form.look} reset={form.reset} off={!label.changed}

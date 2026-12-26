@@ -432,7 +432,8 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
       {ask.asking ? (
         <Question text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} no={t("action.keep")} boxRef={ask.box}
           onNo={() => ask.done()} onYes={async () => {
-            if (!(await removeTarget(tg))) ask.done();
+            await removeTarget(tg);
+            ask.done(); // taken or refused: a reload that failed leaves the row
           }} />
       ) : (
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}

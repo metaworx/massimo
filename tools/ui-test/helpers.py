@@ -836,6 +836,43 @@ def answer_all(held, body="{}", status=200, *, page=None, until=None, why="the a
         assert wait_until(page, until, 5), why
 
 
+def refuse_the_read(page, watch, path, url, words, times=None):
+    """Refuses every GET of path from now on, or the first times of them,
+    with a 503 that says words, the rest going on, to an earlier route of
+    the test's or the server: the read after a write that went through.
+    Returns the list of the reads refused."""
+    refused = []
+
+    def refuse(route):
+        if route.request.method == "GET" and (times is None or len(refused) < times):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body=json.dumps({"error": words}))
+        else:
+            route.fallback()
+
+    watch.expected.append((url, 503))
+    safe_route(page, path, refuse)
+    return refused
+
+
+def assert_saved_but_not_read(page, line_id, saved, words):
+    """The line says the change's ok text, then that the list cannot be
+    loaded and why, as a success."""
+    line = page.locator("#" + line_id)
+    want = page.evaluate("([s, e]) => s + ' ' + t('msg.cannotLoad', {error: e})", [saved, words])
+    assert wait_until(page, f"document.getElementById('{line_id}').textContent === {json.dumps(want)}", 5), \
+        f"the line says the change and why the list is old: {line.text_content()!r}"
+    classes = line.get_attribute("class").split()
+    assert "ok" in classes and "bad" not in classes, f"as a success: {classes}"
+
+
+def capability_switch(page, form, cap):
+    """The switch of the capability cap (its key) in a role's panel or an
+    integration's maximum, by its label in the page's language."""
+    label = page.evaluate("(c) => t('cap.' + c)", cap)
+    return form.locator(".switch").filter(has=page.locator(".switch-label", has_text=re.compile("^" + re.escape(label) + "$")))
+
+
 # The page's poll timer cleared, the one it runs, and handed back.
 CLEAR_POLL = "(() => { const t = state.pollTimer; clearInterval(t); return t; })()"
 
