@@ -463,6 +463,17 @@ once it is off, or on the box:
 
 ### 6. Open the server again
 
+End the sessions **before** you switch the mode off:
+
+    sudo -u _massimo massimo user end-sessions -all
+
+A session the mode refused is not ended:
+one that somebody else holds works again as soon as the mode is off.
+Where a step of 3 has run since the mode went on,
+the sessions of before it are gone already.
+
+Then:
+
     sudo -u _massimo massimo maintenance off
 
 It ends the maintenance key and its sessions.

@@ -364,6 +364,8 @@ func (s *Server) maintenanceOn(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	// one entry of the password switches on once
+	s.forgetMarks(p.token.ID)
 	s.streamNudge.nudge()
 	remote := s.clientIP(r)
 	s.log.Warn("api: maintenance mode on", "user", p.user.Name, "remote", remote, "proxies_kept", m.KeepProxies)

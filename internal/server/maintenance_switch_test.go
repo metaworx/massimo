@@ -104,7 +104,10 @@ func TestMaintenanceSwitchOn(t *testing.T) {
 	if err != nil || !m.On || m.By != "anna" || m.User != r.anna.UUID || m.KeyHash != store.HashToken(key) || m.KeepProxies || m.Since.Before(start.Truncate(time.Second)) {
 		t.Fatalf("the mode: %+v %v", m, err)
 	}
-	// the same press again, the same Idempotency-Key among it: no key
+	// the same press again, the same Idempotency-Key among it: no key. The
+	// mode's own 503 answers before any replay could; what keeps the key out
+	// of the commands table (noCommand) is the scan of the store's files
+	// below.
 	for what, bearer := range map[string]string{"the caller": r.sess, "another session": other} {
 		resp, body := callWith(t, r.ts, "POST", switchPath, bearer, `{}`,
 			map[string]string{ProofHeader: proofFor(t, r.s, r.anna.ID), "Idempotency-Key": "switch-1"})
@@ -170,6 +173,27 @@ func TestMaintenanceSwitchOn(t *testing.T) {
 	}
 	if status, body := callAPI(t, r.ts, "GET", "/api/v1/me", r.sess, ""); status != 200 {
 		t.Errorf("the owner's session after off: %d %s", status, body)
+	}
+}
+
+// A switch spends the password's mark: once the mode has ended, the same
+// session is asked for the password again.
+func TestMaintenanceSwitchSpendsMark(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	if status, body := callAPI(t, r.ts, "POST", switchPath, r.sess, `{}`); status != 200 {
+		t.Fatalf("switch: %d %s", status, body)
+	}
+	if _, _, err := r.st.ClearMaintenance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	status, body := callAPI(t, r.ts, "POST", switchPath, r.sess, `{}`)
+	wantAsk(t, "a second switch", status, answerCode(body), 403, "password_needed")
+	wantOff(t, r.st, "without the password again")
+	resp, body := callWith(t, r.ts, "POST", switchPath, r.sess, `{}`,
+		map[string]string{ProofHeader: proofFor(t, r.s, r.anna.ID)})
+	if resp.StatusCode != 200 || switchKey(body) == "" {
+		t.Fatalf("with a new proof: %d %s", resp.StatusCode, body)
 	}
 }
 
