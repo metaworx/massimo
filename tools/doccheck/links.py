@@ -19,8 +19,10 @@ Read too, of the ref main alone and resolved against this tree: GitHub's
 .../massimo/blob/main/PATH and tree/main/PATH, its front page's anchors
 .../massimo#ANCHOR (README.md), and the site's own
 https://massimo.metaworx.ch/... pages and anchors. A site page's /x is
-packaging/site/x, /fdroid/ is fdroid.html; /docs/ and /apt/ are built by
-the site build and not looked for here (site.py check does the documents).
+packaging/site/x, /fdroid/ is fdroid.html. The landing page's relative
+docs/X.html is the document docs/X.md, built beside it. /docs/ and /apt/
+are built by the site build and not looked for here (site.py check does
+the documents).
 
 A link to main (blob/main, tree/main, raw/main, or HEAD for main) is
 refused in the landing page (packaging/site/index.html) and in
@@ -63,12 +65,6 @@ ALLOWED = {
         REPO + '/blob/main/packaging/README.md#homebrew',
         REPO + '/blob/main/packaging/README.md#install-with-massimo-install',
         REPO + '/blob/main/LICENSE',
-        REPO + '/blob/main/docs/install/overview.md',
-        REPO + '/blob/main/docs/install/source.md',
-        REPO + '/blob/main/docs/install/windows.md',
-    ),
-    'docs/fragments/_trust.md': (
-        REPO + '/blob/main/docs/install/source.md',
     ),
 }
 
@@ -192,6 +188,10 @@ def check_link(tree, source, target):
         if link.startswith('/'):
             page = site_page(link)
             return tree.resolve(page, anchor) if page else None
+        # A document's page, relative: site.py builds it beside each
+        # channel's home from that commit's .md.
+        if source == LANDING and link.startswith('docs/') and link.endswith('.html'):
+            return tree.resolve(link[:-len('.html')] + '.md', anchor)
         base = 'packaging/site'
     elif link.startswith('/'):
         base, link = '', link.lstrip('/')
@@ -247,11 +247,9 @@ def self_test():
         'docs/fragments/_f.md': '[r](README.md)\n',
         'packaging/README.md': '# P\n\n## Homebrew\n\n## Moving from the old address\n\n'
                                '## The apt repository\n\n## Install with massimo install\n',
-        'docs/install/overview.md': '# O\n',
-        'docs/install/source.md': '# S\n',
-        'docs/install/windows.md': '# W\n',
         'LICENSE': 'x\n',
         LANDING: '<h2 id="s">S</h2><a href="#s">s</a> <a href="/site.css">c</a> <a href="/docs/x">d</a>\n'
+                 '<a href="docs/x.html#one-two">p</a>\n'
                  + ''.join('<a href="%s">l</a>\n' % u for u in ALLOWED[LANDING]),
         'packaging/site/site.css': 'x\n',
     }
@@ -265,6 +263,8 @@ def self_test():
         ('docs/x.md', '[x](%s#nowhere)' % REPO, 'no heading or id'),
         (LANDING, '<a href="%s/#nowhere">x</a>' % SITE, 'no heading or id'),
         (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'link to main'),
+        (LANDING, '<a href="docs/nowhere.html">x</a>', 'no such tracked file'),
+        (LANDING, '<a href="docs/x.html#nowhere">x</a>', 'no heading or id'),
         ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'link to main'),
         ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'link to main'),
         ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'link to main'),
