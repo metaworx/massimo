@@ -220,6 +220,15 @@ type Value<T> = { draft: Draft<T>; value?: undefined; set?: undefined } | { draf
 type TextValue = Value<string> | { draft?: undefined; value?: undefined; set?: undefined; inputRef: Ref<HTMLInputElement> };
 
 /**
+ * A text field's type with the values it takes: a password is a free field
+ * by value and set, or one not controlled, read through inputRef, and takes
+ * no draft; every other type takes any TextValue.
+ */
+type TypedValue =
+  | ({ type?: "text" | "email" | "url" | "search" } & TextValue)
+  | ({ type: "password" } & Exclude<TextValue, { draft: Draft<string> }>);
+
+/**
  * TextField is a row with a text input that shows a stored text, as its
  * draft, or a free text by value and set: name, placeholder, maxLength
  * and pattern (what a valid value looks like), type (text by default; a
@@ -230,22 +239,23 @@ type TextValue = Value<string> | { draft?: undefined; value?: undefined; set?: u
  * (type password, autocomplete new-password or current-password) is no
  * stored text: it is a free field by value and set, or a field not
  * controlled read through inputRef, never a draft, so that it is kept by
- * its form's part alone; inputCls is the input's class
- * beside field-control (mono for a key). With row false it is the input
+ * its form's part alone. The type holds that rule: a password field with a
+ * draft does not type-check. It does not see a draft handed on as value and
+ * set (value={d.value} set={d.set}), which review reads for. inputCls is the
+ * input's class beside field-control (mono for a key). With row false it is the input
  * alone, standing in a tile's head (the log's search), as plain as it is
  * written: aria its name for a screen reader, as NumberField's and
  * Select's, no name, autocomplete or spellcheck of its own. Without a
  * draft, a value and a set it is not controlled: no drawing writes what
  * it holds, and its caller reads it through inputRef.
  */
-export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TextValue & {
+export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TypedValue & {
   label?: string;
   row?: boolean;
   aria?: string;
   name?: string;
   disabled?: boolean;
   placeholder?: string;
-  type?: "text" | "email" | "url" | "search" | "password";
   autocomplete?: string;
   /** The keyboard a phone offers (url, for an address). */
   inputMode?: "url" | "email" | "numeric" | "decimal";
