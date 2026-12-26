@@ -704,6 +704,16 @@ export interface MailSettings {
   public_url: string;
 }
 
+export interface EmailMail {
+  /**
+   * What became of the mail with the link: handed to the outbox, or held back
+   * by the recipient's limit, which is not told (sent); the e-mail is off; no
+   * public https address; the user is disabled or ended; it could not be queued
+   * (failed)
+   */
+  email_mail: "sent" | "off" | "no_public_address" | "user_off" | "failed";
+}
+
 export interface MailLink {
   /** What the link does: verify, reset or invite */
   purpose: string;
@@ -713,6 +723,10 @@ export interface MailLink {
   name: string;
   /** It needs the user's own session */
   sign_in: boolean;
+  /**
+   * For verify: the e-mail address the link confirms, the one it was mailed to
+   */
+  address?: string;
 }
 
 export interface MailWrite {
@@ -1156,12 +1170,17 @@ export interface User {
    */
   email_pending?: string;
   /**
-   * In the answer of a PUT that set an address, and of .../email/verify:
-   * whether the mail with the link was handed to the outbox (sent), or why not:
-   * the e-mail is off, the server has no public https address, or the account's
-   * mails of the hour or the day are used up. The address is stored either way
+   * In the answer of a PUT that set an address: what became of the mail with
+   * the link, as EmailMail says; limited: the account's mails of the hour or
+   * the day are used up. The address is stored either way
    */
-  email_mail?: "sent" | "off" | "no_public_address" | "limited";
+  email_mail?: "sent" | "off" | "no_public_address" | "limited" | "user_off" | "failed";
+  /**
+   * With email_pending: why no mail with a link can go to it as things stand
+   * (the e-mail is off, the server has no public https address, the user is
+   * disabled or ended); absent where one can
+   */
+  email_blocked?: "off" | "no_public_address" | "user_off";
   /**
    * Guests: disabled from then on
    * @format date-time

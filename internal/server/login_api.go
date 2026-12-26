@@ -93,6 +93,9 @@ type userView struct {
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
 	EmailPending  string `json:"email_pending,omitempty"`
+	// EmailBlocked says why no verification mail can go to the address that
+	// waits, as things stand: off, no_public_address or user_off.
+	EmailBlocked string `json:"email_blocked,omitempty"`
 }
 
 // userIntegration is what makes a user an integration's: the integration,
@@ -551,6 +554,9 @@ type signIn struct {
 	// factorCode says that a code of the user's factor was entered in the
 	// sign-in.
 	factorCode bool
+	// vouched is the address a provider's sign-in vouched for, taken once the
+	// session is made (takeVouched); nil for none.
+	vouched *vouchedAddress
 	// scope is the scope of the user as the request's principal read it,
 	// for a sign-in made by a request that has one (byKey): the answer then
 	// reads none again, as scoped says.
@@ -764,6 +770,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		logFailed(ctx, s.log, slog.LevelWarn, "api: session not touched", err)
+	}
+	if in.vouched != nil {
+		s.takeVouched(r, u, secret, in.vouched)
 	}
 	extra := maps.Clone(in.extra)
 	if extra == nil {

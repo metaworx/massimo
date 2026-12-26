@@ -72,13 +72,15 @@ type linkKind struct {
 	// (store.RedeemMailLink: tx alone). Nil where the redeem route does not
 	// serve the kind, or the block that does is not built yet.
 	act func(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) error
+	// done, where not nil, is run once act's transaction is committed.
+	done func(s *Server, l store.MailLink)
 }
 
 // linkKinds are the kinds of link and their longest lives. A verification
 // link's act is Block 6's (verifyLink); Blocks 9 and 10 give the others
 // theirs.
 var linkKinds = map[string]linkKind{
-	store.LinkVerify: {life: verifyLife, session: true, act: verifyLink},
+	store.LinkVerify: {life: verifyLife, session: true, act: verifyLink, done: verifiedByLink},
 	store.LinkReset:  {life: 30 * time.Minute, register: true},
 	store.LinkInvite: {life: 7 * 24 * time.Hour},
 }
@@ -109,30 +111,40 @@ func linkGone() error { return refuse(http.StatusNotFound, codeMailLinkGone) }
 // the same kind and user. It is refused (codeMailNoPublicAddress) while the
 // server has no https public address.
 func (s *Server) newMailLink(ctx context.Context, kind string, userID int64, address string, life time.Duration) (string, error) {
+	link, hash, err := s.mintMailLink(kind, life)
+	if err != nil {
+		return "", err
+	}
+	now := s.mailClock().Now()
+	if err := s.opts.Store.NewMailLink(ctx, hash, kind, userID, address, now.Add(life), now); err != nil {
+		return "", err
+	}
+	return link, nil
+}
+
+// mintMailLink is newMailLink but for the store: a link of kind and the
+// hash of its token, for a caller that stores it with its mail.
+func (s *Server) mintMailLink(kind string, life time.Duration) (link, hash string, err error) {
 	k, ok := s.linkKindOf(kind)
 	if !ok {
-		return "", fmt.Errorf("mail link: unknown kind %q", kind)
+		return "", "", fmt.Errorf("mail link: unknown kind %q", kind)
 	}
 	if life <= 0 || life > k.life {
-		return "", fmt.Errorf("mail link %s: a life of %s, at most %s", kind, life, k.life)
+		return "", "", fmt.Errorf("mail link %s: a life of %s, at most %s", kind, life, k.life)
 	}
 	public := s.mailPublicURL()
 	if public == "" {
-		return "", refuse(http.StatusConflict, codeMailNoPublicAddress)
+		return "", "", refuse(http.StatusConflict, codeMailNoPublicAddress)
 	}
 	if s.opts.Store == nil {
-		return "", errors.New("mail link: no store")
+		return "", "", errors.New("mail link: no store")
 	}
 	raw := make([]byte, linkBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("mail link: %w", err)
+		return "", "", fmt.Errorf("mail link: %w", err)
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	now := s.mailClock().Now()
-	if err := s.opts.Store.NewMailLink(ctx, store.LinkHash(token), kind, userID, address, now.Add(life), now); err != nil {
-		return "", err
-	}
-	return public + "#mail=" + token, nil
+	return public + "#mail=" + token, store.LinkHash(token), nil
 }
 
 // redeemMailLink consumes the token of a link of kind and returns its user
@@ -188,6 +200,9 @@ type linkView struct {
 	Name string `json:"name"`
 	// SignIn says that the link needs the user's own session.
 	SignIn bool `json:"sign_in"`
+	// Address is the one a verification link confirms; absent for the other
+	// kinds.
+	Address string `json:"address,omitempty"`
 }
 
 // linkCaller is one caller of the link routes, as a failure is counted.
@@ -289,7 +304,12 @@ func (s *Server) postLinkOpen(w http.ResponseWriter, r *http.Request) error {
 	if strings.TrimSpace(name) == "" {
 		name = l.UserName
 	}
-	writeJSON(w, http.StatusOK, linkView{Purpose: l.Kind, User: l.UserName, Name: name, SignIn: k.session})
+	v := linkView{Purpose: l.Kind, User: l.UserName, Name: name, SignIn: k.session}
+	if l.Kind == store.LinkVerify {
+		// the token was mailed to this address: it says nothing new
+		v.Address = l.Address
+	}
+	writeJSON(w, http.StatusOK, v)
 	return nil
 }
 
@@ -390,6 +410,9 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if k.done != nil {
+		k.done(s, l)
 	}
 	auditTarget(r, "user:"+l.UserName)
 	w.WriteHeader(http.StatusNoContent)

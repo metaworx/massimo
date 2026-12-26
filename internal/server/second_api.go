@@ -124,6 +124,7 @@ type pendingSecond struct {
 	// extra are the fields its session's answer has.
 	provider bool
 	extra    map[string]any
+	vouched  *vouchedAddress
 	// password is the one chosen in a sign-in by a code, and keepCodes the
 	// choice to stay with codes; neither is stored before the last step.
 	password  *store.NewPassword
@@ -211,7 +212,7 @@ func (s *Server) askSetup(w http.ResponseWriter, r *http.Request, u store.User, 
 // 1, which no start has counted, counts here (D62-A).
 func (s *Server) holdSecond(ctx context.Context, p *pendingSecond, u store.User, in signIn) (string, error) {
 	p.login, p.user, p.version, p.label, p.upgrade = *in.attempt, u.ID, u.Version, in.label, in.upgrade
-	p.provider, p.extra = in.by == byProvider, in.extra
+	p.provider, p.extra, p.vouched = in.by == byProvider, in.extra, in.vouched
 	p.state = in.password
 	if !in.counted {
 		p.login.locked = s.countFailure(ctx, p.login.userKey, p.login.addrKey, p.login.ip)
@@ -342,7 +343,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	p, u := passed.p, passed.u
-	in := signIn{by: bySecondFactor, password: p.state, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second}
+	in := signIn{by: bySecondFactor, password: p.state, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second, vouched: p.vouched}
 	factorSet := passed.made != nil && passed.made.RecoveryCodes != nil
 	if passed.made != nil {
 		in.extra = map[string]any{}

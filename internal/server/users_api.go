@@ -268,6 +268,68 @@ func clientGone(err error) error {
 	return nil
 }
 
+// ownProved is what proveOwnPassword found: the password proved, whether
+// the proof upgrades it, and the answer where the password is another by
+// the time of the write.
+type ownProved struct {
+	state   store.PasswordState
+	upgrade bool
+	changed error
+}
+
+// proveOwnPassword is the proof a user gives of its own password before it
+// changes what the password guards: proof, of a sign-in by OPAQUE, else
+// current, the password as typed, the second factor's code beside it for a
+// user who has one. A proof of such a user is taken only where it was given
+// after its code, where proofAfterCode asks that. A wrong password counts
+// as a failed sign-in does, for the address and the user, so that a bearer
+// cannot guess it here past the lockout. The session is marked (provedOwn);
+// a refusal is the error.
+func (s *Server) proveOwnPassword(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, proof, current, code string, proofAfterCode bool) (ownProved, error) {
+	ctx := r.Context()
+	if proof != "" {
+		out := ownProved{changed: refuse(http.StatusForbidden, codePasswordProofWrong)}
+		spent, ok, err := s.redeemOwn(r, proof, u.ID, s.askNow())
+		if err != nil {
+			return out, userFail(err)
+		}
+		if !ok {
+			return out, out.changed
+		}
+		if proofAfterCode && u.HasFactor && !spent.factor {
+			return out, refuse(http.StatusForbidden, code2FACodeNeeded)
+		}
+		s.provedOwn(r, spent.entered(), spent.password)
+		out.state, out.upgrade = spent.password, spent.upgrade
+		return out, nil
+	}
+	out := ownProved{changed: refuse(http.StatusForbidden, codePasswordCurrentWrong)}
+	ip := s.clientIP(r)
+	addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
+	if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+		return out, err
+	}
+	state, err := st.CheckPasswordState(ctx, u.Name, current)
+	if err != nil {
+		if errors.Is(err, store.ErrBadPassword) {
+			s.limiter.fail(ctx, userKey)
+			if s.limiter.fail(ctx, addrKey) {
+				s.logLockout(ip, "logins")
+			}
+			return out, out.changed
+		}
+		return out, passwordFail(err)
+	}
+	// The password alone proves nothing of a user with a second factor:
+	// its code beside it (AP SecondFactor, D66-A).
+	if err := s.currentCode(w, r, u, code); err != nil {
+		return out, err
+	}
+	s.provedOwn(r, s.askNow(), state)
+	out.state = state
+	return out, nil
+}
+
 // userStore is the store, or the error of a server without one.
 func (s *Server) userStore() (*store.Store, error) {
 	if s.opts.Store == nil {
@@ -812,7 +874,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
 			// the address for the user itself and for who may set it alone
 			if a.mayEmail(u, self) {
-				showEmail(&v, emails[u.ID])
+				s.showEmail(r.Context(), &v, u, emails[u.ID])
 			}
 			if m := marks[u.ID]; m != nil {
 				v.Integration = m
@@ -838,6 +900,10 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.EndOthers {
 		return fail(http.StatusBadRequest, endOthersAlone)
+	}
+	// a user's address goes with a request of its own, never ignored
+	if req.Email != nil {
+		return refuse(http.StatusBadRequest, codeEmailAlone)
 	}
 	ctx := r.Context()
 	p := principalOf(r)
@@ -1289,49 +1355,16 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			proof = r.Header.Get(ProofHeader)
 		}
 		switch {
-		case proof != "":
-			spent, ok, err := s.redeemOwn(r, proof, u.ID, s.askNow())
+		case proof != "" || req.CurrentPassword != "" || !a.all && u.HasPassword:
+			proved, err := s.proveOwnPassword(w, r, st, u, proof, req.CurrentPassword, req.Code, false)
+			refused = proved.changed
 			if err != nil {
-				return userFail(err)
+				return err
 			}
-			refused = refuse(http.StatusForbidden, codePasswordProofWrong)
-			if !ok {
-				return refused
-			}
-			state := spent.password
-			s.provedOwn(r, spent.entered(), state)
-			asked, checked = true, &state
+			asked, checked = true, &proved.state
 			// a record alone: a password as typed may be any, an
 			// ordinary change
-			upgrading = spent.upgrade && req.Record != nil
-		case req.CurrentPassword != "" || !a.all && u.HasPassword:
-			// A guess of the current password counts as a failed sign-in
-			// does, for the address and the user, so that a bearer cannot
-			// guess it here past the lockout.
-			ip := s.clientIP(r)
-			addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
-			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
-				return err
-			}
-			state, err := st.CheckPasswordState(ctx, u.Name, req.CurrentPassword)
-			refused = refuse(http.StatusForbidden, codePasswordCurrentWrong)
-			if err != nil {
-				if errors.Is(err, store.ErrBadPassword) {
-					s.limiter.fail(ctx, userKey)
-					if s.limiter.fail(ctx, addrKey) {
-						s.logLockout(ip, "logins")
-					}
-					return refused
-				}
-				return passwordFail(err)
-			}
-			// The password alone proves nothing of a user with a second
-			// factor: its code beside it (AP SecondFactor, D66-A).
-			if err := s.currentCode(w, r, u, req.Code); err != nil {
-				return err
-			}
-			s.provedOwn(r, s.askNow(), state)
-			asked, checked = true, &state
+			upgrading = proved.upgrade && req.Record != nil
 		case !a.all:
 			// A first password: there is none to give, and the write
 			// expects none still.

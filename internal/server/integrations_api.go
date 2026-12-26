@@ -68,6 +68,27 @@ func (l *requestLimit) allow(addr string, now time.Time) bool {
 	return true
 }
 
+// wait is how long until allow takes a request of addr at now again, 0
+// where it takes one now. It counts nothing.
+func (l *requestLimit) wait(addr string, now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	burst, window := l.burst, l.window
+	if burst == 0 {
+		burst, window = requestBurst, requestWindow
+	}
+	var kept []time.Time
+	for _, t := range l.seen[addr] {
+		if now.Sub(t) < window {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) < burst {
+		return 0
+	}
+	return kept[len(kept)-burst].Add(window).Sub(now)
+}
+
 // drop makes room for one more address: every address whose last request
 // is past the window goes, and where none is, any one of them.
 func (l *requestLimit) drop(now time.Time, window time.Duration) {

@@ -1999,7 +1999,7 @@ func (s *Server) routes() {
 			if res != nil && res.target != "" {
 				auditTarget(r, res.target)
 			}
-			if au != nil && !noCommand[action] && s.beginCommand(w, r, au) {
+			if au != nil && !noCommand[action] && !addressWrite(au) && s.beginCommand(w, r, au) {
 				return
 			}
 			r = s.withLabels(withPrincipal(r, p), p)

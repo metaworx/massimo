@@ -23,6 +23,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -46,6 +47,10 @@ type UserEmail struct {
 	Old      string
 	OldUntil time.Time
 }
+
+// Nothing writes Email without VerifiedAt: the branches for an address in
+// effect that was never verified keep a row written by another way from
+// counting as verified, and are not reached through the store's own writes.
 
 // Verified is the verified address in effect, "" for none.
 func (e UserEmail) Verified() string {
@@ -117,6 +122,9 @@ func scanEmail(row scanner, more ...any) (UserEmail, error) {
 	e.VerifiedAt, e.OldUntil = parseTime(verified), parseTime(until)
 	return e, nil
 }
+
+// mailed are the addresses of e that a row of the outbox may keep.
+func (e UserEmail) mailed() []string { return []string{e.Email, e.Pending, e.Old} }
 
 // emailOf reads the addresses of a regular user that is not removed.
 func emailOf(ctx context.Context, q queryer, userID int64) (UserEmail, error) {
@@ -213,6 +221,12 @@ func (e *UserEmail) expireOld(now time.Time) {
 // that is none, ErrNoUser for no user, ErrIntegrationUser for an
 // integration's, which has no address.
 func (s *Store) SetEmail(ctx context.Context, userID int64, address string, now time.Time, by int64) (UserEmail, error) {
+	return s.SetEmailIf(ctx, userID, address, now, by, nil)
+}
+
+// SetEmailIf is SetEmail that, with expect, writes only while the user's
+// password is still it (ErrPasswordChanged), as SetPasswordIf.
+func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, now time.Time, by int64, expect *PasswordState) (UserEmail, error) {
 	if err := s.writable(); err != nil {
 		return UserEmail{}, err
 	}
@@ -234,6 +248,15 @@ func (s *Store) SetEmail(ctx context.Context, userID int64, address string, now 
 	e, err := emailOf(ctx, tx, userID)
 	if err != nil {
 		return UserEmail{}, err
+	}
+	if expect != nil {
+		stands, err := passwordStands(ctx, tx, "id = ?", userID, *expect)
+		if err != nil {
+			return failed(err)
+		}
+		if !stands {
+			return UserEmail{}, ErrPasswordChanged
+		}
 	}
 	e.expireOld(now)
 	verified := e.Verified()
@@ -265,6 +288,9 @@ func (s *Store) SetEmail(ctx context.Context, userID int64, address string, now 
 	if err := s.writeEmail(ctx, tx, userID, e, by); err != nil {
 		return failed(err)
 	}
+	if err := s.forgetRecipients(ctx, tx, userID, e.mailed()...); err != nil {
+		return failed(err)
+	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
 	}
@@ -289,7 +315,10 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 	if err := s.cancelVerifyMail(ctx, tx, userID); err != nil {
 		return err
 	}
-	return s.writeEmail(ctx, tx, userID, e, userID)
+	if err := s.writeEmail(ctx, tx, userID, e, userID); err != nil {
+		return err
+	}
+	return s.forgetRecipients(ctx, tx, userID, e.mailed()...)
 }
 
 // VerifyEmail makes the address of a verification link the user's verified
@@ -364,13 +393,102 @@ func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string,
 	return true, nil
 }
 
-// PruneEmailOld forgets every address before whose time is over at now.
+// PruneEmailOld forgets every address before whose time is over at now, in
+// the outbox's rows too.
 func (s *Store) PruneEmailOld(ctx context.Context, now time.Time) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL WHERE email_old_until IS NOT NULL AND email_old_until <= ?`, formatTime(now)); err != nil {
-		return fmt.Errorf("store: old addresses: %w", err)
+	failed := func(err error) error { return fmt.Errorf("store: old addresses: %w", err) }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users WHERE email_old_until IS NOT NULL AND email_old_until <= ?`, formatTime(now))
+	if err != nil {
+		return failed(err)
+	}
+	defer rows.Close()
+	over := map[int64]UserEmail{}
+	for rows.Next() {
+		var id int64
+		e, err := scanEmail(rows, &id)
+		if err != nil {
+			return failed(err)
+		}
+		over[id] = e
+	}
+	if err := rows.Err(); err != nil {
+		return failed(err)
+	}
+	for id, e := range over {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL WHERE id = ?`, id); err != nil {
+			return failed(err)
+		}
+		if err := s.forgetRecipients(ctx, tx, id, e.Email, e.Pending); err != nil {
+			return failed(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
 	}
 	return nil
+}
+
+// QueueVerification queues the verification mail m of the address that m's
+// user waits to have verified, with its link, in one transaction: nothing
+// is written where the address that waits is another by now
+// (ErrEmailChanged), or where admit, as NewMail's, refuses the mail, so
+// that the link before stays. Else the user's verification mails that wait
+// are cancelled, the link of linkHash, which lives until linkExpires,
+// replaces the one before, and the mail is queued.
+func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpires time.Time, m OutboxMail, body string, since time.Time,
+	admit func([]OutboxMail) error) (string, error) {
+	failed := func(err error) (string, error) { return "", fmt.Errorf("store: verification mail: %w", err) }
+	if err := s.writable(); err != nil {
+		return "", err
+	}
+	uuid := newUUID()
+	sealed, err := s.sealSecret(uuid, body)
+	if err != nil {
+		return failed(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	e, err := emailOf(ctx, tx, m.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(e.Pending, m.Recipient) {
+		return "", ErrEmailChanged
+	}
+	recent, err := s.recentMail(ctx, tx, since)
+	if err != nil {
+		return "", err
+	}
+	// those about to be cancelled never went and count for nothing; one
+	// being sent goes, and counts
+	recent = slices.DeleteFunc(recent, func(r OutboxMail) bool {
+		return r.UserID == m.UserID && r.Kind == LinkVerify && r.State == MailQueued
+	})
+	if err := admit(recent); err != nil {
+		return "", err
+	}
+	if err := s.cancelVerifyMail(ctx, tx, m.UserID); err != nil {
+		return failed(err)
+	}
+	if err := replaceMailLink(ctx, tx, linkHash, LinkVerify, m.UserID, m.Recipient, linkExpires, m.Created); err != nil {
+		return failed(err)
+	}
+	if err := insertMail(ctx, tx, uuid, sealed, m); err != nil {
+		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return uuid, nil
 }

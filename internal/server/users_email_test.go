@@ -705,7 +705,7 @@ func TestEmailInNoAuditRowOrLogLine(t *testing.T) {
 }
 
 // An address that is not verified receives its verification mail and
-// nothing else, at most two a day over all accounts; the answer of a set is
+// nothing else, at most two a day of one account; the answer of a set is
 // the same whether or not another account has the address.
 func TestEmailUnverifiedGetsItsVerificationOnly(t *testing.T) {
 	t.Parallel()
@@ -731,8 +731,9 @@ func TestEmailUnverifiedGetsItsVerificationOnly(t *testing.T) {
 		t.Errorf("the answers differ: %q", answers)
 	}
 	rows := a.rows(t)
-	if len(rows) != mailUnverifiedPerAddress {
-		t.Fatalf("%d mails wait for the address, want %d", len(rows), mailUnverifiedPerAddress)
+	// one of each account, within the bound over all of them
+	if len(rows) != len(answers) {
+		t.Fatalf("%d mails wait for the address, want %d", len(rows), len(answers))
 	}
 	for _, row := range rows {
 		if row.Kind != kindVerifyMail || row.Recipient != "shared@example.org" {
@@ -757,10 +758,12 @@ func TestEmailChangeCancelsItsMail(t *testing.T) {
 	a := startAddress(t)
 	a.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
 	a.own(t, "one@example.org")
+	// the first mail has paused the outbox before the change
+	testkit.Eventually(t, "the outbox paused", func() bool { return a.mailLines(t) != "" })
 	a.own(t, "two@example.org")
-	a.wantStates(t, store.MailCancelled+" "+store.MailQueued)
+	a.outboxStates(t, store.MailCancelled+" "+store.MailQueued)
 	a.own(t, "")
-	a.wantStates(t, store.MailCancelled+" "+store.MailCancelled)
+	a.outboxStates(t, store.MailCancelled+" "+store.MailCancelled)
 }
 
 // The provider's switch, on unless set off, in the routes of the providers.
@@ -783,7 +786,7 @@ func TestProviderEmailCountsSwitch(t *testing.T) {
 }
 
 // A provider's verified address fills an empty one and verifies the same
-// one at the user's sign-in through it; an unverified one, and a provider
+// one at the user's sign-in through it, once its session is made; an unverified one, and a provider
 // whose switch is off, verify nothing, and none replaces an address set.
 func TestOIDCAddressCounts(t *testing.T) {
 	t.Parallel()
@@ -804,17 +807,20 @@ func TestOIDCAddressCounts(t *testing.T) {
 		}
 		users[name] = u
 	}
+	opened := func(name string, claims map[string]any) {
+		t.Helper()
+		run := f.signIn(t, r.ts, "cloud", claims)
+		if status, out := finish(t, r.ts, run); status != 200 {
+			t.Fatalf("%s: %d %v", name, status, out)
+		}
+	}
 	signIn := func(name string, verified bool) {
 		t.Helper()
 		claims := map[string]any{"sub": "sub-" + name, "email": name + "@example.com", "email_verified": true}
 		// the first sign-in binds the identity by its verified address
-		if run := f.signIn(t, r.ts, "cloud", claims); !strings.HasPrefix(run.fragment, "oidc=") {
-			t.Fatalf("%s: %+v", name, run)
-		}
+		opened(name, claims)
 		claims["email_verified"] = verified
-		if run := f.signIn(t, r.ts, "cloud", claims); !strings.HasPrefix(run.fragment, "oidc=") {
-			t.Fatalf("%s again: %+v", name, run)
-		}
+		opened(name+" again", claims)
 	}
 	address := func(name string) store.UserEmail {
 		t.Helper()
@@ -863,9 +869,7 @@ func TestOIDCAddressCounts(t *testing.T) {
 	if _, err := st.UpdateProvider(ctx, "cloud", func(p *store.AuthProvider) error { p.EmailNotCounted = false; return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	if run := f.signIn(t, r.ts, "cloud", map[string]any{"sub": "sub-unverified", "email": "unverified@example.com", "email_verified": false}); !strings.HasPrefix(run.fragment, "oidc=") {
-		t.Fatalf("unverified: %+v", run)
-	}
+	opened("unverified", map[string]any{"sub": "sub-unverified", "email": "unverified@example.com", "email_verified": false})
 	if e := address("unverified"); e != (store.UserEmail{}) {
 		t.Errorf("an unverified address: %+v", e)
 	}

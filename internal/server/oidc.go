@@ -114,6 +114,7 @@ type oidcStarted struct {
 type oidcProven struct {
 	userID   int64
 	provider string
+	vouched  *vouchedAddress
 	ip       string
 	expires  time.Time
 }
@@ -828,9 +829,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	if err := s.opts.Store.TouchIdentity(ctx, identity, claims.details(p)); err != nil {
 		s.log.Warn("api: identity not touched", "error", err)
 	}
-	// the address the provider vouches for, where its switch is on (D6-A)
-	s.providerAddress(ctx, p, u, claims)
-	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
+	// the address the provider vouches for is taken once the session is made
+	// (takeVouched), after a second factor where one is asked
+	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, vouched: vouchedBy(p, u, claims), ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
 	if code == "" {
 		return refuse(oidcFailed, u.Name, store.ErrBusy)
 	}
@@ -1049,5 +1050,5 @@ func (s *Server) oidcFinish(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusUnauthorized, codeOidcUserGone)
 	}
 	auditTarget(r, "user:"+u.Name)
-	return s.openSessionFrom(w, r, u, signIn{by: byProvider, label: req.Label, extra: map[string]any{"provider": proven.provider}})
+	return s.openSessionFrom(w, r, u, signIn{by: byProvider, label: req.Label, vouched: proven.vouched, extra: map[string]any{"provider": proven.provider}})
 }

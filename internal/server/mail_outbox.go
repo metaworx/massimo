@@ -48,8 +48,10 @@ const (
 	mailNoticesPerRecipient  = 20  // a day
 	mailPerRecipient         = 10  // any other mail, a day
 	mailResetsPerRecipient   = 3   // a day
-	mailUnverifiedPerAddress = 2   // a day, over all accounts
-	mailRefusedRecipients    = 3   // in a row, before the warning (refused)
+	mailUnverifiedPerAddress = 2   // a day, of one account
+	// mailUnverifiedPerAddressAll bounds the above over all accounts, a day
+	mailUnverifiedPerAddressAll = 6
+	mailRefusedRecipients       = 3 // in a row, before the warning (refused)
 )
 
 const (
@@ -86,6 +88,9 @@ type outgoingMail struct {
 	Subject string
 	Body    string
 	Expires time.Time // of its link; zero for none
+	// add, where not nil, stores the row in place of store.NewMail, with what
+	// the same transaction must do (store.QueueVerification).
+	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
 }
 
 // mailKind is what a kind of mail is: its class, and the placeholders its
@@ -137,7 +142,8 @@ type mailQueueResult int
 const (
 	mailQueued     mailQueueResult = iota
 	mailOff                        // not in users mode, switched off, or not set up
-	mailLimited                    // over the recipient's limit, or the queue full
+	mailLimited                    // over the recipient's limit
+	mailFull                       // too many mails wait
 	mailBadAddress                 // no bare ASCII address
 	mailExpired                    // its expiry is past
 	mailNoAddress                  // it holds a link and there is no https public address
@@ -275,11 +281,15 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	row := store.OutboxMail{MessageID: id, Kind: q.Kind, Class: class, Recipient: q.To, UserID: q.UserID,
 		Expires: q.Expires, GiveUp: now.Add(mailGiveUp), NextTry: now, Created: now}
 	since := now.Add(-24 * time.Hour)
-	_, err = s.opts.Store.NewMail(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
+	add := q.add
+	if add == nil {
+		add = s.opts.Store.NewMail
+	}
+	_, err = add(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
 		if queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
-		if overRecipient(rows, since, q, class, verified) {
+		if overRecipient(s.opts.Store, rows, since, q, class, verified) {
 			return errMailLimit
 		}
 		return nil
@@ -290,7 +300,7 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		return mailLimited, nil
 	case errors.Is(err, errMailFull):
 		s.log.Warn("mail not queued: too many mails wait", "mail", q.Kind, "to", mail.Mask(q.To))
-		return mailLimited, nil
+		return mailFull, nil
 	case err != nil:
 		return mailOff, err
 	}
@@ -317,11 +327,14 @@ func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool 
 
 // overRecipient reports whether q's recipient has had what one day gives it,
 // of the mails of rows queued since since.
-func overRecipient(rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
-	notices, others, resets := 0, 0, 0
+func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
+	notices, others, resets, own := 0, 0, 0, 0
 	for _, m := range rows {
-		if !strings.EqualFold(m.Recipient, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
+		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
 			continue
+		}
+		if m.UserID == q.UserID {
+			own++
 		}
 		switch m.Class {
 		case store.MailNotice:
@@ -333,9 +346,10 @@ func overRecipient(rows []store.OutboxMail, since time.Time, q outgoingMail, cla
 			others++
 		}
 	}
-	// An unverified address is held to its share whatever the kind, over
-	// all accounts: the mails to it are counted by the address alone.
-	if !verified && notices+others >= mailUnverifiedPerAddress {
+	// An unverified address is held to its share whatever the kind: each
+	// account's mails to it, so that no account keeps another's from
+	// going, and over all accounts a higher bound.
+	if !verified && (own >= mailUnverifiedPerAddress || notices+others >= mailUnverifiedPerAddressAll) {
 		return true
 	}
 	if class == store.MailNotice {

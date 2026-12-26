@@ -730,7 +730,7 @@ func TestMailOutboxQueueBound(t *testing.T) {
 	r.put(t, `{"per_day":1}`)
 	r.queue(t, testMail("anna"))
 	r.queue(t, testMail("ben"))
-	r.add(t, testMail("cleo"), mailLimited)
+	r.add(t, testMail("cleo"), mailFull)
 	note := r.verified(t, "cleo")
 	note.Kind = "notice"
 	r.queue(t, note)

@@ -336,6 +336,7 @@ var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", 
 	"POST /api/v1/mail/test": {"to"},
 	// a user's address is in no row (AP Mail v1.0, Block 6): the change
 	// line says only whether one waits and whether one is in effect
+	"POST /api/v1/users":       {"email"},
 	"PUT /api/v1/users/{name}": {"email"},
 	"PUT /api/v1/me/profile":   {"email"}}
 
@@ -343,10 +344,29 @@ var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", 
 // never keeps, beside secretFields: a user's address (AP Mail v1.0, Block
 // 6), which a replay of the request then answers without.
 var answerSecrets = map[string][]string{
-	"PUT /api/v1/users/{name}":               {"email", "email_pending"},
-	"PUT /api/v1/me/profile":                 {"email", "email_pending"},
-	"POST /api/v1/users/{name}/email/verify": {"email", "email_pending"},
-	"POST /api/v1/me/profile/email/verify":   {"email", "email_pending"}}
+	"PUT /api/v1/users/{name}": {"email", "email_pending"},
+	"PUT /api/v1/me/profile":   {"email", "email_pending"}}
+
+// addressWrite reports whether a request sets or removes a user's address,
+// which leaves no command row: the row keeps an unsalted hash of the body,
+// from which the address can be guessed, as mail's routes keep none
+// (noCommand).
+func addressWrite(a *auditInfo) bool {
+	if a.pattern != "PUT /api/v1/users/{name}" && a.pattern != "PUT /api/v1/me/profile" {
+		return false
+	}
+	var body map[string]any
+	if json.Unmarshal(a.body, &body) != nil {
+		return false
+	}
+	for k := range body {
+		// in any case of its letters, as encoding/json takes it
+		if strings.EqualFold(k, "email") {
+			return true
+		}
+	}
+	return false
+}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {

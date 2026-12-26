@@ -5,12 +5,14 @@ package store
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -337,22 +339,33 @@ func (s *Store) NewMail(ctx context.Context, m OutboxMail, body string, since ti
 		return fail(err)
 	}
 	defer tx.Rollback()
-	recent, err := s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
+	recent, err := s.recentMail(ctx, tx, since)
 	if err != nil {
 		return "", err
 	}
 	if err := admit(recent); err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, body, state, expires_at, give_up_at, next_try, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid, m.MessageID, m.Kind, m.Class, m.Recipient, nullID(m.UserID), sealed, MailQueued,
-		nullTime(m.Expires), formatTime(m.GiveUp), formatTime(m.NextTry), formatTime(m.Created), formatTime(m.Created)); err != nil {
+	if err := insertMail(ctx, tx, uuid, sealed, m); err != nil {
 		return fail(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fail(err)
 	}
 	return uuid, nil
+}
+
+// insertMail adds the queued row of m, its body sealed already.
+func insertMail(ctx context.Context, tx *sql.Tx, uuid, sealed string, m OutboxMail) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, body, state, expires_at, give_up_at, next_try, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid, m.MessageID, m.Kind, m.Class, m.Recipient, nullID(m.UserID), sealed, MailQueued,
+		nullTime(m.Expires), formatTime(m.GiveUp), formatTime(m.NextTry), formatTime(m.Created), formatTime(m.Created))
+	return err
+}
+
+// recentMail are the rows NewMail's admit is given.
+func (s *Store) recentMail(ctx context.Context, tx *sql.Tx, since time.Time) ([]OutboxMail, error) {
+	return s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
 }
 
 // SentMail records a mail that was sent outside the outbox, the test mail,
@@ -417,6 +430,54 @@ func (s *Store) MailUserGone(ctx context.Context, userID int64) (bool, error) {
 		return false, fmt.Errorf("store: mail outbox: %w", err)
 	}
 	return gone, nil
+}
+
+// forgottenPrefix marks a recipient that forgetRecipients replaced.
+const forgottenPrefix = "forgotten:"
+
+// recipientMark is what stands for address in a row whose recipient is
+// forgotten: a hash under the store's sealing key, which nobody without
+// that key can guess the address from, and by which the address's limits
+// still count the row (SentTo). "" where the store has no key.
+func (s *Store) recipientMark(address string) string {
+	key := s.sealKey()
+	if key == nil {
+		return ""
+	}
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("mail recipient\n" + strings.ToLower(address)))
+	return forgottenPrefix + hex.EncodeToString(h.Sum(nil))
+}
+
+// SentTo reports whether the row m is a mail to address, its recipient
+// kept or forgotten.
+func (s *Store) SentTo(m OutboxMail, address string) bool {
+	if strings.EqualFold(m.Recipient, address) {
+		return true
+	}
+	mark := s.recipientMark(address)
+	return mark != "" && m.Recipient == mark
+}
+
+// forgetRecipients replaces, in the rows of a user that no longer wait,
+// every recipient but those of keep by its mark, in tx: an address that is
+// removed, or its user's with the user, stays in no row. A row that waits
+// is cancelled first by whoever means it to go.
+func (s *Store) forgetRecipients(ctx context.Context, tx *sql.Tx, userID int64, keep ...string) error {
+	rows, err := s.outbox(ctx, tx, `user_id = ? AND state NOT IN (?, ?)`, userID, MailQueued, MailSending)
+	if err != nil {
+		return err
+	}
+	for _, m := range rows {
+		if m.Recipient == "" || strings.HasPrefix(m.Recipient, forgottenPrefix) ||
+			slices.ContainsFunc(keep, func(a string) bool { return strings.EqualFold(a, m.Recipient) }) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET recipient = ? WHERE id = ?`, s.recipientMark(m.Recipient), m.ID); err != nil {
+			return fmt.Errorf("mail recipients of user %d: %w", userID, err)
+		}
+	}
+	return nil
 }
 
 // execMail runs a write of the outbox.

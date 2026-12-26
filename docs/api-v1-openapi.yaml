@@ -1634,16 +1634,18 @@ paths:
         and an unscoped caller that may set its password. An address set
         and a mail sent again count together: 3 an hour and 6 a day for one
         account (429 email_verify_limit). It asks for no password: it
-        mails the stored address alone. While the e-mail is off or the
-        server has no public https address it answers 200 with email_mail
-        saying so.
+        mails the stored address alone, and a limited session is refused
+        (403 2fa_full_session). The link before stays where no mail is
+        queued. While the e-mail is off, the server has no public https
+        address, or the user is disabled or ended, it answers 200 with
+        email_mail saying so.
       parameters: [{$ref: "#/components/parameters/name"}]
       responses:
         "200":
-          description: The user, with email_mail
+          description: What became of the mail
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/User"}
+              schema: {$ref: "#/components/schemas/EmailMail"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
@@ -2526,10 +2528,10 @@ paths:
         v1.5, Block 10, part 10b).
       responses:
         "200":
-          description: The user, with email_mail
+          description: What became of the mail
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/User"}
+              schema: {$ref: "#/components/schemas/EmailMail"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
@@ -9785,6 +9787,11 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, enum: [none, set, lost], description: "Whether a password is stored; it is never answered. lost: it does not open, or was sealed for another server"}
         public_url: {type: string, description: "The https address mailed links go to; empty where there is none, and no link is mailed"}
+    EmailMail:
+      type: object
+      required: [email_mail]
+      properties:
+        email_mail: {type: string, enum: [sent, "off", no_public_address, user_off, failed], description: "What became of the mail with the link: handed to the outbox, or held back by the recipient's limit, which is not told (sent); the e-mail is off; no public https address; the user is disabled or ended; it could not be queued (failed)"}
     MailLink:
       type: object
       required: [purpose, user, name, sign_in]
@@ -9793,6 +9800,7 @@ components:
         user: {type: string, description: "The login name"}
         name: {type: string, description: "The display name, the login name where there is none"}
         sign_in: {type: boolean, description: "It needs the user's own session"}
+        address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to"}
     MailWrite:
       type: object
       properties:
@@ -10060,7 +10068,8 @@ components:
         email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email); absent for none"}
         email_verified: {type: boolean, description: "With email: true"}
         email_pending: {type: string, description: "An address set and not yet verified: it becomes email once the user redeems the link mailed to it, with a session of its own. Shown as email is"}
-        email_mail: {type: string, enum: [sent, "off", no_public_address, limited], description: "In the answer of a PUT that set an address, and of .../email/verify: whether the mail with the link was handed to the outbox (sent), or why not: the e-mail is off, the server has no public https address, or the account's mails of the hour or the day are used up. The address is stored either way"}
+        email_mail: {type: string, enum: [sent, "off", no_public_address, limited, user_off, failed], description: "In the answer of a PUT that set an address: what became of the mail with the link, as EmailMail says; limited: the account's mails of the hour or the day are used up. The address is stored either way"}
+        email_blocked: {type: string, enum: ["off", no_public_address, user_off], description: "With email_pending: why no mail with a link can go to it as things stand (the e-mail is off, the server has no public https address, the user is disabled or ended); absent where one can"}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}

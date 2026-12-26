@@ -997,6 +997,9 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	if err := s.cancelUserMail(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	if err := s.forgetRecipients(ctx, tx, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
 	if err := dropMailLinks(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}

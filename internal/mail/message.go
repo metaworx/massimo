@@ -13,6 +13,7 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -69,6 +70,31 @@ func CheckAddress(v string) error {
 	a, err := mail.ParseAddress(v)
 	if err != nil || a.Name != "" || a.Address != v {
 		return ErrBadAddress
+	}
+	return nil
+}
+
+// maxLocalPart is SMTP's limit of an address's local part, in bytes.
+const maxLocalPart = 64
+
+// CheckUserAddress is CheckAddress held to what a person's address on the
+// internet is: a domain of two labels or more, no address literal, a local
+// part of 64 bytes at most with no % and no !, by which an old relay would
+// pass a mail on to another address. The sender and the test mail's
+// recipient, which may be of a smarthost's own network, keep CheckAddress.
+func CheckUserAddress(v string) error {
+	if err := CheckAddress(v); err != nil {
+		return err
+	}
+	at := strings.LastIndexByte(v, '@')
+	local, domain := v[:at], v[at+1:]
+	if len(local) > maxLocalPart || strings.ContainsAny(local, "%!") {
+		return fmt.Errorf("%w: its local part", ErrBadAddress)
+	}
+	labels := strings.Split(domain, ".")
+	// a last label of digits alone is an IP address's
+	if len(labels) < 2 || slices.Contains(labels, "") || strings.HasPrefix(domain, "[") || strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return fmt.Errorf("%w: its domain", ErrBadAddress)
 	}
 	return nil
 }
