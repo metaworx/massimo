@@ -360,10 +360,11 @@ func TestConfigRunTwoRetriesAtOnce(t *testing.T) {
 	}
 }
 
-// An Undo takes a key lock back.
+// An Undo takes a key lock back. The device list says whether it holds, and
+// a run asks for no list of its own: the poll brings it.
 func TestConfigRunUndoKeyLock(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), quick(nil))
+	r := startServer(t, rooms(), quick(nil), withOptions(Options{PollInterval: 50 * time.Millisecond}))
 	locked := func() any { v, _ := r.rt.deviceShows(0x0a0204, fieldLocked); return v }
 	was := locked()
 	r.startRun(changes([3]string{"2", "0a0204", `{"locked":true}`}))

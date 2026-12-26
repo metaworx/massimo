@@ -107,8 +107,6 @@ declare global {
   function selectCube(serial: string): void;
   /** Whether an entry of GET /api/v1/cubes is a Cube the server serves. */
   function isConfigured(c: Cube | FoundCube): boolean;
-  /** The server's clock less the browser's, in ms (header.js noteServerClock). */
-  let serverSkew: number;
   /** A number with its unit, short, in the page's language ("8 sec"). */
   function fmtUnit(n: number, unit: string): string;
   /** An instant as date and time. */

@@ -252,7 +252,7 @@ def test_a_repeated_key_updates_its_card_and_starts_its_time_anew(page):
 @pytest.mark.clock
 def test_a_handle_says_why_its_message_went(page):
     """createToast's handle: cancel() takes the message away, replace() is
-    not built and says so, done resolves with why it went; hideToast()
+    not built and says so, done resolves with why it went; toast.clear()
     takes only the messages that have a time."""
     pause_clock(page)
     said = page.evaluate("""() => {
@@ -281,10 +281,10 @@ def test_a_handle_says_why_its_message_went(page):
     card(page, "Closed.").locator(".toast-close").evaluate("(b) => b.click()")
     assert toast_calm(page), "the card that came into its place is shielded for a moment"
     card(page, "Answered.").locator(".toast-action").evaluate("(b) => b.click()")
-    page.evaluate("hideToast()")
+    page.evaluate("MassimoParts.toast.clear()")
     assert wait_until(page, "Object.keys(window.__done).length === 5", 3), page.evaluate("window.__done")
     assert page.evaluate("window.__done") == {k: k for k in ("cancelled", "timedOut", "closed", "answered", "cleared")}
-    assert page.locator(TOAST).count() == 1 and card(page, "Stays.").count() == 1, "what stays is kept by hideToast()"
+    assert page.locator(TOAST).count() == 1 and card(page, "Stays.").count() == 1, "what stays is kept by toast.clear()"
 
 
 def test_a_new_card_has_its_words_before_it_has_rendered_text(page):
@@ -341,20 +341,21 @@ def test_a_card_held_back_has_its_words_and_is_drawn_when_it_comes(page):
 
 
 def test_a_message_raised_before_the_parts_is_kept(page):
-    """showToast, hideToast and cancel() before the parts have run are kept,
+    """showToast, clearToasts and cancel() before the parts have run are kept,
     in their order, and made once they are there."""
     page.evaluate("""() => {
       const parts = window.MassimoParts, part = parts.toast;
       parts.toast = undefined;
       showToast("Early.", { kind: "error" });
       showToast("Brief.", { kind: "success" });
-      hideToast();
+      clearToasts();
+      showToast("Late.", { kind: "error" });
       showToast("Taken back.", { kind: "error" }).cancel();
       parts.toast = part;
       toastsReady();
     }""")
     assert wait_until(page, f"document.querySelectorAll({TOAST!r}).length === 1", 3), "one message"
-    assert card(page, "Early.").count() == 1, "the error alone: the other cleared and cancelled in their turn"
+    assert card(page, "Late.").count() == 1, "the one after the clear alone: the others cleared and cancelled in their turn"
 
 
 def test_each_kinds_edge_has_its_colour(page):
