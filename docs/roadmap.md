@@ -25,15 +25,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
       `discover` on a Cube with a static address.
    9. Discovery on the Pi with the spare Cube on the same network,
       with the DHCP flag in the found row.
-2. **Packaging, the owner's steps** (the packaging plan's NOTE,
-   "The owner's steps left"):
-   the checks "Debian package (debian:trixie-slim)" and "(debian:bookworm-slim)"
-   added to the ruleset on `main`;
-   the repository `metaworx/homebrew-massimo` created,
-   its deploy key in `HOMEBREW_TAP_DEPLOY_KEY` of the `signing` environment,
-   then `gh workflow run publish.yml --ref <tag> -f tag=<tag>` once;
-   until then the tap job skips itself.
-   The first release with the deploy key set proves the Homebrew job.
 3. **Packaging, the rest**
    (AP Packaging v1.0, Blocks 4 to 10, each a `PLAN+` revision when wanted,
    else `EXEC retire`): Windows code signing (none for now;
@@ -44,15 +35,13 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
    the export and import of design.md section 7, the PostgreSQL driver.
 5. **The UI when the server is gone**:
    a prominent notice, edits blocked, polling until it is back; brief ready.
-7. **TLS, later**, each a plan of its own: UPnP, a local CA,
-   a Pebble job in CI so that a test reaches an ACME server;
-   the DNS hooks checking for `curl` and `jq`,
-   which the Debian package does not name (HookDeps).
+7. **TLS, later**, each a plan of its own: UPnP,
+   a Pebble job in CI so that a test reaches an ACME server.
 8. **Translations**:
    a native speaker's review of FR, IT, NL and PL;
    the server's error texts in the UI's language.
 9. **Release engineering**:
-   macOS notarization; log rotation through SIGHUP; the `edge` mode.
+   macOS notarization; the `edge` mode.
 10. **Firmware dump** of the spare Cube once the FT232H is in (its procedure,
     `docs/firmware-extraction.md`,
     and the portal code it would revive are on the branch `archive/portal`),
@@ -85,16 +74,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the server's warning of a tie by serial (`plainServedAlready`) giving
     the plain address alone, not the stored Cube's;
     `install`'s TLS check joining a stray `-root` onto a Windows drive path.
-13. **Housekeeping**:
-    the `.env` copies and the release key in the Linux test box's session scratchpad,
-    its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
-    `/etc/sudoers.d/massimo-test` on the Mac; on the Pi `~/massimo-alpha12.*`,
-    `/usr/local/bin/massimo.alpha9.bak` and, once the M7 setup is settled,
-    `/etc/massimo/env.before-m7` (keep `massimo.prev`);
-    on the development PC the merged branches `claude/tls*`,
-    `backup/claude/tls*`, `claude/ci-update-race`,
-    `claude/heuristic-noether-90a440`, `claude/store-c` and `claude/store-d*`,
-    and the worktree `xenodochial-pasteur-c0e0c8` once its session is gone.
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
     Loxone (design.md section 4), a radio-stick driver without a Cube.

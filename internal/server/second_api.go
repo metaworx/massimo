@@ -171,7 +171,7 @@ func (s *Server) askSecond(w http.ResponseWriter, r *http.Request, u store.User,
 	case !ok: // reset since the user was read
 		return refuse(http.StatusUnauthorized, code2FANotStarted)
 	case f.SecretLost:
-		s.log.Warn("api: a second factor does not open with this opaque.key; reset it", "user", u.Name)
+		s.log.Warn("api: a second factor does not open with this identity.key; reset it", "user", u.Name)
 		return refuse(http.StatusForbidden, code2FAFactorLost)
 	}
 	left, err := st.RecoveryLeft(ctx, u.ID)
