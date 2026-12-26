@@ -65,7 +65,7 @@ function Content({ o }: { o: Opened }) {
       busy.value = false;
     }
   };
-  const values = { name: link?.name ?? "", user: link?.user ?? "" };
+  const values = { name: link?.name ?? "", user: link?.user ?? "", address: link?.address ?? "" };
   return (
     <div class="mail-link-form">
       {link && !done && <p class="mail-link-text">{needsSignIn ? t("mailLink.signIn", values) : t("mailLink." + link.purpose, values)}</p>}

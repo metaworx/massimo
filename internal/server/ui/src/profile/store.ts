@@ -84,7 +84,7 @@ export function askPassword(): void {
   focusForm(PASSWORD_FORM);
 }
 
-/** askEmail opens E-mail address, as the card's address #profile?email asks (index.tsx): where a link confirmed leads, and a restored address that waits. */
+/** askEmail opens E-mail address, as the card's address #profile?email asks (index.tsx). */
 export function askEmail(): void {
   profile.emailOpen = true;
 }

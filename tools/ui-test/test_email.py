@@ -19,6 +19,8 @@ from helpers import (FACTOR_PASSWORD, has_focus, open_fold, open_system_panel, o
 FOLD = "#me-email"
 # What a change taken says, whichever way the server's mail stands.
 SAVED = ("email.sent", "email.savedOff", "email.savedNoUrl", "email.savedLimited")
+# The same of the mail asked again, which saves nothing.
+RESENT = ("email.resent", "email.resentOff", "email.resentNoUrl")
 
 
 def line_says(page, sel, keys, address="", seconds=10):
@@ -65,13 +67,22 @@ def test_own_address_set_sent_again_and_removed(new_context, case, watch, guard,
         assert wait_until(page, f"document.querySelector('{FOLD}-title .flag')?.textContent === t('email.pending')", 10), "the badge: not confirmed"
         assert line_says(page, "#profile-msg", SAVED, address), "the line says how the mail went"
         assert api_call("GET", f"api/v1/users/{name}").get("email_pending") == address, "the address waits on the server"
-        assert address in page.locator(FOLD + " .email-pending").inner_text(), "the line of the address that waits"
+        # the suite's server has its e-mail off: the line says why no mail goes
+        assert page.locator(FOLD + " .email-pending-line").inner_text() == page_text(page, "email.pendingOff", address=address)
         assert page.locator(FOLD + "-current").input_value() == "", "the password typed is gone"
         assert save.is_disabled(), "saved: nothing to save"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the fold open"
 
         page.locator(FOLD + " .email-resend").click()
-        assert line_says(page, "#profile-msg", SAVED, address), "Send again says how the mail went"
+        assert line_says(page, "#profile-msg", RESENT, address), "Send again says how the mail went"
+
+        # what is typed and not saved stays over closing the fold
+        page.locator(FOLD + "-address").fill("typed@example.org")
+        page.locator(FOLD + "-title").click()
+        assert wait_until(page, f"!document.querySelector('{FOLD}').open", 5), "closed"
+        open_fold(page, FOLD)
+        assert page.locator(FOLD + "-address").input_value() == "typed@example.org", "the draft survived"
+        page.locator(FOLD + "-address").fill(address)
 
         # confirmed: the server's answer as it is once the link is redeemed, read at the dialog's event
         user = api_call("GET", f"api/v1/users/{name}")
@@ -99,6 +110,56 @@ def test_own_address_set_sent_again_and_removed(new_context, case, watch, guard,
         assert wait_until(page, f"!document.querySelector('{FOLD}-title .flag')", 10), "no badge"
         got = api_call("GET", f"api/v1/users/{name}")
         assert "email_pending" not in got and "email" not in got, f"no address on the server: {got}"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_waiting_address_beside_the_confirmed_one(new_context, case, watch, guard, after_pages):
+    """With a confirmed address and another that waits, the waiting one is
+    dropped by itself, by setting the confirmed one again, and Remove address
+    asks first, naming both. The two are the server's answer stubbed."""
+    name = f"email-both-{case.width}-{case.lang}"
+    address, waiting = f"{name}@example.org", f"new-{name}@example.org"
+    password_user(name)
+    try:
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        upgraded, _ = settled(page, lambda: api_call("GET", f"api/v1/users/{name}")["auth_version"], lambda v: v == 2)
+        assert upgraded, "the sign-in moved the password to version 2"
+        user = api_call("GET", f"api/v1/users/{name}")
+        user.update(email=address, email_verified=True, email_pending=waiting)
+        sent = []
+
+        def profile(route):
+            if route.request.method == "PUT":
+                sent.append(route.request.post_data_json)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(user))
+
+        safe_route(page, "**/api/v1/me/profile", profile)
+        show_view(page, "profile")
+        page.locator(FOLD + "-title").wait_for()
+        open_fold(page, FOLD)
+        current = page.locator(FOLD + "-current")
+
+        current.fill(FACTOR_PASSWORD)
+        page.locator(FOLD + " .email-drop").click()
+        assert settled(page, lambda: len(sent), lambda n: n == 1)[0], "one write"
+        assert sent[0]["email"] == address, f"the confirmed address set again: {sent[0]['email']!r}"
+
+        assert wait_until(page, f"document.querySelector('{FOLD}-current').value === ''", 10), "the form is reset"
+        current.fill(FACTOR_PASSWORD)
+        page.locator(FOLD + " .email-remove").click()
+        ask = page.locator(".email-remove-ask")
+        ask.locator(".confirm-yes").wait_for()
+        assert page_text(page, "email.removeBoth", address=address, pending=waiting) in ask.inner_text(), "both named"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        ask.locator(".confirm-no").click()
+        assert len(sent) == 1, "nothing sent by Cancel"
+        page.locator(FOLD + " .email-remove").click()
+        ask.locator(".confirm-yes").click()
+        assert settled(page, lambda: len(sent), lambda n: n == 2)[0], "one write by Yes"
+        assert sent[1]["email"] == "", f"removed: {sent[1]['email']!r}"
+        page.unroute("**/api/v1/me/profile")
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -132,6 +193,7 @@ def test_another_users_address_in_its_panel(page, case, after_pages):
         panel.locator(fold).wait_for()
         open_fold(page, fold)
         assert panel.locator("input[name=current_password]").count() == 0, "no password in the form: the page's dialog asks"
+        assert panel.locator(fold + " input[name=email]").get_attribute("autocomplete") == "off", "not the viewer's own address"
         panel.locator(fold + " input[name=email]").fill(address)
         panel.locator(fold + " form button[type=submit]").click()
         assert wait_until(page, f"document.querySelector(\"{fold} summary .flag\")?.textContent === t('email.pending')", 10), "the badge: not confirmed"

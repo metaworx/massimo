@@ -47,6 +47,18 @@ def test_link_shown_then_done_by_the_button(page, case):
     assert wait_until(page, f"!document.querySelector({ASK!r})", 5), "closed"
 
 
+def test_verification_link_names_the_address(page, case):
+    """A verification link says which address its button confirms."""
+    safe_route(page, OPEN, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(
+        {"purpose": "verify", "user": "anna", "name": "Anna", "sign_in": False, "address": "anna@example.org"})))
+    page.goto(URL + "#mail=" + TOKEN)
+    text = page.locator(ASK + " .mail-link-text")
+    text.wait_for()
+    assert text.inner_text() == page.evaluate("t('mailLink.verify', {name: 'Anna', user: 'anna', address: 'anna@example.org'})")
+    assert "anna@example.org" in text.inner_text(), "the address is named"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+
 def test_unknown_link_is_refused(page, watch):
     """A token the server does not know: the refusal in the page's words, no
     button to act, and the token gone from the address."""

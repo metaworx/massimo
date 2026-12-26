@@ -21,8 +21,8 @@
  * capabilities'.
  */
 
-import { emailSaid } from "../shared/email";
-import type { User } from "../api";
+import { emailResent, emailSaid } from "../shared/email";
+import type { EmailMail, User } from "../api";
 import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
 import { type Confirmed, dialogs } from "../shared/affected";
@@ -163,10 +163,10 @@ export function saveEmail(u: User, address: string, current: string): Promise<bo
 
 /** resendEmail mails the link of a user's address that waits again (POST …/email/verify). */
 export function resendEmail(u: User): Promise<boolean> {
-  let got: User | null = null;
+  let got: EmailMail | null = null;
   return run(u.name, async () => {
-    got = await api<User>("POST", accountPath(u.name, "/email/verify"));
-  }, () => emailSaid(u.email_pending || "", got));
+    got = await api<EmailMail>("POST", accountPath(u.name, "/email/verify"));
+  }, () => emailResent(u.email_pending || "", got));
 }
 
 /**

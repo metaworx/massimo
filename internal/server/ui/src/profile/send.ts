@@ -22,9 +22,9 @@
  */
 
 import { effect, signal, type Signal } from "@preact/signals";
-import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
+import type { EmailMail, PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
 import { type Run, accountPath } from "../shared/account";
-import { emailSaid } from "../shared/email";
+import { emailResent, emailSaid } from "../shared/email";
 import { actionRunner, type Outcome } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
@@ -186,10 +186,10 @@ export function saveEmail(u: User, address: string, current: string): Promise<bo
 
 /** resendEmail mails the link of the own address that waits again (POST …/email/verify). */
 export function resendEmail(u: User): Promise<boolean> {
-  let got: User | null = null;
+  let got: EmailMail | null = null;
   return run(u.name, async () => {
-    got = await api<User>("POST", accountPath(u.name, "/email/verify"));
-  }, () => emailSaid(u.email_pending || "", got));
+    got = await api<EmailMail>("POST", accountPath(u.name, "/email/verify"));
+  }, () => emailResent(u.email_pending || "", got));
 }
 
 /**
