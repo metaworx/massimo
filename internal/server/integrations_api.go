@@ -379,10 +379,12 @@ func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	i, err := st.AcceptInstance(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
+	// Another installation id: who sees units, on both sides. Also where
+	// only the read after the commit failed.
+	s.unitStreamReset()
 	if err != nil {
 		return integrationFail(err)
 	}
-	s.unitStreamReset() // another installation id: who sees units, on both sides
 	writeJSON(w, http.StatusOK, s.viewIntegration(r, i))
 	return nil
 }

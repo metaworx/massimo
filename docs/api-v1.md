@@ -6139,8 +6139,9 @@ since its units stay unavailable until their source says otherwise.
 Ids are `u<epoch>-<number>`;
 of the events on connect only the last carries one, the newest.
 A client that reconnects with the last id it read,
-in `Last-Event-ID` or `last_event_id`, gets the changes since,
-each with the unit as it is now;
+in `Last-Event-ID` or `last_event_id`, gets one event for each unit
+that changed since, with the unit as it is now;
+not every one of these carries an id;
 an id the server no longer holds gets a `resync` event,
 then the units it sees, and the client drops any other.
 Another installation id accepted for an integration,

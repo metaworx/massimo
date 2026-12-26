@@ -1188,7 +1188,8 @@ paths:
         caller's language. Each event is filtered per subscriber as the
         units' reads are. Ids are "u<epoch>-<number>", the connect events
         none but the last. A client that reconnects with the last id it read,
-        in Last-Event-ID or last_event_id, gets the changes since; an id the
+        in Last-Event-ID or last_event_id, gets one event for each unit that
+        changed since, not every one with an id; an id the
         server no longer holds gets a resync event, then the units. The
         stream asks units.read, not read, at each keep-alive comment (every
         30 seconds).

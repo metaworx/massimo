@@ -14,7 +14,8 @@ package server
 // the lock, from the unit as it is now: unitVisible decides what it was
 // and is to this caller, so that one who loses sight of a unit is told
 // unit_gone and one who gains it unit, live and in a replay alike, and
-// nothing a caller may no longer see is replayed.
+// nothing a caller may no longer see is replayed. A replay tells each unit
+// once, however often it changed (collapseUnitChanges).
 
 import (
 	"cmp"
@@ -24,6 +25,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -93,6 +95,41 @@ type unitChange struct {
 	id   string
 	kind string
 	was  *unitSnap
+	// Of a replay's collapsed change alone: first is the number of the
+	// oldest change folded into it, and noID says that its event carries
+	// no id (collapseUnitChanges).
+	first uint64
+	noID  bool
+}
+
+// collapseUnitChanges folds the changes a replay is to tell into one for
+// each unit: the first one's was, which is what the client knows at the id
+// it resumes from, the last one's number, and unit where any was one. They
+// are ordered by that number. A change carries no id where a unit still to
+// come changed at or before it, so that a client cut off within the replay
+// resumes from an id that has told it every change before it.
+func collapseUnitChanges(changes []unitChange) []unitChange {
+	at := map[string]int{}
+	var out []unitChange
+	for _, c := range changes {
+		i, ok := at[c.id]
+		if !ok {
+			at[c.id], c.first = len(out), c.seq
+			out = append(out, c)
+			continue
+		}
+		out[i].seq = c.seq
+		if c.kind == unitEvent {
+			out[i].kind = unitEvent
+		}
+	}
+	slices.SortFunc(out, func(a, b unitChange) int { return cmp.Compare(a.seq, b.seq) })
+	oldest := ^uint64(0) // the first change of the units after out[i]
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i].noID = oldest <= out[i].seq
+		oldest = min(oldest, out[i].first)
+	}
+	return out
 }
 
 // unitStream is the units' stream: its ring, the units as last announced
@@ -173,13 +210,12 @@ func (s *Server) readUnits(ctx context.Context) (map[string]*unitSnap, error) {
 // say: it is what a write that the unit's row does not show, such as one of
 // its labels, calls, and its subscribers get the unit again.
 func (s *Server) unitChanged(ctx context.Context, uuid string) {
-	s.announceUnit(ctx, uuid, unitEvent, true)
+	s.announceUnit(ctx, uuid, true)
 }
 
-// announceUnit announces the unit uuid after a write of it, as the event
-// kind to who saw it already. Without force, a write that changed nothing
-// announces nothing.
-func (s *Server) announceUnit(ctx context.Context, uuid, kind string, force bool) {
+// announceUnit announces the unit uuid after a write of it. Without force,
+// a write that changed nothing announces nothing.
+func (s *Server) announceUnit(ctx context.Context, uuid string, force bool) {
 	ctx = context.WithoutCancel(ctx) // the write is made, whoever waits
 	h := &s.unitStream
 	h.mu.Lock()
@@ -193,7 +229,7 @@ func (s *Server) announceUnit(ctx context.Context, uuid, kind string, force bool
 		h.reset()
 		return
 	}
-	s.announce(h, uuid, kind, now, force)
+	s.announce(h, uuid, now, force)
 }
 
 // unitsChanged announces what a write of an integration changed of the
@@ -220,13 +256,15 @@ func (s *Server) unitsChanged(ctx context.Context) {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		s.announce(h, id, unitStateEvent, now[id], false)
+		s.announce(h, id, now[id], false)
 	}
 }
 
 // announce keeps now as the unit's snapshot and publishes the change from
-// the one before. h.mu must be held.
-func (s *Server) announce(h *unitStream, uuid, kind string, now *unitSnap, force bool) {
+// the one before: as unit where its description changed, or with force,
+// else as unit_state. The two snapshots decide it, not the write that
+// announces, which another may have overtaken. h.mu must be held.
+func (s *Server) announce(h *unitStream, uuid string, now *unitSnap, force bool) {
 	was := h.known[uuid]
 	switch {
 	case now == nil:
@@ -240,7 +278,10 @@ func (s *Server) announce(h *unitStream, uuid, kind string, now *unitSnap, force
 			return
 		}
 	}
-	c := unitChange{id: uuid, kind: kind}
+	c := unitChange{id: uuid, kind: unitStateEvent}
+	if force || was != nil && now != nil && !reflect.DeepEqual(was.unit.Description, now.unit.Description) {
+		c.kind = unitEvent
+	}
 	if was != nil {
 		c.was = was.judged()
 	}
@@ -435,12 +476,16 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			return false
 		}
 		if kind != "" {
-			writeUnitEvent(w, kind, data, sub.id(c))
+			id := ""
+			if !c.noID {
+				id = sub.id(c)
+			}
+			writeUnitEvent(w, kind, data, id)
 		}
 		return true
 	}
 	if sub.resumed {
-		for _, c := range sub.replay {
+		for _, c := range collapseUnitChanges(sub.replay) {
 			if !write(c) {
 				return nil
 			}

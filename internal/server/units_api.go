@@ -396,7 +396,7 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+u.UUID)
-	s.announceUnit(r.Context(), u.UUID, unitEvent, false)
+	s.announceUnit(r.Context(), u.UUID, false)
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
 	return nil
 }
@@ -437,7 +437,7 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
-	s.announceUnit(r.Context(), u.UUID, unitStateEvent, false)
+	s.announceUnit(r.Context(), u.UUID, false)
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
 	return nil
 }
@@ -465,7 +465,7 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+uuid)
-	s.announceUnit(r.Context(), uuid, unitStateEvent, false)
+	s.announceUnit(r.Context(), uuid, false)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }

@@ -148,7 +148,10 @@ func TestNewBoxFromBackup(t *testing.T) {
 		t.Fatal("the plan changed the store")
 	}
 
+	// The units' streams of the open box end at the restore.
+	units := openEventStream(t, r.ts, unitStreamPath, "", nil)
 	v := post("/api/v1/setup/backup/restore", key, 200)
+	testkit.Eventually(t, "the end of the units' stream", units.Ended)
 	restart = v["restart"].(map[string]any)
 	if restart["started"] != true || restart["by"] != "systemd" || restarts.Load() != 1 || v["before_backup"] != nil || len(v["scopes"].([]any)) != 7 {
 		t.Fatalf("restore %v", v)

@@ -68,4 +68,18 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
     for the log's keep time, outside the cap of 32.
     Block 5 must bound that:
     bound the kept deleted rows per integration, or write no line for the put.
+- **The units stream as built (Block 4),** where it differs from the Design:
+  - `unit` and `unit_state` both carry the whole unit,
+    as a read answers it, not the values alone,
+    so that every name is in the subscriber's language.
+  - A replay shows each unit as it is now,
+    collapsed to one event per unit,
+    so that nothing a caller has since lost is sent again
+    and a reconnect does not repeat one unit for every change.
+    Not every replayed event carries an id.
+- **A condition for Block 9:**
+  event ids count the changes of hidden units too,
+  so their gaps tell how much those change.
+  A scoped caller must get ids as the apartment stream's `scopedIDs` gives them,
+  a count of its own.
 - The next free decision number is D23.
