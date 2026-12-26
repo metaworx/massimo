@@ -2602,6 +2602,26 @@ the server's and the test's, in order,
   With the versions' read held until after the first measure both fail at once,
   and with `answered(page)` before it both pass with that read answered late.
 
+  A page that is scrolled is waited for too, where its cards grow as their reads answer:
+  the personal page's draw in three waves after ☰ → Personal settings,
+  the settings' and the user's reads, then the providers', then the keys' and identities',
+  each sent when the one before has answered,
+  and the page is 325 px taller at 390 px by their answers.
+  A page scrolled before they have drawn is moved on by the browser's scroll anchoring,
+  by what grew above its view (300 to 424 at 390 px), and stays there,
+  so that a wait for `scrollY === 300` ran its five seconds out:
+  `test_a_menu_in_the_header_leaves_the_page` failed on CI, 390-en, 2026-12-26,
+  "the sections menu under its button: the page scrolled", and passed on the repeat.
+  Its wait looks every 200 ms, and its first look comes before the scroll event
+  that sets the header's class, so that the next look is the one that sees the page moved.
+  With the page's reads answered 60 ms late (a route) the old test failed with that line,
+  with 100 ms late on "the page stays where it was" (424),
+  and with `overflow-anchor: none` as a rule of the style sheet the page stayed at 300,
+  as it grew;
+  the new test, which waits for the reads (`answered`) before it scrolls (`scrolled_to`)
+  and names the scroll and the class where it fails,
+  passed with the reads on time and 60, 100, 150 and 400 ms late.
+
   A read that the page's document had open when the main frame got a new document,
   by `page.goto` (one that loads from the network, not `about:blank`),
   `page.reload()` or a link, is forgotten, not waited for.
