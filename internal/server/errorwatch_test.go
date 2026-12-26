@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
-	"go.metaworx.ch/massimo/internal/view"
 )
 
 // stateChange matches rf's state lines whose change of key is to, or
@@ -42,6 +42,24 @@ func settleState(t *testing.T, fc *fakecube.Server, ts *httptest.Server, s *Serv
 	if res := rt.queue.Enqueue(engine.Command{Priority: engine.PriorityLow, Lines: []cube.Message{cube.CmdGetNTP}}).Wait(context.Background()); res.Err != nil {
 		t.Fatal(res.Err)
 	}
+}
+
+// lateReport is a report a lagging pump hands over after the Cube
+// answered rf's automatic reset: read before the answer, as old as the
+// entry the answer found, its valve just moved. The snapshot may be newer
+// by then.
+func lateReport(t *testing.T, rt *runtime, rf cube.RFAddress) *cubelan.StateEntry {
+	t.Helper()
+	rt.errWatch.mu.Lock()
+	a, ok := rt.errWatch.answers[rf]
+	rt.errWatch.mu.Unlock()
+	st, known := rt.client.Snapshot().State(rf)
+	if !ok || !known || st.ValvePct == nil {
+		t.Fatalf("%s: no answered reset (%v) or no valve (%+v)", rf, ok, st)
+	}
+	was, valve := st, *st.ValvePct-5
+	was.ValvePct = &valve
+	return &cubelan.StateEntry{Was: &was, Is: st, At: a.entry}
 }
 
 // watchLines are rf's error_watch lines in the whole log, oldest first.
@@ -122,7 +140,7 @@ func TestErrorWatchBack(t *testing.T) {
 	}
 	// The pump takes a report read before the answer late: the entry has
 	// not changed since, and the flag it shows is the reset's aftermath.
-	s.watchErrors(context.Background(), rt, rf, map[string]view.Change{"valve_pct": {From: float64(5), To: float64(10)}})
+	s.watchErrors(context.Background(), rt, rf, lateReport(t, rt, rf))
 	if lines := watchLines(t, ts, rf); len(lines) != 0 || rt.resets.hold(rf, clock.Now()) {
 		t.Fatalf("the aftermath: lines %+v, held %v", lines, rt.resets.hold(rf, clock.Now()))
 	}
@@ -351,4 +369,61 @@ func TestErrorWatchWaitsForTheCube(t *testing.T) {
 	if n := clock.Pending(); n != 1 {
 		t.Fatalf("%d timers, want the one looking again", n)
 	}
+}
+
+// A report the pump takes late, when the snapshot is newer than it
+// already, is not taken for the device's first after the reset: the
+// warning at the next one says next_report (AP ServerLeftovers v1.1,
+// Block 4).
+func TestErrorWatchLateReportLeavesTheNext(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
+	r := startServer(t, resetsOn(clock))
+	fc, ts, s := r.fc, r.ts, r.s
+	rt := s.runtimes()[0]
+	fc.KeepErrors(true)
+	const rf = cube.RFAddress(0x0a010d)
+	on, off := true, false
+	valve := func(n int) *int { return &n }
+
+	reset := logMark(t, ts)
+	settleState(t, fc, ts, s, rf, fakecube.State{Reported: &on, Error: &on, ValvePct: valve(10)}, "valve_pct", float64(10))
+	logAfter(t, reset, "the error_reset", logLine("error_reset", "0a010d"))
+	late := lateReport(t, rt, rf)
+	// The flag cleared and nothing the device reports: a newer entry.
+	settleState(t, fc, ts, s, rf, fakecube.State{Error: &off}, "error", false)
+	s.watchErrors(context.Background(), rt, rf, late)
+
+	clock.Add(time.Hour)
+	settleState(t, fc, ts, s, rf, fakecube.State{Error: &on, ValvePct: valve(20)}, "valve_pct", float64(20))
+	wantWatch(t, waitWatch(t, ts, rf, 1)[0], "warn", map[string]any{"what": "back", "next_report": true})
+}
+
+// A server started anew does not know what a device reported while it
+// was stopped: the flag back after a reset of the earlier run is no next
+// report.
+func TestErrorWatchNextReportAfterARestart(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
+	r := startServer(t, resetsOn(clock))
+	fc, ts, s, st := r.fc, r.ts, r.s, r.st
+	fc.KeepErrors(true)
+	const rf = cube.RFAddress(0x0a010d)
+	on, off := true, false
+	valve := func(n int) *int { return &n }
+
+	reset := logMark(t, ts)
+	settleState(t, fc, ts, s, rf, fakecube.State{Reported: &on, Error: &on, ValvePct: valve(10)}, "valve_pct", float64(10))
+	logAfter(t, reset, "the error_reset", logLine("error_reset", "0a010d"))
+	settleState(t, fc, ts, s, rf, fakecube.State{Error: &off}, "error", false)
+	if err := st.FlushEvents(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.stop()
+
+	clock.Add(time.Hour)
+	r = startServer(t, resetsOn(clock), again(r))
+	ts, s = r.ts, r.s
+	settleState(t, fc, ts, s, rf, fakecube.State{Error: &on, ValvePct: valve(20)}, "valve_pct", float64(20))
+	wantWatch(t, waitWatch(t, ts, rf, 1)[0], "warn", map[string]any{"what": "back", "next_report": false})
 }
