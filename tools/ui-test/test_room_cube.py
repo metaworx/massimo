@@ -786,6 +786,24 @@ def test_make_them_match_and_its_reads_name_the_tiles_cube(page, case, cubes):
     assert cubes.gets[before:] == [program, program], cubes.gets
 
 
+def test_make_them_match_refused_is_said_for_a_cube_not_shown(page, case, cubes, watch):
+    """Make them match, refused after the second Cube's rooms are drawn: the
+    page's message line says it, with the first Cube's and the room's name."""
+    room = cubes.rooms()[0]
+    watch.expected.append((f"/rooms/{room['id']}/program", 409))
+    cubes.differing = ["monday"]
+    name = cubes.name()
+    open_tab(page, room, "program")
+    match = tile(page, room, ".config-body .prog-differs .prog-match")
+    match.wait_for()
+    cubes.holding = True
+    match.click()
+    cubes.wrote(1)
+    cubes.choose_second(held=False)
+    cubes.refuse()
+    assert says(page, f"{name}, {room['name']}: "), page.locator("#message").text_content()
+
+
 @pytest.mark.clock
 @pytest.mark.parametrize("end", ["sent", "dropped"])
 def test_a_stepped_value_keeps_its_rooms_mode(page, case, cubes, end):

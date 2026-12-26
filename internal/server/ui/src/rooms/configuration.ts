@@ -562,8 +562,9 @@ async function loadDiffering(room: PageRoom, cs: ConfigState): Promise<void> {
  * (Make them match): it writes to the room the days on which they differ
  * (differing), naming the tag of the programme shown (If-Match), and reads
  * what differs then, as a Send does. A programme changed since it was
- * loaded sends nothing (412); the temperatures are no part of it. It
- * resolves to whether the days were taken.
+ * loaded sends nothing (412); the temperatures are no part of it. Where
+ * another Cube is shown by the answer, the page's message line says it
+ * too (showTileResult). It resolves to whether the days were taken.
  */
 export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Programme): Promise<boolean> {
   const W = MassimoWeekProgram;
@@ -572,12 +573,17 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
   const label = t("prog.label", { days: Object.keys(body).map(dayShort).join(", ") });
   say(cs, t("result.waiting", { label }), true);
   const n = session();
+  const at = tileAt(room);
+  const said = (text: string, ok: boolean, reload?: boolean) => {
+    say(cs, text, ok, reload);
+    if (!cubeShown(at.cube)) showTileResult(at, text, ok);
+  };
   try {
     const tag = shown.etag;
     const res = await api<Answer | null>("PUT", roomPath(room.cubeSerial, room.id) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     const ok = !(res && res.discarded);
-    say(cs, resultText(label, res), ok);
+    said(resultText(label, res), ok);
     forgetDetails();
     if (ok && res && res.etag) shown.etag = res.etag;
     if (ok) await loadDiffering(room, cs);
@@ -585,8 +591,8 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
     return ok;
   } catch (e) {
     if (!stillSession(n)) return false;
-    if ((e as { status?: number }).status === 412) say(cs, t("prog.outdated"), false, true);
-    else say(cs, errorText(label, e as Error), false);
+    if ((e as { status?: number }).status === 412) said(t("prog.outdated"), false, true);
+    else said(errorText(label, e as Error), false);
     return false;
   }
 }

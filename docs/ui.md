@@ -898,7 +898,7 @@ and keeps a value waiting to be sent, a write under way
 and a wait for the thermostats for the Cube they are of.
 Where a tile's setpoint, mode or lock, **Delete room**, **New batteries**,
 a device's **Lock**, **Remove** or **Put into a room** without a room,
-the House tile's Send or Copy
+**Make them match**, the House tile's Send or Copy
 is answered for a Cube that is not the one shown,
 the page's message line says how it went,
 with the Cube's name and, where there is one, the room's
