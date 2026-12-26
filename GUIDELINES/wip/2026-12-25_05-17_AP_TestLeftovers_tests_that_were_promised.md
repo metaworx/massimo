@@ -1,4 +1,4 @@
-# AP TestLeftovers v1.0: tests that were promised
+# AP TestLeftovers v1.1: tests that were promised
 
 ## TL;DR
 
@@ -8,14 +8,15 @@ this plan writes and fixes them, and changes no behaviour of the product.
 - request from a test's own goroutine: `t.Fatalf` there
   → error judged where the test waits, a guard keeps it so
 - four waits written by hand → exact, or scaled
-- password as a draft → refused by the field's type (D4, open)
+- password as a draft → refused by the field's type (D4-D)
 - missing tests: a channel read, the log's who choice, signs' symbols,
   log query parameters
 - CI: Code result's wait, carried verdict, `CODE_CHECK=1`;
   What to test on a push
 - UI kit: two more states of the headings' walk, long headings,
   a wait that says what it saw
-- lines: Block 1 `maint/0.19`, merged upward; Blocks 2 to 5 `main`
+- lines: Block 1 `maint/0.19`, merged up through `maint/0.20`;
+  Blocks 2 to 5 `main`
 - CHANGELOG: one bullet, for the field's type (Block 3)
 
 ### Blocks
@@ -40,25 +41,28 @@ this plan writes and fixes them, and changes no behaviour of the product.
   `testkit.Eventually` and the watches too,
   which the tests call from the test's goroutine by rule,
   and `go vet` already reports a direct call.
-- **D3 (open): `graceFromEachLoss` keeps its wait.**
-  - **A (recommended): leave the site and its comment.**
-    The wait ends at a moment after which the first grace has surely run out,
-    so it cannot fail on a slow runner; it only costs 300 ms.
+- **D3-A: `graceFromEachLoss` keeps its wait**
+  (the owner, 2026-12-25, PLAN++).
+  The wait ends at a moment after which the first grace has surely run out,
+  so it cannot fail on a slow runner; it only costs 300 ms.
+  Not taken:
   - B: a test seam in `internal/proxy` for the grace's timer.
     Cost: shipped code and a CHANGELOG bullet for a test's sake,
     and the grace counts from `cubelan.Client.LostSince`,
     which is the real time, so a clock of the proxy alone removes no pace.
-- **D4 (open): how to hold "a password or secret is never a draft".**
-  The page offers a test no way to read the forms' drafts.
-  - **D (recommended): the type refuses it.**
-    `TextField`'s properties allow `type="password"` only without `draft`,
-    so `make ui-check` fails on a password field given a draft.
-    It holds for every field, those written later too,
-    needs none of Preact's internals
-    and changes nothing the page does.
-    Cost: one type in a shipped path, so a CHANGELOG bullet;
-    it does not see a draft handed on as `value` and `set`;
-    and nothing fails if somebody loosens the type again.
+- **D4-D: the type refuses a draft on a password field**
+  (the owner, 2026-12-25, PLAN++).
+  The rule is "a password or secret is never a draft",
+  and the page offers a test no way to read the forms' drafts.
+  `TextField`'s properties allow `type="password"` only without `draft`,
+  so `make ui-check` fails on a password field given one.
+  It holds for every field, those written later too,
+  needs none of Preact's internals
+  and changes nothing the page does.
+  Its cost: one type in a shipped path, so a CHANGELOG bullet;
+  it does not see a draft handed on as `value` and `set`;
+  and nothing fails if somebody loosens the type again.
+  Not taken:
   - A: a test walks Preact's tree of the drawn page and reads the drafts.
     No shipped change.
     Cost: a form's draft lives in a module map of `shared/forms.ts`
@@ -83,6 +87,11 @@ this plan writes and fixes them, and changes no behaviour of the product.
   The tests of `packaging/` already run the step's inline script
   (`runWhatToTest`), so nothing moves into the library
   and `.github/**` is not touched.
+- **D11-A: a fix lands on the lowest of `maint/0.19`, `maint/0.20` and `main`
+  that has the fault, and is merged upward** (the owner, 2026-12-25).
+  `maint/0.17` and `maint/0.18` are left out,
+  since none of these fixes is a security fix or mends a loss of data.
+  New tests, guards and types that mend no fault of a release stay on `main`.
 
 ### Not in this plan
 
@@ -91,6 +100,9 @@ this plan writes and fixes them, and changes no behaviour of the product.
 - D9: the tests that were seen failing once and have not come back:
   they wait for a next sighting, and belong to the session
   "Fix flaky tests" (the owner, 2026-12-25).
+  Asked on 2026-12-25 at the owner's word, that session answered from its
+  records of 2026-12-18 to 25: none was seen again by name;
+  one failure in `test_unsaved.py` is not yet settled by its test's name.
 - D10: moving the suite's waits to Playwright's `expect`,
   or allowing `expect` in new tests only (the owner, 2026-12-25).
 - How an engine other than Chromium counts a visually hidden title
@@ -104,14 +116,19 @@ this plan writes and fixes them, and changes no behaviour of the product.
 
 ## Analysis
 
-Read on `origin/maint/0.19` and `origin/main`; no test was run.
-Line numbers are those of both lines, unless a line is named.
+Read on `origin/maint/0.19`, `origin/maint/0.20`, `origin/main`
+(which builds 0.21) and `origin/feat/0.21` (its merge into `main`, #934,
+is open); no test was run.
+Line numbers are the same on all four, unless a line is named.
+Nothing merged since v1.0 does a block's work.
 
 ### Open plans
 
 - AP SetpointHistory (on `feat/0.21`) changes `parseLogQuery`, the two log
   routes in the OpenAPI file and `openapi_test.go`.
   Block 3's test there compares both sides, so it stays true (below).
+- AP NewRoom and AP PageLeftovers use or change a `TextField`
+  that is no password field.
 - AP DocLeftovers changes `internal/server/openapi_test.go`
   (its Block 1, on `maint/0.19`),
   which Block 3 here changes too: the later of the two merges.
@@ -138,7 +155,10 @@ and where it waits with a bare receive, it hangs until `go test`'s timeout.
 
 A reading of every `go` statement, `wg.Go`, `AfterFunc` and function handed
 to `atOnce` in the test files finds these eleven sites in ten tests,
-the same on `maint/0.19` and `main`, all in `internal/server`:
+the same, at the same lines, on `maint/0.19`, `maint/0.20`, `main` and
+`feat/0.21`, all in `internal/server`.
+The later lines have new goroutines in their tests,
+and none of them sends through such a helper:
 
 | Test | File and line | Helper |
 |------|---------------|--------|
@@ -162,8 +182,13 @@ Block 1 fixes it by hand; the guard's limit is written down,
 and review reads callbacks.
 
 `tools/helpers`, `tools/helpers/requests_test.go` and `testkit.TryRequest`
-exist on `maint/0.19` as on `main`
-(the two lines' guard files differ by comments and lists only).
+exist on `maint/0.19` as on the lines above it.
+The guard reaches `maint/0.20` and `main` by the upward merges,
+with the fixes of these eleven sites;
+those two lines, and `feat/0.21`, have no site that `maint/0.19` lacks,
+so the merges have none of their own to fix.
+The merges run the guard on the merged tree,
+which finds a site that lands before them.
 
 On `origin/feat/apartments` and `origin/feat/heatsource`,
 `TestDeviceLifeAnsweredWhileTheStructureIsLocked`
@@ -178,9 +203,9 @@ each fixes it in that merge, or before.
 `// Built by hand, not through <helper>: <reason>`.
 Five sites carry one although a change would harden each.
 
-| Site (on `main`) | Today | Change | Its comment |
+| Site | Today | Change | Its comment |
 |------|-------|--------|-------------|
-| `TestSendReturnsWithTheReplyApplied`, `internal/cubelan/client_test.go:459` (on `maint/0.19` further down) | the hook pauses 50 ms; a stalled test goroutine lets a fault pass | `testkit.Gate` in `beforeApply` | goes |
+| `TestSendReturnsWithTheReplyApplied`, `internal/cubelan/client_test.go:508` | the hook pauses 50 ms; a stalled test goroutine lets a fault pass | `testkit.Gate` in `beforeApply` | goes |
 | `TestPortsKeep`, `internal/testkit/ports_test.go:81` | sleeps 10 ms for the accept to block | a count in `keptListener` | goes |
 | `graceFromEachLoss`, `internal/proxy/proxy_test.go:504` | waits out the first grace | none (D3) | stays |
 | `TestUpdatePostsOneAtATime`, `internal/server/update_api_test.go:501` | the fake helper works 200 ms, unscaled | `testkit.Scale` | goes |
@@ -195,6 +220,19 @@ and the kernel sends the SYN again after about a second.
 300 ms: a dial scaled far enough would still be waiting at that second SYN,
 be served, and fail the test on a loaded host.
 `TestUnscaledWaits` does not read a dial's timeout.
+
+**The line.** A site would go to `maint/0.20` if its test could fail there by
+its own weakness. None of the four can:
+- `TestSendReturnsWithTheReplyApplied`: a stalled test goroutine can only let
+  a fault pass;
+- `TestPortsKeep`: where the accept has not begun at the close,
+  `Accept` finds the listener closed and fails the same way;
+- `TestUpdatePostsOneAtATime`: a late second POST meets the helper's
+  "running" and is refused all the same;
+- `refused`: a slow read reads as refused, which the callers either expect
+  or ask again for five seconds, scaled.
+
+So Block 2 stays on `main` (D11-A).
 
 The gate makes the premise exact:
 the reply is known to be read and not yet applied.
@@ -222,6 +260,8 @@ since nothing shows that a waiting goroutine would have run;
   `[CLEANUP]` does not fit: `COMMIT.md` 4.1 limits it to imports, whitespace,
   formatting and rearranging, so the change needs its bullet (5.1),
   as a fragment (5.5, 5.6).
+  It mends no fault of a release, so it goes to `main`,
+  whose line is 0.21.
 - **The channel's read after the page's own change.**
   `ownChannelEnded` reads the settings once more where an event came meanwhile
   (`internal/server/ui/src/software/store.ts:105-114`).
@@ -241,15 +281,17 @@ since nothing shows that a waiting goroutine would have run;
   page against `connect.html`;
   nothing checks the server's page against `ui/index.html`.
   No name is built at run time in the sources read;
-  nine quoted names with these prefixes are classes or ids, not symbols.
-  No name in use lacks its symbol today.
+  some quoted names with these prefixes are classes or ids, not symbols.
+  No name in use lacks its symbol in the sources of the four lines.
 - **The log routes' query parameters.**
   `parseLogQuery` (`internal/server/log.go:122`) reads ten keys;
   `docs/api-v1-openapi.yaml` lists them twice,
   under `/api/v1/cubes/{sn}/log` and `/api/v1/log`.
   `openapi_test.go` compares routes and capabilities alone.
-  AP SetpointHistory adds `setpoints` and `room` to the code and to both
-  routes, which this comparison accepts.
+  The ten keys and both lists are the same on the four lines.
+  AP SetpointHistory's Block 2 (#912, on `feat/0.21`) keeps each line's room
+  and adds no parameter yet; a later block of it adds `setpoints` and `room`
+  to the code and to both routes, which this comparison accepts.
 
 ### For Block 4: the pipeline's scripts
 
@@ -299,26 +341,25 @@ answers whether a verdict is known.
 
 ### How the plan runs
 
-- The plan is registered on `maint/0.19` and merged upward.
-- Block 1 is built on a branch of its own cut from `origin/maint/0.19`
-  (never a branch named `maint/*`), in a pull request into `maint/0.19`.
-  The coordinating session merges a pull request of this plan once it is open
-  and green
-  (the owner, 2026-12-25: "you as coordinator merge open and green PRs and tell
-  the subagents to continue"),
-  then merges `maint/0.19` upward into `main` with a `merge:` commit.
-- Blocks 2 to 5 are pull requests into `main`, merged the same way.
-  They follow Block 1's merge into `main`, one after the other.
-- The coordinating session decides the line of each fix,
-  and asks the session "RELEASES" where it is unsure.
-- `maint/0.17` and `maint/0.18` were checked and are left:
-  the owner decided on 2026-12-25 that these fixes go to `maint/0.19`
-  and upward,
-  since none is a security fix or loses data.
+The coordinating session runs the plan with one building sub-agent,
+one pull request per block from a branch of its own into the block's line
+(never a branch named `maint/*`);
+it merges a pull request once it is green
+and merges upward (the owner, 2026-12-25).
+This revision's commit rides with Block 1's pull request.
+
+- Block 1: a branch cut from `origin/maint/0.19`, then two upward merges,
+  `maint/0.19` into `maint/0.20` and `maint/0.20` into `main`,
+  each a `merge:` commit.
+  Before each is pushed, the tree guards run on the merged tree:
+  `go test ./tools/helpers/ ./tools/identifiers/ ./tools/ui-test/idioms/`.
+- Blocks 2 to 5: branches cut from `origin/main`,
+  after Block 1 has reached `main`, one after the other.
+- `maint/0.17` and `maint/0.18` are left out (D11-A).
   Each pull request says which lines were checked.
-- Builders are Sonnet sub-agents, reviewers Opus sub-agents;
-  the session coordinates and verifies.
-- Every commit cites `AP TestLeftovers v1.0, Block <n>`, is signed,
+- Reviews are by Opus sub-agents;
+  the coordinating session verifies.
+- Every commit cites `AP TestLeftovers v1.1, Block <n>`, is signed,
   and ends with `Assisted-by: claude-code:<model-id>`, with no
   `Co-Authored-By`.
 - Nothing is sent to a real Cube; tests use the fake Cube.
@@ -326,12 +367,13 @@ answers whether a verdict is known.
   and has a CHANGELOG fragment.
   Everything else is exempt: `*_test.go`, `internal/testkit/**`, `tools/**`
   and `docs/**`.
-- Each local test run sets `MASSIMO_ENV_FILE=/dev/null` and runs at
-  `nice -n 10`; the whole suite is CI's.
+- Focused tests run locally with `MASSIMO_ENV_FILE=/dev/null` at `nice -n 10`;
+  the suites run on CI.
 
 ### Block 1: The requests from a test's own goroutines
 
-Line: `maint/0.19`, merged upward.
+Line: `maint/0.19`, merged upward into `maint/0.20`, then into `main`.
+No CHANGELOG fragment: test files, `tools/**` and `docs/**` only.
 
 **The guard first**, so that it is seen to fail on the sites of the table.
 New file `tools/helpers/goroutines_test.go`,
@@ -407,11 +449,14 @@ and a row in "The guards and the soak".
 
 `gofmt -l`; `go vet` for linux, windows and darwin.
 The guard's first run, before the call sites change, names the eleven sites.
-The whole suite is CI's.
+At each upward merge, the tree guards on the merged tree
+and the `internal/server` run above.
+The whole suite is CI's, on each line.
 
 ### Block 2: The waits written by hand
 
-Line: `main`.
+Line: `main`: none of the four tests can fail on `maint/0.20` by its own
+weakness (Analysis).
 
 - `internal/cubelan/client_test.go`, `TestSendReturnsWithTheReplyApplied`:
   the hook calls `gate.Pass()` of a `testkit.Gate` for an `L` or `C` line.
@@ -451,7 +496,7 @@ The whole suite, the race detector's among it, is CI's.
 
 ### Block 3: The tests that are missing
 
-Line: `main`.
+Line: `main`: a type and new tests, which mend no fault of a release.
 
 Two commits: the field's type, then the tests.
 
@@ -466,10 +511,8 @@ Two commits: the field's type, then the tests.
   No call changes.
   The builder shows once that `make ui-check` fails with `draft` put on the
   provider's secret, and takes it out again.
-  Fragment `CHANGELOG.d/0.20/Changed/claude-testleftovers-password-draft.md`:
+  Fragment `CHANGELOG.d/0.21/Changed/claude-testleftovers-password-draft.md`:
   "- The web UI's types refuse a draft for a password field."
-  If the owner takes another option of D4,
-  this commit and its fragment are not made.
 - `tools/ui-test/test_maint_updates.py`,
   `test_the_channels_own_change_event_reads_nothing_behind_its_back`:
   the two held checks are let go with `released(page, c, fallback=True)`,
@@ -498,9 +541,11 @@ Two commits: the field's type, then the tests.
   the plain scripts `ui/*.js` but `connect-parts.js` and `sw.js`
   is a symbol of `ui/index.html` (`symbolsOf`).
   The names that are classes or element ids are listed in the test with a
-  reason each, nine today: `icon-btn`, `icon-defs`, `icon-factor-preview`,
+  reason each. In the sources they are `icon-defs`, `icon-factor-preview`,
   `icon-factor-select`, `icon-preview`, `icon-radio-preview`,
-  `icon-radio-select`, `icon-window-preview`, `icon-window-select`.
+  `icon-radio-select`, `icon-window-preview`, `icon-window-select`,
+  and `icon-btn` where the built `parts.js` holds it as a word of its own;
+  the builder takes the list from the files the test reads.
   An entry that no file names fails the test.
   It fails where nothing is found.
 - `internal/server/openapi_test.go`, `TestLogQueryParametersDocumented`:
@@ -527,7 +572,7 @@ The whole suite is CI's.
 
 ### Block 4: Code result and What to test
 
-Line: `main`.
+Line: `main`: new tests, which mend no fault of a release.
 
 `packaging/ci_retry_test.go`:
 
@@ -580,7 +625,7 @@ The whole suite is CI's.
 
 ### Block 5: The headings' walk and a wait that gives up
 
-Line: `main`.
+Line: `main`: tests and the test kit, which mend no fault of a release.
 
 - `tools/ui-test/helpers.py`, `wait_until`:
   where it gives up with no error, it returns a value that is false
@@ -637,12 +682,11 @@ The whole suite is CI's.
 
 ## Proposed commit message
 
-The registration:
+This revision, in Block 1's pull request:
 
-`chore(aps): +TestLeftovers v1.0`
+`chore(aps): TestLeftovers v1.1`
 
-The tests that retired plans promised or left weak,
-with no change to what the server does.
+The owner's decisions and the lines after `maint/0.20` was cut.
 
 One proposed summary line per commit of the blocks, two for Block 3:
 
@@ -655,6 +699,9 @@ One proposed summary line per commit of the blocks, two for Block 3:
 
 ## Change History
 
+- v1.1 (2026-12-25): the open decisions taken as recommended (D3-A, D4-D),
+  the lines after `maint/0.20` was cut (D11-A), how the plan runs,
+  and the site lists checked on the four lines.
 - v1.0 (2026-12-25): first revision,
   from the test items that retired plans left open,
   reviewed before it was presented.

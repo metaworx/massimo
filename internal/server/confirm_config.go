@@ -137,6 +137,12 @@ func (rt *runtime) writtenConfig(rf cube.RFAddress, t cube.ThermostatConfig) cub
 	c.expireLocked()
 	cfg := rt.client.Snapshot().Config(rf)
 	c.settleLocked(cfg, rf)
+	return c.appliedLocked(cfg, rf, t)
+}
+
+// appliedLocked is t with the values on their way to rf, whose C line's
+// configuration is cfg.
+func (c *confirmations) appliedLocked(cfg *cube.DeviceConfig, rf cube.RFAddress, t cube.ThermostatConfig) cube.ThermostatConfig {
 	type set struct {
 		at     time.Time
 		fields []string
@@ -202,8 +208,8 @@ func setConfig(t *cube.ThermostatConfig, field string, v any) {
 // sentNote is what a copy or a repair set in a device's configuration,
 // held until its C line shows it or pendingTimeout passed. Unlike a write
 // of the API it is not reported (AP ConfigWrites v1.1, D5-A): the room
-// checks pause for a room with a write not confirmed (roomConfirmation),
-// which a device just brought in would cause. The fields a newer write
+// checks pause while a write to a room is pending (roomConfirming), which
+// a device just brought in would cause. The fields a newer write
 // sets are taken out of want (replaceLocked).
 type sentNote struct {
 	rf   cube.RFAddress
@@ -221,14 +227,19 @@ func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
 	if c == nil {
 		return nil
 	}
+	return overlaid(c, func(t cube.ThermostatConfig) cube.ThermostatConfig { return rt.writtenConfig(rf, t) })
+}
+
+// overlaid is c with its settings as apply leaves them.
+func overlaid(c *cube.DeviceConfig, apply func(cube.ThermostatConfig) cube.ThermostatConfig) *cube.DeviceConfig {
 	out := *c
 	switch {
 	case c.Thermostat != nil:
-		t := rt.writtenConfig(rf, *c.Thermostat)
+		t := apply(*c.Thermostat)
 		out.Thermostat = &t
 	case c.Wall != nil:
 		w := *c.Wall
-		t := rt.writtenConfig(rf, cube.ThermostatConfig{ComfortTemp: w.ComfortTemp, EcoTemp: w.EcoTemp, MaxSetpoint: w.MaxSetpoint,
+		t := apply(cube.ThermostatConfig{ComfortTemp: w.ComfortTemp, EcoTemp: w.EcoTemp, MaxSetpoint: w.MaxSetpoint,
 			MinSetpoint: w.MinSetpoint, TempOffset: w.TempOffset, WindowOpenTemp: w.WindowOpenTemp, BoostMinutes: w.BoostMinutes,
 			BoostValvePct: w.BoostValvePct, WeekProgram: w.WeekProgram})
 		w.ComfortTemp, w.EcoTemp, w.MaxSetpoint, w.MinSetpoint = t.ComfortTemp, t.EcoTemp, t.MaxSetpoint, t.MinSetpoint
@@ -248,10 +259,38 @@ func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
 // names a field once.
 func (rt *runtime) onWay(rf cube.RFAddress) (pending, unconfirmed []string, state map[string]any) {
 	cfg := rt.client.Snapshot().Config(rf)
-	state = map[string]any{}
 	c := &rt.confirms
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.onWayLocked(cfg, rf)
+}
+
+// valueOnWay says whether a write of field is on its way to rf, and the
+// value it brings (nil where rf holds no such field): both from one read
+// of the writes, so that a confirmation arriving between two reads cannot
+// be taken for another value.
+func (rt *runtime) valueOnWay(rf cube.RFAddress, field string) (value any, onWay bool) {
+	cfg := rt.client.Snapshot().Config(rf)
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expireLocked()
+	c.settleLocked(cfg, rf)
+	pending, _, state := c.onWayLocked(cfg, rf)
+	if !slices.ContainsFunc(pending, func(p string) bool { return p == field || p == field+".2" }) {
+		return nil, false
+	}
+	if v, ok := state[field]; ok {
+		return v, true
+	}
+	if cfg != nil {
+		value, _ = configValue(overlaid(cfg, func(t cube.ThermostatConfig) cube.ThermostatConfig { return c.appliedLocked(cfg, rf, t) }), field)
+	}
+	return value, true
+}
+
+func (c *confirmations) onWayLocked(cfg *cube.DeviceConfig, rf cube.RFAddress) (pending, unconfirmed []string, state map[string]any) {
+	state = map[string]any{}
 	for _, w := range c.writes {
 		fields := w.open[rf]
 		if w.late {

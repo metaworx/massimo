@@ -15,7 +15,7 @@ cancel(), is test_connect.py's; a sign-out taking away the owner's message
 is test_first_owner.py's too."""
 import pytest
 
-from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card, toast_look,
+from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, slide_choice, toast_calm, toast_card, toast_look,
                      toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
@@ -118,7 +118,7 @@ def test_my_settings_keep_messages_and_set_the_reading_speed(page):
     stay = page.locator("label.switch:has(#toast-stay-toggle) .slider")
     speed = page.locator("#reading-speed-select")
     stay.click()
-    speed.select_option("slow")
+    slide_choice(speed, "slow")
     assert page.evaluate("[state.settings.toastStay, state.settings.readingSpeed]") == [True, "slow"]
     assert page.evaluate("[localStorage.getItem('massimo.toastStay'), localStorage.getItem('massimo.readingSpeed')]") == ["1", "slow"]
     pause_clock(page)
@@ -133,7 +133,7 @@ def test_my_settings_keep_messages_and_set_the_reading_speed(page):
     assert card(page, "h" * 80).count() == 1, "read slowly, 10 s"
     page.clock.run_for(600)
     assert card(page, "h" * 80).count() == 0
-    speed.select_option("medium")
+    slide_choice(speed, "medium")
     assert page.evaluate("[localStorage.getItem('massimo.toastStay'), localStorage.getItem('massimo.readingSpeed')]") == [None, None]
 
 

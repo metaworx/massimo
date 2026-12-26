@@ -220,6 +220,7 @@ and SHM files inherit the database's mode.
 Nothing in the store is a secret in version 1 except the token hashes and the
 password hashes, but the log and the audit hold device names,
 temperatures and who did what, which are personal data (design.md section 6).
+Since then it holds sealed secrets too (section 4).
 
 Settings of the engine: `journal_mode=WAL` (readers do not block the writer,
 and the `user` commands can run beside the server),
@@ -233,7 +234,9 @@ so a burst after a reconnect is one transaction, not hundreds.
 
 ## 4. What moves out of `.env`, what stays
 
-Stays in `.env`, because it is needed before the store is open, or is a secret:
+Stays in `.env`, because it is needed before the store is open,
+or is a secret that the owner sets
+(the secrets the server makes or takes in are sealed in the store, section 6):
 
 | Variable | Why it stays |
 |---|---|
@@ -325,10 +328,13 @@ and the notice of a difference.
 `massimo config` prints, next to each variable,
 whether the store has a row for that Cube and which value is in effect.
 
-Secrets in the store, encrypted at rest with a key from `.env`,
-are a later stage (design.md section 7 asks for it).
-Keeping them in the file in version 1 means the file stays the one place with secrets,
-the backup of the database holds none, and the store's first version is smaller.
+Version 1 kept every secret in the file.
+Since then the store holds secrets too (the push key,
+providers' client secrets, second factors, setup codes,
+backup targets' secrets),
+each sealed with a key derived from `identity.key`, not from `.env`;
+the key file lies beside the store ("The key file"),
+so a copy of `massimo.db` alone does not open them.
 
 ## 5. Schema, version 1
 
@@ -1144,7 +1150,7 @@ On one of the owner's boxes, only with the owner's go:
    `dist/store-bench-linux-armv6` for a Pi 1;
    built from two commits, they compare a change.
 2. The owner copies the store as the service's user,
-   `sudo -u massimo massimo -env /dev/null -data /var/lib/massimo store backup /var/tmp/massimo-copy.db`,
+   `sudo -u _massimo massimo -env /dev/null -data /var/lib/massimo store backup /var/tmp/massimo-copy.db`,
    and gives the copy to the user who runs the benchmarks.
 3. Each binary runs on the copy, one after the other,
    its own store on the SD card (`TMPDIR=/var/tmp`, since `/tmp` is a tmpfs):
@@ -1609,6 +1615,21 @@ Rules:
   with the WAL checkpointed,
   so that a rollback to an older binary has a file it can open.
   The log says so.
+- Massimo never removes a copy,
+  and reads none by itself:
+  both kinds stay until someone deletes them.
+  A `massimo.db.before-<version>` copy is the file as it was before that
+  migration;
+  putting it back runs no down part, and loses everything written since;
+  it is the way back where neither the binary nor the file has a down part.
+  Delete it once you will not go back to a release from before that
+  migration, or would do so by `massimo store downgrade`, which keeps what
+  was written since.
+  A `massimo.db.before-downgrade-<version>` copy holds what the downgrade
+  dropped;
+  delete it once none of that is wanted back.
+  A copy holds the password and key hashes of its time,
+  and is as sensitive as the file (mode 0600).
 - A binary that finds a file with `min_reader` above its own version
   refuses to start with a message naming the copy and the versions;
   it never downgrades a file by itself.
@@ -2615,8 +2636,9 @@ A restore that takes the backup's settings file keeps this box's line
 `MASSIMO_KEY_IN_BACKUPS`, the backup's own is dropped.
 The key file travels with the users scope only;
 the identity scope takes `node.id` and `tenant.id`.
-The web page of a new box that restores from a backup has no field for the key file yet:
-a backup without one is restored by the command or the API.
+The web page of a new box that restores from a backup asks for the key file
+(`identity.key`, pasted or read from a file)
+where the backup holds none, or the plan says it is needed or wrong.
 
 ### A new key
 
@@ -3065,8 +3087,14 @@ migration 0201).
 
 ### The commands
 
-`massimo user add <name> -role owner|operator|viewer|integration` (asks for the
-password twice, or `-no-password` for a key-only user), `user list`,
+`massimo user add <name> [-role <key>] [-display-name <text>]
+[-expires <time>] [-no-password | -password-stdin | -code]`
+(the role's key is `owner`, `manager`, `operator`, `guest`,
+`viewer`, the default, `integration` or that of a created role;
+`-expires` is a guest's end, RFC 3339;
+the password is asked twice, or read from standard input,
+`-no-password` makes a key-only user,
+and `-code` gives a one-time code in the password's place), `user list`,
 `user passwd <name>`,
 `user rename <name> <new name>` (asks for the password again,
 or `-no-password`), `user disable <name>`, `user enable <name>`,
@@ -4658,3 +4686,10 @@ and `massimo store info` only counts them.
 The one reader is the app's instrumented tests
 (`app/android/app/src/androidTest/kotlin/ch/metaworx/massimo/Host.kt`),
 within one test on a fresh server.
+
+**The schema's other names**,
+with the next migration that makes the table again anyway:
+`cubes.first_seen`, `auth_failures.window_start` and `locked_until`
+beside the `*_at` names; `enabled` beside `disabled`;
+`log.device` beside `rf_address`; and the backups' other columns.
+They are names alone, so no migration is made for them.

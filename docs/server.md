@@ -53,6 +53,14 @@ an encrypted store beside a plaintext log protects nothing,
 so the file log either stays off, or is redacted, or is encrypted with the rest.
 The Cube's own memory and the radio are eQ-3's and out of reach.
 
+Of this, two things are encrypted so far:
+the store's secrets,
+sealed with a key derived from the key file, `identity.key`,
+which lies beside the store (docs/store.md section 6),
+and the server's own backups,
+encrypted for the owner's keys (docs/store.md, "Server backups").
+The rest of the store and the log file are not.
+
 - **On a standalone box or an edge** what is protected is a copy:
   the SD card out of a stolen Pi,
   a `massimo.db` or a backup carried to another computer, an old disk.
@@ -107,7 +115,9 @@ Afterwards:
 - **Browsers** that installed the old CA certificate
   ("Massimo box CA" and eight digits) do not trust the server any more.
   Remove that certificate from the browser or the system,
-  then install the new one (`massimo tls ca massimo-ca.crt`);
+  then install the new one
+  (`sudo -u _massimo massimo tls ca > massimo-ca.crt`;
+  other systems: [ca.md](ca.md), "Get the certificate, and check it");
   until it is removed, the old key still poses as hosts inside its limit.
   A browser without it warns once, as at the first visit.
 - **The app** follows by itself, by a statement the old CA key signed,
@@ -123,7 +133,8 @@ Afterwards:
   is refused at the LAN address for a learned key.
   Its Server info shows no CA key fingerprint,
   and its row says to remove the server and add it again;
-  do that at the LAN address, where the first-time sheet pins the new CA key.
+  do that at the LAN address,
+  where the sign-in that confirms a new server pins the new CA key.
   A phone whose Server info shows a CA key fingerprint follows by itself.
   Someone with the old key can sign such a statement too,
   and lead an app that has not moved yet to a CA of their own
@@ -610,11 +621,14 @@ They are small; together they are a day in stages (a) and (b) of docs/store.md.
    Pays now: the UI's "pending" count survives a restart and says what is pending;
    a retried `PUT` does not send twice.
    Saves: the relay's queue later.
-8. **Secrets stay out of the store** (open decision 2 of docs/store.md as recommended):
+8. **Secrets in the store are sealed.**
+   What the server keeps secret there (the push key,
+   a provider's client secret, a user's second factor, setup codes,
+   a backup target's secret) is sealed with a key derived from `identity.key`,
+   which lies beside the store,
+   so a copy of `massimo.db` alone does not hold it.
    Cube keys and IVs and the bootstrap token remain in the env file.
-   With end to end they move into the store encrypted;
-   until then the file is the only secret-bearing thing on disk,
-   which is simpler to reason about.
+   With end to end they move into the store encrypted.
 9. **No API field for freshness** now: `received`, `last_seen`, `stale`,
    `updated` and `started_at` exist; the server mode passes them through.
    Cost: none.

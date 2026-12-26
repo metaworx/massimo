@@ -1560,7 +1560,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   it comes over the very connection in question,
   and a man in the middle would pass the server's along, or rewrite it.
   In the apps neither line asks for the comparison:
-  the app pinned the fingerprint when the server was added (`docs/app.md`).
+  the app pinned the certificate or the box's CA when the server was added
+  (`docs/app.md`).
   Through a reverse proxy neither line shows:
   `/healthz` says nothing of the box's certificate there
   (`docs/api-v1.md`, "GET /healthz"; a proxy that adds no forwarding header
@@ -2699,7 +2700,8 @@ an attempt made while the page runs shows at the next.
   No attempt is shown before this has been read,
   so that a hidden one does not flash.
   A save the server does not take is said on the message line,
-  and the page keeps the attempts hidden.
+  and a later one that works takes the line back;
+  the page keeps the attempts hidden.
 - **Change password** (**Set a password** for a user with keys only), a link,
   opens Personal settings at My profile with that form open (`#profile?password`).
 
@@ -3090,6 +3092,16 @@ Once the server has your schemes, its list is the list:
 a scheme deleted in one browser goes from the others when they next load the page.
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
+**Reading speed**, **Shown in full** and **Mode** are sliding switches
+(the sign-in card's ☰ has the Mode's too):
+their options side by side,
+a filled part behind the chosen one that glides to the next,
+at once where the device asks for reduced motion.
+A tap or a click chooses; by keyboard the switch is one Tab stop
+and the arrow keys choose, as radio buttons do.
+Where the options do not fit in one row,
+as on a phone's width or with a large text size,
+they take more rows, none cut.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
 **Language**, **Messages stay until closed**, **Reading speed**,
 **Shown in full**, **Mode**,
@@ -3138,7 +3150,7 @@ without the switches.
   ("Toasts", "The limit"); texts that do not fit are shortened and scroll
   inside their cards, and a preview that has no room left goes into the pile.
 - **Appearance**:
-  **Mode** is light, dark, or as the system,
+  **Mode** is **Light**, **Dark** or **System**, as the system,
   which follows the device's setting and changes with it.
   **Colour scheme** picks the colours: the built-in Massimo (the default),
   High contrast and Graphite (a grey accent in place of the blue), and your own.
@@ -3402,8 +3414,8 @@ Under it the panel is open and stays open: its head, the Cube's sign, name,
 serial and radio budget, with its pill at the right end of the same box and,
 right-most, at the head's top right, the menu **⋯** of its actions,
 is its first row, and a click on it folds nothing.
-The pill drops to a line of its own under the name, right-aligned,
-where it does not fit beside it.
+Where the pill does not fit beside the name, serial and radio budget
+it goes under ⋯ and ends where ⋯ does (see "The head row").
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
@@ -3712,9 +3724,9 @@ settings forms and have none of it.
   a pill with every problem of the Cube (its proxy,
   its settings file and its devices with theirs, as the header's),
   at the right end of the box that holds the name, the serial and the budget,
-  on a line of its own under them, right-aligned, where it does not fit
-  beside them (AP Dropdowns v1.4, Block 15), left of the menu **⋯** where the
-  role has one, which stays at the head's top right whatever wraps,
+  left of the menu **⋯** where the role has one, which stays at the head's
+  top right whatever wraps, or, where it does not fit beside them,
+  under ⋯ and ending where ⋯ does ("The head row"),
   led by the Cube's network sign,
   which stands for the green check where nothing else is wrong;
   a click on it opens its list and not the panel,
@@ -3788,8 +3800,8 @@ settings forms and have none of it.
   (AP Dropdowns v1.3, Block 12, D28-B; v1.4, Block 15),
   the head's right-most item, right of the problems pill
   (at the top right, whatever wraps:
-  the pill drops to a line of its own under the name,
-  where it does not fit beside it),
+  a pill that does not fit beside the name goes under ⋯,
+  "The head row"),
   on Cube settings and in this list alike,
   so that it is there with the list's fold closed too:
   **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
@@ -3945,7 +3957,8 @@ settings forms and have none of it.
   AP AccessEnds, D3), so no owner but to an owner,
   and a new user's no `integration`, which no new user is given.
   Every user in a panel whose head shows the display name,
-  the login apart from it and, at the right edge, the badges: **you** first,
+  the login apart from it and, at the right end ("The head row"),
+  the badges: **you** first,
   the role, the state, **keys only**, and what the user has of a second factor
   (AP SecondFactor v1.14, Block 19), each saying it in its tooltip:
   **2FA**, green, with a factor;
@@ -4147,7 +4160,7 @@ settings forms and have none of it.
   **disabled** and **creates users** as badges, with its name on the button,
   issuer, client ID, client secret (written only:
   the line under it says whether one is set, or that it no longer opens,
-  `opaque.key` lost, and is to be entered again), scopes,
+  `identity.key` lost, and is to be entered again), scopes,
   **Allowed groups** (comma-separated,
   any where empty) and the **Groups claim** they are read from (`groups` where empty),
   **Enabled**, and **Create users who sign in** with their role,
@@ -5122,7 +5135,7 @@ hides nothing.
 
 ## In the apps
 
-The apps for Android and iOS (docs/app.md) open on a page of their own,
+The Android app (docs/app.md) opens on a page of its own,
 `ui/connect.html`, or on the server marked **Open at start**,
 its cards at the page's full width, up to 1100 px: the servers the app keeps,
 sorted by the name shown, case and accents ignored and numbers by their value,
@@ -5142,24 +5155,26 @@ Sign out, Forget login…, the settings at a tab and Remove server…, and, for
 a server whose session is held and checked, under a rule the pages of the
 server's ☰ that the session may open ("A server's pages in the row's ⋯",
 below);
+the page links **Servers**, **Add server** and **Settings** above the list;
 the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
-a tap copying it whole and closing ☰, then **Add server…**, **Sign out of all**,
+a tap copying it whole and closing ☰, then **Sign out of all**,
 **Forget all stored credentials** where a login is kept, asked first
 in the shared box, a warning under the ☰ (**Sign out of all** asks so too),
 which revokes each login's key at its server and signs out there,
 as **Forget login…** does, its message naming the servers that keep a key,
-**App settings** and **Exit**,
+and **Exit**,
 which ends the app as a swipe from the recent apps does,
 the sessions it held ended by their codes at the next start;
 the Servers card keeps ↻,
 and pulling the list down in the app does what it does;
-the card that adds a server, shown while the list is empty or from the ☰,
-with × and closed once a server is added: the servers on the network,
+the page of the **Add server** link, shown first while the list is empty,
+until a server is added or another link is chosen: the servers on the network,
 searched for as it opens, and an address typed;
-and the fingerprint of a self-signed certificate,
-compared with the server's log or `massimo tls show` before it is trusted.
+and, for a new server whose certificate the phone does not trust,
+the sheet where the password confirms it, or else its link or fingerprint
+(docs/app.md, "The sign-in at a new server").
 A server's settings take the focus themselves, not a field,
 so that a phone's keyboard stays closed:
 a head with the server's name and ✕, and three sections switched by tabs,
@@ -5204,7 +5219,8 @@ the toasts of Sign out, Forget login and Remove that left a code say so.
 names, validity, fingerprint and since when it is trusted,
 the fingerprint pinned while the server does not answer,
 and over plain HTTP that there is none.
-**App settings** hold the **Appearance**, as the phone, light or dark,
+The **Settings** link's page, the app's settings,
+holds the **Appearance**, as the phone, light or dark,
 for that page and for every server's page set to "as the system";
 it is disabled until the app has answered what it keeps.
 A server's page that fails to load gives way to the list,
@@ -6083,6 +6099,34 @@ a value's age it takes from `received` of `rooms.js`, as the rooms do;
 `opensetup.ts` what an open server left to its first owner in words (`openSetupText`),
 for the first owner's toast and the log's `open_setup` line.
 
+### The head row
+
+A Cube's head (Cube settings and System settings), a device's row,
+and the head of a user's, a role's and a server backup's panel
+are one layout, the class `head-row` in `style.css`
+(AP HomePage v1.0, Block 2, D15-A), and so are the other panels with a ⋯
+(a provider's, a server backup target's, an integration's):
+the name and its signs at the left, the badges, or a Cube's pill, at the right
+(the class `head-end`),
+and the menu **⋯** at the top right.
+The badges stay left of ⋯ where they fit beside the name;
+where they do not, they go under ⋯ and end where ⋯ ends.
+No script measures:
+the row is a box of its own whose name and signs float left,
+whose end floats right after a spacer that keeps ⋯'s place on the first line,
+and ⋯ lies over the spacer.
+⋯ follows the badges in the markup, so that the Tab key reaches it after them.
+The line's height is ⋯'s own and the place kept is ⋯'s width,
+both from its font size in rem, so that they grow with the text,
+and the gap is smaller up to 480 px.
+A head asks for another size with `--head-line`, `--head-dots`
+and `--head-gap`, set on an element around the row and its ⋯,
+and ⋯ takes the line and the width with the row,
+as a card's 36 px head is to do.
+A head without ⋯ keeps no place for it.
+A Cube's source badge in System settings keeps a line of its own at the left,
+and a card's badges stay where they were.
+
 ### Headers and their levels
 
 The pages' headings have four levels, each with one element and one look
@@ -6154,12 +6198,13 @@ caption inside takes the caption's look.
 | `live`, `liveMap` | `live.ts` | objects whose properties are signals, for what a region keeps per place; the plain code reads and writes them as before | `init`; `make`, then `of(key)`, `forget(key)` (what it was kept for is gone), `clear()` |
 | `lang`, `useLang`, `languageChanged`, `tParts`, `joinParts`, `languageOptions` | `lang.ts` | the page's language as a signal, raised by `applyLanguage` (`MassimoParts.language`, `languageChanged`); a text with parts in it (`tNodes`); parts joined with " · ", the empty ones left out; the choices of the language, from the browser first (My settings, the sign-in's ☰) | `key`, `texts`, `parts`; `parts`, `lead` (" · " before the first too) |
 | `PageLinks`, `PageLink` | `pagelinks.tsx` | the row of page links (AP AppPages v1.1, Block 11; the page-switch of `chrome/Bar.tsx` before): a button per page with its icon and its name (`.page-link-label`), the page shown filled and `aria-current`, a click on it opening nothing, all as wide as the longest name among those shown (`--tab-name`, measured while the row is shown); the icon alone below 900 px but for the page shown (style.css). The settings pages of a server's page (`chrome/Bar.tsx`) and the app's list (`connect.tsx`, `MassimoParts.pageLinks`, Servers, Add server and Settings) draw it; it takes no global of the web page | `pages` (`view`, `icon`, `key`, `needs`), `current`, `onPick`, `shown`, `watch` |
-| `ModeSelect` | `mode.tsx` | the mode's choice, light, dark or as the system, `state.settings.theme`, a choice to `chooseMode` (Appearance, the sign-in's ☰) | `id`, `label`, `help`, `wide` |
+| `ModeChoice` | `mode.tsx` | the mode's choice, light, dark or as the system, `state.settings.theme`, a choice to `chooseMode`, a `SlideChoice` (Appearance, the sign-in's ☰) | `id`, `label`, `help`, `wide` |
+| `SlideChoice` | `slide.tsx` | a choice of two to five short options as a sliding switch: a `Field` whose control is a radio group (`id` its own, named by the row's words, `<id>-label`), the chosen one filled by a second copy of the labels clipped to it, placed by measuring (one `ResizeObserver`), the chosen label filled itself until then and where nothing can be measured; options that do not fit in one row wrap, none cut; no dragging | `id`, `label`, `help`, `wide`, `value`, `options` (`[value, label]`), `onChange` |
 | `version`, `VersionRow`, `splitVersion` | `server.tsx` | the server's version as `/healthz` gave it when the page loaded (`MassimoParts.chrome.version`), the sign-in card's foot reading it; a ☰'s first row, Massimo's mark and the short version, always copying the whole with its copy icon, closing ☰ and saying it at the window's foot (AP MobileApp, D115-D; AP AppPages v1.1, Block 6): the web page's ☰, the sign-in card's and the app list's (`MassimoParts.menu`, with the app's version and its own name for the copy); `splitVersion` separates the short version ("v0.1.0-alpha.4") from what it was built with, and is what `SysInfo.tsx` and `signin/Card.tsx` read, no global of the web page | `id` (the version's element), `value` (another version than the server's), `named` (the name of its copy, completed as "Copy …") |
 | `update`, `updateOut`, `updateLatest` | `update.ts` | the update's state as Software update last read it, null before (UiParts D219): whether a newer version is out and which, for the server's sign in the header and Software update's card | — |
 | `useLook`, `useIcons`, `iconsChanged` | `look.ts` | what every part's drawing reads beside its data, the language and the icons chosen (`useLook`); the icons chosen for the window and the radio alone, as a signal raised by `redrawSigns` (`MassimoParts.icons`, `iconsChanged`), which `Sign` reads | – |
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
-| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
+| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a head row of the class `panel-head` with the menu over its top right, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
 | `useHandover`, `useFocusTrail`, `useFocusReturn`, `cardHead` | `handover.ts` | where the focus goes when what holds it goes (AP Dropdowns v1.3, Blocks 10 to 13): the one hand-over for a panel of a list of panels (`Fold`'s `leaveTo`) and a row of a list of rows, taken from the page by a Yes, a poll or another browser, or as a list goes with its last row; the focus counts as the item's where it is in it as it goes or was last put there (`useFocusTrail`: a press counts, a click on plain text takes it out) and is on the body now, as a Yes leaves it; it goes, without scrolling the page where the target is in view, to the first of these that is in the page, not off and drawn: the next sibling's ⋯, its head where the item is a panel, the previous sibling's, and then the elements `fallback` gives, in order (the list's Add button, its title, `cardHead` of what stays of its card); a sibling is of the item's kind, its ⋯ found under it by `dots` read with the item as `:scope` (`:scope > summary > details.dots > summary` for a panel), so that a row that holds rows of its own gives its own selector (a `ListRow`'s head's, `:scope > .list-row-head > details.dots > summary`, is the one of the device rows, a device head of a room's settings, a server backup key's and a device of Your devices); the item is judged as it goes and the focus given in a microtask, after the drawing, to the first candidate still in the page; `useFocusReturn` gives the focus back to `to` as a box that held it closes (a repairs box, its Close pressed) where it is on the body | `item` (the item's ref), `dots`, `fallback()`, `on`; `shown`, `within`, `to`; `within`, `on` (`useFocusTrail`'s: the hook's ref holds whether the focus was last put in the element); `el` |
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
 | `GroupTitle` | `grouptitle.tsx` | the group's title, the third level of the headers (AP Dropdowns v1.3, Block 8; AP UiCleanup, Block 8, "Headers and their levels"): one `h4` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, the repair box's title nor in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`), Maintenance's **Backups**, **Targets** and **Keys** of the server backups, Integrations' **Waiting for approval** and **Seen on the LAN**, Software update's **Last updates** and the repair box's title (with its Close as `end`); not the cards' own titles (`section-title`, an `h3`), `ColumnHead`, nor a caption (`Caption`); it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
@@ -6218,7 +6263,7 @@ caption inside takes the caption's look.
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |
 | `useHelp` | `help.tsx` | a setting's or a group's help as a pair, the button and its explanation of an id of their own (`help-<key>-…`), which a field's row, a switch and a group of My profile draw where each belongs | `help` (the key), `label` (the name the button is named after); gives `button`, `text` |
 | `HelpButton`, `HelpText` | `help.tsx` | a setting's help (`helpParts`): the question mark that shows and hides its explanation (with `box`, a `HelpFloat` of the caller's `open`, `toggle` (given the click), `buttonRef`, `title`, `cls` and `inert`, it opens that box instead, as the messages' bar's **?** does: `aria-haspopup="dialog"`, `key` not read), `help.<key>` of the texts, shown by its key wherever it is drawn again, in the page's one set of keys shown, a host the web page registers (`helpHost` of `help.tsx`, with `helpOpen` of `app.js`), the parts drawn again by a signal of their own, so a key is drawn by one side only; `Field` and `Switch` draw both from their `help` | `help` (the key), `id` (the explanation's, which the button controls), `label` (the setting's name), `box`; `help`, `id` |
-| `Field` | `field.tsx` | a label and its control, `.field` or `.field.wide` (`fieldRow`); with `limit`, what the field takes, said in amber just before the control while a value is refused, the box outlined in red and the limit its description (`TextField` and `NumberField` mark their input for it; a control of the caller's inside a `Field` with a limit has no marking of its own yet) | `label`, `id`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which a `Select` names as its description), `help` (the key of the setting's help: its button after the label, its explanation under the control), `cls` (classes the row adds, a capability's `needs-…`), `labelCls` (the label's class, `action-title` for a row's title in bold: Maintenance's settings; `Select` passes it on), `limit` (`{ text, over, cls }`: the text, whether the value is refused, the line's class beside `field-limit`; in the unit's line where there is one, else on a line of its own above the box), `draft`, `show`, `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), the control as children |
+| `Field` | `field.tsx` | a label and its control, `.field` or `.field.wide` (`fieldRow`); with `limit`, what the field takes, said in amber just before the control while a value is refused, the box outlined in red and the limit its description (`TextField` and `NumberField` mark their input for it; a control of the caller's inside a `Field` with a limit has no marking of its own yet) | `label`, `group` (the control is a group of its own, which a label element cannot be for: the words take the id `<id>-label`, which names it), `id`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which a `Select` names as its description), `help` (the key of the setting's help: its button after the label, its explanation under the control), `cls` (classes the row adds, a capability's `needs-…`), `labelCls` (the label's class, `action-title` for a row's title in bold: Maintenance's settings; `Select` passes it on), `limit` (`{ text, over, cls }`: the text, whether the value is refused, the line's class beside `field-limit`; in the unit's line where there is one, else on a line of its own above the box), `draft`, `show`, `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), the control as children |
 | `TextField` | `field.tsx` | a row with a text input that shows a stored text, from its draft, or a free text (a name offered) by `value` and `set`, or, with neither, a field not controlled that its caller reads through `inputRef` (the sign-in card's, UiParts D210); with `row={false}` the input alone, standing in a tile's head (the log's search), as plain as written: `aria` its name for a screen reader, no name, `autocomplete` or `spellcheck` of its own | `label`, `id`, `name`, `draft` and `show`, or `value` and `set`, or `inputRef` alone; `wide` (on by default), `unit`, `hint`, `help`, `cls`, `limit`, `placeholder`, `type` (`password` too, by `value` and `set` or not controlled, never a draft; `search`), `words` (as `Field`'s), `autocomplete`, `inputMode` and `autocapitalize` (an address's: `url`, `none`), `inputCls` (the input's class, `mono` for a key), `maxLength`, `pattern`, `required`, `disabled`, `inputRef`, `row`, `aria`, `describedBy` (the ids of a note the caller draws under the row that describes the input: a target's field warned of) |
 | `NumberField`, `numberNorm` | `field.tsx` | a number input that shows a stored number (`numberInput`), its draft the input's text, "" for none, or a free number (a time) by `value` and `set`; with `row={false}` the input alone, in a row of the caller's, which draws its notice (`Meanwhile`); how such a draft compares, as a number | `label`, `id`, `name`, `min`, `max`, `step`, `draft` and `show`, or `value` and `set`; `aria` (its name where no label names it), `disabled`, `inputMode` (the keyboard a phone offers: `numeric` for the reboot's delay), `inputRef`, `onChange` (told of the value as the field is left changed: My settings' poll, saved then), `row`, and a row's `wide`, `unit`, `hint`, `help`, `cls`, `limit`, `describedBy` (as `TextField`'s); `v` |
 | `Select` | `field.tsx` | a row with a select, its options (`SelectOption`) each kept while it is the same; with `row={false}` the select alone, in a row of the caller's, which draws its notice, or standing in a tile's head (the log's choices) | `label`, `id`, `name`, `options` (`[value, label, disabled]` or `{ group, options }`), `value` and `onChange`, or `draft` and `show`; `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), `row`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which the select names as its description: the update channel's note, which changes with the choice), `help`, `cls`, `disabled`, `before` (between the label with its help and the select: a drawing's preview), `after` (after the select in its row: the language's note of a machine translation); without a row `aria` (its name for a screen reader) and `selectCls` (its own class, `hidden` for a choice left out); `describedBy` (as `TextField`'s, beside the hint) |
@@ -6414,17 +6459,13 @@ a Cube's rooms read by a part of their own beside the page's,
 the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
 which could be one store of them beside `state.rooms`;
-the stepped setpoint's end, `apiUntil` of `rooms.js`,
-which stays with its users beside `time.ts`; a room's write's outcome in words,
+a room's write's outcome in words,
 built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
 `configuration.ts` `sendCopy`);
 a failed save's error with its unsaved form's item (its tooltip),
 which `actionRunner`'s `run` does not hand back:
 it says only whether the request was taken,
-and the error is in the message line; the page's modal dialog:
-`FormsDialog` is the list of forms with a title,
-and a later modal takes its shell out of it (its opening by a property,
-the focus, its closing);
+and the error is in the message line;
 a sign-in through a provider after a 401 leaves the page while drafts are kept,
 so the browser's prompt asks there too,
 and staying shows the dialog above the sign-in,

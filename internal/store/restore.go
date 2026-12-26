@@ -1500,7 +1500,7 @@ func (r *restorer) resealOne(sc sealedColumn, key []byte, aad, kept string) (str
 		plain = text
 	}
 	if r.newKey == nil {
-		return "", false, errors.New("store: restore: no opaque.key to seal with")
+		return "", false, errors.New("store: restore: no identity.key to seal with")
 	}
 	box, err := sealBox(r.newKey, aad, plain)
 	if err != nil {

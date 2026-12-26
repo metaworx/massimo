@@ -34,7 +34,12 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
    each part needs a plan of its own, once its condition holds):
    Windows code signing (none for now;
    SignPath Foundation once the project has a reputation to name,
-   Certum as fallback);
+   under a name a search finds;
+   Certum's open-source certificate as the fallback,
+   if SignPath declines or has not answered after two months;
+   it brings the README's "Code signing policy" section
+   and the signature checked in the sign job
+   and in the Windows CI job);
    the rpm, once a user of a dnf box asks;
    the MSI and winget, with a beta or stable channel;
    a container image, once a NAS user asks;
@@ -52,7 +57,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 7. **TLS, later**, each a plan of its own: UPnP,
    a Pebble job in CI so that a test reaches an ACME server.
 8. **Translations**:
-   a native speaker's review of FR, IT, NL and PL.
+   a native speaker's review of FR, IT, NL and PL;
+   a restore plan's notes said in the page's language
+   (they are English strings without codes, `internal/backup/plan.go`).
 10. **Firmware dump** of the spare Cube: the adapter came,
     and on 2026-11-10 JTAG did not answer
     and the DataFlash could not be powered in circuit
@@ -76,13 +83,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     while the server signs users in (AuthWarning);
     a hardware check of whether a window sensor or an eco button hears a wakeup,
     its room's (`z:1e,G,<room>`) or its own (`z:1e,D,<rf>`), and of a room's
-    wakeup in a room whose master is 000000 with a device in it.
-13. **Housekeeping**:
-    the `.env` copies and the release key in the Linux test box's session scratchpad,
-    its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
-    `/etc/sudoers.d/massimo-test` on the Mac; on the Pi `~/massimo-alpha12.*`,
-    `/usr/local/bin/massimo.alpha9.bak` and, once the M7 setup is settled,
-    `/etc/massimo/env.before-m7` (keep `massimo.prev`).
+    wakeup in a room whose master is 000000 with a device in it;
+    the Debian CI job installing the build job's packages,
+    where that job runs, instead of building its own.
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
     and with it the `edge` mode (design.md);
@@ -110,6 +113,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     once Apartments and HeatSource have landed, one general cleanup splits
     the source files that have grown long,
     such as `internal/server/repair_api.go` and `internal/server/logalerts.go`.
+    The protocol lines still built outside `internal/protocol/cube`
+    move into it: the proxy's virtual Cube rewriting and building `s:`,
+    and `massimo legacy` building a radiogram line and the `m:00,` line.
 21. **Signed proof of the server for the app** (optional, no plan yet;
     the owner, 2026-12-11):
     the app remembers a public key of the server at its first sign-in;
@@ -164,3 +170,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     apartments, their scopes and guests (AP Apartments),
     and the pages of v0.21 for a user limited to an apartment;
     then item 20.
+28. **Repairs** (no plan yet):
+    re-link one device in place;
+    set an RT or a WT to its room's state;
+    the automatic re-link of a room whose link error lasts,
+    only after a run on the spare Cube
+    (the one finding so far says a re-link mends links,
+    not a weak radio path, docs/cube-protocol.md);
+    the guided re-pair that keeps a device's name, room and configuration.
+29. **A value the server refused is outlined on its field**:
+    a refusal carries a `code` and its `params`,
+    but only two codes name their field
+    (`temp_invalid`, `config_valve_pct_invalid`).
+30. **One help button and a part for a card's frame**,
+    after the home page work has changed the head rows.

@@ -44,20 +44,24 @@ each with a small icon above its label (a thermometer for IS, a gauge for SET),
 with up and down chevrons next to SET (shown on hover,
 always on touch screens) that change it in 0.5 °C steps and send the value as a
 manual setpoint two seconds after the last click,
-with Save and Cancel while it waits; AUTO, MANU and HOLIDAY buttons,
-HOLIDAY opening the vacation panel and, while the room is in vacation mode,
-highlighted with the end date next to it;
+with Save and Cancel while it waits; AUTO and MANU buttons
+and a MORE menu with Eco, Comfort, Holiday… and, in AUTO, Hold (Manual);
+Holiday… opens the vacation panel, and while the room is in vacation mode
+MORE is highlighted and reads "Holiday until …";
 AUTO and MANU close an open vacation panel.
 Right of the mode buttons an info button opens the device list and a cog the
 configuration, one of the two at a time,
 a click on the highlighted one closes it.
-The ⋯ menu keeps lock and unlock of the room's thermostats and,
-for an empty room, deletion.
+The ⋯ menu holds Boost, lock and unlock of the room's thermostats,
+Wake up, Repair… and, for an empty room, deletion.
 A House tile sets every room to ECO or COMFORT (manual at the room's eco
-or comfort temperature from its thermostat's configuration), AUTO or MANU;
+or comfort temperature from its thermostat's configuration), AUTO, MANU
+or HOLIDAY;
 each of its buttons opens an inline panel with everything on one screen,
-no wizard: the mode (ECO, AUTO, COMFORT, or MANU with a temperature),
-"Permanently" or "Until" a date and time (tomorrow 06:00 by default;
+no wizard: the mode (ECO, AUTO, COMFORT, or MANU or HOLIDAY
+with a temperature),
+"Permanently" or "Until" a date and time (not for AUTO, and HOLIDAY has
+"Until" alone; tomorrow 06:00 by default, for HOLIDAY a week ahead at 06:00;
 a temperature with "Until" is sent as vacation mode),
 the rooms to apply it to with an "All rooms" box, and Send,
 which runs the room commands one after another and lists the result per room.
@@ -99,33 +103,36 @@ what is stored for this room goes to each selected room, one after another,
 through `PUT …/rooms/{id}/config` with the chosen fields and `PUT …/rooms/{id}/program`,
 with a result per room).
 A help button next to each setting shows a short explanation of it.
-All texts come from one translation table (`ui/i18n.js`),
-English and German so far;
+All texts come from one translation table per language
+(`ui/i18n/<language>.json`): English, German, French, Italian, Dutch and Polish;
 the language follows the browser or the Language setting.
 Icon buttons carry labels for screen readers,
 the mode buttons are a group with their pressed state,
 the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
-Three icon buttons at the right end of the header switch between the pages Rooms,
-Log and Settings:
-the log lists the Cube's recent events from `GET …/log` and then the live ones,
+At its right end the header has the server's sign with every Cube's problems,
+the Cube choice, the Rooms button (a house) and ☰.
+☰ holds the pages the role may open: the log, Cube settings, System settings,
+Maintenance, System info and Personal settings;
+its first row is the server's version.
+The log lists the Cube's recent events from `GET …/log` and then the live ones,
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The short server version stands next to the brand;
-the Cube selector shows the Cube's name when one is configured.
+The Cube choice shows the Cube's name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
-the ↻ button in the header runs the same refresh at once, rooms included,
-and the header shows the time of the last successful poll with seconds),
-the Expert switch (off by default; on,
-a second header line shows the server version, the Cube's firmware,
-IP address and radio address, the duty cycle, free slots,
-queued and pending commands and the Cube clock,
-and the tiles show radio addresses and device types),
+**Refresh now**, in the list of the server's sign, runs the same refresh
+at once, rooms included,
+and shows how long ago the chosen Cube was read and the server last replied),
+the Expert mode switch (off by default; on,
+a line under the header shows the Cube's name, those two times,
+the duty cycle, free slots, pending radiograms and queued commands,
+and the tiles show radio addresses and device types;
+the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
 In the tiles a thermometer marks the measured temperature (IS) and a target the
@@ -137,10 +144,13 @@ offset, set and actual in a grid with the decimal points aligned.
 On every poll the page compares the server's version from `/healthz` with the
 one it was loaded with and reloads itself when they differ,
 immediately when nothing is open,
-otherwise it offers a "New version on the server, reload" button.
+otherwise the server's sign turns amber
+and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser.
+The selected Cube and the settings are kept in the browser;
+the settings of a signed-in user with the capability `preferences`
+follow the user too.
 Results of every action appear in the tile,
 including the devices to nudge when the Cube discarded a room command.
 The page follows the event stream.
@@ -315,12 +325,12 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
-| `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
+| `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
 | `rename` | room and device names | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name` |
 | `structure` | move and remove devices, delete rooms | `PUT …/devices/{rf}` with `room_id` or `room_name`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it | `POST`/`DELETE …/pairing` |
@@ -921,6 +931,14 @@ a value out of the range the original software offers:
 | `temp_invalid` | 400 | `field` | a temperature, `field` (`temp` of a setpoint), is no multiple of 0.5 from 4.5 to 30.5 °C |
 | `config_decalc_day_invalid` | 400 | – | `decalc_day` is no day of the week |
 | `config_not_encodable` | 400, 502 | `reason` | the settings merged with the device's own cannot be encoded, for `reason`; `502` as a copy's `reason` |
+| `config_min_above_max` | 400 | `device` | the changes would put `device`'s minimum temperature above its maximum |
+| `config_nothing_to_send` | 400 | – | no change of the request differs from what is written |
+| `config_plan_changed` | 409 | – | the run's plan is not the one asked for any more |
+| `config_field_not_for_device` | 400 | `field`, `device` | the named thermostat's type has no setting `field` |
+| `config_field_not_for_room` | 400 | `field`, `room` | no thermostat of the room has `field`, or it is per device |
+| `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
+| `config_run_none` | 404 | – | no settings run of the Cube to abort |
+| `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
 | `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
 
@@ -1172,7 +1190,7 @@ answers its code with `502`:
 | `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
 | `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
 | `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
-| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
+| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`identity.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
 | `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
@@ -2560,7 +2578,7 @@ version 1), or `{"proof": "…", "expires_at": "…"}`.
 - After **30 wrong codes in a row** the factor takes a recovery code alone,
   until one passes or the factor is reset:
   an app's code is then `403 2fa_codes_closed`, not judged and not counted.
-- A factor whose secret the server cannot read (`opaque.key` lost) is
+- A factor whose secret the server cannot read (`identity.key` lost) is
   **reset only**: the password is answered `403 2fa_factor_lost`,
   and no code or recovery code is taken.
 
@@ -4278,7 +4296,7 @@ an account in none of them neither signs in (`#oidc-error=group`) nor links
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:
 `has_secret` says whether there is one,
-`secret_lost` that one is set and sealed and the key of `opaque.key` no longer opens it,
+`secret_lost` that one is set and sealed and the key derived from `identity.key` no longer opens it,
 so that it is to be entered again,
 and `callback` is the redirect URI's path under the page's address,
 `api/v1/login/oidc/callback`, to register at the provider.
@@ -4668,7 +4686,8 @@ Every route but the `GET`s and the stream ticket leaves a row:
 `action` names what was asked (`setpoint`, `device.lock`, `device.update`,
 `room.rename`, `room.config`, `room.program`, `room.delete`, `update.answer`,
 `update.no_backup` (an update started without its backup), `pairing.start`,
-`restore.start`, `cube.add`, `settings.update`, `login`, `login.failed`,
+`restore.start`, `config.plan`, `config.run`, `config.abort`,
+`cube.add`, `settings.update`, `login`, `login.failed`,
 `logout`, `user.add`, `token.add`, `role.update`, `capability.disable`, …),
 `cube` the Cube of the route, `target` the device, room, user, role,
 token or Cube concerned,
@@ -5151,6 +5170,8 @@ as of an address the host does not carry yet;
 `budget` is what the Cube last reported:
 the share of the hourly radio budget already used,
 and the free memory slots (each unacknowledged radiogram occupies one).
+`max_memory_slots` is the most free slots the Cube has reported,
+at least 50: its capacity as far as it is known.
 `pending_radiograms` is the number of slots in use,
 that is commands the Cube has sent and no device has acknowledged yet,
 all 50 when no slot is free, and 0 until the Cube has reported its budget;
@@ -5215,7 +5236,7 @@ changes those fields and leaves the others; an unknown field is `400`,
 so a typo is not taken for "no change".
 `"proxy_virtual": true` makes the Cube's proxy show its clients the rooms'
 virtual wall thermostats (docs/proxy.md, "Virtual wall thermostats"),
-kept apart from the Cube's row and off by default;
+off by default;
 the Cube object says it as `proxy_virtual`.
 The row's `source` becomes `ui`, and the change applies at once:
 a new address reconnects,
@@ -6100,14 +6121,19 @@ a thermostat in boost and one whose entry is out of date;
 a room while one of its windows is open (its thermostats then hold their own
 window-open temperature),
 while a structure change of Massimo's concerns it (see "Structure changes read back"),
-while a command to it waits or runs in the queue, while a write to it is open
-and while a setpoint to it is not confirmed
+while a command to it waits or runs in the queue, and while a write to it
+is pending or its re-send is on its way
 (see "Writes confirmed by the devices":
 a room setpoint not confirmed is sent once more there);
-a difference not yet reported then starts again.
-A write of the settings, a week programme, a key lock or a display
-that is not confirmed does not leave the room out,
+a difference not yet reported then starts again,
+and one reported and not yet sent for waits its 10 minutes again after a write.
+A write that is not confirmed does not leave the room out,
 though its `confirmation` stays.
+While a setpoint to a thermostat of the room is not confirmed,
+the checks report the room and send nothing to it,
+since that write may still be on its way and be newer than what they would send:
+the 10 minutes before the state is sent start
+once the write is shown or replaced.
 
 - **Thermostats that disagree:**
   they differ in mode, setpoint or `until`,
@@ -6210,6 +6236,11 @@ though its `confirmation` stays.
   the day's re-sends of both are read back from the log after a restart.
   It is never sent while the queue holds the radio for the duty cycle or the memory slots:
   it waits for a later check then.
+  A setpoint asked for through the API, to the room or one of its devices,
+  after the check and before the checks' own command is sent
+  drops that command (`not_resent`, `superseded`);
+  a LAN proxy client's counts once the Cube has taken it:
+  the day stays free, and a difference that lasts is taken up 10 minutes later.
   Once they agree, an `agree` line settles the warning.
 - **A thermostat off its week programme:**
   in a room in auto, one whose setpoint has not been its own programme's
@@ -6400,6 +6431,9 @@ While it is open, the devices that do not show it yet and their room have
 `confirmation` with `state` `pending`;
 after the deadline `unconfirmed`, until they show it or a newer write of the
 same kind to them replaces it.
+Past its deadline a write stays reported
+and no longer stops the room checks' reports;
+a setpoint still stops what they send ("The room checks").
 A device whose entry is out of date (`out_of_date`) shows nothing until the
 Cube hears it again.
 A newer configuration write replaces the values it sets of an older one.
@@ -6469,13 +6503,13 @@ and room 255 is not found.
 
 ### PUT /api/v1/cubes/{sn}/rooms/{id}
 
-Rename a room: `{"name": "Küche"}`, up to 32 bytes.
+Rename a room: `{"name": "Bath"}`, up to 32 bytes.
 A metadata write; answers `{"ok": true}`.
 
 ### PUT /api/v1/cubes/{sn}/devices/{rf}
 
 Rename a device and/or move it to another room:
-`{"name": "Thermostat Küche", "room_id": 2}`, either field alone is fine,
+`{"name": "Radiator 1", "room_id": 2}`, either field alone is fine,
 or `room_name` in place of `room_id`,
 which makes a new room ("A new room", below).
 A move is done as the original software moved one in its capture of 2026-11-04:
@@ -6850,6 +6884,135 @@ The answer is read live from what the server holds, one value after
 another: it is no atomic snapshot.
 A client loads it once and follows the Cube's events (`GET …/events`)
 for what changes, rather than asking again at each event.
+
+### POST /api/v1/cubes/{sn}/config/plan
+
+What a settings run would send, and what it would cost
+(capability `configure`; a change with `locked` needs `lock` too).
+Nothing is sent.
+
+```json
+{"changes": [{"room_id": 3, "set": {"eco_temp": 16, "program": {"monday": [{"temp": 16, "until": "24:00"}]}}},
+             {"room_id": 3, "rf_address": "0a0101", "set": {"temp_offset": 0.5, "locked": true}}]}
+```
+
+A change without `rf_address` is for every radiator and wall thermostat
+of the room; a later change of a field wins over an earlier one.
+`set` takes the fields of `PUT …/devices/{rf}/config`,
+`program` with the days to write, and `locked`.
+`temp_offset` is per device only,
+a wall thermostat takes no `decalc_day`, `decalc_hour`,
+`max_valve_pct`, `valve_offset_pct` or window minutes,
+and a radiator thermostat no `display_actual`:
+such a setting answers `400 config_field_not_for_device` for a named device,
+`400 config_field_not_for_room` for a room where no thermostat takes it
+(and for `temp_offset`), and is left out for the others of the room.
+An unknown field answers `400`.
+Hidden devices and virtual wall thermostats are no targets.
+
+```json
+{"plan": "…", "cost_pct": 7, "duty_cycle_pct": 12, "ceiling_pct": 70,
+ "rooms_now": 1, "backup": true,
+ "rooms": [{"room_id": 3, "wakeups": 1, "radiograms": 3, "cost_pct": 7, "warnings": [],
+   "devices": [{"rf_address": "0a0101", "changes": [{"field": "eco_temp", "old": 17, "new": 16}]}]}],
+ "equal": [{"rf_address": "0a0102", "field": "eco_temp"}]}
+```
+
+Only what differs from what is written, values on their way included,
+is sent; `equal` names what is left out.
+A week day goes to the room in one radiogram
+where no member of it, a window contact too, is silent
+and every radiator and wall thermostat of it ends with that day,
+else to each thermostat.
+Every other setting goes to each thermostat.
+`rooms_now` counts the rooms, in order,
+that fit under the ceiling now;
+the costs are estimates, a wakeup about 3 % and a radiogram 1.25 %.
+`backup` says whether the run takes a backup first
+(a Cube with a row in the store).
+`warnings` holds `silent` for a room with a member the Cube holds no state for.
+A request with nothing that differs answers `400 config_nothing_to_send`,
+one that would put a minimum above the maximum `400 config_min_above_max`.
+
+### POST /api/v1/cubes/{sn}/config/run
+
+`POST …/config/run?plan=<hash>`, with the body of the plan,
+starts the run (capability `configure`, `locked` also `lock`)
+and answers `202` with `{"id": "…", "rooms": 2}`.
+The plan is made again; another hash answers `409 config_plan_changed`.
+A Cube has one run at a time (`409 config_run_running`),
+and none during a restore (`409 restore_running`);
+a restore is refused while a run runs or waits.
+A Cube with a row in the store is backed up first (`before_restore`,
+note "settings run"; `503 config_backup_not_stored`).
+
+The run sends one room at a time, its commands one after another
+through the queue at low priority.
+At a room's turn its commands are built again:
+a value the thermostat has by now is not sent,
+one that is no longer the plan's `old` is skipped.
+It waits while the Cube is not connected or does not answer
+(a command left unanswered pauses the run for a minute),
+while the next command would take the budget above 70 %
+or the free memory slots are too few
+(counting what it has sent itself since the Cube's last report),
+and, up to an hour, while a member of the room fell silent after the run began
+and the room would otherwise get a radiogram to all its members.
+A room goes in parts where the free memory slots, read once more,
+still do not take it whole,
+and where the budget has held it for ten minutes and a part fits.
+Only a command the Cube discarded fails a room.
+A command the connection cut off is `unknown`
+until its devices are read again, 30 seconds later at the earliest:
+one that shows the new value is `confirmed`,
+one that shows the old one, or what it showed before the send,
+is sent again once
+(a day of two radiograms of which some arrived is sent again whole),
+any other is `skipped`.
+It ends by itself where it has sent nothing for two hours,
+with the server and with its Cube.
+It is held in memory, so a restart of the server ends it.
+"Sent" says that the Cube accepted a command;
+only what the thermostat then shows confirms it.
+
+### GET /api/v1/cubes/{sn}/config/run
+
+The Cube's run (capability `read`), `{"state": "none"}` where there was none:
+
+```json
+{"id": "…", "kind": "send", "state": "waiting", "why": "budget", "by": "anna", "started": "…",
+ "rooms": [{"room_id": 3, "state": "waiting", "why": "budget",
+   "devices": [{"rf_address": "0a0101", "state": "waiting",
+     "changes": [{"field": "eco_temp", "old": 17, "new": 16, "state": "waiting"}]}]}],
+ "budget": {"duty_cycle_pct": 66, "free_memory_slots": 50, "updated_at": "…"}, "ceiling_pct": 70}
+```
+
+`state` of the run is `running`, `waiting`, `done` (nothing left to send),
+`aborted` or `interrupted`;
+`why` is `cube`, `budget`, `queue` (other commands held the queue),
+`reading` (a cut-off command waits for its device to be read) or `silent`,
+and of an interrupted run `idle` or `stopped`.
+The state of a room, a thermostat and a change is `waiting`, `sending`,
+`sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
+(`why` `changed` or `gone`), `unsent` (the run ended first)
+or `unknown` (cut off, and not settled by a later read).
+A device that showed the new value before it was sent
+confirms it only once it is read again.
+A run that is over still turns `sent` into `confirmed` or `unconfirmed`,
+and either into `skipped` `changed` once a later write is proven:
+another value on its way,
+or one shown that is neither the new one, the plan's `old`
+nor what the device showed before the send.
+Its command is acknowledged only where the run is `done`
+and no room failed, was skipped, sent in part or cut off.
+
+### DELETE /api/v1/cubes/{sn}/config/run
+
+Aborts the run (capability `configure`) and answers as the `GET`:
+a room not begun is not sent, a command being sent finishes,
+the waiting ends at once.
+The answer comes before the run has ended: it may still say `running` or `waiting`.
+`404 config_run_none` where no run is running or waiting.
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 
@@ -7245,7 +7408,7 @@ Nothing is written.
   ],
   "notes": ["device 123456 \"New\" (radiator_thermostat, MEQ0000000) is not paired with this cube; pair it and restore again"],
   "radio_commands": 1,
-  "duty_cost_pct": 1.25,
+  "duty_cost_pct": 4.25,
   "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}
 }
 ```
@@ -7260,8 +7423,10 @@ devices in the backup that are not paired (pairing cannot be restored over the L
 devices on the Cube that are not in the backup (left alone),
 a configuration the Cube has not sent yet.
 `radio_commands` counts the radiograms of all steps and `duty_cost_pct` is about
-what they will cost of the hourly radio budget,
-1.25 % each as measured on hardware (a move of a device to another room is several);
+what they and their wakeups will cost of the hourly radio budget,
+1.25 % a radiogram and 3 % a wakeup:
+an estimate that errs high and is not measured
+(a move of a device to another room is several radiograms);
 `budget` is what the Cube last reported,
 so a client can show the cost against it.
 `plan` is a SHA-256 over the step list (the texts and the command lines);
@@ -7394,7 +7559,7 @@ and what they cost:
     {"what": "link 0a010a with its partners in room 1", "device": "0a010a", "room": 1,
      "lines": ["s:…", "s:…", "s:…", "s:…", "s:…"]}
   ],
-  "radiograms": 14, "duty_cost_pct": 17.5, "slots": 20, "held_slots": 6,
+  "radiograms": 14, "duty_cost_pct": 26.5, "slots": 20, "held_slots": 6,
   "resets": 0, "wakeups": 3, "metadata": false,
   "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"},
   "notes": []
@@ -7414,7 +7579,9 @@ a move's halves wake the device itself as well where a room's wakeup
 misses it (`z:1e,D,<rf>`, not among `lines` either, `PUT …/devices/{rf}`);
 a metadata write is a step of its own.
 `radiograms` counts the `s:` lines,
-`duty_cost_pct` is about what they cost of the hourly radio budget (1.25 % each),
+`duty_cost_pct` is about what they and the wakeups cost of the hourly radio budget,
+1.25 % a radiogram and 3 % a wakeup,
+an estimate that errs high and is not measured,
 `slots` the memory slots they take, one each,
 a radiogram with the room flag one per member of the room
 (docs/cube-protocol.md, 2026-11-15), and `held_slots` those that stay taken
@@ -7427,6 +7594,8 @@ step included, by the device list as it is now, which cost no radio time;
 `untested` marks a repair not yet run on hardware.
 `refused` says why a run would be refused now:
 the duty cycle with the repair's cost would reach the queue's hold (95 %),
+that cost counted as 1.25 % a radiogram alone, without the wakeups,
+so that it is less than `duty_cost_pct` where there are wakeups,
 or its held slots would leave fewer free than the queue waits for (5);
 either would stop it halfway.
 `details` names what the repair concerns, per repair (below).
@@ -7479,8 +7648,8 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/repair/reset` | one `r:01,<rf>` per device of the Cube whose error flag (byte 5's 0x08, the communication error) is set, the hidden ones left out; nothing where none is | none: `r:` is the Cube's bookkeeping |
 | `…/cubes/{sn}/rooms/{id}/repair/reset` | the same for the devices whose C line names the room | none |
 | `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
-| `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
-| `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (RadioHealth.D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
+| `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 26.5 % |
+| `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (RadioHealth.D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 49 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
 | `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. In a room of one or of three or more thermostats by their C lines, the room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. In a room of exactly two, where the Cube holds a valid state for the other one, they are that one's, with the writes still on their way (AP SetpointModes, D6-B), whatever the room's order, and the preview names it (`details.source`). The run holds the lock of the configuration writes and is built again under it. In a room of exactly two, preview and run are refused (`repair_config_pending`) while a configuration write to one of them is still on its way (its C line followed after a write, or its programme pending) and the two differ, by their C lines or with the writes on their way: C lines lag one to four minutes, and both directions could be run and swap them. A thermostat that has not shown its last change by the follow-up's last re-read counts as its C line shows it, what a repair sent to it included, unless a newer write to it is followed; a repair's follow-up waits until the C line shows everything sent, and a C line that shows it only later takes the thermostat off the unconfirmed. An older write of another value to the device, one not confirmed included, does not end when a repair or a copy sends its own in its place, but once the C line shows what was sent ("Writes confirmed by the devices"); where the device takes neither, it stays as it was. What was sent is held for ten minutes: a C line that shows it only later may leave the older write reported. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
 | `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
@@ -7655,6 +7824,9 @@ or `server`, the room check's own write.
 claimed only where the setpoint stood at the old temperature when the write
 was sent).
 Its `command` is that request's; a row of the server's own write has none.
+What a settings run sends counts as the request's that started it,
+however much later it is sent;
+after a restore of the server's store without a restart it is `user` alone.
 The server decides it from what it sent in the last five minutes,
 when it sees the change, and only for a value that was asked, once:
 a value the device has shown is spent for every request that asked it,
@@ -7698,6 +7870,7 @@ or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
 that starts at the server's start in microseconds,
+and never below 2^50, from which a box whose clock is not set yet counts,
 far above the store's ids,
 so that the ids grow across a restart and `after` reads the new run from its start;
 `before`, `after` and `since` work there as in the store.
@@ -7960,6 +8133,7 @@ in an entry the Cube sent after it answered the reset,
 at the device's report or set again after it was clear,
 with `reset`, the reset's time, and `minutes` since;
 `next_report` where it was the device's first report after it;
+`false` where the server cannot tell, as for a reset sent before a restart;
 `failed_radiogram`;
 and `held`: `true`, the server resets the device by itself no more
 until its flag has stayed clear for a day;
@@ -7984,6 +8158,11 @@ with its type, serial, name and room), `cube_found` (with `cube`,
 a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
+`config_run` (a settings run's state: `id`, `state`, `why`, `rooms`, `sent`,
+`failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
+`ceiling_pct`; `warn` where a run ends with a room failed, partial or unknown,
+which raises no alert) and `config_run_room`
+(a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
 `notification` (with `notification`, what the stream's user is told, on that
 user's streams alone, while she holds `notifications`;
 on every Cube's stream, whichever Cube it is about:
@@ -8111,7 +8290,8 @@ with the `room` and the `outcome` in its `summary`:
 `before_change` true for the state from before a structure change, its `mode`,
 `setpoint` and `until`, the budget's `duty_pct` and `free_slots`),
 `resend_failed` at `warn` with its `error`, `not_resent` (`why`: `today`,
-once a day at most, or `no_state`, only in lines written before RoomMajority),
+once a day at most, `superseded`, a setpoint asked for through the API before the command
+was sent, or `no_state`, only in lines written before RoomMajority),
 and `agree` once they agree again (`minutes`); `drift`, source `device`,
 a thermostat in auto that does not follow its week programme while the room's
 other thermostats follow theirs:
@@ -8265,7 +8445,7 @@ whoever changed it, the server, another client or someone at the device:
 
 ```
 event: state
-data: {"kind":"state","device":"05cdc6","state":{…},
+data: {"kind":"state","device":"0a0102","state":{…},
        "changes":{"window_open":{"from":false,"to":true},"setpoint":{"from":18,"to":5}},"time":"…"}
 ```
 
@@ -8391,12 +8571,20 @@ which a browser does not send to the page's host:
 An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
-The app takes `ca` as the confirmation of the server's key:
-where only an address of a publicly trusted certificate answers,
-it asks that address for the signed answer (an address that is plain, or
-written as a number, is not asked, and adds the server as before)
-and adds the server only if the CA key the answer carries has that hash,
-and then pins the key and saves all the addresses
+The app takes `ca` as the confirmation of the server's key,
+and goes on only where one of the addresses proves it:
+where the box's CA signed the certificate the address shows,
+that CA's key must have this hash;
+where the phone trusts the certificate itself,
+the app asks the address for the signed answer,
+and the CA key the answer carries must have it.
+An address written as a number is not asked for the signed answer,
+so only the box's CA proves the link there;
+a plain address proves nothing.
+Once the user has signed in, or added the server on the link's word alone,
+the app pins the key and saves two `https://` addresses at most,
+one in the home network and one public,
+those that proved the link before the others
 (docs/app.md, "The link that adds a server").
 
 The addresses are the server's own, never a request's `Host`:
@@ -8443,7 +8631,7 @@ any signed-in user can set it through a proxy that passes its headers on.
 
 ### GET /api/v1/system
 
-What System settings → System Info shows (capability `read`):
+What ☰ → System info shows (capability `read`):
 the version, the start and the certificate, as `/healthz` has them,
 and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
@@ -8687,7 +8875,7 @@ At night the server installs what `POST` would, itself and by nobody,
 inside the window while the radio is quiet on every Cube:
 no command with a radio line waiting for the Cube or on its way,
 the proxy's clients' among them, no write waiting for its devices to show it,
-no restore and no pairing;
+no restore, no settings run and no pairing;
 a page open in a browser holds nothing back,
 nor do the Cube's own memory slots in use.
 It also waits while the server's next start refuses the settings file
@@ -8818,8 +9006,13 @@ so that tries in a row keep one pinned.
 `{"no_backup": true}` (Update without a backup) starts it without one,
 for any holder of `update`, audited as `update.no_backup`.
 
-Needs the API token: without `MASSIMO_API_TOKEN` it answers `403` even though
-the other routes are open.
+A server without users (see "Authentication") answers `403` (`update_open`)
+even though its other routes are open:
+nobody unauthenticated replaces the binary.
+Once there are users, it needs the capability `update`;
+a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
+A server without a store takes its one API token,
+and answers `403` where it has none.
 `403` also when no helper is configured (`serve -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
@@ -9063,7 +9256,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 ### GET /api/v1/store, GET /api/v1/config
 
 What `massimo store info` and `massimo config` show, for the capability
-`settings` (System settings → Maintenance in the web UI).
+`settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
 and tenant identities and the rows per table:
@@ -9434,7 +9627,7 @@ and so is a backup whose store is newer than this server's: update first.
   `{"restart": {"started": true, "by": "systemd"}, …}`,
   or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
-  since it keeps `opaque.key` and its node in memory.
+  since it keeps `identity.key` and its node in memory.
   Where no restart follows a restore of TLS files,
   the server checks its own certificate before it answers,
   so that one of another box's CA is made again under its own;
@@ -9571,7 +9764,7 @@ The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.
 After the restart the server has the backup's users,
 and a client signs in as on the old box: a password of version 2 too,
-since `opaque.key` came with the users.
+since the key file, `identity.key`, came with the users.
 
 ## The LAN proxy
 

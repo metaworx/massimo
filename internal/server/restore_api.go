@@ -44,9 +44,6 @@ const (
 	// radio commands is refused; the write test on hardware ran up to
 	// there (docs/reports/write-test-2026-11-05.md).
 	maxRestoreDutyPct = 80
-	// radioCostPct is about what one radio configuration write costs
-	// in duty cycle, measured on hardware (docs/cube-protocol.md).
-	radioCostPct = 1.25
 	// ntpReadTimeout bounds the read of the Cube's NTP servers for the
 	// clock group of a plan.
 	ntpReadTimeout = 30 * time.Second
@@ -83,8 +80,8 @@ type restorePlan struct {
 	Steps         []restoreStep `json:"steps"`
 	Notes         []string      `json:"notes"`
 	RadioCommands int           `json:"radio_commands"`
-	// DutyCostPct is about what the radio commands will cost in duty
-	// cycle, radioCostPct each.
+	// DutyCostPct is about what the radio commands and their wakeups
+	// will cost in duty cycle, a high estimate (radioCostEstimate).
 	DutyCostPct float64        `json:"duty_cost_pct"`
 	Budget      cubelan.Budget `json:"budget"`
 }
@@ -169,7 +166,7 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	// removal does, so that neither overwrites the other
 	// (lockStructure). The run releases it when it is over.
 	lockCtx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	unlock, err := s.lockForRestore(lockCtx, rt)
+	unlock, err := s.lockForRestore(lockCtx, rt, "restore")
 	cancel()
 	if err != nil {
 		return s.refuseRestore(rt, err)
@@ -190,6 +187,11 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	}
 	if v.RadioCommands > 0 && v.Budget.DutyCyclePct > maxRestoreDutyPct {
 		return s.refuseRestore(rt, refuse(http.StatusConflict, codeRestoreDutyCycle, v.Budget.DutyCyclePct, maxRestoreDutyPct))
+	}
+	// A settings run holds the structure lock for one command at a time:
+	// the restore may get it between two.
+	if rt.runs.live() != nil {
+		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
 	}
 	// A Cube with a row in the store keeps its configuration before the
 	// restore, and the file the restore was sent (docs/store.md 9 (e)).
@@ -435,9 +437,11 @@ func planView(p *backup.Plan, b cubelan.Budget) restorePlan {
 	if v.Notes == nil {
 		v.Notes = []string{}
 	}
+	wakeups := 0
 	for _, st := range p.Steps {
 		n := radioLines(st.Command)
 		v.RadioCommands += n
+		wakeups += wakeupsOf(st.Command)
 		s := restoreStep{What: st.What, Radio: n > 0}
 		if st.Command.Target != 0 {
 			s.Device = st.Command.Target.String()
@@ -447,7 +451,7 @@ func planView(p *backup.Plan, b cubelan.Budget) restorePlan {
 		}
 		v.Steps = append(v.Steps, s)
 	}
-	v.DutyCostPct = float64(v.RadioCommands) * radioCostPct
+	v.DutyCostPct = radioCostEstimate(wakeups, v.RadioCommands)
 	return v
 }
 
@@ -507,13 +511,13 @@ const restoreLockPoll = 200 * time.Millisecond
 // restore started while this one waited is refused as running (409
 // restore_running) rather than after the wait: the other restore holds
 // the lock from its plan to its end.
-func (s *Server) lockForRestore(ctx context.Context, rt *runtime) (func(), error) {
+func (s *Server) lockForRestore(ctx context.Context, rt *runtime, what string) (func(), error) {
 	select {
 	case rt.structure <- struct{}{}:
 		return func() { <-rt.structure }, nil
 	default:
 	}
-	s.log.Info("restore waits for the structure lock", "cube", rt.cubeSerial())
+	s.log.Info(what+" waits for the structure lock", "cube", rt.cubeSerial())
 	tick := time.NewTicker(restoreLockPoll)
 	defer tick.Stop()
 	for {

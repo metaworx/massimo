@@ -23,6 +23,9 @@ type Snapshot struct {
 	metadata *cube.Metadata
 	configs  map[cube.RFAddress]*cube.DeviceConfig
 	states   map[cube.RFAddress]cube.DeviceState
+	// configAt is when each C line was last read, listAt the latest L line.
+	configAt map[cube.RFAddress]time.Time
+	listAt   time.Time
 	times    map[cube.RFAddress]*StateTimes
 	// lastTemp is each thermostat's last measured temperature and when it
 	// appeared, kept while its entries report none (keptTemp).
@@ -88,6 +91,9 @@ type Event struct {
 	Err    error           // for EventDisconnected
 	New    *cube.NewDevice // for EventPaired
 	Gone   *Gone           // for EventForgotten: the device as the snapshot knew it
+	// Entry is, for EventState alone, the entry that raised the event, so
+	// that a reader that lags judges it and not the snapshot's newest.
+	Entry *StateEntry
 	// Greeting marks the H, M and C lines of a connection's greeting,
 	// which a client receives at every connection, changed or not.
 	Greeting bool
@@ -110,6 +116,13 @@ type Event struct {
 // for tests: a reader that keeps the Seq of the last event it handled
 // lets a test wait for it (Client.EventCounts). It changes nothing.
 func (e Event) Seq() uint64 { return e.seq }
+
+// StateEntry is a device's entry as the event of its change saw it.
+type StateEntry struct {
+	Was *cube.DeviceState // the entry before, nil for a device's first
+	Is  cube.DeviceState  // the entry as the snapshot keeps it
+	At  time.Time         // when it changed (StateTimes.Changed)
+}
 
 // The causes of a connection, for EventConnected.
 const (
@@ -265,6 +278,10 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 			return nil, fmt.Errorf("%w: %w", ErrKeptAsReceived, err)
 		}
 		s.configs[c.RFAddress] = c
+		if s.configAt == nil {
+			s.configAt = map[cube.RFAddress]time.Time{}
+		}
+		s.configAt[c.RFAddress] = now
 		delete(s.forgotten, c.RFAddress)
 		if s.greeting {
 			s.fresh[c.RFAddress] = true
@@ -278,6 +295,7 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.listAt = now
 		// The first device list's values were there when the server
 		// first heard from the Cube: they get exactly that time, the
 		// Cube's observed_since, not the moment the line arrived.
@@ -298,7 +316,12 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 			s.noteTimesLocked(old, had, st, at)
 			s.noteTempLocked(st, kept)
 			if !had || !sameState(old, st) {
-				evs = append(evs, Event{Kind: EventState, Device: st.RFAddress})
+				entry := &StateEntry{Is: st, At: s.times[st.RFAddress].Changed}
+				if had {
+					was := old
+					entry.Was = &was
+				}
+				evs = append(evs, Event{Kind: EventState, Device: st.RFAddress, Entry: entry})
 			}
 			s.states[st.RFAddress] = st
 		}
@@ -458,6 +481,21 @@ func (s *Snapshot) Config(rf cube.RFAddress) *cube.DeviceConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.configs[rf]
+}
+
+// ConfigAt is when rf's C line was last read, the zero time for none.
+func (s *Snapshot) ConfigAt(rf cube.RFAddress) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.configAt[rf]
+}
+
+// ListAt is when the latest device list (L) was read, the zero time for
+// none.
+func (s *Snapshot) ListAt() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.listAt
 }
 
 // Serial returns a device's serial number: its entry in the room and

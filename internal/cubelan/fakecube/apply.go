@@ -564,10 +564,15 @@ func (s *Server) editConfigLocked(rf cube.RFAddress, edit func(c []byte, t cube.
 // are left out as the lines are sent (visible).
 func (s *Server) liveGreetingLocked() []cube.Message {
 	out := append([]cube.Message(nil), s.Greeting...)
-	if s.free != nil {
+	if s.free != nil || s.duty != nil {
 		for i, g := range out {
 			if f := strings.Split(g.Data, ","); g.Type == 'H' && len(f) > 6 {
-				f[6] = fmt.Sprintf("%02x", *s.free)
+				if s.duty != nil {
+					f[5] = fmt.Sprintf("%02x", *s.duty)
+				}
+				if s.free != nil {
+					f[6] = fmt.Sprintf("%02x", *s.free)
+				}
 				out[i] = cube.Message{Type: 'H', Data: strings.Join(f, ",")}
 			}
 		}

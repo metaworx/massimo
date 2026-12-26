@@ -79,7 +79,20 @@ var (
 	// while less than a time has passed since.
 	deadlineRE = regexp.MustCompile(`\b\w+\s*=\s*time\.(?:time|monotonic)\(\)\s*\+|\bwhile\b[^\n#]*\btime\.(?:time|monotonic)\(\)\s*-`)
 	// defRE is a function's definition, with its indentation.
-	defRE      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
+	defRE = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
+	// boxReadRE is a box read by Playwright's bounding_box, a locator's or
+	// an element's.
+	boxReadRE = regexp.MustCompile(`\.bounding_box\(`)
+	// lookCallRE is a call of the kit's settled or boxes, by its own name:
+	// scroll_settled( and wait_settled( are not one.
+	lookCallRE = regexp.MustCompile(`\b(settled|boxes)\(`)
+	// pausedClockRE is the page's clock paused, by the kit's pause_clock.
+	pausedClockRE = regexp.MustCompile(`\bpause_clock\(`)
+	// assignedRE is what a statement assigns by name: a name, or names
+	// separated by commas, before a plain =.
+	assignedRE = regexp.MustCompile(`^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=[^=]`)
+	// nameRE is a name alone.
+	nameRE     = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 	listLineRE = regexp.MustCompile(`^(\w+\.py)\s+([0-9]+)$`)
 	// testImportRE is an import from another test file, at any depth:
 	// from test_x import names, the names in brackets over lines or
@@ -488,6 +501,388 @@ func indentOf(line string) int {
 	return len(line) - len(strings.TrimLeft(line, " \t"))
 }
 
+// pythonCode is a Python file's text with its comments and its
+// triple-quoted strings (docstrings, page scripts) replaced by blanks, the
+// lines kept; a string of one line stays as written, a # in it no comment.
+func pythonCode(text string) string {
+	out := []byte(text)
+	blank := func(from, to int) {
+		for k := from; k < to; k++ {
+			if out[k] != '\n' {
+				out[k] = ' '
+			}
+		}
+	}
+	for i := 0; i < len(text); {
+		switch c := text[i]; {
+		case c == '#':
+			end := strings.IndexByte(text[i:], '\n')
+			if end < 0 {
+				end = len(text) - i
+			}
+			blank(i, i+end)
+			i += end
+		case (c == '"' || c == '\'') && strings.HasPrefix(text[i:], strings.Repeat(string(c), 3)):
+			j := i + 3
+			for j < len(text) && !strings.HasPrefix(text[j:], strings.Repeat(string(c), 3)) {
+				if text[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			j = min(j+3, len(text))
+			from := i
+			for from > 0 && strings.IndexByte("rRbBfFuU", text[from-1]) >= 0 {
+				from-- // the string's prefix goes with it
+			}
+			blank(from, j)
+			i = j
+		case c == '"' || c == '\'':
+			i = stringEnd(text, i)
+		default:
+			i++
+		}
+	}
+	return string(out)
+}
+
+// stringEnd is the index after the string of one line that opens at i
+// (or after the line, where it is not closed).
+func stringEnd(s string, i int) int {
+	q := s[i]
+	for j := i + 1; j < len(s) && s[j] != '\n'; j++ {
+		switch s[j] {
+		case '\\':
+			j++
+		case q:
+			return j + 1
+		}
+	}
+	return min(strings.IndexByte(s[i:]+"\n", '\n')+i, len(s))
+}
+
+// bracketDepth is how far a line of code opens more brackets than it closes,
+// strings of one line skipped.
+func bracketDepth(line string) int {
+	depth := 0
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '"', '\'':
+			i = stringEnd(line, i) - 1
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		}
+	}
+	return depth
+}
+
+// callEnd is the index of the bracket that closes the call whose "(" is at
+// open, strings skipped; -1 where it is not closed.
+func callEnd(s string, open int) int {
+	depth := 0
+	for i := open; i < len(s); i++ {
+		switch s[i] {
+		case '"', '\'':
+			i = stringEnd(s, i) - 1
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// defEnd is the first line after the function that begins on line i of
+// lines: the line after its signature, which may run over lines, and then
+// the next line of code indented no deeper than its def.
+func defEnd(lines []string, i int) int {
+	depth, j := 0, i
+	for ; j < len(lines); j++ {
+		depth += bracketDepth(lines[j])
+		if depth <= 0 {
+			break
+		}
+	}
+	indent := indentOf(lines[i])
+	for j++; j < len(lines); j++ {
+		if t := strings.TrimSpace(lines[j]); t != "" && indentOf(lines[j]) <= indent {
+			return j
+		}
+	}
+	return len(lines)
+}
+
+// withoutLooks is code with its looks blanked, the lines kept: every call
+// of settled(…) and of boxes(…), and, where settled is given a function by
+// its name (settled(page, look, ok)), the def of that function, the nearest
+// before the call: what is read in them is read in a look that is read again
+// until it holds, or at one moment.
+func withoutLooks(code string) string {
+	out := []byte(code)
+	blank := func(from, to int) {
+		for k := from; k < to; k++ {
+			if out[k] != '\n' {
+				out[k] = ' '
+			}
+		}
+	}
+	lines := strings.Split(code, "\n")
+	starts := make([]int, len(lines)+1)
+	for i, l := range lines {
+		starts[i+1] = starts[i] + len(l) + 1
+	}
+	for _, m := range lookCallRE.FindAllStringSubmatchIndex(code, -1) {
+		open := m[1] - 1
+		if strings.HasSuffix(strings.TrimRight(code[:m[0]], " \t"), "def") {
+			continue // the kit's own definition
+		}
+		end := callEnd(code, open)
+		if end < 0 {
+			end = len(code) - 1
+		}
+		if args := callArgs(code[open+1:]); code[m[2]:m[3]] == "settled" && len(args) >= 2 && nameRE.MatchString(args[1]) {
+			def := regexp.MustCompile(`^[ \t]*(?:async[ \t]+)?def[ \t]+` + regexp.QuoteMeta(args[1]) + `\b`)
+			for l := strings.Count(code[:open], "\n"); l >= 0; l-- {
+				if def.MatchString(lines[l]) {
+					blank(starts[l], starts[defEnd(lines, l)])
+					break
+				}
+			}
+		}
+		blank(m[0], end+1)
+	}
+	return string(out)
+}
+
+// statement is a statement of a function: its text over its lines, where
+// it begins, the boxes it reads, the names it assigns and the names it uses.
+type statement struct {
+	line   int // where it begins, from 1
+	reads  []boxRead
+	assign []string
+	uses   map[string]bool
+}
+
+// boxRead is a bounding_box() read: the expression it is read from, as
+// receiver gives it, and the line.
+type boxRead struct {
+	expr string
+	line int
+}
+
+// statements are the statements of lines, which begin at line first (from
+// 1): a line, or lines to where its brackets are closed or no backslash
+// continues it.
+func statements(lines []string, first int) []statement {
+	var out []statement
+	for i := 0; i < len(lines); i++ {
+		start, depth := i, 0
+		for ; i < len(lines); i++ {
+			depth += bracketDepth(lines[i])
+			if depth <= 0 && !strings.HasSuffix(strings.TrimRight(lines[i], " \t"), "\\") {
+				break
+			}
+		}
+		text := strings.Join(lines[start:min(i+1, len(lines))], "\n")
+		st := statement{line: first + start, uses: usedNames(text)}
+		for _, at := range boxReadRE.FindAllStringIndex(withoutStrings(text), -1) {
+			st.reads = append(st.reads, boxRead{expr: receiver(text[:at[0]]), line: st.line + strings.Count(text[:at[0]], "\n")})
+		}
+		if m := assignedRE.FindStringSubmatch(text); m != nil {
+			for _, n := range strings.Split(m[1], ",") {
+				st.assign = append(st.assign, strings.TrimSpace(n))
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// withoutStrings is code with the inside of its strings of one line
+// blanked, the quotes and the length kept: what a string says is no read.
+func withoutStrings(code string) string {
+	out := []byte(code)
+	for i := 0; i < len(code); i++ {
+		if code[i] == '"' || code[i] == '\'' {
+			end := stringEnd(code, i)
+			for k := i + 1; k < end-1; k++ {
+				out[k] = ' '
+			}
+			i = end - 1
+		}
+	}
+	return string(out)
+}
+
+// usedNames are the names a statement uses, at the head of a member access
+// or alone: not what a string says, but what an f-string's braces hold.
+func usedNames(code string) map[string]bool {
+	names := map[string]bool{}
+	for i := 0; i < len(code); {
+		c := code[i]
+		switch {
+		case c == '"' || c == '\'':
+			i = stringEnd(code, i)
+		case c >= '0' && c <= '9':
+			for i < len(code) && identOrDot(code[i]) {
+				i++
+			}
+		case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+			j := i
+			for j < len(code) && identOrDot(code[j]) && code[j] != '.' {
+				j++
+			}
+			word := code[i:j]
+			if j < len(code) && (code[j] == '"' || code[j] == '\'') && strings.Trim(word, "rRbBfFuU") == "" {
+				end := stringEnd(code, j)
+				if strings.ContainsAny(word, "fF") {
+					for _, e := range fieldsOf(code[j+1 : max(j+1, end-1)]) {
+						maps.Copy(names, usedNames(e))
+					}
+				}
+				i = end
+				continue
+			}
+			if i == 0 || code[i-1] != '.' {
+				names[word] = true
+			}
+			i = j
+		default:
+			i++
+		}
+	}
+	return names
+}
+
+// fieldsOf are the expressions in the braces of an f-string's text, {{ and
+// }} aside, each without its conversion and its format.
+func fieldsOf(s string) []string {
+	var out []string
+	for i := 0; i < len(s); i++ {
+		if s[i] != '{' {
+			continue
+		}
+		if i+1 < len(s) && s[i+1] == '{' {
+			i++
+			continue
+		}
+		depth, j := 0, i
+		for ; j < len(s); j++ {
+			if s[j] == '{' || s[j] == '(' || s[j] == '[' {
+				depth++
+			} else if s[j] == '}' || s[j] == ')' || s[j] == ']' {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		field := s[i+1 : min(j, len(s))]
+		nest := 0
+		for k := 0; k < len(field); k++ {
+			switch field[k] {
+			case '"', '\'':
+				k = stringEnd(field, k) - 1
+			case '(', '[', '{':
+				nest++
+			case ')', ']', '}':
+				nest--
+			case ':', '!':
+				if nest == 0 && (field[k] == ':' || k+1 < len(field) && field[k+1] != '=') {
+					field = field[:k]
+				}
+			}
+		}
+		out = append(out, field)
+		i = j
+	}
+	return out
+}
+
+// differ reports whether a read of one of the statements a is of another
+// expression than one of b.
+func differ(a, b []boxRead) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x.expr != y.expr {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// usedTogether is the line of the first read of the boxes that a function
+// uses together, 0 for none: two reads of different expressions in one
+// statement; or in two statements, where a name the first assigns is used
+// in the second, or a name the first assigns and another name the second
+// assigns are both used in a later one.
+func usedTogether(sts []statement) int {
+	for i, a := range sts {
+		if len(a.reads) == 0 {
+			continue
+		}
+		if differ(a.reads, a.reads) {
+			return a.reads[0].line
+		}
+		for j := i + 1; j < len(sts); j++ {
+			b := sts[j]
+			if len(b.reads) == 0 || !differ(a.reads, b.reads) {
+				continue
+			}
+			for _, x := range a.assign {
+				for _, y := range b.assign {
+					if x == y {
+						continue
+					}
+					if b.uses[x] {
+						return a.reads[0].line
+					}
+					for _, c := range sts[j+1:] {
+						if c.uses[x] && c.uses[y] {
+							return a.reads[0].line
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// tornBoxReads is find for the boxes of two elements read apart: in a
+// function, two bounding_box() reads of different expressions whose results
+// are used together (usedTogether), outside a look (a settled(…) call, or
+// boxes(…); withoutLooks), in a function that does not pause the page's
+// clock (pause_clock, or the column fixture, which pauses it): after the
+// pause no timer and no frame of the page's runs, so that it draws nothing
+// between two calls by itself. Two reads of the same expression are a
+// before and an after, and a read beside a rect that another call gave is
+// one read. Each is the line of the function's first read, "line n", once a
+// function.
+func tornBoxReads(text string) []string {
+	lines := strings.Split(withoutLooks(pythonCode(text)), "\n")
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		if !defRE.MatchString(lines[i]) {
+			continue
+		}
+		end := defEnd(lines, i)
+		body := lines[i:end]
+		sts := statements(body, i+1)
+		paused := pausedClockRE.MatchString(strings.Join(body, "\n")) || len(sts) > 0 && sts[0].uses["column"]
+		if line := usedTogether(sts); line > 0 && !paused {
+			out = append(out, fmt.Sprintf("line %d", line))
+		}
+		i = end - 1
+	}
+	return out
+}
+
 // kitNames are the public names a kit file (helpers.py or conftest.py)
 // defines at its top level, its functions, classes and fixtures: a def or a
 // class at the left margin outside a triple-quoted string, a fixture under
@@ -576,6 +971,11 @@ func idioms(t *testing.T) []idiom {
 				"so that inner_text reads '': take what a message says from wait_toast of helpers.py, its words by the page's text, " +
 				"and wait for toasts_placed before a read of how it looks",
 			find: matches(toastTextRE), named: true},
+		{what: "separate bounding_box() reads of different elements, used together", list: "separate_boxes.txt",
+			instead: "content drawn above can move one of two boxes between two reads, and the pair is torn: " +
+				"read the boxes at one moment with boxes(page, a, b) of helpers.py, inside settled(page, look, ok) " +
+				"where the layout may still be moving: settled(page, lambda: boxes(page, a, b), ok)",
+			find: tornBoxReads, named: true, kit: true},
 		{what: "users or Cubes removed in a finally", list: "removal_in_finally.txt",
 			instead: "the page is still open there, and a read it has under way, or one that follows an answer, meets a 404 " +
 				"for what is gone: hand the removal to the after_pages fixture of conftest.py, " +
@@ -786,6 +1186,70 @@ func TestFind(t *testing.T) {
 			"        remove_role(key)\n", 0},
 		// outside a finally
 		{removedInFinally, "def t(page):\n    remove_user(name)\n    try:\n        remove_user(name)\n    finally:\n        stop()\n    remove_user(name)\n", 0},
+		// the boxes of two elements read apart, used together (the pairs the sweep of 2026-12-25 found)
+		// in one statement, over two lines too
+		{tornBoxReads, "def t(page):\n    assert notice.bounding_box()[\"y\"] < page.locator(\".room\").first.bounding_box()[\"y\"], \"over the rooms\"\n", 1},
+		{tornBoxReads, "def t(page):\n    t, i = page.locator(sel).bounding_box(), page.locator(sel + \" + .copy-icon\").bounding_box()\n    assert 0 <= i[\"x\"]\n", 1},
+		{tornBoxReads, "def t(page):\n    above, under = key_box.bounding_box(), page.locator(fold).bounding_box()\n", 1},
+		{tornBoxReads, "def t(page):\n    assert a.bounding_box()[\"y\"] + a.bounding_box()[\"height\"] > d.bounding_box()[\"y\"] + d.bounding_box()[\"height\"]\n", 1},
+		{tornBoxReads, "def t(page):\n    assert (page.locator(\"a\").bounding_box()[\"y\"] <\n            page.locator(\"b\").bounding_box()[\"y\"]), \"above\"\n", 1},
+		// in two statements, the results used together by name
+		{tornBoxReads, "def t(page):\n    box = page.locator(\"#f\").bounding_box()\n    badge = page.locator(\"#f .flag\").bounding_box()\n    assert box[\"x\"] < badge[\"x\"]\n", 1},
+		{tornBoxReads, "def t(page):\n    stash = a.bounding_box()\n    got = button.bounding_box()\n    assert abs(got[\"width\"] - stash[\"width\"]) <= 1, f\"as large: {got} {stash}\"\n", 1},
+		{tornBoxReads, "def t(page):\n    top = a.bounding_box()\n    gap = b.bounding_box()[\"y\"] - top[\"y\"]\n", 1},
+		{tornBoxReads, "def t(page):\n    b = box.bounding_box()\n    x = 1\n    a = button.bounding_box()\n    ok = f(x)\n    assert b[\"y\"] >= a[\"y\"], f\"under: {b}\"\n", 1},
+		// a function counted once, and the line is the first read's
+		{tornBoxReads, "def t(page):\n    x = 1\n    a, b = p.bounding_box(), q.bounding_box()\n    c, d = p.bounding_box(), r.bounding_box()\n", 1},
+		{tornBoxReads, "def t(page):\n    pass\n\n\ndef u(page):\n    a, b = p.bounding_box(), q.bounding_box()\n\n\ndef v(page):\n    a, b = p.bounding_box(), q.bounding_box()\n", 2},
+		// in a method, and over a signature that takes lines
+		{tornBoxReads, "class T:\n    def t(self,\n          page,\n          ):\n        a, b = p.bounding_box(), q.bounding_box()\n", 1},
+		{tornBoxReads, "def t(\n    page,\n):\n    a, b = p.bounding_box(), q.bounding_box()\n\n\ndef u(page):\n    pass\n", 1},
+		// the look read again until it holds, or at one moment: settled(…), boxes(…), a function given to settled
+		{tornBoxReads, "def t(page):\n    ok, got = settled(page, lambda: (a.bounding_box(), b.bounding_box()), lambda g: g[0][\"y\"] < g[1][\"y\"])\n", 0},
+		{tornBoxReads, "def t(page):\n    ok, got = settled(page, lambda: (marked.bounding_box(), page.viewport_size[\"height\"],\n                                     title.bounding_box()), lambda g: g[0])\n", 0},
+		{tornBoxReads, "def t(page):\n    a, b = boxes(page, one, two)\n    assert a[\"y\"] < b[\"y\"]\n    ok, got = settled(page, lambda: boxes(page, one, two), lambda g: g[0][\"y\"] < g[1][\"y\"])\n", 0},
+		{tornBoxReads, "def hangs(page):\n    def look():\n        return button.bounding_box(), box.bounding_box()\n    ok, got = settled(page, look, placed)\n    assert ok\n", 0},
+		{tornBoxReads, "def hangs(page):\n    def look():\n        a = button.bounding_box()\n        b = box.bounding_box()\n        return a, b\n\n    ok, got = settled(page, look, placed)\n", 0},
+		{tornBoxReads, "def t(page):\n    ok, _ = settled(page, lambda: page.evaluate(UNCOVERED) and box.bounding_box()[\"y\"] + box.bounding_box()[\"height\"] <= 480, bool)\n", 0},
+		// settled and boxes by their own names: scroll_settled( is no look
+		{tornBoxReads, "def t(page):\n    scroll_settled(page, lambda: x)\n    a, b = p.bounding_box(), q.bounding_box()\n", 1},
+		{tornBoxReads, "def t(page):\n    a, b = unsettled(p.bounding_box(), q.bounding_box())\n", 1},
+		// a look passed in does not blank the other function's own look of the same name, nor a def that is no look
+		{tornBoxReads, "def t(page):\n    def look():\n        return 1\n    settled(page, look, ok)\n\n\ndef u(page):\n    def look():\n        return a.bounding_box(), b.bounding_box()\n    return look()\n", 1},
+		// the page's clock paused: nothing of the page's runs between two calls
+		{tornBoxReads, "def t(page):\n    pause_clock(page)\n    a, b = p.bounding_box(), q.bounding_box()\n", 0},
+		{tornBoxReads, "def t(column):\n    page = column\n    a, b = p.bounding_box(), q.bounding_box()\n", 0},
+		{tornBoxReads, "def t(column, case):\n    older, newer = card(\"a\").bounding_box(), card(\"b\").bounding_box()\n", 0},
+		{tornBoxReads, "def t(\n    page,\n    column,\n):\n    a, b = p.bounding_box(), q.bounding_box()\n", 0},
+		{tornBoxReads, "def t(page):\n    page.mouse.move(0, 0)\n    a, b = p.bounding_box(), q.bounding_box()\n\n\ndef u(page):\n    pause_clock(page)\n", 1},
+		{tornBoxReads, "def t(page, columns):\n    a, b = p.bounding_box(), q.bounding_box()\n", 1},
+		{tornBoxReads, "def t(page):\n    a, b = p.bounding_box(), q.bounding_box()  # not pause_clock(page)\n", 1},
+		// the same expression twice: a box before and after an action, one element's own parts
+		{tornBoxReads, "def t(page):\n    before = button.bounding_box()\n    button.click()\n    after = button.bounding_box()\n    assert before == after, \"stays\"\n", 0},
+		{tornBoxReads, "def t(page):\n    where = page.locator(\"#a  b\").bounding_box()\n    go()\n    assert page.locator('#a b').bounding_box() == where\n", 0},
+		{tornBoxReads, "def t(page):\n    place = rows.nth(1).locator(\"x\").bounding_box()\n    go()\n    assert rows.nth(1).locator(\"x\").bounding_box() == place\n", 0},
+		// each read alone, against a fixed expectation or for a click, its name not used with the other's
+		{tornBoxReads, "def t(page):\n    box = page.locator(\"dialog\").bounding_box()\n    assert box[\"x\"] >= 0\n    for ext in names:\n        at = page.locator(\"#\" + ext).bounding_box()\n        hit = f(at[\"x\"] + 5)\n    assert hit == 1, f\"over: {hit}\"\n", 0},
+		{tornBoxReads, "def t(page):\n    title = page.locator(\"#t\")\n    assert title.is_visible() and title.bounding_box()[\"width\"] > 10, \"shown\"\n    go()\n    assert page.locator(\"#t\").bounding_box()[\"width\"] <= 1, \"hidden\"\n", 0},
+		{tornBoxReads, "def t(page):\n    bar = page.locator(\"#bar\").bounding_box()\n    assert 49.5 <= bar[\"height\"] <= 50.5, f\"50 px: {bar['height']}\"\n    one = page.locator(\"#one\").bounding_box()\n    assert one[\"width\"] >= 43.5, f\"a finger's button: {one}\"\n", 0},
+		// one statement that holds both, the two checks of it apart or not: the boxes are used together there
+		{tornBoxReads, "def t(page):\n    a = p.bounding_box()\n    b = q.bounding_box()\n    assert a[\"x\"] > 0 and b[\"x\"] > 0\n", 1},
+		{tornBoxReads, "def t(page):\n    a = p.bounding_box()\n    b = q.bounding_box()\n    assert a[\"x\"] > 0, \"a and b\"\n    assert b[\"x\"] > 0, f\"b {b}\"\n", 0},
+		{tornBoxReads, "def t(page):\n    a = p.bounding_box()\n    a = q.bounding_box()\n    assert a[\"x\"] > 0\n", 0},
+		// names that a string says, a member of another object, a name in a comment
+		{tornBoxReads, "def t(page):\n    a = p.bounding_box()\n    b = q.bounding_box()\n    assert a[\"x\"] > 0, \"b\"\n    assert x.b == 1 and y.a == 2  # a b\n", 0},
+		{tornBoxReads, "def t(page):\n    a = p.bounding_box()\n    b = q.bounding_box()\n    assert a[\"x\"] > 0, f\"{{b}}\"\n", 0},
+		{tornBoxReads, "def t(page):\n    a = p.bounding_box()\n    b = q.bounding_box()\n    assert a[\"x\"] > b[\"x\"] if 1 else 0, f\"{a!r} {b:>8}\"\n", 1},
+		// a read beside a rect that another call gave, a read of no element, one read
+		{tornBoxReads, "def t(page):\n    column = page.evaluate(\"Math.min(1)\")\n    now = top.bounding_box()\n    assert now[\"y\"] + now[\"height\"] <= column + 1\n", 0},
+		{tornBoxReads, "def t(page):\n    card = page.locator(\".c\").bounding_box()\n    box = look(page)[\"box\"]\n    assert card[\"x\"] == box[\"x\"]\n", 0},
+		{tornBoxReads, "def t(page):\n    place = button.bounding_box()\n    assert place[\"x\"] > 0\n", 0},
+		{tornBoxReads, "def t(page):\n    \"\"\"Two reads by bounding_box() of a, b: a.bounding_box(), b.bounding_box().\"\"\"\n    # a, b = p.bounding_box(), q.bounding_box()\n    x = \"a.bounding_box(), b.bounding_box()\"\n", 0},
+		{tornBoxReads, "def t(page):\n    page.evaluate(\"\"\"() => {\n  const a = p.bounding_box(), b = q.bounding_box();\n}\"\"\")\n", 0},
+		{tornBoxReads, "def t(page):\n    a, b = p.getBoundingClientRect(), q.getBoundingClientRect()\n    c = boxes(page, p, q)\n", 0},
+		// a function of its own, and the lines above it
+		{tornBoxReads, "a, b = p.bounding_box(), q.bounding_box()\n\n\ndef t(page):\n    pass\n", 0},
+		{tornBoxReads, "def t(page):\n    return 1\n\n\nx, y = p.bounding_box(), q.bounding_box()\n", 0},
 	} {
 		if got := len(c.find(c.text)); got != c.want {
 			t.Errorf("%q: found %d, want %d", c.text, got, c.want)

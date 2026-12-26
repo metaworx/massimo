@@ -20,7 +20,7 @@ import pytest
 from conftest import URL, api_call, backups_cleaned
 from helpers import (ASK_OPEN, axe_results, BACKUP_KEYS_API, BACKUP_TARGETS_API, BACKUPS_API, BACKUPS_CARD, TOAST, animations_done, choose_dots, data_path, long_page, own_page, page_text,
                      motion, pause_clock, scaled_ms, scrolled_to, settled, show_toast as show, show_view, toast_calm, toast_card, toast_cards as card, toast_counted, toast_look,
-                     toast_box, toast_pile, toast_settle, toast_stay, toast_unguarded, toasts_placed, toasts_at_rest, reload_with, wait_until)
+                     toast_box, toast_pile, toast_settle, toast_stay, toast_unguarded, toasts_placed, toasts_at_rest, reload_with, slide_choice, wait_until)
 
 SPEEDS = {"slow": 8, "medium": 12, "fast": 18}  # the characters a second (the setting "Reading speed")
 
@@ -849,10 +849,11 @@ def test_the_setting_shown_in_full_keeps_the_limit_of_the_previews(page):
     takes effect at once."""
     show_view(page, "prefs")
     select = page.locator("#toast-shown-select")
-    assert select.input_value() == "40", "40 % by default"
-    assert select.locator("option").evaluate_all("(o) => o.map((x) => x.value)") == ["25", "40", "60"]
-    assert select.locator("option[value='25']").inner_text() == page_text(page, "settings.toastShownPct", pct=25), "named in the page's language"
-    select.select_option("25")
+    assert slide_choice(select) == "40", "40 % by default"
+    assert select.locator("input").evaluate_all("(o) => o.map((x) => x.value)") == ["25", "40", "60"]
+    assert select.locator("label:has(input[value='25'])").inner_text() == page_text(page, "settings.toastShownShort", pct=25), "named in the page's language"
+    slide_choice(select, "25")
+    page.mouse.move(0, 0)  # the tap left the pointer where the column comes up: a card under it holds the others
     assert page.evaluate("[state.settings.toastShown, localStorage.getItem('massimo.toastShown')]") == [25, "25"]
     for i in range(8):
         show(page, prose(f"Preview {i}.", 60), kind="info", timeout=0)
@@ -862,7 +863,8 @@ def test_the_setting_shown_in_full_keeps_the_limit_of_the_previews(page):
     height = page.evaluate("innerHeight")
     assert small["counts"]["preview"] == 1, f"25 %: one preview, which is let to stand over the limit: {small['counts']}"
     page.evaluate("MassimoParts.toast.clear(true)")
-    select.select_option("60")
+    slide_choice(select, "60")
+    page.mouse.move(0, 0)
     assert page.evaluate("[state.settings.toastShown, localStorage.getItem('massimo.toastShown')]") == [60, "60"]
     for i in range(8):
         show(page, prose(f"Preview {i}.", 60), kind="info", timeout=0)
@@ -871,7 +873,7 @@ def test_the_setting_shown_in_full_keeps_the_limit_of_the_previews(page):
     big = toast_look(page)
     assert big["counts"]["preview"] >= 3 and big["extent"] <= height * 0.6 + 1, f"more previews with 60 %, within it: {big['counts']}, {big['extent']} of {height}"
     page.evaluate("MassimoParts.toast.clear(true)")
-    select.select_option("40")
+    slide_choice(select, "40")
     assert page.evaluate("[state.settings.toastShown, localStorage.getItem('massimo.toastShown')]") == [40, None], "the default is not stored"
 
 

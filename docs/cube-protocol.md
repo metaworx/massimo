@@ -131,9 +131,14 @@ its decompiled code or public analyses, and says so.
   `N` the addresses in use, `C` writes (status 1 applied at once, 2 restarting),
   from a capture of the original software; see the Cube UDP protocol section.
 
+Verified with Massimo on hardware since: the configuration writes of the API
+(2026-11-05, docs/reports/write-test-2026-11-05.md)
+and a pairing (2026-11-16, the log of repairs and moves below).
 Not yet verified with Massimo on hardware:
-the configuration endpoints of the API and the UI panels on them (test plan in
-docs/testing-writes.md), and pairing.
+the UI panels on those writes, but for a move
+(2026-12-09, T4 of the moves below; test plan in docs/testing-writes.md),
+and of pairing the points marked *unverified*
+in "Pairing a device, as the original software does it".
 
 ## Transport
 
@@ -1113,6 +1118,13 @@ A window contact showed the link-error bit (0x40 of the second flags byte) after
 its room's wall thermostat had been moved out and back in;
 the bit cleared with the contact's next transmission (one open and close of the window).
 
+Bit 0x04 of the first flags byte (byte 5) has no known meaning:
+in the original software's logs and in seven of Massimo's backups
+(2026-11) it was seen only with the error flag 0x08,
+as 0x0c, 0x0e and 0x1e,
+and the original software does not read it.
+Massimo gives it as `flag_04`.
+
 The byte at offset 4 of an `L` entry is the type of the last radiogram to the
 device that failed, its `FrameType` code (above), as the original software
 reads it (`DeviceStateSerializer`, 1.4.6), and only while the error flag
@@ -1221,6 +1233,10 @@ and then DHCP again):
   the DHCP flag and the encryption flag (one byte each), 22 bytes.
   With DHCP on, a factory Cube reports 192.168.0.222/16 with gateway and DNS
   192.168.0.1 and flag 1; the stored addresses are then only the fallback.
+  Seen once, on 2026-02-12, in the original software's logs:
+  a Cube with DHCP on and no lease answered discovery
+  from 192.168.0.222/16
+  and refused a TCP connection from another subnet.
   `massimo discover` takes gateway,
   netmask and DNS from `N` and only the DHCP flag from `c`;
   `massimo netconfig` shows both, labelled.
@@ -1774,3 +1790,11 @@ kept here because they cost time to learn.
   The estimate of a device's clock takes each device's changes as its own clock's;
   a radiator thermostat that follows would show the wall thermostat's clock instead
   (2026-12-09).
+- Which bits of byte 6 say that a window contact is open?
+  Massimo reads bit 0x02;
+  the original software 1.4.6 counts bits 0-1 with the value 1 or 2 as open,
+  so the two differ at 1 and 3.
+  No contact in the original software's logs or in the backups read with them
+  ever reported, so they do not settle it.
+  The raw `L` entries of one contact, window open and closed, would settle
+  it.

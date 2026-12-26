@@ -38,7 +38,7 @@ import (
 // same; TestLogKinds holds the three together.
 var eventKinds = []string{
 	"connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-	"device_forgotten", "cube_found", "restore_step", "restore_done", "disagree", "drift",
+	"device_forgotten", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
 	"key_file", "key_file_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned",
@@ -59,7 +59,7 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		ev.State = dv
 	}
 	ev.settle()
-	level, _ := store.ParseLevel(ev.Level)
+	level, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 	userID := ev.userID
 	ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil // the row keeps the users' ids, the page names them
 	data, _ := json.Marshal(ev)
@@ -322,7 +322,8 @@ func (s *Server) ringLog(rts []*runtime, lq logQuery) ([]event, error) {
 // starts at its start in microseconds: the ids grow across a restart
 // without a store, unless a run gave out more than one a microsecond or
 // the clock went back; they stay below 2^53, which JavaScript reads
-// exactly, and far above the store's. An event takes its id and goes
+// exactly, and far above the store's, since they never start below
+// ringIDFloor (ringSeed). An event takes its id and goes
 // into its ring under the one lock, under which a page copies the
 // rings: once a page has seen an id, every lower one is in its ring
 // already, which a lock of each ring's own would not hold, so that a
@@ -330,6 +331,24 @@ func (s *Server) ringLog(rts []*runtime, lq logQuery) ([]event, error) {
 type logRing struct {
 	mu   sync.Mutex
 	next int64 // the id of the next event
+}
+
+// ringIDFloor is the least id the ring counter starts at: microseconds
+// of the year 2005, far above any id the store gives and below what a
+// set clock seeds.
+const ringIDFloor int64 = 1 << 50
+
+// ringSeed is the ring counter's first id for a server started at
+// started: its microseconds, and for a box whose clock is not set yet, as
+// one without a clock chip that starts at 1970, ringIDFloor, since its
+// microseconds would seed among the store's ids. The start's
+// milliseconds are added to the floor, so that two starts of one boot
+// seed apart and a cursor of the first stays below the second's ids.
+func ringSeed(started time.Time) int64 {
+	if us := started.UnixMicro(); us >= ringIDFloor {
+		return us
+	}
+	return ringIDFloor + max(0, started.UnixMilli())
 }
 
 // take gives out the next id; under mu.
@@ -449,7 +468,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 func filterEvents(all []event, lq logQuery) []event {
 	out := []event{}
 	for _, ev := range all {
-		level, _ := store.ParseLevel(ev.Level)
+		level, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 		if lq.forward && ev.ID <= lq.after || lq.beforeID != 0 && ev.ID >= lq.beforeID ||
 			!lq.before.IsZero() && !ev.Time.Before(lq.before) || !lq.since.IsZero() && ev.Time.Before(lq.since) ||
 			lq.kind != "" && ev.Kind != lq.kind || lq.source != "" && ev.Source != lq.source ||
