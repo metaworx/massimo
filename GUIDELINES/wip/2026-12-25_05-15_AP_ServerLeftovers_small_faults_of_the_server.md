@@ -1,4 +1,4 @@
-# AP ServerLeftovers v1.1: Small faults of the server
+# AP ServerLeftovers v1.4: Small faults of the server
 
 ## TL;DR
 
@@ -25,6 +25,7 @@ fixed on `maint/0.19` and merged up through `maint/0.20` into `main`.
 4. The first report after a reset
 5. Wakeups in the previews
 6. The room checks return after a deadline
+7. A queued room command is dropped for what came since
 
 ## Discussion
 
@@ -131,9 +132,13 @@ and the room checks' idea of the room may be older (Analysis).
   Cost: the fault stays;
   one silent device keeps its room without any warning until a restart.
 
-### Open, new with v1.1
+### Decided after v1.1
 
-The plan is written for D9-A.
+The owner, 2026-12-25, "ServerLeftovers.D9: A": Block 6 is built as decided.
+The room checks report a room whose setpoint write is open
+past its deadline and send nothing to it,
+and the room may carry the checks' warning beside the `unconfirmed` one.
+The other options are not taken; their cost stays here.
 
 **D9. A late setpoint's room after AP ConfigWrites v1.4.**
 Its D8-A, merged after this plan's facts were first read (#933),
@@ -143,16 +148,62 @@ and keeps that one holding them off:
 and the checks would report the room a second time".
 D7-A with D8-D says the opposite for the report.
 
-- **A (recommended).** Block 6 as decided: report and send nothing.
+- **A (taken).** Block 6 as decided: report and send nothing.
   The second line says another thing, that the room's RTs and WTs differ,
   or that one does not follow its programme.
   Cost: a room may get the `disagree` warning beside the `unconfirmed` one.
-- **B.** Report drift alone while a setpoint is late, no disagreement.
+- **B** (not taken). Report drift alone while a setpoint is late, no disagreement.
   Cost: a disagreement from another cause is not reported meanwhile.
-- **C.** Keep the setpoint's pause as #933 has it, and build from Block 6
+- **C** (not taken). Keep the setpoint's pause as #933 has it, and build from Block 6
   only the dropped older send (`Wanted`).
   Cost: a room with a deaf RT or WT keeps having no warning of either kind
   until a restart.
+
+### Decided after v1.2
+
+The owner, 2026-12-25, "ServerLeftovers.D10 A" and "ServerLeftovers.D11 A".
+The independent review of Block 6's pull request (#967) found orderings
+in which a room command of the server's goes to the radio
+after something newer.
+
+**D10. The orderings that stay open
+while the checks' command waits in the queue.**
+
+- **A (taken).** A block of their own, Block 7, on `maint/0.19`,
+  with its own independent review; kept out of #967.
+- **B** (not taken). Into #967.
+  Cost: a second review of #967,
+  with the proxy package changed in the same step.
+- **C** (not taken). Leave them and let the documents say so.
+  Cost: an older state can follow a newer wish to real heating devices.
+
+**D11. Late setpoints the server forgets**,
+at a restart and past the cap of remembered writes.
+
+- **A (taken).** A plan of its own, not this run:
+  it needs a rule for writes replaced without a log line.
+- **B** (not taken). Leave it under "Not in this plan"
+  with a roadmap item.
+  Cost: the fault has no plan.
+
+### Decided after v1.3
+
+The owner, 2026-12-25, "EXEC ServerLeftovers.D12-A".
+
+**D12. A check that decides between a proxy client's note
+and its confirmation.**
+Noting the setpoint before it is sent leaves a gap:
+a check that decides after the note,
+once the write has left the queue
+but before its confirmation is registered, still sends.
+It lasts as long as the command row's write, up to 2 s.
+
+- **A (taken).** Block 7 counts the room as written to
+  from the early note until the confirmation is registered,
+  as Block 6 counts a re-send under way.
+- **B** (not taken). Leave the gap, and name it in the plan
+  and `docs/api-v1.md`.
+  Cost: an older state can go over a proxy client's newer setpoint.
 
 ### Not in this plan
 
@@ -172,6 +223,12 @@ D7-A with D8-D says the opposite for the report.
   that needs a number kept on disk.
 - The wording and the data of the room's and device's `confirmation`:
   an unconfirmed write is reported as before.
+- Late setpoints are forgotten at a restart,
+  and the oldest past the cap of remembered writes:
+  the room checks may then send to such a room again (D11-A).
+  A follow-up plan takes it,
+  listed by the next revision of the LeftOpen analysis,
+  which the coordinating session writes.
 
 ## Analysis
 
@@ -455,6 +512,28 @@ and `TestRoomChecksWaitForAPendingWrite` stay green.
 
 Lines: `maint/0.17` and `maint/0.18` have the fault.
 
+### What stays open while a room command waits
+
+Read in the code of Block 6's branch,
+from the findings of the review of #967.
+
+- **A LAN proxy client's setpoint is noted late.**
+  `passthrough` (`internal/proxy/proxy.go`) takes the queue's result,
+  then finishes the command row and only then calls `OnWrite`,
+  which notes the setpoint.
+  With a store, the row is finished after the queue's steps are written,
+  for up to 2 s (`proxyCommand`, `internal/server/proxylog.go`),
+  so the queue's pause of 200 ms between two commands
+  does not reliably cover it.
+  The API notes a setpoint before it queues it.
+  The re-send in `resend.go` has the same dependency, and has shipped.
+- **A turn by hand** made while the checks' command waits
+  is not looked at: its `Wanted` asks `askedSince` alone.
+  The re-send's `changedSince` looks
+  at the members that had shown the write, not at the others.
+- **A switch point** that passes while the checks' command waits:
+  `sendOnceMore` asks for it at its turn, `resendRoom` does not.
+
 ### Not verified
 
 - How long the Cube keeps an unacknowledged room setpoint, and whether
@@ -472,7 +551,7 @@ Lines: `maint/0.17` and `maint/0.18` have the fault.
 
 The coordinating session runs the plan with one building sub-agent,
 one pull request per block from a branch of its own into the block's line,
-`maint/0.19` for all six (the branch never named `maint/*`).
+`maint/0.19` for all seven (the branch never named `maint/*`).
 It merges each once it is green and merges upward,
 `maint/0.19` into `maint/0.20`, then `maint/0.20` into `main`,
 each with a `merge:` commit (the owner, 2026-12-25);
@@ -898,6 +977,21 @@ and get the fix by the merges; 0.17 and 0.18 have it and are left.
     - The room checks report a room again once a setpoint is past its
       deadline, and never send an older setpoint over a newer one.
 
+**Correction, from the review of #967.**
+A disagreement begun while a setpoint was late kept its start,
+and `intended` takes a room setpoint of Massimo's
+sent at most 15 minutes before that start,
+so one from before the late write counted without limit:
+with the room set to 22, two members turned to 23 by hand
+and the silent one showing 22 hours later,
+the checks sent 22 over the 23 two of three showed.
+`disagreement` now notes the last check
+that found a setpoint late (`unshown`),
+and `intended` takes the later of that and the start (`drift.go`).
+Test: `TestRoomChecksOldSetpointAfterALateOne`,
+which fails without it for the turn by hand
+and for the room whose re-send took the day.
+
 **Upward:** 0.19 into 0.20: nothing by hand but `docs/api-v1.md`'s
 line numbers. Into `main` with `feat/0.21` in it, by hand:
 `resendRoom`'s event lines carry `room: r.room` there,
@@ -909,6 +1003,117 @@ may have edited `resendRoom` and `sendOnceMore` by then.
     MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/server/ \
         -run 'RoomCheck|Disagree|Drift|Unconfirmed|Confirm|SwitchPoint|Resen' \
         -count=1
+
+Then the guards; `gofmt -l .`; `go vet` for the three.
+The whole suite is CI's.
+
+### Block 7: A queued room command is dropped for what came since
+
+**Line:** `maint/0.19`, after Block 6 is settled;
+`maint/0.20` and `main` get it by the merges.
+An independent review of its own (D10-A).
+
+**Change.**
+
+- `internal/proxy/proxy.go`: `Options` gets a call
+  made before a client's radio write is queued, with its header,
+  beside `OnWrite`.
+  The function it returns is called once the write has ended,
+  however it ends, after `OnWrite` where that is called.
+- `internal/server`: for a `0x40` setpoint the runtime
+  counts the room as written to (D12-A), then calls `setpointAsked`,
+  as the API does before it queues;
+  the function returned ends the count.
+  The count is the one of Block 6's re-sends:
+  `roomConfirming` holds the checks off while it is raised.
+  A write the Cube then refuses only drops a re-send
+  or a command of the checks, the safe side.
+  `OnWrite` and the confirmation stay as they are.
+- `internal/server/drift.go` and `resend.go`:
+  a command notes what each member of the room showed
+  when it was decided (mode, setpoint, until),
+  and its `Wanted` reads what the server has of the room by then:
+  a member that shows something else than it did,
+  and than what the command sets, drops it (`changed`),
+  the check's command (`resendRoom`) as the re-send (`sendOnceMore`,
+  also for the members that had not shown the write).
+  A member that comes to show what the command sets,
+  as one that takes the write late, is no turn against it:
+  dropping for it would leave the other members without the wish.
+  `resendRoom`'s also drops a temperature in auto
+  once a switch point has passed since the decision (`switched`),
+  and the next check decides anew.
+  It is not rebuilt on the programme as `sendOnceMore` does:
+  the check's state is a judgement over the members,
+  which the switch point has changed, so the next check judges again,
+  and nothing a person asked for is lost by waiting.
+  The change the switch point itself brings is no turn by hand.
+  A dropped command gives the room's day back, as `notSent` does.
+  The checks' own command leaves the next decision 10 minutes later.
+  A dropped re-send leaves its late write open:
+  the room is then reported and not sent to
+  until that write is shown, replaced by a newer setpoint
+  or, for a temperature sent in auto, ended by a switch point.
+- `docs/api-v1.md`: the sentences of "The room checks" and the log's
+  `not_resent` reasons say what holds after this block,
+  the proxy clients' writes counting from before they are sent.
+
+**Not closed by this block, and why.**
+
+- A turn by hand the server has not read from the Cube yet.
+- A proxy client's write the proxy stopped waiting for
+  while the queue was running it: it is not followed up,
+  as before this block.
+- A window opened, or a structure change's room state,
+  while a command waits: the command's `Wanted` does not ask them.
+- The microsecond gap between an API write leaving the queue
+  and its confirmation being registered.
+- The check loop waits for the queue inside one room's send,
+  so a later room's command is queued when the one before it has run,
+  its decision that much older.
+  Its `Wanted` bounds what it can send; the loop stays.
+- A proxy client's write that the Cube refused or never got
+  still drops a waiting re-send for good. Open.
+- A vacation or a boost ending, or an older write taking late,
+  at the silent member while the re-send waits behind a hold
+  drops the re-send.
+- An API setpoint sent while a proxy client's command row is written
+  loses its confirmation to the proxy client's, registered after it.
+- A proxy client's setpoint to room 0 is neither noted nor counted.
+
+**Tests** (the fake Cube's command log;
+each shown failing without its part):
+
+- A proxy client's room setpoint through the proxy listener
+  while the checks' command waits: noted and counted while it waits,
+  and the client's command alone reaches the fake, `superseded`.
+- A check run between a proxy client's write and its follow-up
+  leaves the room out.
+- The same while the re-send waits.
+- The count of writes under way is empty after a write taken,
+  refused, failed, and ended with its context;
+  a client gone mid-write changes nothing: taken and followed up.
+- A turn by hand while the checks' command waits: nothing sent, `changed`.
+- A turn by hand at a member that had not shown the write,
+  while the re-send waits: nothing sent, `changed`.
+- A switch point passed while the checks' command waits:
+  nothing sent, `switched`, and the room's day free.
+
+**Documents:** `docs/api-v1.md`, as above.
+
+**CHANGELOG:** `CHANGELOG.d/0.19/Fixed/queued-room-command.md`:
+
+    - A room command of the server's that waits in the queue is dropped
+      for a newer setpoint, a turn by hand or a switch point.
+
+**Upward:** 0.19 into 0.20: nothing by hand expected.
+Into `main` with `feat/0.21` in it, by hand: the new event lines carry
+`room: r.room` there.
+
+**Verification:**
+
+    MASSIMO_ENV_FILE=/dev/null nice -n 10 go test -race -count=1 \
+        ./internal/proxy/ ./internal/server/ -run '<the block'\''s tests>'
 
 Then the guards; `gofmt -l .`; `go vet` for the three.
 The whole suite is CI's.
@@ -930,9 +1135,19 @@ One summary per block:
 - `fix(server/errorwatch): Only a reset's first report is called the next one`
 - `fix(api): A repair's and a restore's preview count their wakeups`
 - `fix(server): A room with a setpoint not confirmed is warned of again`
+- `fix(server): A queued room command is dropped for what came since`
 
 ## Change History
 
+- v1.4 (2026-12-25): D12-A taken by the owner;
+  Block 7 counts a proxy client's write under way,
+  and states its rules for a turn by hand and a switch point.
+  Corrected after the block's review: what it does not close,
+  and what follows a dropped re-send.
+- v1.3 (2026-12-25): D10-A and D11-A taken by the owner; Block 7 added;
+  Block 6 corrected for the old setpoint after a late one,
+  found by the review of #967.
+- v1.2 (2026-12-25): D9-A taken by the owner; D9-B and D9-C not taken.
 - v1.1 (2026-12-25): the gate's D4-A, D6-B and D8-D taken (PLAN++);
   upward through `maint/0.20`, with each block's merge notes;
   Block 6 narrowed to the setpoint after AP ConfigWrites v1.4 (#933),
