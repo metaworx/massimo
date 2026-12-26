@@ -349,11 +349,48 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, !p.EmailNotCounted, s.nowText(), nullID(by), s.nodeID, p.ID); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
+	// an e-mail that no longer counts takes the addresses it verified
+	if err := s.dropUnvouched(ctx, tx, by); err != nil {
+		return AuthProvider{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	out, _, err := s.Provider(ctx, p.Key)
 	return out, err
+}
+
+// ProviderUsers returns the ids of the users with an account linked at the
+// provider of the key, ascending; none for a key that is no provider's.
+func (s *Store) ProviderUsers(ctx context.Context, key string) ([]int64, error) {
+	p, ok, err := s.provider(ctx, s.db, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	users, err := linkedUsers(ctx, s.db, p.ID)
+	if err != nil {
+		return nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	return users, nil
+}
+
+// linkedUsers are the users with an identity at the provider id, read in q.
+func linkedUsers(ctx context.Context, q querier, id int64) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT u.id FROM user_identities i JOIN users u ON u.id = i.effective_user_id
+		WHERE i.provider_id = ? AND i.deleted_at IS NULL AND u.deleted_at IS NULL ORDER BY u.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []int64
+	for rows.Next() {
+		var user int64
+		if err := rows.Scan(&user); err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	return users, errors.Join(rows.Err(), rows.Close())
 }
 
 // DeleteProvider removes a provider: a tombstone, whose key is free
@@ -382,21 +419,8 @@ func (s *Store) RemoveProvider(ctx context.Context, key string, by int64) (strin
 	if !ok {
 		return "", nil, fmt.Errorf("%w: %s", ErrNoProvider, key)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.id FROM user_identities i JOIN users u ON u.id = i.effective_user_id
-		WHERE i.provider_id = ? AND i.deleted_at IS NULL AND u.deleted_at IS NULL ORDER BY u.id`, p.ID)
+	users, err := linkedUsers(ctx, tx, p.ID)
 	if err != nil {
-		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
-	}
-	defer rows.Close()
-	var users []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
-		}
-		users = append(users, id)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	now := s.nowText()
@@ -407,6 +431,9 @@ func (s *Store) RemoveProvider(ctx context.Context, key string, by int64) (strin
 	if _, err := tx.ExecContext(ctx, `UPDATE auth_providers SET deleted_at = ?, client_secret = '', updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		now, now, nullID(by), s.nodeID, p.ID); err != nil {
 		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	if err := s.dropUnvouched(ctx, tx, by); err != nil {
+		return "", nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)

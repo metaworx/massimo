@@ -142,6 +142,10 @@ func (s *Server) putProviderFactor(w http.ResponseWriter, r *http.Request) error
 			}
 		}
 	}
+	was, err := st.ProviderFactor(ctx, u.ID)
+	if err != nil {
+		return userFail(err)
+	}
 	err = st.SetProviderFactor(context.WithoutCancel(ctx), u.ID, on)
 	if errors.Is(err, store.ErrNoFactor) {
 		return refuse(http.StatusNotFound, code2FANone)
@@ -154,6 +158,13 @@ func (s *Server) putProviderFactor(w http.ResponseWriter, r *http.Request) error
 			return userFail(err)
 		}
 		s.streamNudge.nudge()
+	}
+	if was != on {
+		kind := noticeProviderFactorOff
+		if on {
+			kind = noticeProviderFactorOn
+		}
+		s.tellAccount(u.ID, kind, s.requestBy(r), nil)
 	}
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor at the provider sign-in set", "user", u.Name, "required", on, "remote", s.clientIP(r))

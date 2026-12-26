@@ -50,8 +50,13 @@ func userWithAddress(t *testing.T, s *Store, name string) User {
 			t.Fatal(err)
 		}
 	}
-	if took, err := s.ProviderEmail(ctx, u.ID, name+"@example.org", s.Now()); err != nil || !took {
+	if took, err := s.ProviderEmail(ctx, u.ID, mailIdentityOf(t, s, u.ID), name+"@example.org", s.Now()); err != nil || !took {
 		t.Fatal(took, err)
+	}
+	// as one confirmed by its link: a restore of the users alone takes a
+	// provider's address away
+	if _, err := s.db.Exec(`UPDATE users SET email_identity = NULL WHERE id = ?`, u.ID); err != nil {
+		t.Fatal(err)
 	}
 	return u
 }
@@ -364,5 +369,30 @@ func TestRestoreAfterAnotherKeyWaitsForTheStart(t *testing.T) {
 	}
 	if _, err := reopen(t, dst, dir).Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: dir}); err != nil {
 		t.Errorf("after a start: %v", err)
+	}
+}
+
+// A restore brings a waiting notice of each of the further events.
+func TestRestoreNoticesOfTheFurtherKinds(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	bob := userWithAddress(t, b.s, "bob")
+	kinds := []string{NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
+		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored,
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased}
+	for _, kind := range kinds {
+		queueIn(t, b.s, bob.ID, "bob@example.org", kind, func(m *OutboxMail) { m.Kind = kind })
+	}
+	// the mail with the link to the old address is no notice
+	queueIn(t, b.s, bob.ID, "bob@example.org", "release", func(m *OutboxMail) { m.Kind, m.Class = LinkRelease, MailNormal })
+	dst := open(t, t.TempDir())
+	if _, err := dst.Restore(context.Background(), RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, b.s)}); err != nil {
+		t.Fatal(err)
+	}
+	got := subjectsOf(t, dst)
+	slices.Sort(got)
+	slices.Sort(kinds)
+	if !slices.Equal(got, kinds) {
+		t.Errorf("brought %v, want %v", got, kinds)
 	}
 }

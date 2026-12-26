@@ -116,19 +116,48 @@ func (a *addressRig) own(t *testing.T, address string) emailAnswer {
 // returns the token of the link in the newest mail, which went to address.
 func (a *addressRig) mailed(t *testing.T, address string, do func()) string {
 	t.Helper()
+	token, _ := a.linkMailed(t, address, do)
+	return token
+}
+
+// linkMailed is mailed with the mail's text too. Security notices may go out
+// beside it; they hold no link, so the mail with one is the only other kind.
+func (a *addressRig) linkMailed(t *testing.T, address string, do func()) (token, text string) {
+	t.Helper()
 	before := len(a.fake.Messages())
 	a.step(t, "a verification mail to "+address, do)
-	// a change wakes the worker more than once: the mail itself is waited for
-	testkit.Eventually(t, "the mail to "+address, func() bool { return len(a.fake.Messages()) > before })
-	got := a.fake.Messages()
-	if len(got) != before+1 || len(got[before].To) != 1 || got[before].To[0] != address {
-		t.Fatalf("mails: %d, want one more, to %s", len(got)-before, address)
+	// a change wakes the worker more than once: the mail itself is waited for,
+	// and whatever else the change queued
+	testkit.Eventually(t, "the mail to "+address, func() bool {
+		a.s.notices.Wait()
+		due, err := a.st.ReleaseDue(t.Context())
+		if err != nil || len(due) > 0 {
+			return false
+		}
+		for _, m := range a.rows(t) {
+			if m.State == store.MailQueued || m.State == store.MailSending {
+				return false
+			}
+		}
+		return len(a.fake.Messages()) > before
+	})
+	links := 0
+	for _, m := range a.fake.Messages()[before:] {
+		body := mailBodyText(t, m)
+		found := linkToken.FindStringSubmatch(body)
+		if found == nil {
+			continue
+		}
+		links++
+		if len(m.To) != 1 || m.To[0] != address {
+			t.Fatalf("a link to %v, want %s", m.To, address)
+		}
+		token, text = found[1], body
 	}
-	token := linkToken.FindStringSubmatch(mailBodyText(t, got[before]))
-	if token == nil {
-		t.Fatalf("no link in %q", got[before].Data)
+	if links != 1 {
+		t.Fatalf("%d mails with a link, want one, to %s", links, address)
 	}
-	return token[1]
+	return token, text
 }
 
 var linkToken = regexp.MustCompile(regexp.QuoteMeta(linkPublic) + `#mail=([A-Za-z0-9_-]+)`)
@@ -221,7 +250,7 @@ func TestEmailSetVerifyChangeRemove(t *testing.T) {
 	}
 	changed := a.clock.Now()
 	e := a.stored(t, a.ann)
-	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.ChangedSince(changed).Equal(changed) {
+	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.ChangedSince().Equal(changed) {
 		t.Fatalf("the new one in effect: %+v", e)
 	}
 	a.advance(t, 7*24*time.Hour-time.Second)
@@ -402,6 +431,7 @@ func TestEmailResendAndLimits(t *testing.T) {
 	if got := a.call(t, "POST", ownVerify, a.annSession, "", ""); got.status != 409 || got.code != "email_none_pending" {
 		t.Errorf("nothing waits: %d %s", got.status, got.text)
 	}
+	a.otherMailsTwice(t, "ann@example.org")
 	first := a.mailed(t, "ann@example.org", func() { a.own(t, "ann@example.org") })
 	second := a.mailed(t, "ann@example.org", func() {
 		if got := a.call(t, "POST", ownVerify, a.annSession, "", ""); got.status != 200 || got.EmailMail != emailMailSent {
@@ -747,7 +777,7 @@ func TestEmailUnverifiedGetsItsVerificationOnly(t *testing.T) {
 		a.add(t, outgoingMail{Kind: kind, To: "shared@example.org", UserID: a.ann.ID, Subject: "s", Body: "b\n"}, mailUnverified)
 	}
 	// verified, the address takes its user's notices, and no other user's
-	if took, err := a.st.ProviderEmail(t.Context(), a.olga.ID, "olga@example.org", a.clock.Now()); err != nil || !took {
+	if took, err := a.st.ProviderEmail(t.Context(), a.olga.ID, mailIdentityOf(t, a.st, a.olga.ID), "olga@example.org", a.clock.Now()); err != nil || !took {
 		t.Fatal(took, err)
 	}
 	a.add(t, outgoingMail{Kind: "notice", To: "olga@example.org", UserID: a.olga.ID, Subject: "s", Body: "b\n"}, mailQueued)

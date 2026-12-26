@@ -24,36 +24,52 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
 // The kinds of security notice (mailKinds).
 const (
-	noticePasswordSet     = store.NoticePasswordSet
-	noticePasswordChanged = store.NoticePasswordChanged
-	noticePasswordRemoved = store.NoticePasswordRemoved
-	noticeCodeGiven       = store.NoticeCodeGiven
-	noticeCodePassword    = store.NoticeCodePassword
-	noticeFactorOn        = store.NoticeFactorOn
-	noticeFactorOff       = store.NoticeFactorOff
-	noticeFactorReset     = store.NoticeFactorReset
-	noticeFactorRenewed   = store.NoticeFactorRenewed
-	noticeRecoveryUsed    = store.NoticeRecoveryUsed
-	noticeCodesClosed     = store.NoticeCodesClosed
-	noticeUnlocked        = store.NoticeUnlocked
-	noticeKeyMade         = store.NoticeKeyMade
-	noticeKeyRekeyed      = store.NoticeKeyRekeyed
-	noticeAccountLinked   = store.NoticeAccountLinked
-	noticeAccountRemoved  = store.NoticeAccountRemoved
-	noticeAddressChanged  = store.NoticeAddressChanged
-	noticeAddressRemoved  = store.NoticeAddressRemoved
-	noticeMore            = store.NoticeMore
-	noticeFactorAsked     = store.NoticeFactorAsked
+	noticePasswordSet       = store.NoticePasswordSet
+	noticePasswordChanged   = store.NoticePasswordChanged
+	noticePasswordRemoved   = store.NoticePasswordRemoved
+	noticeCodeGiven         = store.NoticeCodeGiven
+	noticeCodePassword      = store.NoticeCodePassword
+	noticeFactorOn          = store.NoticeFactorOn
+	noticeFactorOff         = store.NoticeFactorOff
+	noticeFactorReset       = store.NoticeFactorReset
+	noticeFactorRenewed     = store.NoticeFactorRenewed
+	noticeRecoveryUsed      = store.NoticeRecoveryUsed
+	noticeCodesClosed       = store.NoticeCodesClosed
+	noticeUnlocked          = store.NoticeUnlocked
+	noticeKeyMade           = store.NoticeKeyMade
+	noticeKeyRekeyed        = store.NoticeKeyRekeyed
+	noticeAccountLinked     = store.NoticeAccountLinked
+	noticeAccountRemoved    = store.NoticeAccountRemoved
+	noticeAddressChanged    = store.NoticeAddressChanged
+	noticeAddressRemoved    = store.NoticeAddressRemoved
+	noticeMore              = store.NoticeMore
+	noticeUserDisabled      = store.NoticeUserDisabled
+	noticeUserEnabled       = store.NoticeUserEnabled
+	noticeRoleRaised        = store.NoticeRoleRaised
+	noticeRoleLowered       = store.NoticeRoleLowered
+	noticeProviderFactorOff = store.NoticeProviderFactorOff
+	noticeProviderFactorOn  = store.NoticeProviderFactorOn
+	noticeKeyWidened        = store.NoticeKeyWidened
+	noticeProviderChanged   = store.NoticeProviderChanged
+	noticeSessionsEnded     = store.NoticeSessionsEnded
+	noticeRestored          = store.NoticeRestored
+	noticeUserEndLater      = store.NoticeUserEndLater
+	noticeScopeCleared      = store.NoticeScopeCleared
+	noticeBoundCleared      = store.NoticeBoundCleared
+	noticeAddressReleased   = store.NoticeAddressReleased
+	noticeFactorAsked       = store.NoticeFactorAsked
 )
 
 // noticeTimeout bounds the queueing of a notice, which goes on although the
@@ -78,8 +94,14 @@ func noticeKinds() map[string]mailKind {
 		switch kind {
 		case noticeKeyMade, noticeKeyRekeyed:
 			k.serverValues = append(k.serverValues, "key", "created")
-		case noticeAccountLinked, noticeAccountRemoved:
+		case noticeAccountLinked, noticeAccountRemoved, noticeProviderChanged:
 			k.serverValues = append(k.serverValues, "provider")
+		case noticeKeyWidened:
+			k.serverValues = append(k.serverValues, "key", "created")
+		case noticeRoleRaised, noticeRoleLowered:
+			k.serverValues = append(k.serverValues, "role")
+		case noticeRestored:
+			k.serverValues = append(k.serverValues, "backup")
 		}
 		out[kind] = k
 	}
@@ -109,6 +131,9 @@ type toldBy struct {
 	actor string
 	// viaKey says that an API key of the actor's acted.
 	viaKey bool
+	// unvouched says that an address went because the sign-in provider's
+	// account that confirmed it vouches for it no longer.
+	unvouched bool
 }
 
 // actorName is the login name of the principal as a notice names it. A
@@ -145,53 +170,96 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 	if st == nil || userID == 0 || st.ReadOnly() {
 		return
 	}
-	// A change made while the server stops is told too, in its request.
+	now := s.mailClock().Now()
+	// the recipients are those of the moment the change was made; a change
+	// made while the server stops is told too, in its request
+	e, ok, err := st.UserEmail(context.Background(), userID)
+	var to []string
+	if ok {
+		to = e.Receives(now)
+	}
+	if err != nil {
+		s.log.Warn("mail: a security notice not queued: the address not read", "mail", kind, "user", userID, "error", err)
+	}
+	if err != nil || len(to) == 0 {
+		return
+	}
+	s.background(kind, userID, func(ctx context.Context) { s.queueOne(ctx, userID, kind, to, now, by, more) })
+}
+
+// restoreNoticesMax is the most users one restore tells that the users came
+// from a backup: a day of the server's notices.
+const restoreNoticesMax = store.MailNoticesPerDay
+
+// tellUsers is tellAccount for every user of ids, one after another in one
+// goroutine, so that a change that touches many takes one connection at a
+// time; the outbox's limits pace the sending. It tells at most max of those
+// that have an address, every one for 0.
+func (s *Server) tellUsers(ids []int64, kind string, by toldBy, more map[string]string, max int) {
+	st := s.opts.Store
+	if st == nil || len(ids) == 0 || st.ReadOnly() {
+		return
+	}
+	now := s.mailClock().Now()
+	s.background(kind, 0, func(ctx context.Context) {
+		told := 0
+		for _, id := range ids {
+			e, ok, err := st.UserEmail(ctx, id)
+			if err != nil {
+				s.log.Warn("mail: a security notice not queued: the address not read", "mail", kind, "user", id, "error", err)
+				continue
+			}
+			var to []string
+			if ok {
+				to = e.Receives(now)
+			}
+			if len(to) == 0 {
+				continue
+			}
+			if max > 0 && told >= max {
+				s.log.Warn("mail: security notices not queued: more users than one change tells", "mail", kind, "told", told)
+				return
+			}
+			told++
+			s.queueOne(ctx, id, kind, to, now, by, more)
+		}
+	})
+}
+
+// background runs do beside the change, which Run waits for before the
+// store closes; in place where the server stops.
+func (s *Server) background(kind string, userID int64, do func(context.Context)) {
 	ctx := s.track()
 	tracked := ctx != nil
 	if !tracked {
 		ctx = context.Background()
 	}
-	done := func() {
-		if tracked {
-			s.wg.Done()
-		}
-	}
-	now := s.mailClock().Now()
-	// the recipients are those of the moment the change was made
-	e, ok, err := st.UserEmail(context.WithoutCancel(ctx), userID)
-	var to []string
-	if ok {
-		to = e.Receives(now)
-	}
-	if err != nil || len(to) == 0 {
-		done()
-		if err != nil {
-			s.log.Warn("mail: a security notice not queued: the address not read", "mail", kind, "user", userID, "error", err)
-		}
-		return
-	}
-	queue := func() {
+	run := func() {
 		defer s.logPanic("mail: queueing a security notice panicked", "mail", kind, "user", userID)
-		// Run waits for this before the store closes
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noticeTimeout)
-		defer cancel()
-		if h := s.opts.noticeQueuing; h != nil {
-			h(ctx, kind)
-		}
-		if err := s.queueNotice(ctx, userID, kind, to, now, by, more); err != nil {
-			s.log.Warn("mail: a security notice not queued", "mail", kind, "user", userID, "cause", string(by.cause), "error", err)
-		}
+		do(context.WithoutCancel(ctx))
 	}
 	if !tracked {
-		queue()
+		run()
 		return
 	}
 	s.notices.Add(1)
 	go func() {
-		defer done()
+		defer s.wg.Done()
 		defer s.notices.Done()
-		queue()
+		run()
 	}()
+}
+
+// queueOne is queueNotice bounded in time, its failure logged.
+func (s *Server) queueOne(ctx context.Context, userID int64, kind string, to []string, at time.Time, by toldBy, more map[string]string) {
+	ctx, cancel := context.WithTimeout(ctx, noticeTimeout)
+	defer cancel()
+	if h := s.opts.noticeQueuing; h != nil {
+		h(ctx, kind)
+	}
+	if err := s.queueNotice(ctx, userID, kind, to, at, by, more); err != nil {
+		s.log.Warn("mail: a security notice not queued", "mail", kind, "user", userID, "cause", string(by.cause), "error", err)
+	}
 }
 
 // queueNotice writes the notice of kind to each of to; a failure for one
@@ -223,10 +291,10 @@ func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to 
 			values[name] = by.from
 		case "by":
 			values[name] = by.actor
-		case "created":
+		case "created", "backup":
 			made, err := time.Parse(time.RFC3339, more[name])
 			if err != nil {
-				return fmt.Errorf("mail: the time of a key: %w", err)
+				return fmt.Errorf("mail: a time of a security notice: %w", err)
 			}
 			values[name] = when(made)
 		default:
@@ -276,10 +344,17 @@ func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by t
 	}
 	lang := s.mailLanguage(ctx, userID)
 	text := strings.Replace(string(layout), `"notice.by"`, `"`+byLine(by)+`"`, 1)
+	// a restore onto a new box is nobody's account's
+	if by.actor == "" && kind == noticeRestored {
+		text = strings.Replace(text, "{{t \""+byLine(by)+"\"}}\n", "", 1)
+	}
 	upgrade := by.cause == causeUpgrade && kind == noticePasswordChanged
 	if upgrade {
 		text = strings.Replace(text, `"`+kind+`.intro"`, `"notice_upgrade.intro"`, 1)
 		text = strings.Replace(text, "{{t \"notice.check\"}}\n", "", 1)
+	}
+	if by.unvouched && kind == noticeAddressRemoved {
+		text = strings.Replace(text, `"`+kind+`.intro"`, `"notice_address_unvouched.intro"`, 1)
 	}
 	subject, body, err := fillMail(s.log, kind, mailKinds[kind], text, texts, lang, values)
 	if err != nil || !upgrade {
@@ -342,6 +417,128 @@ func (s *Server) tellAddress(userID int64, address string, by toldBy) {
 		if !strings.EqualFold(a, address) {
 			s.tellAccount(userID, noticeAddressChanged, by, nil)
 			return
+		}
+	}
+}
+
+// requestBy is who brought about a change made by the request r.
+func (s *Server) requestBy(r *http.Request) toldBy {
+	p := principalOf(r)
+	return toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}
+}
+
+// tellUserChanged tells the user that was that it is disabled or enabled
+// again, that its end is later or gone, and that its role is another: more where the new one gives anything
+// the old one did not (roleBeyond).
+func (s *Server) tellUserChanged(r *http.Request, roles []store.Role, was, now store.User) {
+	by := s.requestBy(r)
+	if laterEnd(was.ExpiresAt, now.ExpiresAt) {
+		s.tellAccount(now.ID, noticeUserEndLater, by, nil)
+	}
+	switch {
+	case now.Disabled && !was.Disabled:
+		s.tellAccount(now.ID, noticeUserDisabled, by, nil)
+	case was.Disabled && !now.Disabled:
+		s.tellAccount(now.ID, noticeUserEnabled, by, nil)
+	}
+	if now.Role == was.Role {
+		return
+	}
+	kind := noticeRoleLowered
+	if roleBeyond(roles, now.Role, was.Role) {
+		kind = noticeRoleRaised
+	}
+	s.tellAccount(now.ID, kind, by, map[string]string{"role": now.Role})
+}
+
+// tellRole tells every user of the role that its rights changed: more where
+// gains says so.
+func (s *Server) tellRole(r *http.Request, key string, gains bool) {
+	st := s.opts.Store
+	users, err := st.Users(context.WithoutCancel(r.Context()))
+	if err != nil {
+		s.log.Warn("mail: security notices not queued: the users of a role not read", "role", key, "error", err)
+		return
+	}
+	var ids []int64
+	for _, u := range users {
+		if u.Role == key {
+			ids = append(ids, u.ID)
+		}
+	}
+	kind := noticeRoleLowered
+	if gains {
+		kind = noticeRoleRaised
+	}
+	s.tellUsers(ids, kind, s.requestBy(r), map[string]string{"role": key}, 0)
+}
+
+// widerKey reports whether the key now can do more than it was: held to
+// fewer addresses or none, switched to manage users, kept from the idle
+// limit, or its end later or removed.
+func widerKey(was, now store.Token) bool {
+	if now.ManagesUsers && !was.ManagesUsers || now.IdleExempt && !was.IdleExempt || laterEnd(was.ExpiresAt, now.ExpiresAt) {
+		return true
+	}
+	if len(was.AllowedFrom) == 0 {
+		return false
+	}
+	if len(now.AllowedFrom) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(now.AllowedFrom, func(n netip.Prefix) bool {
+		return !slices.ContainsFunc(was.AllowedFrom, func(w netip.Prefix) bool { return w.Bits() <= n.Bits() && w.Contains(n.Addr()) })
+	})
+}
+
+// tellRestored tells the users a restore of the users brought that they come
+// from a backup, at the addresses they hold now: not for a restricted one,
+// whose backup is not trusted.
+func (s *Server) tellRestored(r *http.Request, res serverbackup.Restored) {
+	st := s.opts.Store
+	if st == nil || res.Restricted || !res.Committed || !res.Selection.Has(serverbackup.ScopeUsers) {
+		return
+	}
+	users, err := st.Users(context.WithoutCancel(r.Context()))
+	if err != nil {
+		s.log.Warn("mail: security notices not queued: the restored users not read", "error", err)
+		return
+	}
+	ids := make([]int64, 0, len(users))
+	for _, u := range users {
+		ids = append(ids, u.ID)
+	}
+	s.tellUsers(ids, noticeRestored, s.requestBy(r), map[string]string{"backup": res.BackupTime.Format(time.RFC3339)}, restoreNoticesMax)
+}
+
+// watchProviderAddresses reads the addresses that a sign-in provider's
+// account confirmed, before a change of accounts or providers, and returns
+// what tells their users, after it, of those that went with it. The notice
+// goes where notices go then: to the address before, where one lasts, and
+// never to the one that went, which is no confirmed address any more.
+func (s *Server) watchProviderAddresses(ctx context.Context) func(r *http.Request) {
+	st := s.opts.Store
+	ctx = context.WithoutCancel(ctx)
+	before, err := st.UserEmails(ctx)
+	if err != nil {
+		s.log.Warn("mail: security notices not queued: the addresses not read", "error", err)
+		return func(*http.Request) {}
+	}
+	return func(r *http.Request) {
+		for id, was := range before {
+			if was.Identity == 0 || was.Verified() == "" {
+				continue
+			}
+			now, ok, err := st.UserEmail(ctx, id)
+			if err != nil {
+				s.log.Warn("mail: a security notice not queued: the address not read", "mail", noticeAddressRemoved, "user", id, "error", err)
+				continue
+			}
+			if ok && now.Verified() == "" && !now.Removed {
+				by := s.requestBy(r)
+				by.unvouched = true
+				s.tellAccount(id, noticeAddressRemoved, by, nil)
+			}
 		}
 	}
 }

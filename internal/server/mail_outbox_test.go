@@ -231,7 +231,7 @@ func (r *outboxRig) verified(t *testing.T, name string) outgoingMail {
 		if u, err = r.st.AddUser(ctx, store.User{Name: name, Role: store.RoleViewer}, "", 0); err != nil {
 			t.Fatal(err)
 		}
-		if took, err := r.st.ProviderEmail(ctx, u.ID, name+"@example.org", r.clock.Now()); err != nil || !took {
+		if took, err := r.st.ProviderEmail(ctx, u.ID, mailIdentityOf(t, r.st, u.ID), name+"@example.org", r.clock.Now()); err != nil || !took {
 			t.Fatal(took, err)
 		}
 	}

@@ -1549,6 +1549,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_alone` | 400 | – | `email` in a `PUT` of a user beside another field than `current_password`, `code` and `proof` |
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
+| `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
 | `mail_address_bad` | 400 | – | the test mail's recipient, or a user's e-mail address, is not one plain address |
@@ -3646,9 +3647,21 @@ an address that waits receives the mail with its link and nothing else.
 - **Changing it.**
   While the new address waits, `email` stays the one in effect.
   Once the new one is confirmed, the one before receives the notices too for 7 days.
+  Through further changes and removals within those 7 days
+  the oldest address keeps its end,
+  and an address that was in effect in between goes at once.
+- **Dropping the new address.**
+  `{"drop_pending": "<address>"}`, proved as a change and sent instead of `email`,
+  gives up the address that waits and leaves the confirmed one;
+  where none is confirmed it is a removal.
+  It names the address it drops:
+  where another waits by now, or none, nothing is changed (`409 email_pending_changed`).
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
-  user is void, and a confirmed address stays in effect for 7 days.
+  user is void, and a confirmed address stays in effect for 7 days,
+  shown as `email_kept` with `email_kept_until`.
+  The removal is remembered: no provider fills an address in again
+  until the user, or whoever may set it, sets one.
 - **The mail.**
   The answer's `email_mail` says whether the mail was handed to the outbox (`sent`),
   or why not: `off` (the e-mail is off), `no_public_address` (no `https` public address
@@ -3665,10 +3678,27 @@ an address that waits receives the mail with its link and nothing else.
   An address set and a mail sent again count together,
   3 an hour and 6 a day for one account (`429 email_verify_limit`,
   with `Retry-After` until the account has room again).
-  One account's mails to an unconfirmed address are at most 2 a day,
-  all accounts' together at most 6;
-  a mail held back by that is answered `sent` all the same,
-  so that the answer never tells whether another account has the address.
+  An unconfirmed address gets at most 4 mails in 24 hours,
+  over all accounts and kinds together;
+  an account that mailed it none within them is admitted once beyond the 4,
+  up to 8 for the address.
+  Any confirmation of the address, by a link or a provider,
+  starts that count anew for every account.
+  A mail held back by it is answered `sent` all the same,
+  so that the answer never tells whether another account has the address;
+  the page says the limit beside every address that waits.
+- **Dropping the old address at once.**
+  After each change or removal that leaves an old address,
+  made by whatever way, the old address is mailed a `release` link,
+  where mail is on, the server has a public `https` address and the user is enabled;
+  at most 2 a day.
+  It lives until the old address's end, a later change replaces it,
+  and it is redeemed by the user signed in.
+  Redeemed, the old address receives nothing more and counts no more
+  (after a removal no address is in effect);
+  mails to it that already wait still go,
+  and the time of the last change stays.
+  A restore mails no such link.
 - **Who is shown it.**
   The user itself, and a caller that may set it: `may.email` says so.
   For anyone else the three fields are absent;
@@ -3679,6 +3709,16 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
+  An address confirmed so is kept only while that linked account vouches for it:
+  unlinking it, removing its provider or turning the provider's `email_counts` off
+  takes the address away at once, with its links and its waiting mails.
+  It is not kept for 7 days and is no removal of the user's;
+  an older address before that still lasts stays,
+  and so does an address that waits.
+  Confirmed by a mailed link, or set again by the user with the password,
+  the address is the user's own and stays.
+  After a removal it fills and confirms nothing until an address is set again,
+  which it then confirms where it is the same.
   It is taken once the sign-in's session is made.
   A user who has a second factor gets it only at a sign-in that asked for the factor
   (`PUT …/second-factor/provider`);
@@ -5452,7 +5492,8 @@ or the userinfo, a list of strings or one string:
 an account in none of them neither signs in (`#oidc-error=group`) nor links
 (`#oidc-link-error=group`); any where empty.
 `email_counts`, true unless set false, lets a verified e-mail of the provider's
-count as the user's confirmed address ("The e-mail address", above).
+count as the user's confirmed address ("The e-mail address", above);
+set to false, it takes away the addresses the provider's sign-ins confirmed.
 `PUT` changes the fields given; the key stays,
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:
@@ -5542,7 +5583,8 @@ So have the requests to managers ("Asking a manager to reset the factor"):
 that says that more asked;
 they count against no other limit and no other mail against theirs.
 A recipient gets at most 10 mails a day (20 security notices),
-3 password resets, and 2 while its address is unverified.
+and 3 password resets;
+an unverified address has a limit of its own ("The e-mail address", above).
 The log's line of kind `mail` says that mail fails, that three recipients
 in a row were refused for good, or that the outbox is paused, and another
 that it goes out again ("The log", below).
@@ -5551,16 +5593,36 @@ The server queues a **security notice** to a user's confirmed address,
 and for 7 days after a change or removal to the old one,
 when the password, a one-time code, the second factor or its recovery codes,
 an API key, a provider's account or the address changes,
-a session is unlocked, or a reset of the second factor is asked for
+a session is unlocked,
+or a reset of the second factor is asked for;
+also when an address goes with the provider's account that confirmed it
+(`notice_address_removed`, to the address before where one lasts,
+never to the one that went),
+when the old address is dropped by its link
+(`notice_address_released`, to the address in effect alone),
+when the user is disabled or enabled, its end moves later or goes,
+its `scoped` or `bound_by_maker` is cleared, its role or its role's rights change,
+the second factor after a provider sign-in is switched,
+a key is widened (`allowed_from`, `manages_users`, `idle_exempt`, `expires_at`),
+a provider's issuer or client changes,
+sessions are ended by another or all by the user,
+or the users are restored from a backup
+(at most 200 users told by one restore)
 (the events are listed in docs/user-manual.md, "Security notices").
 No request turns them off,
 no answer changes where a notice cannot be queued or sent,
 and a disabled user's go too.
 They are queued while mail is set up and switched off.
+The recipient's 20 count anew from the confirmation of the address.
 At most 5 of one kind go to a user and address in a day.
 The recipient's 20 a day leave out password set, changed and removed,
 address changed and removed, factor turned off and reset,
-a one-time code in place of the password, a linked account
+a one-time code in place of the password, a linked account,
+the user enabled again, its end later, a limit of it lifted,
+more rights of its role,
+no second factor after a provider sign-in, a key widened
+a provider changed,
+the old address dropped by its link
 and a requested reset of the second factor,
 which are also sent first and are queued however many wait.
 Where a notice is dropped for a limit or a full queue,
@@ -5594,7 +5656,7 @@ the page removes it from the address at once.
 A link is bound to what it does, its user
 and the address it was mailed to, lives for a limited time
 (24 hours to confirm an address, 30 minutes to reset a password,
-7 days for an invitation, each at most),
+7 days for an invitation and for dropping an old address, each at most),
 and is used once.
 A newer link of the same kind replaces the older one.
 It ends when its user is removed or disabled;
@@ -5605,7 +5667,8 @@ The three routes are public and take the token in the body:
 
 - `POST /api/v1/mail-links/open`, `{"token"}`, answers
   `{"purpose", "user", "name", "sign_in"}` and consumes nothing;
-  for a `verify` link also `address`, the one it confirms.
+  for a `verify` link also `address`, the one it confirms,
+  and for a `release` link the old address it drops.
 - `POST /api/v1/mail-links/register`, `{"token", "request"}`,
   answers `{"response", "ksf"}`, the first half of a password's registration
   with a reset link.
@@ -5616,6 +5679,9 @@ The three routes are public and take the token in the body:
   A link that confirms an address takes the user's own session
   (`403 mail_link_sign_in`; `403 2fa_full_session` for a session
   that has given no second factor where its user needs one).
+  A `release` link takes that session too,
+  and of a user who has a second factor a session that has given it,
+  whatever their role needs.
   It signs nobody in.
   What the act refuses keeps the link.
 

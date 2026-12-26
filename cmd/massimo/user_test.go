@@ -848,7 +848,14 @@ func TestUserListShowsEmail(t *testing.T) {
 	now := time.Now()
 	anna, _, _ := st.User(ctx, "anna")
 	bert, _, _ := st.User(ctx, "bert")
-	if took, err := st.ProviderEmail(ctx, anna.ID, "anna@example.org", now); err != nil || !took {
+	if _, err := st.AddProvider(ctx, store.AuthProvider{Key: "idp", Issuer: "https://idp.example.org", ClientID: "massimo", ClientSecret: "s3cret"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := st.AddSubjectIdentity(ctx, anna.ID, "idp", "sub-anna", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took, err := st.ProviderEmail(ctx, anna.ID, identity.ID, "anna@example.org", now); err != nil || !took {
 		t.Fatal(took, err)
 	}
 	for id, address := range map[int64]string{anna.ID: "new@example.org", bert.ID: "bert@example.org"} {

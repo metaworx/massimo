@@ -1,3 +1,3 @@
-- **Security notices by mail**: a change of password, second factor, API
-  key, provider account or address is mailed to the confirmed address,
-  and a restore of the users sends those still waiting in the backup.
+- **Security notices by mail**: changes to sign-in, rights, keys and
+  address are mailed to the confirmed address, and so is a restore of the
+  users, which also sends the notices still waiting in the backup.

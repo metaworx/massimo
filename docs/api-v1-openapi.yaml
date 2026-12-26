@@ -9582,6 +9582,7 @@ components:
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
         password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
         current_password: {type: string, description: "Required when a user sets its own password or e-mail address, unless proof is given"}
+        drop_pending: {type: string, maxLength: 254, description: "In place of email: the address that waits, given up while the confirmed one stays; 409 email_pending_changed where it is no longer the one that waits"}
         email: {type: string, maxLength: 254, description: "The user's e-mail address, one plain ASCII address; \"\" removes it. It goes in a request of its own, beside current_password, code and proof alone (400 email_alone). It is stored as email_pending and mailed a link"}
         code: {type: string, description: "With current_password, for a user with a second factor: the code of the authenticator app"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
@@ -9852,11 +9853,11 @@ components:
       type: object
       required: [purpose, user, name, sign_in]
       properties:
-        purpose: {type: string, description: "What the link does: verify, reset or invite"}
+        purpose: {type: string, description: "What the link does: verify, reset, invite or release"}
         user: {type: string, description: "The login name"}
         name: {type: string, description: "The display name, the login name where there is none"}
         sign_in: {type: boolean, description: "It needs the user's own session"}
-        address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to"}
+        address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to; for release: the old address it drops"}
     MailWrite:
       type: object
       properties:
@@ -10123,6 +10124,8 @@ components:
         has_password: {type: boolean, description: False for a user with keys only}
         email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email); absent for none"}
         email_verified: {type: boolean, description: "With email: true"}
+        email_kept: {type: string, description: "A removed address that is still in effect, for its 7 days; only where no address is confirmed. Shown as email is"}
+        email_kept_until: {type: string, format: date-time, description: "With email_kept: until when it is in effect"}
         email_pending: {type: string, description: "An address set and not yet verified: it becomes email once the user redeems the link mailed to it, with a session of its own. Shown as email is"}
         email_mail: {type: string, enum: [sent, "off", no_public_address, limited, user_off, failed], description: "In the answer of a PUT that set an address: what became of the mail with the link, as EmailMail says; limited: the account's mails of the hour or the day are used up. The address is stored either way"}
         email_blocked: {type: string, enum: ["off", no_public_address, user_off], description: "With email_pending: why no mail with a link can go to it as things stand (the e-mail is off, the server has no public https address, the user is disabled or ended); absent where one can"}

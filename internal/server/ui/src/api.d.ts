@@ -283,6 +283,11 @@ export interface UserChange {
    */
   current_password?: string;
   /**
+   * In place of email: the address that waits, given up while the confirmed one
+   * stays; 409 email_pending_changed where it is no longer the one that waits
+   */
+  drop_pending?: string;
+  /**
    * The user's e-mail address, one plain ASCII address; "" removes it. It goes
    * in a request of its own, beside current_password, code and proof alone (400
    * email_alone). It is stored as email_pending and mailed a link
@@ -723,7 +728,7 @@ export interface EmailMail {
 }
 
 export interface MailLink {
-  /** What the link does: verify, reset or invite */
+  /** What the link does: verify, reset, invite or release */
   purpose: string;
   /** The login name */
   user: string;
@@ -732,7 +737,8 @@ export interface MailLink {
   /** It needs the user's own session */
   sign_in: boolean;
   /**
-   * For verify: the e-mail address the link confirms, the one it was mailed to
+   * For verify: the e-mail address the link confirms, the one it was mailed to;
+   * for release: the old address it drops
    */
   address?: string;
 }
@@ -1172,6 +1178,16 @@ export interface User {
   email?: string;
   /** With email: true */
   email_verified?: boolean;
+  /**
+   * A removed address that is still in effect, for its 7 days; only where no
+   * address is confirmed. Shown as email is
+   */
+  email_kept?: string;
+  /**
+   * With email_kept: until when it is in effect
+   * @format date-time
+   */
+  email_kept_until?: string;
   /**
    * An address set and not yet verified: it becomes email once the user redeems
    * the link mailed to it, with a session of its own. Shown as email is

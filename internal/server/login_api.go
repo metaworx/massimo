@@ -93,6 +93,10 @@ type userView struct {
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
 	EmailPending  string `json:"email_pending,omitempty"`
+	// EmailKept is a removed address that is still in effect, EmailKeptUntil
+	// until when (RFC 3339); absent where Email stands or nothing does.
+	EmailKept      string `json:"email_kept,omitempty"`
+	EmailKeptUntil string `json:"email_kept_until,omitempty"`
 	// EmailBlocked says why no verification mail can go to the address that
 	// waits, as things stand: off, no_public_address or user_off.
 	EmailBlocked string `json:"email_blocked,omitempty"`

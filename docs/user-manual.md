@@ -785,15 +785,27 @@ with the current password.
 Massimo mails a link to it; open the link, signed in as yourself, within 24 hours.
 Until then the address is **not confirmed** and receives nothing else.
 **Send again** mails a new link, at most three an hour and six a day.
+Until an address is confirmed, at most 4 mails a day go to it,
+counted over every account that gave it;
+where none arrives, check the address and the spam folder,
+then try again the next day or ask an administrator.
 
 - A change takes the password again.
   The old address stays the one in use until the new one is confirmed,
   and gets the notices for seven days more.
+  Change or remove it again within that time
+  and the oldest address keeps its seven days;
+  one that was in use in between is dropped at once.
 - While a confirmed address and a new one stand side by side,
   **Drop the new address** gives up the new one alone.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
-  the address stays in use for seven days.
+  the address stays in use for seven days, and the fold says until when.
+- After a change or a removal the old address gets a mail with a link
+  that drops it at once, in place of after seven days.
+  Open it only if you made the change yourself, signed in to your account.
+  If you did not, leave the link alone, change your password
+  and tell an administrator.
 - While an address is not confirmed, its line says where no mail can go:
   e-mail is off, the server has no public `https` address,
   or the user is disabled or has ended.
@@ -805,6 +817,11 @@ Until then the address is **not confirmed** and receives nothing else.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
+  Such an address goes again when that linked account is unlinked,
+  its provider is removed, or the provider's switch is turned off;
+  give it yourself here, with your password, to keep it.
+  An address you removed stays removed, also when a manager removed it:
+  the provider fills none in until an address is set again here.
   With a second factor, this happens only
   where the sign-in through the provider asks for its code;
   a user whose role needs a factor and whose session is limited gets none,
@@ -812,7 +829,8 @@ Until then the address is **not confirmed** and receives nothing else.
 
 ### Security notices
 
-Massimo mails you when something changes how your account is signed in to:
+Massimo mails you when something changes how your account is signed in to,
+or what it may do:
 
 - your password is set, changed or removed,
   an old password's storage brought up to date at a sign-in among them;
@@ -824,8 +842,27 @@ Massimo mails you when something changes how your account is signed in to:
 - an API key is made for your account or gets a new secret;
 - a sign-in provider's account is linked to yours or removed from it,
   also because the provider itself was removed;
-- your e-mail address is changed or removed (to the old address too);
-- a reset of your second factor is asked for with your password.
+- your e-mail address is changed or removed (to the old address too),
+  also because the sign-in provider's account that confirmed it
+  no longer vouches for it;
+- a reset of your second factor is asked for with your password;
+- your old address is dropped by the link mailed to it
+  (told at your present address, never at the dropped one);
+- your account is disabled or enabled again,
+  or its end date is moved later or removed;
+- a limit of your account to certain rooms, or one from whoever made it, is lifted;
+- your role is changed, or what your role may do,
+  also when the role is switched off or on;
+- the second factor after a provider sign-in is turned on or off for you;
+- an API key of yours is changed so that it can do more:
+  usable from more addresses, allowed to manage users,
+  kept from the limit on unused keys, or ending later;
+- a sign-in provider you have an account at is changed to another issuer or client;
+- a session of yours is ended by another,
+  or you end all your other sessions and keys
+  (not at an ordinary sign-out);
+- the server's users are restored from a backup:
+  passwords, second factors, keys and addresses are then those of the backup's time.
 
 A notice says what happened, to which account, when,
 from which network address and by whom:
@@ -842,19 +879,25 @@ Massimo never asks you by mail to call a number, open a link or send a password.
 - Notices go only to a **confirmed** address.
 - For seven days after your address changes or is removed,
   the old one receives them too.
+- An address that goes with its provider's account receives nothing more.
+  Where no older address lasts, nobody can be told.
 - You cannot turn them off, and a disabled account still gets them.
 - One wrong code sends no mail.
 - Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
   The password, the address, turning off or resetting the second factor,
   a one-time code in place of the password, a linked account
-  and a requested reset of the second factor
-  are held by the five alone.
+  and what widens a way into your account (enabled again, more rights,
+  a later end, a limit lifted,
+  no second factor after a provider sign-in, a key that can do more,
+  a changed provider, the old address dropped)
+  and a requested reset of the second factor are held by the five alone.
   When a notice is left out, a mail says that more changes followed:
   check your account then.
   It comes once a day,
   and again, at most once an hour, when a notice of the urgent kinds is left out.
 - While sending mail is switched off, notices wait, for a day at most.
-- A change made on the box's command line (`massimo user …`) sends none.
+- A change made on the box's command line (`massimo user …`) sends none;
+  a login name is changed there alone.
 - After a restore of the users, notices that were still waiting
   in the backup and are less than three days old are sent then.
   Mails with a link are not: ask for a new one.

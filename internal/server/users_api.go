@@ -70,6 +70,9 @@ type userRequest struct {
 	// verification, or with "" removes it (PUT only, in a request of its
 	// own; users_email.go; AP Mail v1.0, Block 6).
 	Email *string `json:"email"`
+	// DropPending names the address that waits and gives it up, the one in
+	// effect staying (PUT only, in place of email).
+	DropPending *string `json:"drop_pending"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -903,7 +906,7 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, endOthersAlone)
 	}
 	// a user's address goes with a request of its own, never ignored
-	if req.Email != nil {
+	if req.Email != nil || req.DropPending != nil {
 		return refuse(http.StatusBadRequest, codeEmailAlone)
 	}
 	ctx := r.Context()
@@ -1171,7 +1174,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
-	if req.Email != nil {
+	if req.Email != nil || req.DropPending != nil {
 		// the address, proved and written by itself (users_email.go)
 		return s.putUserEmail(w, r, st, u, a, req)
 	}
@@ -1545,6 +1548,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// A role given may need a second factor: the user's running streams
 		// look again at once.
 		s.streamNudge.nudge()
+		s.tellUserChanged(r, roles, judged, written)
 		u = written
 	}
 	if clears {
@@ -1556,12 +1560,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return userFail(err)
 			}
 			auditChange(r, "bound_by_maker", true, false)
+			s.tellAccount(u.ID, noticeBoundCleared, s.requestBy(r), nil)
 		}
 		if req.Scoped != nil && u.Scoped {
 			if u, err = st.ClearScoped(ctx, u.Name, by); err != nil {
 				return userFail(err)
 			}
 			auditChange(r, "scoped", true, false)
+			s.tellAccount(u.ID, noticeScopeCleared, s.requestBy(r), nil)
 		}
 		s.streamNudge.nudge()
 	}
@@ -2095,6 +2101,10 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.forgetMarks(id) // a session's mark goes with it (asks.go)
+	// ending one's own is a sign-out
+	if tok.Kind == store.TokenSession && principalOf(r).userID() != u.ID {
+		s.tellAccount(u.ID, noticeSessionsEnded, s.requestBy(r), nil)
+	}
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }
@@ -2275,6 +2285,9 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		line = append(line, "manages_users", got.ManagesUsers)
 	}
 	s.log.Info("token changed", line...)
+	if widerKey(tok, got) {
+		s.tellKey(r, u, noticeKeyWidened, got)
+	}
 	writeJSON(w, http.StatusOK, viewToken(got))
 	return nil
 }

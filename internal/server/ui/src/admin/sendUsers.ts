@@ -21,7 +21,7 @@
  * capabilities'.
  */
 
-import { emailResent, emailSaid, emailsMoved } from "../shared/email";
+import { emailResent, emailSaid } from "../shared/email";
 import type { EmailMail, User } from "../api";
 import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
@@ -154,14 +154,11 @@ export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users
  */
 export function saveEmail(u: User, address: string, current: string, drop = false): Promise<boolean> {
   let got: User | null = null;
-  let stale = false;
   return run(u.name, async () => {
-    stale = drop && emailsMoved(u, await api<User>("GET", accountPath(u.name)));
-    if (stale) return; // nothing sent: the read that follows shows what holds
     const body: Record<string, unknown> = isMe(u.name) ? await currentPassword(u, current) : {};
-    body.email = address;
+    body[drop ? "drop_pending" : "email"] = address;
     got = await api<User>("PUT", accountPath(u.name), body);
-  }, () => (stale ? t("email.stale") : emailSaid(address, got)));
+  }, () => emailSaid(drop ? u.email || "" : address, got));
 }
 
 /** resendEmail mails the link of a user's address that waits again (POST …/email/verify). */

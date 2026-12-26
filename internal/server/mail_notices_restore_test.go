@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,7 +151,11 @@ func TestMailNoticeRestoreRouteWakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.ok(t, 200, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", a.olgaSession, string(body), n.olgaProof(t))
-	testkit.Eventually(t, "the restored notice sent", func() bool { return len(a.fake.Messages()) == 1 })
+	// the restore tells of itself beside it
+	subject := "Subject: " + mailTables(t)["en"]["mail."+noticeKeyMade+".subject"] + "\r\n"
+	testkit.Eventually(t, "the restored notice sent", func() bool {
+		return slices.ContainsFunc(a.fake.Messages(), func(m smtpfake.Message) bool { return strings.Contains(m.Data, subject) })
+	})
 }
 
 // A notice told after a restore that took another key, before the restart, is

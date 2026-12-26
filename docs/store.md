@@ -421,7 +421,11 @@ CREATE TABLE users (
     email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0309: an address set and not yet verified
     email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
     email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
-    factor_asked_at TEXT                         -- migration 0310: when a reset of the factor was last asked for
+    email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0310: 1, the address was removed and none set since
+    email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
+    email_identity INTEGER,                      -- migration 0312: the identity that verified email; NULL for a link
+    email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0314: 1, email_old is still to be mailed its release link
+    factor_asked_at TEXT                         -- migration 0315: when a reset of the factor was last asked for
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -877,9 +881,14 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     PRIMARY KEY (backup_id, target_id)
 );
 
+CREATE TABLE mail_address_resets (            -- migration 0313: addresses confirmed within a day
+    mark     TEXT PRIMARY KEY,                -- the address's keyed mark, never the address
+    reset_at TEXT NOT NULL
+);
+
 CREATE TABLE mail_links (                     -- migration 0308: the links mailed, not yet used
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind                TEXT    NOT NULL,            -- verify, reset or invite
+    kind                TEXT    NOT NULL,            -- verify, reset, invite or release
     user_id             INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     address             TEXT    NOT NULL DEFAULT '', -- the address it was mailed to
     hash                TEXT    NOT NULL,            -- SHA-256 of the token, hex
@@ -898,7 +907,7 @@ CREATE TABLE mail_outbox (                    -- migration 0306: account mail qu
     recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
     user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up
-    asked_factor TEXT,                        -- migration 0310: a request to a manager's factor, its uuid
+    asked_factor TEXT,                        -- migration 0315: a request to a manager's factor, its uuid
     state      TEXT    NOT NULL,             -- queued, sending, sent, failed or cancelled
     tries      INTEGER NOT NULL DEFAULT 0,
     reply_code INTEGER NOT NULL DEFAULT 0,
@@ -1396,6 +1405,12 @@ Notes on the tables:
   and at a removal it also empties `email` and fills `email_old`.
   A change or a removal moves the verified address to `email_old`
   for 7 days (`email_old_until`), after which the mail worker clears it.
+  While `email_old` lasts it is not replaced:
+  an address that was in effect between it and now goes at once,
+  and its recipient in `mail_outbox` is forgotten as a removed one's.
+  `email_changed_at` is written by every change of the address in effect,
+  a first verification and a removal included, never moves back,
+  and is what `UserEmail.ChangedSince` returns.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
@@ -1404,10 +1419,29 @@ Notes on the tables:
   The verification mail, its link and the cancelling of the one before are written
   in one transaction (`Store.QueueVerification`).
   The three addresses are content columns: no index, no filter; they are matched in Go.
-  A removed user's are cleared.
+  A removal that leaves a user no address sets `email_removed`,
+  and every `SetEmail` of an address clears it;
+  `ProviderEmail` records the identity in `email_identity`,
+  and `Store.dropUnvouched` takes the address away once that identity
+  is deleted, its provider is, or the provider's `email_counts` is off:
+  in the transaction of each such write, and in a restore's;
+  while it stands, `Store.ProviderEmail` writes nothing.
+  A removed user's are cleared, the mark with them.
+  Every change of the address in effect that leaves `email_old` sets
+  `email_release_due` and voids the user's `release` link and waiting mail;
+  the mail worker mails the old address a new link
+  and clears the mark, and a restore clears it unsent.
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
+- `mail_address_resets` (migration 0313; AP Mail, Block 6) holds,
+  for an address confirmed within the last 24 hours,
+  its keyed mark (as a forgotten recipient of `mail_outbox`) and when.
+  It is written in the transaction that confirms the address,
+  and the mails to the address queued until then
+  count into no limit of the address.
+  The mail worker removes a row after 24 hours.
+  The table is never restored.
 - `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
   "Mailed links") holds the links that can still be used, the token's hash only.
   The row is looked up by that hash, which is unique.
@@ -2222,13 +2256,34 @@ and `auth_providers.email_counts` (section 5), and keeps `min_reader` 305:
 the columns are additive, empty where not written.
 Its down part drops the six columns: the addresses are lost.
 
-`0310_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
+`0310_users_email_removed.sql` (AP Mail v1.0, Block 6) adds `users.email_removed`,
+and keeps `min_reader` 305: additive, 0 where not written.
+Its down part drops the column: a provider may then fill a removed address again.
+
+`0311_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
+and keeps `min_reader` 305: additive, NULL where not written.
+Its down part drops the column.
+
+`0312_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,
+and keeps `min_reader` 305.
+Its down part drops the column: a provider's address then stays when its identity goes.
+
+`0313_mail_address_resets.sql` (AP Mail v1.0, Block 6)
+adds the table `mail_address_resets`
+(section 6), and keeps `min_reader` 305.
+Its down part drops the table.
+
+`0314_users_email_release.sql` (AP Mail v1.0, Block 6) adds `users.email_release_due`,
+and keeps `min_reader` 305: additive, 0 where not written.
+Its down part drops the column.
+
+`0315_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
 and `users.factor_asked_at`,
 when the user last asked a manager to reset the second factor
 (docs/api-v1.md, "Asking a manager to reset the factor"),
 and keeps `min_reader` 305: a binary for 305 writes users without it.
 It is written with no new version of the row.
-Its down part drops the column.
+Its down part drops the two columns.
 
 #### Two lines of releases
 
@@ -4611,6 +4666,12 @@ A row of the backup is brought over where all of this holds:
   and the kind's of a day for one user and recipient.
 
 One restore brings at most 100.
+
+Beside those, the server tells each user a restore of `users` brought,
+at the address it then holds, that the users come from a backup of its time
+(`notice_restored`, at most 200 users a restore, not from a restricted backup
+nor in a plan; queued by the server after the restore, sealed with the
+restore's key as any mail queued then).
 It keeps its `uuid`, Message-ID and age, is due at once,
 is given up 24 hours later, and its body is sealed again with the key
 the box has after the restore.

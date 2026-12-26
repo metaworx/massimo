@@ -831,7 +831,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	// the address the provider vouches for is taken once the session is made
 	// (takeVouched), after a second factor where one is asked
-	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, vouched: vouchedBy(p, u, claims), ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
+	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, vouched: vouchedBy(p, u, identity, claims), ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
 	if code == "" {
 		return refuse(oidcFailed, u.Name, store.ErrBusy)
 	}
@@ -952,6 +952,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	i, err := s.opts.Store.LinkIdentity(r.Context(), u.ID, p.providerID, p.subject, p.details)
 	if errors.Is(err, store.ErrIdentityTaken) {
 		return refuse(http.StatusConflict, codeIdentityTaken)
@@ -959,7 +960,9 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return providerFail(err)
 	}
+	dropped(r)
 	s.noteWayIn(r.Context())
+	s.wakeMail()
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
 	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)

@@ -21,6 +21,7 @@ package server
 // issuer's discovery document is reached and names it (checkIssuer).
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -272,6 +273,7 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	p, err := st.UpdateProvider(r.Context(), key, func(p *store.AuthProvider) error {
 		req.apply(p)
 		p.Issuer = now.Issuer
@@ -279,6 +281,16 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 	}, principalOf(r).userID())
 	if err != nil {
 		return providerFail(err)
+	}
+	s.wakeMail()
+	dropped(r)
+	// who signs in by it is another's word now: each user linked is told
+	if p.Issuer != before.Issuer || p.ClientID != before.ClientID {
+		linked, err := st.ProviderUsers(context.WithoutCancel(r.Context()), p.Key)
+		if err != nil {
+			s.log.Warn("mail: security notices not queued: the accounts at a provider not read", "provider", p.Key, "error", err)
+		}
+		s.tellUsers(linked, noticeProviderChanged, s.requestBy(r), map[string]string{"provider": p.Key}, 0)
 	}
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider changed", "provider", p.Key, "remote", s.clientIP(r))
@@ -302,10 +314,13 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	_, linked, err := st.RemoveProvider(r.Context(), key, principalOf(r).userID())
 	if err != nil {
 		return providerFail(err)
 	}
+	s.wakeMail() // for an address that went with it
+	dropped(r)
 	// the accounts at it went with it: each user is told
 	by := toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(principalOf(r)), viaKey: keyActs(principalOf(r))}
 	for _, id := range linked {
@@ -507,9 +522,12 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 			return refuse(http.StatusConflict, codeIdentityLastWayIn)
 		}
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	if err := st.DeleteIdentity(r.Context(), u.ID, id); err != nil {
 		return providerFail(err)
 	}
+	dropped(r)
+	s.wakeMail() // for an address that went with it
 	auditSubject(r, identitySubject(gone, u))
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
 	s.tellIdentity(r, u, noticeAccountRemoved, gone.Provider)

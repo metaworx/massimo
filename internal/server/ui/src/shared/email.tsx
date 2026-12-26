@@ -7,7 +7,8 @@
  * A user's e-mail address (AP Mail v1.0, Block 6), for My profile and for
  * a user's panel in System settings → Users: a fold of the shared kind
  * whose summary says how the address stands (confirmed, not confirmed),
- * the address in effect and the one that waits with Send again, and a
+ * the address in effect (a removed one with its end) and the one that
+ * waits with Send again, and a
  * settings form with the address, Save and Remove address. With one
  * confirmed and another that waits, the waiting one is dropped by itself,
  * and Remove address asks, naming both. One's own
@@ -29,6 +30,7 @@ import { useForm } from "./forms";
 import { useLang } from "./lang";
 import { PasswordField } from "./password";
 import { BusyButton, Question, useAsk } from "./question";
+import { fmtWhen } from "./time";
 
 /**
  * emailSaid is what a change of an address taken says: removed, or by the
@@ -69,15 +71,6 @@ export function emailResent(address: string, got: Pick<User, "email_mail"> | nul
   return t("email.resentFailed");
 }
 
-/**
- * emailsMoved reports whether the user's addresses are other ones by now
- * than the page holds in u: another page set or confirmed one meanwhile, so
- * that setting the confirmed one of u again would mail a stale address.
- */
-export function emailsMoved(u: User, now: User): boolean {
-  return (now.email || "") !== (u.email || "") || (now.email_pending || "") !== (u.email_pending || "");
-}
-
 /** pendingSaid is the line of the address that waits: why no mail can go to it, where the server says so. */
 function pendingSaid(u: User, address: string): string {
   switch (u.email_blocked) {
@@ -97,8 +90,8 @@ function pendingSaid(u: User, address: string): string {
  * into sight; own says the address is the caller's, which adds the
  * current password; save sends an address ("" removes it) with the
  * password typed and resolves to whether it was taken, with drop to give up
- * the address that waits, which it sends only where the server still holds
- * the two addresses of u; resend mails the link again; say says a refusal of the form itself.
+ * the address that waits, which the server does only while it is the one
+ * named; resend mails the link again; say says a refusal of the form itself.
  */
 export function Email({ u, id, own, open, onToggle, formKey, formName, show, save, resend, say }: {
   u: User;
@@ -141,10 +134,10 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
     if (needs()) return;
     if (await save("", current)) form.reset();
   };
-  // the confirmed address set again leaves no other one waiting
+  // the address that waits, named, so that no other one is dropped
   const drop = async () => {
     if (needs()) return;
-    if (await save(verified, current, true)) form.reset();
+    if (await save(pending, current, true)) form.reset();
   };
   const both = !!verified && !!pending;
   const removes = both ? (
@@ -162,9 +155,11 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   return (
     <Foldable id={id} cls="email-fold" open={open} onToggle={onToggle} summary={summary} summaryProps={{ id: id + "-title" }}>
       {open && verified && <p class="small email-in-effect">{t("email.inEffect", { address: verified })}</p>}
+      {open && u.email_kept && <p class="small email-kept">{t("email.kept", { address: u.email_kept, until: fmtWhen(u.email_kept_until || "") })}</p>}
       {open && pending && (
         <div class="email-pending">
           <p class="small email-pending-line">{pendingSaid(u, pending)}</p>
+          <p class="muted small email-limit">{t("email.limit")}</p>
           <BusyButton cls="email-resend" label={t("email.resend")} run={resend} />
         </div>
       )}

@@ -120,19 +120,27 @@ func TestMailVerifyForgetsEarlierRecipients(t *testing.T) {
 	first := sentTo(t, s, ann.ID, "one@example.org")
 	verified(t, s, ann.ID, "two@example.org") // one@ is the one before
 	wantRecipient(t, s, "the one before", first, "one@example.org", true)
-	verified(t, s, ann.ID, "three@example.org") // and now two@ is
-	wantRecipient(t, s, "a link's", first, "one@example.org", false)
+	second := sentTo(t, s, ann.ID, "two@example.org")
+	verified(t, s, ann.ID, "three@example.org") // one@ stays, two@ goes
+	wantRecipient(t, s, "a link's, the oldest", first, "one@example.org", true)
+	wantRecipient(t, s, "a link's, the one between", second, "two@example.org", false)
 
-	// removed, its time over and not yet pruned: a provider's fills the empty
+	// removed while one@ lasts: three@ goes at once
+	third := sentTo(t, s, ann.ID, "three@example.org")
 	if _, err := s.SetEmail(ctx, ann.ID, "", s.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
-	third := sentTo(t, s, ann.ID, "three@example.org")
-	wantRecipient(t, s, "removed, still the one before", third, "three@example.org", true)
-	if took, err := s.ProviderEmail(ctx, ann.ID, "four@example.org", s.Now().Add(emailOldLife+time.Hour)); err != nil || !took {
+	wantRecipient(t, s, "removed, one between", third, "three@example.org", false)
+
+	// another set; one@'s time over and not yet pruned: a provider verifies
+	// the one that waits
+	if _, err := s.SetEmail(ctx, ann.ID, "four@example.org", s.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if took, err := s.ProviderEmail(ctx, ann.ID, mailIdentityOf(t, s, ann.ID), "four@example.org", s.Now().Add(emailOldLife+time.Hour)); err != nil || !took {
 		t.Fatal(took, err)
 	}
-	wantRecipient(t, s, "a provider's", third, "three@example.org", false)
+	wantRecipient(t, s, "a provider's", first, "one@example.org", false)
 }
 
 // The address before is forgotten in the outbox too once its time is over.

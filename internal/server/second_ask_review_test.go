@@ -463,3 +463,25 @@ func TestAskManagerMailText(t *testing.T) {
 		last = at
 	}
 }
+
+// A manager whose address is removed is not mailed, though the old one still
+// gets its notices.
+func TestAskManagerNeverTheOldAddress(t *testing.T) {
+	t.Parallel()
+	a := startAsk(t)
+	if _, err := a.st.SetEmail(t.Context(), a.olga.ID, "", a.clock.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := a.st.UserEmail(t.Context(), a.olga.ID)
+	if err != nil || !slices.Contains(e.Receives(a.clock.Now()), "olga@example.org") {
+		t.Fatalf("the old address gets no notices: %+v %v", e, err)
+	}
+	ann, _, err := a.st.User(t.Context(), "ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.s.factorResetters(t.Context(), ann, a.clock.Now(), time.Now())
+	if err != nil || len(got) != 0 {
+		t.Errorf("picked %v %v", got, err)
+	}
+}

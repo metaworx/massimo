@@ -24,7 +24,9 @@ import (
 const (
 	LinkVerify = "verify" // confirms an address (Block 6)
 	LinkReset  = "reset"  // sets a new password (Block 10)
-	LinkInvite = "invite" // accepts an invitation (Block 9)
+	// LinkRelease drops the address before at once (Block 6).
+	LinkRelease = "release"
+	LinkInvite  = "invite" // accepts an invitation (Block 9)
 )
 
 // MailLink is a row of mail_links.

@@ -52,9 +52,10 @@ const (
 	mailResetsPerRecipient   = 3                             // a day
 	mailAsksPerHour          = 30                            // requests to managers, a budget of their own
 	mailAsksPerDay           = 200                           // that no other kind counts against
-	mailUnverifiedPerAddress = 2                             // a day, of one account
-	// mailUnverifiedPerAddressAll bounds the above over all accounts, a day
-	mailUnverifiedPerAddressAll = 6
+	mailUnverifiedPerAddress = 4                             // a day, of all accounts together
+	// mailUnverifiedPerAddressCap bounds, a day, what an account with no
+	// mail to the address yet is still admitted beyond the above
+	mailUnverifiedPerAddressCap = 8
 	mailRefusedRecipients       = 3 // in a row, before the warning (refused)
 )
 
@@ -140,7 +141,13 @@ var mailKinds = map[string]mailKind{
 	kindFactorAsk: {class: store.MailAsk, serverValues: []string{"user", "when", "from"}, logins: []string{"user"}},
 	// and the one that says that more asked than a manager is mailed about
 	kindFactorAskMore: {class: store.MailAsk},
+	// to the address before, which was verified: the link that drops it;
+	// release_removed holds its texts after a removal, and is queued as it
+	kindReleaseMail:    releaseKind,
+	kindReleaseRemoved: releaseKind,
 }
+
+var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link", "when", "until"}, names: []string{"user"}, link: true}
 
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
@@ -371,6 +378,21 @@ func budgetOf(class store.MailClass) store.MailClass {
 	return class
 }
 
+// overKind reports whether q's recipient has had q.perKind mails of q's kind
+// for q's user since since.
+func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail) bool {
+	if q.perKind == 0 {
+		return false
+	}
+	n := 0
+	for _, m := range rows {
+		if m.Kind == q.Kind && m.UserID == q.UserID && st.SentTo(m, q.To) && m.Created.After(since) && m.State != store.MailCancelled {
+			n++
+		}
+	}
+	return n >= q.perKind
+}
+
 // overRecipient reports whether q's recipient has had what one day gives it,
 // of the mails of rows queued since since.
 func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
@@ -390,7 +412,7 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 	}
 	notices, others, resets, own := 0, 0, 0, 0
 	for _, m := range rows {
-		if m.Class == store.MailAsk || !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
+		if m.Class == store.MailAsk || !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled || m.Reset {
 			continue
 		}
 		if m.UserID == q.UserID {
@@ -406,10 +428,11 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 			others++
 		}
 	}
-	// An unverified address is held to its share whatever the kind: each
-	// account's mails to it, so that no account keeps another's from
-	// going, and over all accounts a higher bound.
-	if !verified && (own >= mailUnverifiedPerAddress || notices+others >= mailUnverifiedPerAddressAll) {
+	// An unverified address is held to its share whatever the kind, over all
+	// accounts; an account that mailed it nothing within the day is admitted
+	// once beyond it, so that others do not keep it from confirming.
+	all := notices + others
+	if !verified && (all >= mailUnverifiedPerAddressCap || all >= mailUnverifiedPerAddress && own > 0) {
 		return true
 	}
 	if class == store.MailNotice {
@@ -419,21 +442,6 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 		return st.NoticeFull(rows, since, q.Kind, q.To)
 	}
 	return others >= mailPerRecipient || class == store.MailReset && resets >= mailResetsPerRecipient
-}
-
-// overKind reports whether q's recipient has had q.perKind mails of q's kind
-// about q's user since since.
-func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail) bool {
-	if q.perKind == 0 {
-		return false
-	}
-	n := 0
-	for _, m := range rows {
-		if m.Kind == q.Kind && m.UserID == q.UserID && st.SentTo(m, q.To) && m.Created.After(since) && m.State != store.MailCancelled {
-			n++
-		}
-	}
-	return n >= q.perKind
 }
 
 // windowFree is when a window of length d that takes limit mails has room
@@ -615,12 +623,16 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 		if err := st.PruneMail(ctx, now.Add(-mailKeep)); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: old rows not removed", "error", err)
 		}
+		if err := st.PruneMailResets(ctx, now); err != nil && ctx.Err() == nil {
+			s.log.Warn("mail: old confirmations not removed", "error", err)
+		}
 		if err := st.PruneMailLinks(ctx, now); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: expired links not removed", "error", err)
 		}
 		if err := st.PruneEmailOld(ctx, now); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the addresses replaced not forgotten", "error", err)
 		}
+		s.sendReleases(ctx)
 		next, err := w.pass(ctx)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the outbox failed", "error", err)

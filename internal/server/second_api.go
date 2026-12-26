@@ -368,7 +368,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	if factorSet {
 		in.extra["recovery_codes"] = passed.made.RecoveryCodes
 		in.then = func(ctx context.Context, session store.Token) map[string]any {
-			return s.factorStored(ctx, u, session.ID, req.EndOthers)
+			return s.factorStored(ctx, u, session.ID, req.EndOthers, s.clientIP(r))
 		}
 	}
 	if p.login.purpose == purposeProof {
@@ -381,7 +381,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	// The factor is stored and nobody gets its recovery codes: the answer
 	// says so, and how to get new ones.
 	s.log.Error("api: no answer after a second factor was set up", "user", u.Name, "error", err)
-	s.factorStored(context.WithoutCancel(r.Context()), u, 0, false)
+	s.factorStored(context.WithoutCancel(r.Context()), u, 0, false, s.clientIP(r))
 	return refuse(http.StatusInternalServerError, code2FAOnNoSession)
 }
 
@@ -510,7 +510,7 @@ func (s *Server) tried(id string, p *pendingSecond, locked []string) {
 // entered on it, since none came with a code (D87-A), and with endOthers
 // the user's other sessions and API keys end (D23-A). It returns what the
 // answer says of that.
-func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, endOthers bool) map[string]any {
+func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, endOthers bool, from string) map[string]any {
 	st := s.opts.Store
 	if tokens, err := st.Tokens(ctx, u.ID); err != nil {
 		s.log.Warn("api: the other sessions not read", "user", u.Name, "error", err)
@@ -522,7 +522,7 @@ func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, end
 		}
 	}
 	if endOthers {
-		return s.endOthers(ctx, u, keep)
+		return s.endOthers(ctx, u, keep, toldBy{cause: causeSession, from: from, actor: u.Name})
 	}
 	return map[string]any{}
 }
@@ -992,7 +992,7 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 		}
 		s.streamNudge.nudge()
 	}
-	answer := s.factorStored(ctx, u, p.token.ID, req.EndOthers)
+	answer := s.factorStored(ctx, u, p.token.ID, req.EndOthers, s.clientIP(r))
 	answer["recovery_codes"] = codes
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned on", "user", u.Name, "others_ended", req.EndOthers, "remote", s.clientIP(r))
