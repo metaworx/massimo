@@ -22,9 +22,10 @@ import datetime
 import json
 import time
 
+import pytest
 from playwright.sync_api import Error as PlaywrightError
 
-from helpers import hold, scaled, unhold, wait_held, wait_until
+from helpers import ROOMS, VIEWER, hold, safe_route, scaled, unhold, wait_held, wait_until
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -372,3 +373,42 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
         assert all(abs(r["edge"] - r["end"]) <= 2 for r in geo["rows"]), f"the values end at the row's edge: {geo['rows']}"
     finally:
         tile.locator(".tile-info").click()
+
+
+@pytest.mark.parametrize("role", ["viewer", "guest"])
+def test_a_role_without_the_dots_keeps_more_and_the_pill(page, reads, role):
+    """A role that may not lock, restructure or repair has no ⋯ on a
+    room's tile, but its problems pill, which the not ready line's Show
+    opens; a guest, who may set temperatures, has More with Eco, Comfort
+    and Holiday…; a viewer has neither More nor a button in the pill."""
+    rid = page.evaluate(ROOM)
+    reads.room(rid)  # the server's own events of its thermostats say it is ready
+
+    def not_ready(rooms):
+        for r in rooms:
+            if r["id"] == rid:
+                r["ready"] = False
+        return rooms
+
+    reads.change(ROOMS, not_ready)
+    tile, sel = tile_of(page, rid)
+    dots = tile.locator(".tile-head > details.menu")
+    assert dots.is_visible(), "the owner has the ⋯"
+    me = dict(VIEWER, capabilities=["read", "preferences"] + (["setpoint", "configure"] if role == "guest" else []))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    page.evaluate("() => { loadMe(); loadRooms(); }")
+    dots.wait_for(state="hidden", timeout=5000)
+    tile.locator(".tile-notices-show").wait_for(state="visible", timeout=5000)
+    assert tile.locator(".room-problems .problems-sum").is_visible(), "the problems pill"
+    tile.locator(".tile-notices-show").click()
+    not_ready_text = page.evaluate("t('room.notReady')")
+    open_list(tile, "(d) => d.querySelector('.problems-list').innerText.includes(%s)" % json.dumps(not_ready_text), "Show opens the pill")
+    assert not tile.locator(".problems-list button:visible").count(), "nothing to press in it"
+    page.keyboard.press("Escape")
+    more = tile.locator(".more-sum")
+    if role == "viewer":
+        assert not more.is_visible(), "a viewer has no More"
+        return
+    more.click()
+    for item in (".menu-eco", ".menu-comfort", ".menu-holiday"):
+        assert tile.locator(".more-menu " + item).is_visible(), f"a guest's {item}"
