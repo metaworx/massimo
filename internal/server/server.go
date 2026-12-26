@@ -364,6 +364,9 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
+	// proxyAfter times the windows of the proxy's counted lines
+	// (proxycount.go), for the tests; nil for the real time.
+	proxyAfter afterFunc
 	// ProxyListen opens a proxy listener in place of net.Listen: for a
 	// test that holds the proxy's port (testkit.Ports), so that no
 	// other program takes it before the proxy listens; nil is
@@ -668,6 +671,9 @@ type runtime struct {
 	storeID atomic.Int64
 	// store is the server's store, for the log; nil without one.
 	store *store.Store
+	// proxyLines counts the repeated lines of the proxy's clients
+	// (proxycount.go).
+	proxyLines *proxyCounter
 	// runMu guards cancel and done, which stop the runtime's goroutines
 	// (runtimes.go).
 	runMu      sync.Mutex
@@ -907,6 +913,9 @@ type event struct {
 	// real wall thermostat in a room: the stream's view (?devices=) says
 	// which of them a subscriber gets (vwt.go).
 	virtual, wallRoom, realWall bool
+	// ref is filled with the line's id once it has one, like is the line
+	// this one counts more of (proxycount.go).
+	ref, like *store.LogRef
 	// seq is the event's number on the Cube's stream, its id there
 	// (resume.go); 0 for an event the stream did not publish.
 	seq uint64
@@ -971,6 +980,13 @@ func (rt *runtime) remember(ev event) {
 // the append together (logRing).
 func (rt *runtime) keepLocked(ev event) {
 	ev.ID = rt.ring.take()
+	if ev.ref != nil {
+		ev.ref.Set(ev.ID)
+	}
+	if id := ev.like.ID(); id != 0 {
+		ev.Summary = maps.Clone(ev.Summary)
+		ev.Summary["like"] = id
+	}
 	rt.events = append(rt.events, ev)
 	if len(rt.events) > logSize {
 		rt.events = rt.events[len(rt.events)-logSize:]
@@ -978,9 +994,16 @@ func (rt *runtime) keepLocked(ev event) {
 }
 
 // emit sends an event to the Cube's stream subscribers and remembers it
-// for the log, settled.
+// for the log, settled, after the counted proxy lines it settles or is
+// settled by.
 func (rt *runtime) emit(ev event) {
 	ev.settle()
+	rt.proxyLines.before(ev.Kind)
+	rt.write(ev)
+}
+
+// write is emit's writing alone, for a settled event.
+func (rt *runtime) write(ev event) {
 	rt.line(ev)
 	rt.remember(ev)
 	rt.send(ev)
@@ -1212,6 +1235,10 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.Unlock()
 	s.wg.Wait()
+	// The proxy's pending counts, the clients' going at the stop included.
+	for _, rt := range s.runtimes() {
+		rt.proxyLines.close()
+	}
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
 	s.refusals.close()
 	s.codeRefusals.close()
@@ -1448,6 +1475,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			after := s.detail(ctx, rt, e, &ev)
 			ev.settle()
+			rt.proxyLines.before(ev.Kind)
 			rt.line(ev)
 			rt.remember(ev)
 			s.notifyEvent(rt, ev)

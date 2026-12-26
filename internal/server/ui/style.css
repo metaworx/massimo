@@ -2597,7 +2597,8 @@ massimo-week-program { display: contents; }
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
-.no-lock.no-structure.no-repair .room .menu { display: none; }
+/* the room's ⋯ alone: More and the problems pill are menus too */
+.no-lock.no-structure.no-repair .room .menu.dots { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */
 #login-error.bad, #login-key-error.bad, #login-providers-error.bad, #login-code-error.bad, #login-keep-failed-text.bad, #keep-open-msg.bad, #new-box-msg.bad { color: var(--bad); }
