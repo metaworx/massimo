@@ -115,14 +115,19 @@ class PasswordConfirmsTest : EmulatorTest() {
 
     // enrol turns a second factor on for [user] as the user does it, by the API with its session [token], just made
     // by the password, and gives its secret; the code it takes is the step before the server's, so that the current
-    // one is left.
+    // one is left, and it is made anew, once, where a step passed before the server checked it.
     private fun enrol(user: String, token: String): String {
         val host = Host(Rig.a)
         val path = "api/v1/users/$user/second-factor"
         val asked = host.send("POST", path, JSONObject(), token)
         assertEquals("POST /$path", 200, asked.first)
         val secret = asked.second.getString("secret")
-        val put = host.send("PUT", path, JSONObject().put("code", totp(secret, asked.third, -1)), token)
+        var put = host.send("PUT", path, JSONObject().put("code", totp(secret, asked.third, -1)), token)
+        // the server takes the step before, now's and the next, so the step before is good only to the end of now's step;
+        // where a step passed between the clock read and the server's check, the code is refused (403)
+        // and is sent once more, made by the clock of the refused answer,
+        // still the step before, so that the code at 0 stays higher
+        if (put.first == 403) put = host.send("PUT", path, JSONObject().put("code", totp(secret, put.third, -1)), token)
         assertEquals("PUT /$path: ${put.second.optString("code")}", 200, put.first)
         return secret
     }
