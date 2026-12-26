@@ -1125,6 +1125,7 @@
   "house.noRoom": "Aucune pièce sélectionnée.",
   "house.sending": "Envoi…",
   "house.changed": "Rien n'a été envoyé : l'affichage a changé. Vérifiez et envoyez à nouveau.",
+  "house.notSent": "Rien n'a été envoyé : {error}",
   "house.endsHoliday": "L’envoi met fin aux vacances dans : {rooms}.",
   "house.holidayRoomTime": "{room} (jusqu’à {time})",
   "house.holidayRoomDate": "{room} (jusqu’au {date})",

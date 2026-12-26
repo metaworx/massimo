@@ -1123,6 +1123,7 @@
   "house.noRoom": "No room selected.",
   "house.sending": "Sending …",
   "house.changed": "Nothing sent: what the panel showed has changed. Check it and send again.",
+  "house.notSent": "Nothing sent: {error}",
   "house.endsHoliday": "Sending ends the holiday in: {rooms}.",
   "house.holidayRoomTime": "{room} (until {time})",
   "house.holidayRoomDate": "{room} (until {date})",

@@ -1124,6 +1124,7 @@
   "house.noRoom": "Geen ruimte geselecteerd.",
   "house.sending": "Verzenden …",
   "house.changed": "Niets verzonden: wat werd getoond is veranderd. Controleer het en verzend opnieuw.",
+  "house.notSent": "Niets verzonden: {error}",
   "house.endsHoliday": "Verzenden beëindigt de vakantie in: {rooms}.",
   "house.holidayRoomTime": "{room} (tot {time})",
   "house.holidayRoomDate": "{room} (tot {date})",

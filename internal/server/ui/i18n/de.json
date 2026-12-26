@@ -1123,6 +1123,7 @@
   "house.noRoom": "Kein Raum ausgewählt.",
   "house.sending": "Sende …",
   "house.changed": "Nichts gesendet: Die Anzeige hat sich geändert. Prüfe sie und sende erneut.",
+  "house.notSent": "Nichts gesendet: {error}",
   "house.endsHoliday": "Senden beendet den Urlaub in: {rooms}.",
   "house.holidayRoomTime": "{room} (bis {time})",
   "house.holidayRoomDate": "{room} (bis {date})",

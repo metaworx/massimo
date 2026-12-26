@@ -1148,6 +1148,7 @@
   "house.noRoom": "Nie wybrano pomieszczenia.",
   "house.sending": "Wysyłanie …",
   "house.changed": "Nic nie wysłano: to, co było pokazane, się zmieniło. Sprawdź i wyślij ponownie.",
+  "house.notSent": "Nic nie wysłano: {error}",
   "house.endsHoliday": "Wysłanie zakończy urlop w: {rooms}.",
   "house.holidayRoomTime": "{room} (do {time})",
   "house.holidayRoomDate": "{room} (do {date})",

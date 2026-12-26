@@ -11,8 +11,8 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (choose_cube, choose_dots, expert, held_poll, pause_clock, question_box, safe_route, settled, wait_held,
-                     wait_until)
+from helpers import (choose_cube, choose_dots, expert, frames, held_poll, pause_clock, question_box, safe_route, settled,
+                     wait_held, wait_until)
 
 FIRST = "KEQ0000100"
 SECOND = "KEQ0000710"
@@ -25,8 +25,9 @@ METHOD = "(document.querySelector('.room .device.virtual select[name=temp_method
 class Cubes:
     """The two Cubes as the test answers them: every write is noted in
     writes as (method, path after api/v1/), answered ok, or kept in held
-    while holding; the second Cube's room read is kept in reads while
-    holding_read, and details notes the devices whose detail was read of
+    while holding; the first Cube's next room read is kept in first_held
+    where holding_first, the second's in reads while holding_read, and
+    details notes the devices whose detail was read of
     it."""
 
     def __init__(self, page):
@@ -38,6 +39,8 @@ class Cubes:
         self.details = []
         self.holding = False
         self.holding_read = False
+        self.first_held = []
+        self.holding_first = False
         self.second_loose = []  # the second Cube's devices without a room
         self.failing_first = 0  # the first Cube's room reads to refuse
         self.first_loose = []  # the first Cube's devices without a room, beside its own
@@ -71,6 +74,9 @@ class Cubes:
         elif path == f"cubes/{FIRST}/rooms?devices=all" and self.failing_first:
             self.failing_first -= 1
             self.refuse_route(route, 503)
+        elif path == f"cubes/{FIRST}/rooms?devices=all" and self.holding_first:
+            self.holding_first = False  # that read alone
+            self.first_held.append(route)
         elif path == f"cubes/{FIRST}/rooms?devices=all":
             self.json(route, self.first)
         elif path == f"cubes/{SECOND}/rooms?devices=all":
@@ -124,6 +130,10 @@ class Cubes:
         """An event of the open stream, as the server would send it."""
         self.page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
 
+    def release_first(self):
+        """Lets the held read of the first Cube's rooms be answered."""
+        self.json(self.first_held.pop(0), self.first)
+
     def release_reads(self):
         self.holding_read = False
         while self.reads:
@@ -170,6 +180,8 @@ def cubes(page, after_pages):
         for route in two.held:
             route.abort("aborted")
         two.held.clear()
+        while two.first_held:
+            two.release_first()
         two.release_reads()
         page.evaluate(f"() => {{ if (state.serial !== '{FIRST}') selectCube('{FIRST}'); }}")
         wait_until(page, f"state.roomsOf === '{FIRST}'", 5)
@@ -1180,24 +1192,120 @@ def test_house_send_reads_the_drawn_cubes_holidays(page, case, cubes, programmes
     ok, got = settled(page, lambda: result.inner_text(), lambda g: nothing in g)
     assert ok, got
     assert wait_until(page, SEND_IDLE, 5) and cubes.writes == [], cubes.writes
+    assert says(page, f"{cubes.name()}: {nothing}"), page.locator("#message").text_content()  # the second Cube is chosen
     page.clock.run_for(600)
     page.locator(SEND).click()
     cubes.wrote(n)
     cubes.all_first()
 
 
-@pytest.mark.parametrize("drawn", [False, True])
-def test_house_send_is_dropped_where_a_cube_is_chosen_while_it_reads(page, case, cubes, programmes, drawn):
-    """The second Cube chosen while Send's reads are out, its rooms still
-    on the way or drawn already, which closes the panel: nothing is sent to
-    either Cube."""
+def press_switch(page):
+    """ECO until the next switch point, the first Cube's read."""
     page.locator("#house-eco").click()
     page.locator("#house-panel input[name=house-duration][value=switch]").check()
     switch_reads(page, "17:00")
+
+
+def press_with_programmes_out(page, programmes):
+    """Send pressed, its read of the first Cube's rooms answered and its
+    reads of the programmes held."""
     programmes.holding = True
-    page.locator(SEND).click()
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{FIRST}/rooms?devices=all")), \
+            page.expect_response(lambda r: r.url.endswith(f"/cubes/{FIRST}/devices?devices=real")):
+        page.locator(SEND).click()
     assert wait_held(page, programmes.held), "the press reads the programmes"
-    cubes.choose_second(held=not drawn)
+    frames(page)
+
+
+@pytest.mark.parametrize("chosen, brought", [("first", "holiday"), ("second", "holiday"), ("first", "room gone")])
+def test_house_send_judges_the_rooms_drawn_as_its_reads_are_in(page, case, cubes, programmes, chosen, brought):
+    """The first Cube's rooms changed after Send's read of them is answered,
+    its programmes' reads still out, and brought to the page: a holiday by a
+    newer load where the first Cube is chosen, by its stream's state events
+    where the second is and the first's rooms are still drawn; a room gone
+    by a newer load. Send judges what is drawn: nothing is sent, and the
+    panel says so."""
+    press_switch(page)
+    if chosen == "second":
+        cubes.choose_second()  # the first Cube's tiles and stream stay
+    press_with_programmes_out(page, programmes)
+    if brought == "room gone":
+        gone = cubes.rooms()[0]
+        cubes.first.remove(gone)
+        page.evaluate("async () => { await loadRooms(); }")
+        assert wait_until(page, f"!state.rooms.some((r) => r.id === {gone['id']})", 5), "the room is gone"
+    else:
+        name = on_holiday(cubes.first, 0, "2031-04-01 12:00")
+        if chosen == "first":
+            page.evaluate("async () => { await loadRooms(); }")
+        else:
+            for device in thermostats(next(r for r in cubes.first if r["name"] == name)):
+                cubes.event("state", {"kind": "state", "device": device["rf_address"], "state": device})
+        holiday_reads(page, name, "date", "2031-04-01 12:00")
     programmes.release()
-    assert wait_until(page, SEND_IDLE, 8), "the reads are answered"
-    assert cubes.writes == [], cubes.writes
+    nothing = page.evaluate("t('house.changed')")
+    result = page.locator("#house-panel .tile-result")
+    ok, got = settled(page, lambda: result.inner_text() if result.count() else "", lambda g: nothing in g)
+    assert ok, f"the panel says nothing was sent: {got!r}, written {cubes.writes}"
+    assert wait_until(page, SEND_IDLE, 5) and cubes.writes == [], cubes.writes
+
+
+@pytest.mark.parametrize("choice, way", [("switch", "drawn"), ("manual", "drawn"), ("switch", "held"), ("switch", "back")])
+def test_house_send_goes_on_to_its_cube_where_another_is_chosen_while_it_reads(page, case, cubes, programmes, choice, way):
+    """The second Cube chosen while Send's read of the rooms is out, its
+    rooms drawn, which closes and resets the panel, or still on the way, or
+    the first chosen again after them: the first Cube's rooms are written to,
+    each as the press asked, and where the first Cube is not the one chosen
+    the message line says so with its name."""
+    if choice == "manual":
+        page.locator("#house-manu").click()
+        page.locator("#house-temp").fill("22.5")
+    else:
+        press_switch(page)
+    n = page.evaluate("state.rooms.filter(roomThermostat).length")
+    name = cubes.name()
+    cubes.holding_first = True
+    page.locator(SEND).click()
+    assert wait_held(page, cubes.first_held), "the press reads the rooms"
+    cubes.choose_second(held=way == "held")
+    if way == "back":
+        choose_cube(page, FIRST)
+        assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5), "the first Cube's rooms shown again"
+    cubes.release_first()
+    cubes.wrote(n)
+    assert wait_until(page, SEND_IDLE, 8), "the run is done"
+    cubes.all_first()
+    assert len(cubes.writes) == n, cubes.writes
+    if choice == "manual":
+        assert cubes.bodies == [{"mode": "manual", "temp": 22.5}] * n, cubes.bodies
+    else:
+        assert [(b["mode"], "temp" in b) for b in cubes.bodies] == [("auto", True)] * n, cubes.bodies
+    if way != "back":
+        assert says(page, f"{name}: "), page.locator("#message").text_content()
+        lines = page.locator("#message").text_content().split("\n")
+        assert len(lines) == n and all(line.startswith(f"{name}: ") for line in lines), lines
+
+
+@pytest.mark.parametrize("why", ["differs", "fails"])
+def test_house_send_says_what_it_did_not_send_to_a_cube_left(page, case, cubes, programmes, watch, why):
+    """The second Cube's rooms drawn while Send's reads are out, then the
+    first Cube's rooms found otherwise, a room set on holiday since, or not
+    read at all: nothing is sent, and the message line says so with the first
+    Cube's name."""
+    press_switch(page)
+    name = cubes.name()
+    press_with_programmes_out(page, programmes)
+    cubes.choose_second(held=False)
+    if why == "differs":
+        on_holiday(cubes.first, 0, "2031-04-01 12:00")
+        want = page.evaluate("t('house.changed')")
+    else:
+        watch.expected.append(("devices=all", 503))
+        cubes.failing_first = 1
+        want = page.evaluate("t('house.notSent', { error: 'refused by the test' })")
+    programmes.release()
+    message = page.locator("#message")
+    ok, got = settled(page, message.text_content, lambda g: g == f"{name}: {want}")
+    assert ok, f"the message line says nothing was sent: {got!r}, written {cubes.writes}"
+    assert message.is_visible()
+    assert wait_until(page, SEND_IDLE, 5) and cubes.writes == [], cubes.writes

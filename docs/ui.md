@@ -2318,19 +2318,27 @@ With a choice that sends `auto` or `manual`,
 **Send** reads the rooms once more,
 and the week programmes it goes by,
 those of the Cube whose rooms are drawn,
-whichever Cube the header has chosen by then,
 and judges them by that Cube's clock.
 Where other rooms would then be on holiday,
-or the choice until the next switch point, chosen, would read otherwise,
+where the rooms ticked would be others,
+or where the choice until the next switch point, chosen, would read otherwise,
 as after a holiday or a programme changed elsewhere
 or in a tab that slept,
 the panel follows, nothing is sent and the result line says so.
 Where the rooms cannot be read, nothing is sent either.
-A press is dropped where the form closes,
-as another Cube's rooms are drawn too,
-or the mode, the duration, the Cube chosen, the rooms ticked
-or the temperature, where the mode takes it, change,
-while those reads are out,
+Another Cube chosen in the header while those reads are out,
+or before **Send**, its rooms not yet there, drops nothing:
+the rooms of the Cube the form was of are written to,
+as **Send** was pressed.
+Where the form has closed with the other Cube's rooms,
+that Cube is read once more, and where nothing is sent to it,
+the message line says so with the Cube's name.
+The message line says it too while the form still shows that Cube's rooms
+and another is chosen.
+A press is dropped where the form is closed,
+or the mode, the duration, the rooms ticked
+or the temperature, where the mode takes it, are changed,
+while those reads are out, and by a sign-out;
 and for half a second after that line's rooms,
 or the chosen switch point, change by themselves,
 a press does nothing.

@@ -463,14 +463,15 @@ it stands on Block 5, which reaches `main` with `maint/0.20`.
    Where a room's programme, which carries the Cube's clock, cannot be read,
    the room is named all the same
    and the line says that it could not be checked.
-6. With such a choice **Send** reads the rooms and programmes again.
-   Where other rooms would be on holiday,
+6. With such a choice **Send** reads the rooms and programmes again,
+   and judges the rooms drawn as the answers are in.
+   Where other rooms would be on holiday, the rooms ticked would be others,
    or the chosen label would read otherwise,
    the panel follows, nothing is sent and the result line says so.
-   A press is dropped where the panel, mode, duration, Cube, ticks
-   or the temperature, where the mode takes it, change
-   while the reads are out,
-   and does nothing for half a second after the label or the line's rooms
+   A press is dropped where the user changes the panel, mode, duration,
+   ticks or the temperature, where the mode takes it,
+   while the reads are out, and by a sign-out;
+   it does nothing for half a second after the label or the line's rooms
    change by themselves.
 7. Every room's programme is read while ECO or COMFORT is chosen,
    else those of the rooms on holiday, for `auto` and `manual` alone.
@@ -480,8 +481,14 @@ it stands on Block 5, which reaches `main` with `maint/0.20`.
    what is kept of a room by `roomKey`,
    each Cube by its own clock.
    A Send pressed while another Cube is chosen
-   and these rooms are still drawn reads and writes the drawn one;
-   a Cube chosen while its reads are out drops the press.
+   and these rooms are still drawn reads and writes the drawn one.
+   A Cube chosen while its reads are out does not drop the press:
+   it goes on to the Cube of the tile it was made on,
+   with the rooms, mode, duration and temperature of the press.
+   Where the panel has gone with the other Cube's rooms,
+   that Cube is read once more.
+   Where its reads differ or fail, nothing is sent,
+   and the message line says so with the Cube's name.
 
 Docs: `docs/ui.md` (the House tile).
 Fragment: `CHANGELOG.d/0.21/Added/claude-setpointmodes-b6-house-until-auto.md`.

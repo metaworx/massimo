@@ -1125,6 +1125,7 @@
   "house.noRoom": "Nessun locale selezionato.",
   "house.sending": "Invio …",
   "house.changed": "Nulla è stato inviato: quanto mostrato è cambiato. Controlla e invia di nuovo.",
+  "house.notSent": "Nulla è stato inviato: {error}",
   "house.endsHoliday": "L’invio termina la vacanza in: {rooms}.",
   "house.holidayRoomTime": "{room} (fino alle {time})",
   "house.holidayRoomDate": "{room} (fino a {date})",

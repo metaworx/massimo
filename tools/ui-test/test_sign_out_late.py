@@ -102,6 +102,25 @@ def test_the_house_to_every_room(new_context, case, watch, guard, way):
         "the room's tile waits for no setpoint of the user before"
 
 
+@pytest.mark.parametrize("way", WAYS)
+def test_the_house_before_its_rooms_are_read(new_context, case, watch, guard, way):
+    """The House panel's Auto (rooms/House.tsx), the read of the rooms it
+    makes before it sends answered in the next user's session, writes no
+    setpoint and reads the rooms no more."""
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    page.locator("#house-auto").click()
+    page.locator("#house-rooms .check-all input").check()
+    held = []
+    hold_first(page, "**/api/v1/cubes/*/rooms?devices=all", "GET", held)
+    written = requests_of(page, "PUT", "/setpoint")
+    page.locator("#house-panel button[type=submit]").click()
+    assert wait_held(page, held), "the press reads the rooms"
+    sign_off(page, way)
+    reads = requests_of(page, "GET", "/rooms")
+    let_go(page, held, [])
+    assert not written and not reads, f"nothing of the press: {written}, {reads}"
+
+
 def without_presets(rooms):
     """The rooms and their device entries without the eco and comfort
     temperatures, as a server before them sends them (AP RoomMajority
