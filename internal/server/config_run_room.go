@@ -333,9 +333,13 @@ func (u *roomUnit) resolve(now time.Time) {
 			verdict = judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent)
 		}
 		// A forced value that may not have gone is not confirmed by what
-		// the device showed already, within the one resend.
-		if verdict == cutConfirmed && f.unproven && !(f.afterRestart && f.restarted || !f.afterRestart && f.resent) {
+		// the device showed already: it is sent once more, and where no
+		// resend is left it stays unknown.
+		if verdict == cutConfirmed && f.unproven {
 			verdict = cutResend
+			if f.afterRestart && f.restarted || !f.afterRestart && f.resent {
+				verdict = cutUnknown
+			}
 		}
 		switch verdict {
 		case cutConfirmed:

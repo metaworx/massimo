@@ -87,12 +87,17 @@ func judgeHalves(old, was, new, shown any, partial bool) cutVerdict {
 	return v
 }
 
-// leftBy is what counts for an Undo of how a field in state was sent: one
+// leftBy is what counts for an Undo of how a field in state was sent. One
 // confirmed arrived whole, so that neither a part of it nor what the device
-// showed before it says anything about a later value.
+// showed before it says anything about a later value. One skipped or
+// discarded did not arrive, or was replaced, but may have in part: what the
+// device showed before it is a later value too.
 func leftBy(state string, partial bool, was any) (bool, any) {
-	if state == unitConfirmed {
+	switch state {
+	case unitConfirmed:
 		return false, nil
+	case unitSkipped, unitFailed:
+		return partial, nil
 	}
 	return partial, was
 }
@@ -149,7 +154,9 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 		if action == actionUndo {
 			// What was never sent, or had no value to go back to, is no part
 			// of it.
-			if v.Attempts == 0 && !v.Partial && v.SentAt.IsZero() {
+			// A day in part says nothing by itself: an Undo that sent
+			// nothing inherits it.
+			if v.Attempts == 0 && v.SentAt.IsZero() {
 				continue
 			}
 			// The Cube did not say what it had: named, not dropped.
@@ -176,6 +183,11 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 				continue
 			}
 			v.Force = v.Force && old.kind == runKindUndo
+			// Something else changed it: what the device showed before the
+			// send is its doing too, not the value untouched.
+			if v.State == unitSkipped && v.Why == skipChanged {
+				was, v.Was = nil, encodeRunValue(nil)
+			}
 		}
 		verdict, shown := rt.judgeAgain(v.Room, rf, v.Field, from, was, to, v.Partial, v.Force)
 		v.Why, v.Resent, v.Restarted, v.Stale = "", false, false, false
@@ -192,7 +204,7 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 		switch {
 		case action == actionUndo:
 			v.SentAt = time.Time{}
-		case v.SentAt.IsZero() && (v.Attempts > 0 || v.Partial):
+		case v.SentAt.IsZero() && v.Attempts > 0:
 			v.SentAt = cutAt
 		}
 		v.Attempts = 0

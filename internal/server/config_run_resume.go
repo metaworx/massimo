@@ -263,6 +263,10 @@ func (u *roomUnit) resume(readAt time.Time) {
 		// is judged half by half too.
 		if isLongDay(f.new) && f.state == unitWaiting && known && !shows && !sameValue(now, f.old) {
 			cut = true
+			// Half of it shows: the run sent it, which its Undo asks for.
+			if !f.partial && f.sentAt.IsZero() && !sameValue(now, f.was) && judgeRestart(f.old, f.was, f.new, now, false) == cutResend {
+				f.sentAt = readAt
+			}
 		}
 		// Of a forced value only one the Cube accepted counts by what is
 		// read now.

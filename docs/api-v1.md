@@ -6921,13 +6921,23 @@ take in place of `changes`:
 
 - `retry` goes on with the same run: same id, kind and record of old and new values.
   It sends what is not `confirmed`, of one room with `room_id`, else of all.
+  After a discarded send, a device that shows what it showed before it
+  is sent the value, also where somebody set that again meanwhile.
 - `undo` is a new run, `kind` `undo`, of the old values of what the run sent.
   A device that has a value something else set since is left alone.
   A field that was `sent`, `unconfirmed`, `partial` or `unknown`
   gets the old value even where the device still shows it.
-  What a device showed before a send that was `confirmed`
-  is a later value like any other,
+  What a device showed before a send that was `confirmed`, `skipped`
+  or `failed` is a later value like any other,
   and a day left in part is judged by the halves of the run's day too.
+  Three limits, each shown by the plan's changes before the undo is started:
+  - A device that shows what it showed before a send not seen to arrive,
+    as an `unconfirmed` one, gets the old value of the plan,
+    also where the send arrived and somebody set that value again.
+  - A day left in part whose first seven points were kept
+    while only a later one was changed is taken for that half and replaced.
+  - A value found where the run wanted it after a restart, before it was sent,
+    is covered by the undo, also where somebody else set that same value.
 
 Both judge by what the devices show, the C line,
 for the key lock and the display the list's entry,

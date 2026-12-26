@@ -77,6 +77,16 @@ and the server filters what a user may see.
   It does not pass a later change: a third value is left alone.
   `partial` ends with `confirmed`; what the device showed before the send
   counts only for a value never seen to arrive.
+- What the device showed before a send does not count for a value
+  that was skipped or discarded; a Retry of a discarded one keeps it,
+  as the device may still hold it.
+- Limits of the Undo, each shown in its plan before it starts:
+  an `unconfirmed` value whose device shows what it showed before the send
+  is taken for not arrived;
+  a day left in part whose first seven points were kept
+  while a later one was changed is taken for the half;
+  a value a resume finds confirmed before it was sent is covered,
+  also where somebody else set it.
 - A Retry of one room marks the other rooms' open values as sent again
   already, so that a restart does not send them.
 - A forced value the Cube was not seen to accept is not confirmed by what

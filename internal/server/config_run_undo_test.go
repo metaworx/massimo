@@ -401,6 +401,8 @@ func TestUndoJudgement(t *testing.T) {
 		"confirmed, taken back":         {unitConfirmed, false, 18.0, 18.0, 17.0, 18.0, cutConfirmed},
 		"confirmed, a third value":      {unitConfirmed, false, 18.0, 18.0, 17.0, 21.0, cutChanged},
 		"confirmed, set to was":         {unitConfirmed, false, 18.5, 16.0, 17.0, 16.0, cutChanged},
+		"skipped, set to was":           {unitSkipped, false, 18.5, 16.0, 17.0, 16.0, cutChanged},
+		"failed, set to was":            {unitFailed, false, 18.5, 16.0, 17.0, 16.0, cutChanged},
 		"unconfirmed, still was":        {unitUnconfirmed, false, 18.5, 16.0, 17.0, 16.0, cutResend},
 		"unconfirmed, a third value":    {unitUnconfirmed, false, 18.0, 18.0, 17.0, 21.0, cutChanged},
 		"unknown, arrived":              {unitUnknown, false, 18.0, 18.0, 17.0, 17.0, cutResend},
@@ -493,4 +495,186 @@ func TestConfigRunRestoreBesideAStoredRun(t *testing.T) {
 	if code != 409 || !strings.Contains(text, "config_run_running") {
 		t.Errorf("restore: %d %s", code, text)
 	}
+}
+
+// wasSkipped is a run of 0a0204's eco temperature planned while another
+// value is on its way, ended as something else set a third one; the device
+// then gets back what it showed before the send.
+func wasSkipped(t *testing.T) (r *rig, orig float64) {
+	t.Helper()
+	r = startServer(t, rooms(), quick(nil))
+	orig = r.eco(0x0a0204)
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	r.putEco(18.5)
+	r.startRun(oneEco)
+	testkit.Eventually(t, "the run over", func() bool { return r.ran().State == runDone })
+	r.putEco(20)
+	release()
+	r.fc.Drop()
+	r.awaitSettledEco(20)
+	r.awaitRun(runDone, "", unitSkipped)
+	r.putEco(orig)
+	r.awaitSettledEco(orig)
+	return r, orig
+}
+
+// wasFailed is one whose line the Cube discarded; release then applies the
+// value that was on its way.
+func wasFailed(t *testing.T) (r *rig, orig float64, release func()) {
+	t.Helper()
+	var discard atomic.Bool
+	r = startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) {
+		fc.DiscardIf = func(m cube.Message) bool { return m.Type == 's' && discard.Load() }
+	}))
+	orig = r.eco(0x0a0204)
+	release = r.fc.HoldApply()
+	t.Cleanup(release)
+	r.putEco(18.5)
+	discard.Store(true)
+	r.startRun(oneEco)
+	r.awaitRun(runDone, "", unitFailed)
+	discard.Store(false)
+	return r, orig, release
+}
+
+// putEco writes 0a0204's eco temperature as a user does.
+func (r *rig) putEco(v float64) {
+	r.t.Helper()
+	testkit.Eventually(r.t, "the user's write", func() bool {
+		code, _ := callAPI(r.t, r.ts, "PUT", confirmBase+"/devices/0a0204/config", "", fmt.Sprintf(`{"eco_temp":%v}`, v))
+		return code == 200
+	})
+}
+
+func (r *rig) awaitSettledEco(want float64) {
+	r.t.Helper()
+	r.awaitEco(0x0a0204, want)
+	testkit.Eventually(r.t, "no longer on its way", func() bool { _, on := r.rt.valueOnWay(0x0a0204, cfgEco); return !on })
+}
+
+// nothingAgain checks that the action on the run held has nothing to send.
+func (r *rig) nothingAgain(action string) {
+	r.t.Helper()
+	code, text := callAPI(r.t, r.ts, "POST", planPath, "", redo(r.runID(), action))
+	if code != 400 || !strings.Contains(text, "config_nothing_to_send") {
+		r.t.Errorf("%s plan: %d %s", action, code, text)
+	}
+}
+
+// What the device showed before a send that was replaced or discarded is a
+// later value where somebody sets it: neither an Undo nor the Retry of a
+// replaced one writes over it.
+func TestConfigRunLaterWasAfterSkippedOrFailed(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{actionUndo, actionRetry} {
+		t.Run("skipped, "+action, func(t *testing.T) {
+			t.Parallel()
+			r, _ := wasSkipped(t)
+			r.nothingAgain(action)
+		})
+	}
+	t.Run("failed, undo", func(t *testing.T) {
+		t.Parallel()
+		r, orig, release := wasFailed(t)
+		release()
+		r.fc.Drop()
+		r.awaitSettledEco(18.5)
+		r.putEco(orig)
+		r.awaitSettledEco(orig)
+		r.nothingAgain(actionUndo)
+	})
+}
+
+// A Retry after a discarded send sends where the device holds what it held
+// before.
+func TestConfigRunRetryFailedStillHeld(t *testing.T) {
+	t.Parallel()
+	r, _, release := wasFailed(t)
+	r.startRun(redo(r.runID(), actionRetry))
+	testkit.Eventually(t, "the value sent", func() bool { v := r.ran(); return v.State == runDone && v.Rooms[0].State != unitFailed })
+	release()
+	r.fc.Drop()
+	r.awaitRun(runDone, "", unitConfirmed)
+}
+
+// An Undo of an Undo that sent nothing has nothing to send, though half a
+// day shows: also where the Undo was held over a restart or retried.
+func TestConfigRunUndoOfAnUndoThatSentNothing(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"aborted", "restarted", "retried"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			var on atomic.Bool
+			on.Store(true)
+			r := startServer(t, rooms(), stored(), settled(nil), halfDay(&on))
+			r.startRun(longMonday)
+			testkit.Eventually(t, "the run over", func() bool { return r.ran().State == runDone })
+			on.Store(false)
+			r.duty(69)
+			r.startRun(redo(r.runID(), actionUndo))
+			testkit.Eventually(t, "the undo waiting", func() bool { v := r.ran(); return v.State == runWaiting && v.Why == whyBudget })
+			if how == "restarted" {
+				r.awaitStored(runWaiting)
+				r.stop()
+				r = startedAgain(t, r, r.st, settled(nil))
+				testkit.Eventually(t, "the undo waiting again", func() bool { v := r.ran(); return v.State == runWaiting && v.Why == whyBudget })
+			}
+			abort := func() {
+				if code, text := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
+					t.Fatalf("abort: %d %s", code, text)
+				}
+				testkit.Eventually(t, "the run over", func() bool { return r.rt.runs.live() == nil })
+			}
+			abort()
+			if how == "retried" {
+				r.startRun(redo(r.runID(), actionRetry))
+				testkit.Eventually(t, "the retry waiting", func() bool { v := r.ran(); return v.State == runWaiting && v.Why == whyBudget })
+				abort()
+			}
+			r.nothingToUndo()
+		})
+	}
+}
+
+// Half a day whose "sending" commit a power cut lost was sent by the run:
+// its Undo covers it, though it was not sent again.
+func TestConfigRunUndoCoversHalfADayNotNoted(t *testing.T) {
+	t.Parallel()
+	var cut atomic.Bool
+	day := changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(18, 9) + `}}`})
+	r, st := killedRun(t, "replied", day, `UPDATE config_run_values SET state = 'waiting', partial = 0, attempts = 0, was = 'null', sent_at = NULL`, halfTaken(&cut))
+	cut.Store(false)
+	r.fc.SetDuty(69)
+	after := startedAgain(t, r, st, settled(nil))
+	testkit.Eventually(t, "the run waiting for the budget", func() bool { v := after.ran(); return v.State == runWaiting && v.Why == whyBudget })
+	if code, text := callAPI(t, after.ts, "DELETE", runPath, "", ""); code != 200 {
+		t.Fatalf("abort: %d %s", code, text)
+	}
+	testkit.Eventually(t, "the run over", func() bool { return after.rt.runs.live() == nil })
+	after.planned(redo(after.runID(), actionUndo))
+}
+
+// A forced value of another room, cut off, that a restart may not send
+// again stays unknown: the device showing the old value proves nothing.
+func TestConfigRunUnprovenWithoutResend(t *testing.T) {
+	t.Parallel()
+	k, crash := killAt(t, "")
+	r := startServer(t, rooms(), neverApplied(), stored(), settled(crash))
+	k.st = r.st
+	r.startRun(oneEco)
+	r.awaitUnconfirmed()
+	k.mu.Lock()
+	k.point = "kept"
+	k.mu.Unlock()
+	r.startRun(redo(r.runID(), actionUndo))
+	st := k.kill(r)
+	if _, err := storekit.Raw(t, st).Exec(`UPDATE config_run_values SET restarted = 1`); err != nil {
+		t.Fatal(err)
+	}
+	from := r.lines.Mark()
+	after := startedAgain(t, r, st, neverApplied(), settled(nil))
+	testkit.Eventually(t, "the undo over", func() bool { return after.ran().State == runDone })
+	after.awaitRun(runDone, "", unitUnknown)
+	after.lines.HasNot(t, from, "a second resend", cubewatch.Type('s'))
 }
