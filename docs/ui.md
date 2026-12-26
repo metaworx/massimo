@@ -3060,7 +3060,13 @@ and a change taken after it takes the message away with the line's failure:
   **Link Nextcloud again** for a bound account at an enabled provider
   (below), and **Remove**, last, which asks first
   and is refused for the last way the user signs in (no password and no other
-  linked account); a user's panel under System settings (manager) has
+  linked account);
+  where the user's e-mail address was confirmed through the account
+  (AP Mail v1.0, Block 6), Yes opens the password's dialog
+  ("The password asked again", below), one's own at every time,
+  the manager's in a user's panel as any change that asks,
+  and a user without a password is told in the line under the card
+  to set one first, the account staying; a user's panel under System settings (manager) has
   **Change…**, first, for an account no sign-in used yet, whose form floats
   from the **⋯**, and no **Link again** and no **?**, which only My profile has;
   My profile's **?** that explains the group is in the title's row,
@@ -3323,7 +3329,9 @@ Block 30),
 and at every such change on a page signed in by a pasted key (AP KeyLife v1.3,
 Block 9; docs/api-v1.md, "The password asked again"):
 a change of a key under My profile or in a user's panel, one's own password,
-a link to a provider confirmed, and the idle limit under System settings;
+a link to a provider confirmed, a linked account removed or replaced
+where an e-mail address stands on it (AP Mail v1.0, Block 6),
+and the idle limit under System settings;
 and from Block 10 every other change that gives access,
 wherever its form is drawn: a user added with a password, another's password,
 a role beyond the user's,

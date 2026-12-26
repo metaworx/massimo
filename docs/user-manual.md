@@ -820,6 +820,9 @@ then try again the next day or ask an administrator.
   Such an address goes again when that linked account is unlinked,
   its provider is removed, or the provider's switch is turned off;
   give it yourself here, with your password, to keep it.
+  Removing that linked account, or linking another in its place,
+  asks for your password, as removing the address does;
+  without a password it is refused: set one first.
   An address you removed stays removed, also when a manager removed it:
   the provider fills none in until an address is set again here.
   With a second factor, this happens only

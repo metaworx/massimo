@@ -14,7 +14,7 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (back_at_page, card_dots, safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, choose_dots, dots_button, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
-                     show_view, undo, wait_held, wait_rooms, wait_until, sign_in, OIDC_CLIENT_ID, OIDC_SECRET, own_page, DIALOG_OPEN)
+                     show_view, scroll_width, undo, wait_held, wait_rooms, wait_until, sign_in, OIDC_CLIENT_ID, OIDC_SECRET, own_page, DIALOG_OPEN, ASK_OPEN)
 
 
 @pytest.mark.fresh_session
@@ -393,3 +393,160 @@ def test_groups_admitted(page, new_context, case, provider, after_pages):
     finally:
         api_call("DELETE", f"api/v1/providers/{key}")
         after_pages(lambda: remove_user(user))
+
+
+# --- unlinking an account an e-mail address stands on (AP Mail v1.0, Block 6) ---
+
+USER_PASSWORD = "linked-pass-1"
+
+
+def vouched_user(new_context, case, provider, after_pages, what, password=USER_PASSWORD):
+    """A user, with password unless it is None, with two linked accounts:
+    one at a provider it has signed in through, which confirmed the
+    provider's e-mail as its address, and one by an e-mail no sign-in used
+    yet; its name and the two providers' keys."""
+    user = f"{what}-{case.width}-{case.lang}"
+    keys = [f"{what}a{case.width}{case.lang}", f"{what}b{case.width}{case.lang}"]
+    made = {"name": user, "role": "viewer"}
+    if password:
+        made["password"] = password
+    after_pages(lambda: remove_user(user))
+    undo(f"the user {user}", lambda: api_call("DELETE", "api/v1/users/" + user))
+    api_call("POST", "api/v1/users", made)
+    for n, key in enumerate(keys):
+        after_pages(lambda key=key: undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}")))
+        undo(f"the provider {key}", lambda key=key: api_call("DELETE", f"api/v1/providers/{key}"))
+        api_call("POST", "api/v1/providers", {"key": key, "name": "Vouch " + "AB"[n], "issuer": provider.issuer,
+                                              "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
+    api_call("POST", f"api/v1/users/{user}/identities", {"provider": keys[0], "subject": "sub-" + provider.email})
+    sign_in_through(new_context, keys[0], user, "Vouch A")
+    # the second bound, so that the first is not the user's last way in
+    second = {"subject": "other-" + provider.email} if not password else {"email": "other@example.org"}
+    api_call("POST", f"api/v1/users/{user}/identities", {"provider": keys[1], **second})
+    assert address_of(user) == provider.email, "the sign-in confirmed the provider's address"
+    return user, keys
+
+
+def address_of(user):
+    """The user's confirmed address, as the owner reads it, "" for none."""
+    return api_call("GET", "api/v1/users/" + user).get("email", "")
+
+
+def account_path(base, user, key):
+    """The path of the user's account at the provider key, under base."""
+    got = [i["id"] for i in api_call("GET", f"api/v1/users/{user}/identities") if i["provider"] == key]
+    return f"{base}/identities/{got[0]}"
+
+
+def linked(page, user, key):
+    """Whether the user still has an account at the provider key."""
+    return any(i["provider"] == key for i in api_call("GET", f"api/v1/users/{user}/identities"))
+
+
+def account_row(box, name):
+    return box.locator("li[data-id]").filter(has_text=name)
+
+
+def unlink(row):
+    """The row's Remove, and Yes to its question."""
+    choose_dots(row, ".remove-identity")
+    row.locator(".confirm-yes").click()
+
+
+def test_unlinking_where_an_address_goes_asks_the_password(new_context, case, watch, guard, provider, after_pages):
+    """In My profile, the account no address stands on is removed as any.
+    The one whose provider confirmed the address asks the password in the
+    page's dialog: cancelled, the account and the address stay; the password
+    given, the removal is sent once more with its proof, and both go."""
+    user, keys = vouched_user(new_context, case, provider, after_pages, "unl")
+    watch.expected.append((account_path("/api/v1/me/profile", user, keys[0]), 403))  # the asks are the test's
+    page = own_page(new_context, guard, watch, ready="card")
+    sign_in(page, user, USER_PASSWORD)
+    sent = proofs_of(page, "/api/v1/me/profile/identities/", "DELETE")
+    show_view(page, "profile")
+    box = page.locator("#profile-identities .user-identities-box")
+    vouching, other = account_row(box, "Vouch A"), account_row(box, "Vouch B")
+    unlink(other)
+    other.wait_for(state="detached")
+    assert [proof for _, proof in sent] == [False] and page.locator("dialog.password-ask[open]").count() == 0, f"nothing asked: {sent}"
+    assert not linked(page, user, keys[1]) and address_of(user) == provider.email, "removed, the address kept"
+
+    unlink(vouching)
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the dialog"
+    page.locator("dialog.password-ask .form-cancel").click()
+    assert wait_until(page, "!" + ASK_OPEN, 5), "cancelled"
+    assert wait_until(page, "document.getElementById('profile-msg').textContent.includes(t('err.password_needed', {user: state.me.user.name, way: 'password'}))", 5), \
+        "the refusal said"
+    assert linked(page, user, keys[0]) and address_of(user) == provider.email, "cancelled: account and address stay"
+
+    del sent[:]
+    unlink(vouching)
+    answer_ask(page, user, USER_PASSWORD)
+    vouching.wait_for(state="detached")
+    assert [proof for _, proof in sent] == [False, True], f"sent once more, that one alone with the proof: {sent}"
+    assert not linked(page, user, keys[0]) and address_of(user) == "", "account and address gone"
+
+
+def test_linking_in_its_place_asks_the_password(new_context, case, watch, guard, provider, after_pages):
+    """Link again that brings another account at the provider takes the
+    address the one before confirmed: the confirmation asks the password,
+    and with it the link is stored."""
+    user, keys = vouched_user(new_context, case, provider, after_pages, "rel")
+    page = own_page(new_context, guard, watch, ready="card")
+    sign_in(page, user, USER_PASSWORD)
+    show_view(page, "profile")
+    provider.email = "new-" + provider.email
+    row = account_row(page.locator("#profile-identities .user-identities-box"), "Vouch A")
+    with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
+        choose_dots(row, ".link-again")
+    confirm = page.locator("#profile-identities .link-confirm")
+    confirm.wait_for(state="visible", timeout=scaled_ms(10))
+    confirm.locator(".confirm-link").click()
+    answer_ask(page, user, USER_PASSWORD)
+    assert wait_until(page, "document.getElementById('profile-msg').textContent === t('profile.linkDone', {name: 'Vouch A'})", 10), "linked"
+    confirm.wait_for(state="detached")
+    subjects = [i["subject"] for i in api_call("GET", f"api/v1/users/{user}/identities") if i["provider"] == keys[0]]
+    assert subjects == ["sub-" + provider.email] and address_of(user) == "", f"the other account in its place, the address gone: {subjects}"
+
+
+def test_unlinking_without_a_password_says_why(new_context, case, watch, guard, provider, after_pages):
+    """A user who has no password, signed in through the provider, cannot
+    remove the account its address stands on: My profile says that a
+    password is to be set first, and the account stays."""
+    user, keys = vouched_user(new_context, case, provider, after_pages, "npw", password=None)
+    watch.expected.append((account_path("/api/v1/me/profile", user, keys[0]), 403))  # the refusal is the test's
+    page = own_page(new_context, guard, watch, ready="card")
+    with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
+        page.locator(f"#login-providers button[data-provider='{keys[0]}']").click()
+    wait_rooms(page)
+    show_view(page, "profile")
+    row = account_row(page.locator("#profile-identities .user-identities-box"), "Vouch A")
+    unlink(row)
+    assert wait_until(page, "document.getElementById('profile-msg').textContent.includes(t('err.email_needs_password'))", 5), \
+        "the refusal said"
+    assert page.locator("dialog.password-ask[open]").count() == 0, "no password to ask"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    row.wait_for(state="visible")
+    assert linked(page, user, keys[0]) and address_of(user) == provider.email, "account and address stay"
+
+
+def test_a_managers_unlink_asks_the_password(page, new_context, case, watch, provider, after_pages):
+    """In a user's panel under System settings, removing the account the
+    user's address stands on asks the manager's password, and with it both
+    go."""
+    user, keys = vouched_user(new_context, case, provider, after_pages, "mgr")
+    watch.expected.append((account_path(f"/api/v1/users/{user}", user, keys[0]), 403))  # the ask is the test's
+    sent = proofs_of(page, f"/api/v1/users/{user}/identities/", "DELETE")
+    page.goto(URL)  # the providers and the users read again
+    wait_rooms(page)
+    show_view(page, "system")
+    panel = page.locator(f".user-panel[data-name='{user}']")
+    panel.locator("> summary").click()
+    row = account_row(panel.locator(".user-identities-box"), "Vouch A")
+    unlink(row)
+    answer_ask(page, "owner", OWNER_PASSWORD)
+    row.wait_for(state="detached")
+    assert [proof for _, proof in sent] == [False, True], f"sent once more, that one alone with the proof: {sent}"
+    assert not linked(page, user, keys[0]) and address_of(user) == "", "account and address gone"
+    show_view(page, "tiles")
