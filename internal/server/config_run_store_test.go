@@ -551,7 +551,7 @@ func TestJudgeRestart(t *testing.T) {
 func TestConfigRunQueuedCommandYields(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), runTimesFor(nil))
-	r.fc.SetSilent(true)
+	speak := r.muteAt('s')
 	first := r.lines.Mark()
 	r.rt.queue.Enqueue(engine.Command{Priority: engine.PriorityHigh, Lines: []cube.Message{cube.CmdLockControls(cube.Target{RFAddress: 0x0a0203}, true)}})
 	r.lines.Await(t, first, "the command in front", cubewatch.Type('s'))
@@ -559,7 +559,7 @@ func TestConfigRunQueuedCommandYields(t *testing.T) {
 	r.startRun(changes([3]string{"1", "0a0202", `{"eco_temp":17}`}))
 	testkit.Eventually(t, "the run's command queued", func() bool { return r.rt.queue.Pending(func(c engine.Command) bool { return c.Wakeup }) })
 	r.s.yieldUntil.Store(time.Now().Add(time.Hour).UnixNano())
-	r.fc.SetSilent(false)
+	speak()
 	r.awaitRun(runWaiting, whyUpdate, unitWaiting)
 	r.lines.HasNot(t, from, "the refused command's wakeup", cubewatch.Type('z'))
 	r.s.yieldUntil.Store(0)
@@ -630,11 +630,14 @@ func TestConfigRunAbortNotStored(t *testing.T) {
 	for name, tick := range map[string]time.Duration{"by itself": 10 * time.Millisecond, "by a second abort": time.Hour} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var rounds atomic.Int32
+			var ended, rounds atomic.Int32
 			r := waitingRun(t, settled(func(o *runTimes) {
 				o.tick = tick
 				o.crash = func(at string) {
-					if at == "over" {
+					switch at {
+					case "ended":
+						ended.Add(1)
+					case "over":
 						rounds.Add(1)
 					}
 				}
@@ -647,6 +650,8 @@ func TestConfigRunAbortNotStored(t *testing.T) {
 				t.Fatalf("an abort not stored: %d %s", code, text)
 			}
 			r.awaitRun(runAborted, "", unitUnsent)
+			// The run stores its end once itself, after it shows it.
+			testkit.Eventually(t, "the run's own try to store its end", func() bool { return ended.Load() > 0 })
 			if tick != time.Hour {
 				testkit.Eventually(t, "the run at its end, still not stored", func() bool { return rounds.Load() >= 3 })
 			}
