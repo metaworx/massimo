@@ -86,12 +86,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     wakeup in a room whose master is 000000 with a device in it;
     the Debian CI job installing the build job's packages,
     where that job runs, instead of building its own.
-13. **Housekeeping**:
-    the `.env` copies and the release key in the Linux test box's session scratchpad,
-    its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
-    `/etc/sudoers.d/massimo-test` on the Mac; on the Pi `~/massimo-alpha12.*`,
-    `/usr/local/bin/massimo.alpha9.bak` and, once the M7 setup is settled,
-    `/etc/massimo/env.before-m7` (keep `massimo.prev`).
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
     and with it the `edge` mode (design.md);

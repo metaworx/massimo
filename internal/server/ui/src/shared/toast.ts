@@ -50,7 +50,10 @@ export interface ToastHandle {
   readonly elapsed: number;
   /** Takes it away; nothing for one gone already. */
   cancel(): void;
-  /** Not built yet (D85-A): it throws. Cancel, and create anew, or create under the same key. */
+  /**
+   * Not built yet (UiCleanup.D85-A): it throws. Cancel, and create anew,
+   * or create under the same key.
+   */
   replace(text: MessageText, opts?: ToastOptions): never;
   /** Resolves once it is gone, with why. */
   readonly done: Promise<ToastEnd>;
@@ -94,7 +97,13 @@ export function createToast(text: MessageText, opts: ToastOptions = {}): ToastHa
   return handleOf(addMessage(message, { key: opts.key, timeout: opts.timeout, from: lastUsed() }));
 }
 
-/** What MassimoParts.toast is: create a message; clear those that have a time, or all; hold every time, look at what the column holds (inspect) and set the fractions (FRACTIONS, D81-A) and read the durations (DURATIONS, which the style sheet takes from the column's custom properties), the last four for the UI tests. */
+/**
+ * What MassimoParts.toast is: create a message; clear those that have a time,
+ * or all; hold every time, look at what the column holds (inspect) and set the
+ * fractions (FRACTIONS, UiCleanup.D81-A) and read the durations (DURATIONS,
+ * which the style sheet takes from the column's custom properties),
+ * the last four for the UI tests.
+ */
 export const toastParts = { create: createToast, clear: clearMessages, hold: holdMessages, inspect, fractions: FRACTIONS, durations: DURATIONS };
 
 /** The type of MassimoParts.toast. */

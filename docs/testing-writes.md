@@ -3,23 +3,24 @@
 For an agent or a person at the Cube.
 The configuration API and the UI panels (temperatures, device settings, offsets,
 names, moves,
-week programmes) were written and tested against the fake Cube only;
-the bytes match the protocol builders that `restore` already used on real thermostats,
-but the new endpoints themselves have not touched a device yet.
+week programmes) were written and tested against the fake Cube;
+the bytes match the protocol builders that `restore` already used on real thermostats.
+Steps 1 to 7 were run against the API on real hardware on 2026-11-05
+and passed (docs/reports/write-test-2026-11-05.md);
+that run sent its writes with `curl`, not from the UI panels.
 This is the test plan.
 Stop at the first discard or at any value that does not come back as sent,
 and record what happened.
 
 ## Setup
 
-- `serve` running on the Mint box with both Cubes, the UI reachable,
+- `serve` running on the test box with both Cubes, the UI reachable,
   `-log serve.log` (or `MASSIMO_LOG` in `.env`) so every device state
   change and every passed command is on file.
 - Work on the live house Cube,
   with `SN` set to its serial (in the Pi's `/etc/massimo/env`),
   in a room with one radiator thermostat and no wall thermostat,
-  for example Halle 1 (room 1, thermostat 0a0105) or Küche (room 2,
-  thermostat 05cdc6).
+  for example room 1 (RT 0a0105) or room 2 (RT 0a0102).
 - Everything below also works through the proxy: `status` and `backup`
   use the proxy automatically with `MASSIMO_CUBE_<SN>_PROXY` set.
 
@@ -89,7 +90,7 @@ the Cube's answer (not discarded) and the `c:` re-read.
    Then back.
 5. **Rename a device and back.**
    UI: Devices tab, name.
-   Or `{"name": "Thermostat Halle 1x"}` on `…/devices/0a0105`.
+   Or `{"name": "Radiator 1x"}` on `…/devices/0a0105`.
    Expected: an `m:` line, no radiogram, the diff shows the name,
    the legacy software (through the proxy) shows the new name after reconnecting.
 6. **Rename a room and back**, the same way on `…/rooms/1`.

@@ -348,7 +348,7 @@ func alertOf(ev *event, level, flag string) logAlert {
 
 // belowWarn reports whether an event is below warn, as a counterpart is.
 func belowWarn(ev *event) bool {
-	l, _ := store.ParseLevel(ev.Level)
+	l, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 	return l < store.LevelWarn
 }
 

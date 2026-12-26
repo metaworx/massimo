@@ -33,7 +33,7 @@ func TestEventsRoomAndSetpoints(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestEventsKeptWithoutARemovedRoom(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

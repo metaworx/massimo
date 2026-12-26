@@ -33,7 +33,7 @@ func testStore(t *testing.T) *store.Store {
 	t.Helper()
 	st := storekit.Open(t, "")
 	ctx := context.Background()
-	c, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000000", Configured: true})
+	c, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000000", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,9 +14,10 @@ package server
 // queue holds its radio commands, the ceiling or the free slots do not
 // allow the next command, or a member of the next room fell silent. It
 // takes lockStructure and lockConfig only while one command is built and
-// sent. It ends by itself once it has sent nothing for two hours, with the
-// server, or with its Cube. It is held in memory only, so it ends with the
-// server.
+// sent. It ends by itself once it has sent nothing for two hours, with its
+// Cube, or where its starter may not send any more. A run of a Cube with a
+// row in the store is kept there (config_run_store.go) and goes on after a
+// restart (config_run_resume.go); one held in memory ends with the server.
 
 import (
 	"context"
@@ -42,6 +43,12 @@ const (
 	runInterrupted = "interrupted"
 )
 
+// The lines of a run's log that are no state of it.
+const (
+	runPaused  = "paused"
+	runResumed = "resumed"
+)
+
 // Why a run or a unit waits, or why a run was interrupted.
 const (
 	whyCube    = "cube"    // the Cube is not connected or does not answer
@@ -51,6 +58,11 @@ const (
 	whySilent  = "silent"  // a member of the room fell silent
 	whyIdle    = "idle"    // nothing sent for too long
 	whyStopped = "stopped" // the server stopped or the Cube was removed
+	whyRestart = "restart" // the server started again
+	whyAway    = "away"    // the server was away too long
+	whyStarter = "starter" // the user or the key may not send any more
+	whyUpdate  = "update"  // a software update has its turn
+	whyStore   = "store"   // the store did not take the run
 )
 
 // runKindSend is the kind of a run of settings sent.
@@ -90,6 +102,23 @@ type runTimes struct {
 	// lag is how long before a greeting a send may be missing from its duty
 	// cycle.
 	lag time.Duration
+	// settle is how long after the Cube's first greeting a run goes on
+	// after a restart.
+	settle time.Duration
+	// alive is how often a live run's alive and idle times are stored.
+	alive time.Duration
+	// away is how long the server may have been away for a run to go on,
+	// ahead how far the time it was last alive may be ahead of the clocks.
+	away, ahead time.Duration
+	// yield is how long a due update holds the runs from each tick of the
+	// night, yieldMax how long in all in one window.
+	yield, yieldMax time.Duration
+	// crash is a test's: called at each point between two writes of the
+	// run, "kept", "sending", "replied", "saved", where the test ends the
+	// run's goroutine as a killed process would, and at "settled", the end
+	// of a resume's wait, where it holds the run; "over" is a round after
+	// the run's end.
+	crash func(point string)
 }
 
 func (t runTimes) withDefaults() runTimes {
@@ -108,6 +137,12 @@ func (t runTimes) withDefaults() runTimes {
 	def(&t.split, 10*time.Minute)
 	def(&t.answer, 30*time.Second)
 	def(&t.lag, 2*time.Minute)
+	def(&t.settle, 7*time.Minute)
+	def(&t.alive, 10*time.Minute)
+	def(&t.away, 24*time.Hour)
+	def(&t.ahead, 10*time.Minute)
+	def(&t.yield, 2*time.Minute)
+	def(&t.yieldMax, 15*time.Minute)
 	return t
 }
 
@@ -133,11 +168,18 @@ type runUnit interface {
 	wait(why string)
 	// stop marks what was not sent as not sent.
 	stop()
+	// settle gives a run read from the store as over its fields' ends.
+	settle()
 	// status is the unit's state for its events.
 	status() unitStatus
 	// view is the unit as GET /config/run shows it; false where the hidden
 	// devices leave nothing of it.
 	view(hidden view.Hidden) (any, bool)
+	// kept are the unit's values as the store keeps them.
+	kept() []store.ConfigRunValue
+	// resume judges, after a restart, what was on its way, by what was
+	// read since readAt.
+	resume(readAt time.Time)
 }
 
 // runNext is what a unit would send next, and the limits it asks for it:
@@ -151,9 +193,15 @@ type runNext struct {
 }
 
 // runHooks are what a run does around a unit's send: sending once it is
-// marked as being sent and before anything of it is queued, replied once
-// the replies are in.
-type runHooks struct{ sending, replied func() }
+// marked as being sent and before anything of it is queued, whose error
+// keeps it from being queued, replied once the replies are in. quiet says
+// that the command is one more try of one that did not get through, which
+// the log need not say again.
+type runHooks struct {
+	sending func() error
+	replied func()
+	quiet   bool
+}
 
 // runSent is what a send did: the estimated cost of what reached the Cube,
 // why nothing went and the run is to wait ("" where it need not), and
@@ -180,8 +228,16 @@ type runSend struct {
 type configRun struct {
 	id, kind, by string
 	userID       int64
-	started      time.Time
-	command      string // the request's command, "" for none
+	tokenID      int64 // the API key that started it, 0 for none
+	// identityID is the integration's user the starting call acted for,
+	// 0 for none, with its level and installation id.
+	identityID      int64
+	level, instance string
+	locks           bool // it changes key locks
+	nextPos         int  // the next field's place
+	resumed         bool // loaded from the store after a restart
+	started         time.Time
+	command         string // the request's command, "" for none
 	// asked is who started the run, for its radio lines: they are sent
 	// outside the request, and a setpoint they move is the starter's
 	// (asked.go). Under mu: a restore of the server's store forgets its
@@ -193,11 +249,37 @@ type configRun struct {
 	mu         sync.Mutex
 	state, why string
 	aborted    bool
+	endFor     string // why it is to end, set by end
 	sends      []runSend
 	lastSend   time.Time     // the start until something was sent
 	left       time.Duration // the time since then that does not count as idle
 	lastRead   time.Time     // the last read of the budget by a reconnect
 	pausedTo   time.Time     // nothing is sent before, after an unanswered command
+	busy       bool          // a command is being sent
+
+	saveMu sync.Mutex // one write of kept at a time
+	kept   keptRun
+}
+
+// setSending notes that a command is being sent, or no more.
+func (run *configRun) setSending(on bool) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	run.busy = on
+}
+
+// reached tells a test where a run is (runTimes.crash).
+func (s *Server) reached(point string) {
+	if f := s.opts.run.crash; f != nil {
+		f(point)
+	}
+}
+
+// sending reports whether a command of the run is being sent.
+func (run *configRun) sending() bool {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.busy
 }
 
 // idleFor is how long the run has sent nothing.
@@ -212,6 +294,14 @@ func (run *configRun) starter() any {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	return run.asked
+}
+
+// realUserID is the starter's real user, 0 for none.
+func (run *configRun) realUserID() int64 {
+	if k, ok := run.starter().(*askedBy); ok {
+		return k.realUserID
+	}
+	return 0
 }
 
 // forgetRows keeps of who started the run only that a user did: the user's
@@ -238,6 +328,16 @@ func (run *configRun) live() bool {
 	return run.state == runRunning || run.state == runWaiting
 }
 
+// end ends a live run as interrupted for why: it sends no more.
+func (run *configRun) end(why string) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if run.state == runRunning || run.state == runWaiting {
+		run.endFor = why
+		run.cancel()
+	}
+}
+
 // abort ends a live run's waiting and marks it aborted; false where the
 // run is over.
 func (run *configRun) abort() bool {
@@ -260,6 +360,15 @@ type configRuns struct {
 	wg     sync.WaitGroup
 	run    *configRun // the last one, going or over
 	gen    int        // counts the goroutines started: only the latest judges
+	// pending is the goroutine of a run taken up before the runtime
+	// started, started with it.
+	pending func(rt context.Context)
+	// loadMu orders the looks into the store (loadRun); loaded is set by
+	// the first that read it, after which no row is taken up any more.
+	loadMu sync.Mutex
+	loaded bool
+	// unreadSaid is set once a failed look is logged.
+	unreadSaid bool
 }
 
 // latest reports whether gen is the goroutine started last.
@@ -274,6 +383,10 @@ func (c *configRuns) open(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.ctx, c.closed = ctx, false
+	if c.pending != nil {
+		c.pending(ctx)
+		c.pending = nil
+	}
 }
 
 // close lets no run start any more and waits for those going; the
@@ -281,6 +394,7 @@ func (c *configRuns) open(ctx context.Context) {
 func (c *configRuns) close() {
 	c.mu.Lock()
 	c.closed = true
+	c.pending = nil
 	c.mu.Unlock()
 	c.wg.Wait()
 }
@@ -311,19 +425,44 @@ func (c *configRuns) start(run *configRun, f func(abort, rt context.Context, gen
 	if c.run != nil && c.run.live() {
 		return refuse(http.StatusConflict, codeConfigRunRunning)
 	}
-	ctx := c.ctx
-	abort, cancel := context.WithCancel(ctx)
+	c.goLocked(run, f)(c.ctx)
+	return nil
+}
+
+// adopt makes run, taken up from the store, the Cube's run where it has
+// none; it goes on once the runtime has started.
+func (c *configRuns) adopt(run *configRun, f func(abort, rt context.Context, gen int)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.run != nil || c.closed {
+		return
+	}
+	start := c.goLocked(run, f)
+	if c.ctx == nil {
+		c.pending = start
+		return
+	}
+	start(c.ctx)
+}
+
+// goLocked makes run the Cube's run and returns what starts its goroutine
+// with the runtime's context; both under c.mu.
+func (c *configRuns) goLocked(run *configRun, f func(abort, rt context.Context, gen int)) func(context.Context) {
+	abort, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
 	c.run = run
 	c.gen++
 	gen := c.gen
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-		defer cancel()
-		f(abort, ctx, gen)
-	}()
-	return nil
+	return func(ctx context.Context) {
+		stop := context.AfterFunc(ctx, cancel)
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			defer cancel()
+			defer stop()
+			f(abort, ctx, gen)
+		}()
+	}
 }
 
 // runFigure is the share of the hour's budget a run plans with: the duty
@@ -398,6 +537,16 @@ func (s *Server) report(rt *runtime, run *configRun, last *runReport) {
 		return
 	}
 	last.state, last.why = state, why
+	s.emitBy(rt, s.runEvent(rt, run, state, why))
+}
+
+// runEvent is the config_run line of the run in state, for why.
+func (s *Server) runEvent(rt *runtime, run *configRun, state, why string) event {
+	b := rt.client.Budget()
+	counts := map[string]int{}
+	for _, u := range run.units {
+		counts[u.status().state]++
+	}
 	ev := systemEvent("config_run", run.userID, map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units),
 		"sent":   counts[unitSent] + counts[unitConfirmed] + counts[unitUnconfirmed] + counts[unitPartial],
 		"failed": counts[unitFailed], "skipped": counts[unitSkipped], "unsent": counts[unitUnsent], "unknown": counts[unitUnknown],
@@ -406,7 +555,7 @@ func (s *Server) report(rt *runtime, run *configRun, last *runReport) {
 	if over && counts[unitFailed]+counts[unitPartial]+counts[unitUnknown] > 0 {
 		ev.Level = "warn"
 	}
-	s.emitBy(rt, ev)
+	return ev
 }
 
 // set sets the run's state and why.
@@ -433,10 +582,20 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	after := context.WithValue(rtCtx, auditKey, steps)
 	times := s.opts.run.withDefaults()
 	last := &runReport{units: map[int]unitStatus{}}
-	report := func() { s.report(rt, run, last) }
+	if run.resumed {
+		last.units, last.state, last.why = run.statuses(), runWaiting, whyRestart
+	}
+	report := func() {
+		s.report(rt, run, last)
+		_ = s.saveRun(rt, run, false)
+	}
+	// stalled says that the last command did not get through: the next
+	// try says nothing until it does, or something else changes.
+	stalled := false
+	unread := false // the starter could not be read, said once
 	gate := func(next runNext) bool {
 		why, _ := rt.runBlocked(run, next, times.lag)
-		return abort.Err() == nil && server.Err() == nil && why == ""
+		return abort.Err() == nil && server.Err() == nil && !s.holdsRuns() && why == ""
 	}
 	// pause waits a tick, or until the run is aborted or stopped.
 	pause := func(ctx context.Context) {
@@ -449,12 +608,18 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		run.set(runWaiting, why)
 		report()
 	}
-	state, why := runDone, ""
+	state, why, over := runDone, "", false
 	report()
+	s.reached("kept")
+	if run.resumed {
+		if st, w, ended := s.resumeRun(abort, rt, run, waiting); ended {
+			state, why, over = st, w, true
+		}
+	}
 	// slotWait is how long until the next read for the memory slots, which
 	// doubles while they stay too few.
 	slotWait := times.slots
-	for {
+	for !over {
 		if abort.Err() != nil || server.Err() != nil {
 			state, why = runInterrupted, whyStopped
 			break
@@ -466,6 +631,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		for _, u := range run.units {
 			u.judge()
 		}
+		_ = s.saveRun(rt, run, false)
 		run.mu.Lock()
 		paused := time.Now().Before(run.pausedTo)
 		run.mu.Unlock()
@@ -499,7 +665,21 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			}
 			break
 		}
+		// An update that has its turn holds the next room, and the time
+		// does not count as idle. The run says it is sending before it
+		// asks, as the update asks for that after it has taken its turn.
+		run.setSending(true)
+		if s.holdsRuns() {
+			run.setSending(false)
+			pick.wait(whyUpdate)
+			waiting(whyUpdate)
+			began := time.Now()
+			pause(abort)
+			run.leaveOut(time.Since(began))
+			continue
+		}
 		if reason, slotsOnly := rt.runBlocked(run, next, times.lag); reason != "" {
+			run.setSending(false)
 			pick.wait(reason)
 			waiting(reason)
 			if reason == whyBudget {
@@ -515,20 +695,61 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pause(abort)
 			continue
 		}
+		gone, err := s.starterGone(abort, run)
+		if abort.Err() != nil {
+			run.setSending(false)
+			continue // aborted or stopped
+		}
+		unread = unread && err != nil
+		if gone {
+			run.setSending(false)
+			state, why = runInterrupted, whyStarter
+			break
+		}
+		if err != nil {
+			run.setSending(false)
+			if !unread {
+				s.log.Warn("settings run: the starter not read", "cube", rt.cubeSerial(), "error", err)
+				unread = true
+			}
+			pick.wait(whyStore)
+			waiting(whyStore)
+			pause(abort)
+			continue
+		}
 		unlockStructure, err := rt.lockStructure(abort)
 		if err != nil {
+			run.setSending(false)
 			continue // aborted or stopped
 		}
 		unlockConfig, err := rt.lockConfig(abort)
 		if err != nil {
 			unlockStructure()
+			run.setSending(false)
 			continue
 		}
-		run.set(runRunning, "")
+		if !stalled {
+			run.set(runRunning, "")
+		}
 		pick.wait("")
-		sent := pick.send(abort, after, gate, runHooks{sending: report, replied: report})
+		sent := pick.send(abort, after, gate, runHooks{quiet: stalled, sending: func() error {
+			if err := s.saveRun(rt, run, false); err != nil {
+				return err
+			}
+			s.reached("sending")
+			if !stalled {
+				report()
+			}
+			return nil
+		}, replied: func() {
+			s.reached("replied")
+			if !stalled {
+				report()
+			}
+		}})
 		unlockConfig()
 		unlockStructure()
+		run.setSending(false)
 		now := time.Now()
 		run.mu.Lock()
 		if sent.cost > 0 {
@@ -542,7 +763,16 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			slotWait = times.slots
 		}
 		run.mu.Unlock()
-		report()
+		if sent.held != "" && s.holdsRuns() {
+			sent.held = whyUpdate
+		}
+		stalled = sent.unanswered || sent.held != ""
+		if !stalled {
+			run.set(runRunning, "")
+			report()
+		}
+		_ = s.saveRun(rt, run, sent.cost > 0)
+		s.reached("saved")
 		if sent.held != "" && abort.Err() == nil {
 			pick.wait(sent.held)
 			waiting(sent.held)
@@ -550,10 +780,21 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 	}
 	run.mu.Lock()
-	aborted := run.aborted
+	aborted, endFor := run.aborted, run.endFor
 	run.mu.Unlock()
-	if aborted {
+	switch {
+	case aborted:
 		state, why = runAborted, ""
+	case endFor != "":
+		state, why = runInterrupted, endFor
+	}
+	if server.Err() != nil && run.kept.id != 0 && state == runInterrupted && why == whyStopped {
+		// The server stops: the run stays live in the store and goes on
+		// after its next start.
+		if err := s.saveRun(rt, run, true); err == nil {
+			s.noteRun(rt, run, runPaused)
+		}
+		return
 	}
 	for _, u := range run.units {
 		u.wait("")
@@ -562,17 +803,28 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	}
 	run.set(state, why)
 	report()
+	_ = s.saveRun(rt, run, true)
+	s.reached("ended")
 	s.finishRun(run, state, why)
 	// What was sent is judged as the devices show it, a later write that
 	// replaced it included, until a new run takes this one's place, for as
 	// long as a run may be idle.
-	for over := time.Now(); rt.runs.latest(gen) && rtCtx.Err() == nil && server.Err() == nil && time.Since(over) < times.idle &&
-		slices.ContainsFunc(run.units, runUnit.confirming); {
+	// An end the store did not take is written again until it does, so
+	// that no restart takes an ended run up.
+	for over := time.Now(); rt.runs.latest(gen) && rtCtx.Err() == nil && server.Err() == nil &&
+		(run.unstored() || time.Since(over) < times.idle && slices.ContainsFunc(run.units, runUnit.confirming)); {
 		pause(rtCtx)
+		if !rt.runs.latest(gen) {
+			break
+		}
 		for _, u := range run.units {
 			u.judge()
 		}
 		report()
+		s.reached("over")
+	}
+	if run.unstored() {
+		_ = s.saveRun(rt, run, true) // once more as the server stops
 	}
 }
 
@@ -659,15 +911,32 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if rt.restoring() != nil {
 		return refuse(http.StatusConflict, codeRestoreRunning)
 	}
-	p, err := s.planChanges(rt, req)
+	// A run the store holds is taken up first, and refuses this one.
+	kept, err := s.loadRun(rt)
 	if err != nil {
+		return storeFail(err)
+	}
+	if id, err := s.lockedBy(ctx, rt); err != nil {
+		return storeFail(err)
+	} else if id != "" {
+		return refuse(http.StatusConflict, codeConfigRunRunning)
+	}
+	var p runPlan
+	var old *configRun
+	var again againPlan
+	if req.Of != "" {
+		if old, err = s.runHeld(r, rt, req.Of); err != nil {
+			return err
+		}
+		if again, err = s.planAgain(rt, old, req.Action, uint8(req.RoomID)); err != nil {
+			return err
+		}
+		p = again.runPlan
+	} else if p, err = s.planChanges(rt, req); err != nil {
 		return err
 	}
 	if p.hash != want {
 		return refuse(http.StatusConflict, codeConfigPlanChanged)
-	}
-	if rt.runs.live() != nil {
-		return refuse(http.StatusConflict, codeConfigRunRunning)
 	}
 	user := userIDOf(r)
 	// A Cube with a row in the store keeps its configuration before the
@@ -680,14 +949,45 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now()
 	run := &configRun{id: restoreID(), kind: runKindSend, userID: user, started: now, command: commandOf(r.Context()),
-		asked: askedOf(r.Context()), state: runRunning, lastSend: now}
+		asked: askedOf(r.Context()), state: runRunning, lastSend: now, kept: keptRun{values: map[int]store.ConfigRunValue{}}}
 	if pr := principalOf(r); pr.named() {
 		run.by = pr.user.Name
+		if pr.token.Kind == store.TokenAPI {
+			run.tokenID = pr.token.ID
+		}
+		if pr.actsFor != nil {
+			run.identityID, run.level, run.instance = pr.actsFor.ID, pr.actsFor.LastLevel, pr.instance
+		}
 	}
-	for _, room := range p.rooms {
-		run.units = append(run.units, s.newRoomUnit(rt, run, room))
+	switch {
+	case old == nil:
+		for _, room := range p.rooms {
+			run.units = append(run.units, s.newRoomUnit(rt, run, room))
+		}
+	case req.Action == actionRetry:
+		// The same run, set going again: its id, kind and start.
+		run.id, run.kind, run.started = old.id, old.kind, old.started
+	default:
+		run.kind = runKindUndo
+	}
+	if old != nil {
+		if err := s.unitsAgain(rt, run, again); err != nil {
+			return err
+		}
+	}
+	// What the run before sent in the last hour still counts for the
+	// ceiling.
+	if before := rt.runs.current(); before != nil {
+		run.sends = before.recentSends(now)
+	}
+	if kept {
+		if err := s.storeRun(r.Context(), rt, run); err != nil {
+			return storeFail(err)
+		}
 	}
 	if err := rt.runs.start(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) }); err != nil {
+		run.set(runInterrupted, whyStopped)
+		_ = s.saveRun(rt, run, true)
 		return err
 	}
 	writeJSON(w, http.StatusAccepted, runAnswer(run.id, len(run.units)))
@@ -726,19 +1026,49 @@ func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
 }
 
 // getConfigRun handles GET /config/run: the Cube's run, going or over, or
-// {"state": "none"} where there was none since the server started.
+// {"state": "none"} where it has none: a run over is read back from the
+// store after a restart, a run held in memory ends with the server.
 func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
 		return err
 	}
-	run := rt.runs.current()
+	run, err := s.keptOrCurrent(r.Context(), rt)
+	if err != nil {
+		return err
+	}
 	if run == nil {
 		writeJSON(w, http.StatusOK, json.RawMessage(`{"state":"`+runNone+`"}`))
 		return nil
 	}
 	writeRun(w, rt, run)
 	return nil
+}
+
+// keptOrCurrent is the Cube's run, taken from the store where the store
+// could not be read before: neither "none" nor 404 is said of a run that
+// may be stored.
+func (s *Server) keptOrCurrent(ctx context.Context, rt *runtime) (*configRun, error) {
+	if run := rt.runs.current(); run != nil {
+		return run, nil
+	}
+	// A Cube configured by its address may be connected before the pump
+	// has found its row.
+	s.learnStoreID(ctx, rt)
+	if _, err := s.loadRun(rt); err != nil {
+		return nil, storeFail(err)
+	}
+	run := rt.runs.current()
+	// Where the lock holds for a run that cannot be taken up yet, "none"
+	// is not said.
+	if run == nil && rt.storeID.Load() == 0 {
+		if id, err := s.lockedBy(ctx, rt); err != nil {
+			return nil, storeFail(err)
+		} else if id != "" {
+			return nil, refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
+		}
+	}
+	return run, nil
 }
 
 // abortConfigRun handles DELETE /config/run: a room not begun is not
@@ -748,9 +1078,18 @@ func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	run := rt.runs.current()
-	if run == nil || !run.abort() {
+	run, err := s.keptOrCurrent(r.Context(), rt)
+	if err != nil {
+		return err
+	}
+	// A run that is over but not stored as over is stored again.
+	if run == nil || !run.abort() && !run.unstored() {
 		return refuse(http.StatusNotFound, codeConfigRunNone)
+	}
+	// The abort is stored before it is answered, so that a restart does
+	// not take the run up again.
+	if err := s.saveRun(rt, run, true); err != nil {
+		return storeFail(err)
 	}
 	writeRun(w, rt, run)
 	return nil

@@ -210,9 +210,12 @@ def tab_to(page, element_id, back=False):
 
 
 def test_tab_that_reaches_a_card_opens_the_pile_and_tab_past_its_ends_closes_it(column):
-    """The keyboard (D105-C): Tab reaches the closed column's bar first (its buttons can be pressed without opening anything); the next Tab, that
-    reaches a card, opens the pile with the focus where it is; Tab past the last stop of the open pile leaves it and closes it, and Escape
-    closes it with the focus back where it was before the column. A focus a click or the page gives opens nothing."""
+    """The keyboard (UiCleanup.D105-C): Tab reaches the closed column's bar
+    first (its buttons can be pressed without opening anything); the next Tab,
+    that reaches a card, opens the pile with the focus where it is;
+    Tab past the last stop of the open pile leaves it and closes it,
+    and Escape closes it with the focus back where it was before the column.
+    A focus a click or the page gives opens nothing."""
     page = column
     pile_of(page, "error", "warning", "info", fold=True)
     probes(page)

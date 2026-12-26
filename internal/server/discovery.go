@@ -926,7 +926,8 @@ func (s *Server) wakeDiscovery() {
 
 // postDiscover handles POST /api/v1/cubes/discover: one run now, or the
 // one after the run going (discoverAfter); the answer lists every Cube
-// that answered, configured or not.
+// that answered, configured or not. A served Cube that is not connected
+// is then dialled at once (DialNow), whether it answered or not.
 func (s *Server) postDiscover(w http.ResponseWriter, r *http.Request) error {
 	run, err := s.discoverAfter(r.Context())
 	if errors.Is(err, errNoDiscoverySocket) {
@@ -934,6 +935,9 @@ func (s *Server) postDiscover(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return fail(http.StatusInternalServerError, "discovery: %v", err)
+	}
+	for _, rt := range s.runtimes() {
+		rt.client.DialNow()
 	}
 	found := slices.Clone(run.found)
 	if found == nil {

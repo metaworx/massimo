@@ -1,4 +1,4 @@
-# AP HouseSettings v1.6: Programmes and settings of all rooms
+# AP HouseSettings v1.13: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,7 +14,7 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Built on `feat/0.21`:
+Built on `feat/0.21`, from Block 3 on into main (`feat/0.21` is retired):
 Blocks 1 to 4, the server part, now; from Block 5 on after the all-Cubes page;
 Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
@@ -64,6 +64,50 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
+
+### Chosen while building Block 4 (the builder's, for the owner to see)
+
+- A virtual wall thermostat's `temp_method` and `rf_address` stay free:
+  the server alone holds them.
+- Where the stored run cannot be read, a settings write answers the store's
+  error, not `config_locked`: there is no run id to name.
+- Retry takes `room_id` or all rooms; Undo takes the whole run.
+- `force` now means: sent although the device shows the value, or the Cube
+  holds it as written, already.
+  It does not pass a later change: a third value is left alone.
+  `partial` ends with `confirmed`; what the device showed before the send
+  counts only for a value never seen to arrive.
+- What the device showed before a send does not count for a value
+  that was skipped or discarded; a Retry of a discarded one keeps it,
+  as the device may still hold it.
+- Limits of the Undo, each shown in its plan before it starts:
+  an `unconfirmed` value whose device shows what it showed before the send
+  is taken for not arrived;
+  a day left in part whose first seven points were kept
+  while a later one was changed is taken for the half;
+  a value a resume finds confirmed before it was sent is covered,
+  also where somebody else set it.
+- A Retry of one room marks the other rooms' open values as sent again
+  already, so that a restart does not send them.
+- A forced value the Cube was not seen to accept is not confirmed by what
+  the device shows already: after a cut and after a restart it is sent
+  once more.
+- A retry sets `restarted`, `resent` and `attempts` back;
+  `sent_at` keeps that the run has sent the value, for its Undo.
+- Undo sets `force` for a field that was `sending`, `sent`, `unconfirmed`,
+  `partial` or `unknown`.
+- A field cut off or not yet seen is `unknown` in the new run until its
+  device has been read; it is counted in the plan's cost.
+- The plan of a Retry or an Undo lists in `changed` what it leaves alone;
+  an Undo keeps those fields in its run as `skipped`, so that it says so.
+- The sends of the last hour carry over to the Cube's next run,
+  a new Send too, for the ceiling.
+- After a split for the ceiling, the rest waits its 10 minutes again,
+  as before.
+- A run that is over is held after a restart, so `GET` shows it.
+- The LAN proxy asks for the lock without holding it: a client's line
+  passed on at the very moment a run registers goes before the run's first
+  command, which then judges by what the device shows.
 
 Settled by default:
 
@@ -352,15 +396,21 @@ when it lands; `min_reader` unchanged), `store.sql`; `server.go`,
 `log.go`, `config_run.go`, `update_auto.go`, `cubes_api.go`; `docs/store.md`,
 `docs/api-v1.md`.
 The settings lock itself comes with Block 4.
+Its pull request goes into main (`feat/0.21` is retired into it with #934).
 
 1. **Tables**, listed in `scopeTables` as never restored:
    - `config_runs`:
      id, uuid, `cube_id` (cascade), kind, state, why, `command_id` (set null),
-     `user_id` and `token_id` (plain, as in `commands`; API keys only), started,
-     ended, alive, idle seconds;
+     `user_id` and `token_id` (plain, as in `commands`; API keys only), for a call through
+     an integration its user's identity, level and installation id,
+     started, ended, alive, idle seconds;
    - `config_run_values`:
-     run (cascade), room (the Cube's number), device, field, old, new, state,
-     attempts.
+     run (cascade), position, room (the Cube's number), device, field,
+     old, new, `was` (what the device showed before the send), state, why,
+     attempts, and what a judgement needs after a restart:
+     partial, resent, sent again after a restart, the cut and accepted times,
+     and that the device showed the new value already,
+     and `force` for a value sent whatever the device shows.
      One run per Cube is kept, finished ones too; registering the next (Send,
      Undo or restore) deletes it in the same transaction.
 2. **Writes**, so that a crash leaves a truth:
@@ -368,13 +418,28 @@ The settings lock itself comes with Block 4.
    - a unit's rows `sending`, attempts counted up,
      committed before its command is enqueued (back where nothing was sent);
    - the replies' result, then the confirmation's;
-   - alive and idle every 10 minutes while live, idle at start and stop too.
+   - alive and idle every 10 minutes while live, idle at start and stop too;
+   - where the rows cannot be committed, nothing is sent, `why` `store`.
    For ten rooms well under 1 MB on an SD card (an estimate).
    The store runs `synchronous=NORMAL`,
-   so registration and abort call `Store.Checkpoint`
-   before answering (a `Busy` one once more);
+   so registration and abort commit with `synchronous=FULL`,
+   which waits for no reader, as a checkpoint would.
+   An end the store does not take is written again until it does,
+   and a second abort writes it too;
    an abort whose commit fails stops the run in memory and answers an error.
 3. **Start:**
+   - The starter's real user is kept (`real_user_id`), so a resumed run's
+     setpoint changes are still said to be theirs.
+   - A restore of users or integrations ends the live runs (`interrupted`,
+     `starter`), as the starter's ids may be another's after it.
+   - A day the device shows the first radiogram of is on its way, not changed.
+   - Accepted: where the old day has 7 points or fewer, somebody's newer day
+     that shares the run's first 7 points cannot be told from the run's own
+     half, and is sent again after a restart.
+   - The store is looked at until read once per Cube, so no new run is taken up;
+     `GET` and `DELETE` look too and answer its error.
+   - A row's `id` is `AUTOINCREMENT`: a run set live again keeps its uuid,
+     and a late write of the row before must not reach it.
    - `New` loads live runs; a Cube configured by address gets its store id
      only at its connection (`learnStoreID`), and its run is loaded there.
    - `DropUnfinished` leaves out the commands a live run names.
@@ -386,8 +451,15 @@ The settings lock itself comes with Block 4.
    - Rooms left `sending`, `sent` or `unknown` are judged then by the C line:
      new: `confirmed`; old: sent again; else skipped, changed.
      Key lock and display need a **valid** L entry, and wait for it.
-     A day of two parts is stored and compared per part;
-     one new and one old sends the day again.
+     A day of two parts is compared per part, told by the day's length;
+     one new and one old sends the day again, also where the rows
+     still say `waiting` (a power cut lost the `sending` commit).
+     A day sent in part yields to another value on its way or set,
+     not to the plan's own old day still on its way.
+     The first radiogram is the missing one only where the rest is the run's,
+     and a single value is never half sent.
+   - Which members of a room were silent when the run began is not stored;
+     the resumed run waits for none that is silent after the read.
    - A `waiting` room whose value is already `new` is `confirmed`,
      so that Undo covers it.
    - **Crash loop** (systemd restarts a failing server):
@@ -395,6 +467,8 @@ The settings lock itself comes with Block 4.
      then `unconfirmed` and left to Retry.
    - The page says "Resumed after a restart";
      the log has `paused` and `resumed`.
+   - While a run waits for the same reason, the log gets no line
+     for a further try, the `command` lines included: runs last overnight.
 4. **Stop**, by hand, system or update: no room is begun;
    the one being sent finishes, or stays `sending`; the run stays live.
 5. **Automatic update:**
@@ -412,11 +486,15 @@ The settings lock itself comes with Block 4.
      Others' setpoints can still keep an update out, as today.
 6. **Limits:**
    - away: `alive` over 24 hours behind the later of the server's and the Cube's clock,
-     or over 10 minutes ahead of both, ends the run as interrupted;
-     judged after the Cube's greeting, before the first new `alive`;
+     judged after the Cube's greeting, or over 10 minutes ahead of both,
+     judged after the 7-minute wait (a box without a clock may have set it),
+     ends the run as interrupted, before the first new `alive`;
+     both are judged again by the greeting of the read after the wait;
    - starter (whoever last started, retried or undid):
      checked at the start and before each room; `user_id` NULL passes;
-   - the 2 hours are counted in idle seconds;
+   - the 2 hours are counted in idle seconds, the 7-minute wait left out;
+   - for an integration's call, its user, the link, the installation
+     and the chain at that level must still allow it;
    - removing the Cube ends its run: the row is only marked removed,
      so no cascade does it.
 7. **Older releases:**
@@ -455,7 +533,12 @@ documents.
    and any tool that reaches the Cube without this server.
 3. The LAN proxy answers settings radiograms (week, temperatures, valve,
    display, lock) with a discard, as at a full duty cycle.
-4. **Retry** and **Undo** of a settings run go through the plan and run routes,
+4. Block 4 needs no migration: **Retry** loads the run's rows,
+   finished ones too, and writes them as a live run again
+   (`ReplaceConfigRun`, the same id), with its command and starter;
+   **Undo** is a new run of the old values, `force` where it must send;
+   the lock needs no table.
+5. **Retry** and **Undo** of a settings run go through the plan and run routes,
    with `{"of": "<run id>", "action": "retry", "room_id": 3}` or `"undo"`;
    refused while a run is going; a run that changed key locks needs `lock` too.
    - Retry **continues the same run**: same id, the room goes back to waiting,
@@ -467,7 +550,7 @@ documents.
      an `unconfirmed`, `partial` or `unknown` device gets the old value
      even where its C line still shows it.
    - Only Undo and a new Send replace the run held; both work after a restart.
-5. Neither touches a newer selection, which is the page's.
+6. Neither touches a newer selection, which is the page's.
 
 Tests: the locked routes as a table (a virtual WT, an integration's key,
 a setpoint passing, the proxy, right after a restart),
@@ -476,6 +559,9 @@ a setpoint passing, the proxy, right after a restart),
 **Verification:**
 abort, then undo, restores the C lines;
 every locked route answers 409 and a setpoint passes.
+
+**Built** (not merged): the lock, Retry and Undo, against the fake Cube.
+The hardware trial below is open.
 
 **Trial on hardware, only on the owner's go,** on the test Cube:
 a room's week, a temperature, a valve value, with readings before and after;
@@ -770,18 +856,10 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): A settings run says changed only on proof and reads the slots again
+    feat(api): A settings run locks its Cube's settings and can be retried and undone
 
-    A second look at AP HouseSettings v1.6, Block 2, found that the run called a value changed that nobody had changed, and split rooms on a slot figure seconds old.
+    AP HouseSettings v1.13, Block 4. While a Cube's run is going, nobody writes settings past it, and a run that is over can be taken up again or taken back, also after a restart.
 
-    Key changes:
-    - A device showing what it showed before the send is not called changed; `old` is the written value of the plan, which it may never have shown.
-    - A room is split for the memory slots only where they are still too few after another read, so it costs no extra wakeup.
-    - The read for the slots doubles its wait up to ten minutes; a cut-off field asks for its device's read again while it stays unanswered.
-
-    Tested against the fake Cube only, not on hardware.
-
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.6::2026-12-25::Cost, ceiling and slots, Hard cases::Changed only on proof, slots read again
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -805,3 +883,15 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.6** (2026-12-25): Block 2 after the second look:
   `changed` needs proof of a later write,
   and a room is split for slots only after they were read again.
+- **v1.7** (2026-12-25): Block 3 as built: the stored columns,
+  `why` `store`, no silent members after a resume,
+  and a quiet log while a run's state does not change.
+- **v1.8** (2026-12-25): Block 3 after its review: durable commits in place
+  of the checkpoint, the end written until stored, a clock ahead judged
+  after the wait, the integration's user, `force`, and what Block 4 uses.
+- **v1.9** (2026-12-25): from Block 3 on into main.
+- **v1.10** (2026-12-25): Block 3 after its second review.
+- **v1.11** (2026-12-25): a stored run keeps who asked for it.
+- **v1.12** (2026-12-25): Block 3 after its third review.
+- **v1.13** (2026-12-25): Block 4 as built: the lock, Retry and Undo,
+  and the choices made while building it.
