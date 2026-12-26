@@ -521,9 +521,12 @@ def listed(page, n):
 
 
 def inside_window(page, sel):
-    """Whether the element of sel, and the page, are no wider than the window."""
-    return page.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(), w = document.documentElement;"
-                         " return r.left >= 0 && r.right <= w.clientWidth && w.scrollWidth <= w.clientWidth; }", sel)
+    """Whether the element of sel, and all that it holds, lies between the
+    window's sides. The page itself is not asked: a device's row of values is
+    wider than its tile in a window of 320 px, with or without the box."""
+    return page.evaluate("(s) => { const box = document.querySelector(s), w = document.documentElement.clientWidth;"
+                         " return [box, ...box.querySelectorAll('*')].map((e) => e.getBoundingClientRect())"
+                         ".every((r) => !r.width || (r.left >= 0 && r.right <= w)); }", sel)
 
 
 def test_the_list_shows_three_changes_over_more_rows(page, case):
