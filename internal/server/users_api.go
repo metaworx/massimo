@@ -1801,9 +1801,11 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) error {
 		by = p.user.ID
 	}
 	wasUsers := s.authMode(r.Context()) == modeUsers
+	told := s.tellsDeleted(r, u)
 	if err := st.DeleteUser(r.Context(), u.Name, by); err != nil {
 		return userFail(err)
 	}
+	told()
 	// The users it made may hold a copy of its scope now (Q1), and its own streams
 	// end: every stream asks again at once, as for an apartment written.
 	s.streamNudge.nudge()

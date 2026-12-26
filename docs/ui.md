@@ -4486,7 +4486,8 @@ While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
 After a restore of the users, a block above the form says that mail is off
 for that reason and how many mails wait, with **Dismiss**
-(mail stays off); the switch **Send mail** reads off, and switching it on
+(mail stays off; it asks for the password);
+the switch **Send mail** reads off, and switching it on
 and saving sends what waited.
 
 The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)

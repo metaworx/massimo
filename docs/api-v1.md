@@ -861,7 +861,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always | – |
-| `POST /api/v1/mail/dismiss` | – | – |
+| `POST /api/v1/mail/dismiss` | always | – |
 | `POST /api/v1/mail/test` | – | always: it uses the stored settings alone |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -5535,21 +5535,35 @@ switching it on again a matching one (`notice_notices_on`).
 While it is off the log holds a `mail` warning of state `notices_off`,
 which the switch alone settles.
 
+**Switching mail off** (`"on": false`) **or changing** `host`, `port`,
+`user` or `from`, where mail was switched on, is told every owner
+(`notice_mail_changed`), and so is the notices' own switch in the same request:
+these mails are sent by the settings of **before** the change,
+and queued where that send fails.
+While security notices wait with mail off the log holds a `mail` warning
+of state `notices_waiting`, which `notices_waiting_over` settles
+once mail is on again or none waits.
+
 **After a restore of the users** (the route, a new box's and
-`massimo store restore`; not a plan) mail is off where a smarthost
-and a sender are set up: `on` is false, `off_by_restore` true and
-`waiting` the number of mails that wait.
+`massimo store restore`; not a plan) mail is held off:
+`on` is false, and where a smarthost and a sender are set up
+`off_by_restore` true and `waiting` the number of mails that wait.
+The hold is marked also where mail is not set up,
+so that a later restore of the settings, or setting mail up, meets it.
 Nothing is sent and no waiting mail ages
 (neither the 24 hours of mail switched off nor the 72 hours count),
 whatever a later restore of the settings brings.
 The log holds a `mail` warning of state `restored`.
+Two requests alone end the hold, and each asks for the password:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
 as any mail switched off; the owner's settle of the log's warning
 does the same.
 Either way the 24 and 72 hours of the waiting mails run from that moment.
 A mail with a link that waited is cancelled by the restore,
-which removes its link.
+which removes its link,
+and so is one that waits for an address at which its restored user
+gets no security notices.
 
 `POST /api/v1/mail/test`, `{"to": "user@example.org"}`,
 sends one mail by the stored settings alone, switched on or off:
@@ -5621,7 +5635,9 @@ the one mail the outbox takes to an address the account no longer holds,
 read before the change.
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
-and a disabled user's go too.
+and a disabled user's go too, as do a removed user's:
+those that waited, and one that says the account was deleted
+(`notice_user_deleted`), to the addresses read before the removal.
 They are queued while mail is set up and switched off.
 The recipient's 20 count anew from the confirmation of the address.
 At most 5 of one kind go to a user and address in a day.

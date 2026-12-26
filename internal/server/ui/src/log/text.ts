@@ -308,6 +308,7 @@ function logServerBackupText(s: Loose): string {
 /** MAIL_SWITCHES are the mail lines of the card's two switches, by state. */
 const MAIL_SWITCHES: Record<string, string> = {
   restored: "log.sum.mailRestored", switched_on: "log.sum.mailSwitchedOn", dismissed: "log.sum.mailDismissed",
+  notices_waiting: "log.sum.mailNoticesWaiting", notices_waiting_over: "log.sum.mailNoticesWaitingOver",
   notices_off: "log.sum.mailNoticesOff", notices_on: "log.sum.mailNoticesOn",
 };
 

@@ -53,6 +53,11 @@ const (
 	// The two of the security notices' own switch, told to the owners.
 	NoticeNoticesOff = "notice_notices_off"
 	NoticeNoticesOn  = "notice_notices_on"
+	// NoticeMailChanged tells the owners, by the settings of before, that
+	// mail was switched off or its smarthost or sender changed.
+	NoticeMailChanged = "notice_mail_changed"
+	// NoticeUserDeleted tells the addresses a removed user had.
+	NoticeUserDeleted = "notice_user_deleted"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -64,7 +69,7 @@ func NoticeKinds() []string {
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
 		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
-		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched,
+		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
 		NoticeNoticesOff, NoticeNoticesOn, NoticeMore}
 }
 
@@ -76,7 +81,7 @@ func NoticeReserved(kind string) bool {
 	case NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeAddressChanged, NoticeAddressRemoved,
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
-		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched,
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
 		NoticeNoticesOff, NoticeNoticesOn:
 		return true
 	}

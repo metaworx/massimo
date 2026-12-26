@@ -3717,6 +3717,7 @@ paths:
         After a restore of the users mail is off and no waiting mail ages
         (off_by_restore). This ends that with mail switched off as any
         other; PUT /api/v1/mail with on true ends it by switching on.
+        Asks for the password.
         Nothing to dismiss changes nothing.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}

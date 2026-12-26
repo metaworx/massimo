@@ -4701,10 +4701,10 @@ none is brought over either, and the line counts them as left.
 
 ##### Mail off by a restore
 
-A restore of `users` (`internal/store/mail_off.go`), where the mail settings
-after it name a smarthost and a sender, writes in its own transaction:
+A restore of `users` (`internal/store/mail_off.go`) writes in its own
+transaction, whether or not mail is set up:
 
-- the switch of `mail` off;
+- the switch of `mail` off, where it is set up;
 - the setting `mail.off_by_restore`,
   `{"off": true, "since": …, "lifted": …, "logged": …}`.
   It is the box's own, restored by no restore, so that restored settings
@@ -4713,13 +4713,16 @@ after it name a smarthost and a sender, writes in its own transaction:
   (the outbox is then held until the restart, and off by the restore after it);
 - the waiting mails that carry a link cancelled: the restore removed the links.
 
+The restore also cancels every waiting mail to an address at which its
+restored user gets no security notices.
+
 While `off` is true nothing is sent, no waiting mail is given up by its age,
 and no release mail is made.
 Switching mail on or dismissing the warning sets `off` false and `lifted`,
 and gives every waiting mail 24 hours from then;
 the 72 hours of a mail run from `lifted` where that is later than its making.
 The server writes the `mail` warning of state `restored` once (`logged`),
-at its next start where the restore ran without one.
+when mail is set up, at its next start where the restore ran without one.
 
 A restore that gives the store another key holds the outbox
 until the server's restart, and a `mail` warning says that it is paused:

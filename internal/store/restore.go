@@ -1773,6 +1773,9 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 			r.rep.Untied = append(r.rep.Untied, Untied{UserID: id, Was: was, Is: is})
 		}
 	}
+	if err := r.cancelUnreceived(ctx); err != nil {
+		return err
+	}
 	// a restore mails no release link
 	if _, err := r.exec(ctx, `UPDATE main.users SET email_release_due = 0`); err != nil {
 		return err
@@ -1796,6 +1799,31 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 	for _, id := range users {
 		if err := r.s.forgetGone(ctx, r.tx, id); err != nil {
 			return fmt.Errorf("store: restore: %w", err)
+		}
+	}
+	return nil
+}
+
+// cancelUnreceived cancels the mails that wait for an address their restored
+// user does not get security notices at: an address confirmed after the
+// backup, whoever confirmed it, would get them when mail is switched on.
+func (r *restorer) cancelUnreceived(ctx context.Context) error {
+	waiting, err := r.s.outbox(ctx, r.tx, `user_id IS NOT NULL AND state IN (?, ?)`, MailQueued, MailSending)
+	if err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	emails, err := userEmails(ctx, r.tx)
+	if err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	now := r.s.Now()
+	for _, m := range waiting {
+		if emails[m.UserID].Receiving(m.Recipient, now) {
+			continue
+		}
+		if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ? WHERE id = ?`,
+			MailCancelled, r.s.nowText(), m.ID); err != nil {
+			return err
 		}
 	}
 	return nil

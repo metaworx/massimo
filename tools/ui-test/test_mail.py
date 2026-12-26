@@ -10,8 +10,8 @@ import socket
 
 import pytest
 
-from conftest import api_call
-from helpers import named_buttons, safe_route, scroll_width, show_view, wait_until
+from conftest import OWNER_PASSWORD, api_call
+from helpers import answer_ask, named_buttons, safe_route, scroll_width, show_view, wait_until
 
 PASSWORD = "smtp-password-of-the-ui-test"
 DEFAULTS = {"on": False, "host": "", "port": 587, "mode": "starttls", "user": "", "ca": "", "from_name": "", "from": "",
@@ -117,3 +117,30 @@ def test_mail_off_by_a_restore(page, case):
     assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
     banner.locator("button").click()
     assert wait_until(page, "!document.querySelector('#sys-mail .mail-restored')", 5), "dismissed"
+
+
+def test_mail_dismiss_asks_for_the_password(page, watch):
+    """Dismiss ends the hold, so the server asks for the password: the
+    dialog opens, and with the password the notice goes. The server's
+    answers are made up: the suite restores nothing."""
+    stored = api_call("GET", "api/v1/mail")
+    held = {**stored, "on": False, "off_by_restore": True, "waiting": 0}
+    asked = []
+
+    def dismiss(route):
+        asked.append(route.request.headers)
+        if len(asked) == 1:
+            route.fulfill(status=403, content_type="application/json", body=json.dumps(
+                {"error": "the password is needed", "code": "password_needed", "params": {"user": "owner", "way": "password"}}))
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(stored))
+
+    safe_route(page, "**/api/v1/mail", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(held)))
+    watch.expected.append(("/api/v1/mail/dismiss", 403))  # the ask is the test's
+    safe_route(page, "**/api/v1/mail/dismiss", dismiss)
+    show_view(page, "system")
+    banner = page.locator("#sys-mail .mail-restored")
+    banner.locator("button").click()
+    answer_ask(page, "owner", OWNER_PASSWORD)
+    assert wait_until(page, "!document.querySelector('#sys-mail .mail-restored')", 5), "dismissed"
+    assert len(asked) == 2, "sent again once the password was taken"

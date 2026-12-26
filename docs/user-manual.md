@@ -781,7 +781,7 @@ which passes it on and signs it with DKIM.
   at the restored accounts before anything is mailed to them.
   The card says so and how many mails wait, and the log holds a warning.
   Switch **Send mail** on and save to send them,
-  or press **Dismiss** to leave mail off.
+  or press **Dismiss** to leave mail off; both ask for your password.
   Until you do one of the two, waiting mail does not get too old.
   `massimo store restore` says so too, with how many mails wait;
   run without a serving server, it also says how many users' addresses
@@ -791,6 +791,9 @@ which passes it on and signs it with DKIM.
   all other mail, such as confirmation links, goes on.
   Every owner is mailed when it is switched off and on again,
   and the card and the log say so while it is off.
+  Switching **Send mail** off, or changing the smarthost, its port,
+  the user or the sender, mails every owner too, by the settings of before.
+  While security notices wait with mail off, the log holds a warning.
 
 ### Your e-mail address
 
@@ -889,7 +892,8 @@ or what it may do:
   or you end all your other sessions and keys
   (not at an ordinary sign-out);
 - the server's users are restored from a backup:
-  passwords, second factors, keys and addresses are then those of the backup's time.
+  passwords, second factors, keys and addresses are then those of the backup's time;
+- your account is deleted.
 
 A notice says what happened, to which account, when,
 from which network address and by whom:

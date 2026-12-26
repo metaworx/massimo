@@ -459,20 +459,6 @@ func (s *Store) OpenMailBody(m OutboxMail) (body string, lost bool) {
 	return plain, false
 }
 
-// MailUserRemoved reports whether the user of a mail is removed: what a
-// security notice asks, which a disabled user's still goes.
-func (s *Store) MailUserRemoved(ctx context.Context, userID int64) (bool, error) {
-	var gone bool
-	err := s.db.QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM users WHERE id = ?`, userID).Scan(&gone)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return true, nil
-	case err != nil:
-		return false, fmt.Errorf("store: mail outbox: %w", err)
-	}
-	return gone, nil
-}
-
 // MailUserGone reports whether the user of a mail is removed or disabled.
 func (s *Store) MailUserGone(ctx context.Context, userID int64) (bool, error) {
 	var gone bool
@@ -663,12 +649,12 @@ func (s *Store) PruneMail(ctx context.Context, before time.Time) error {
 	return err
 }
 
-// cancelUserMail cancels the queued mails of a user removed or, with
-// notices kept, disabled: whoever may disable a user could silence the
+// cancelUserMail cancels the queued mails of a user removed or disabled, but
+// no security notice: whoever may disable or remove a user could silence the
 // news of a change with it.
-func (s *Store) cancelUserMail(ctx context.Context, tx *sql.Tx, userID int64, removed bool) error {
+func (s *Store) cancelUserMail(ctx context.Context, tx *sql.Tx, userID int64) error {
 	_, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
-		WHERE user_id = ? AND state IN (?, ?) AND (? OR class != ?)`,
-		MailCancelled, s.nowText(), userID, MailQueued, MailSending, removed, MailNotice)
+		WHERE user_id = ? AND state IN (?, ?) AND class != ?`,
+		MailCancelled, s.nowText(), userID, MailQueued, MailSending, MailNotice)
 	return err
 }

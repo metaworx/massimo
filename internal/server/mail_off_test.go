@@ -101,6 +101,11 @@ func mailAlerts(t *testing.T, n *noticeRig) (out []string, ids []int64) {
 func wantAlerts(t *testing.T, n *noticeRig, want ...string) {
 	t.Helper()
 	var got []string
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log("the mail alerts were", got)
+		}
+	})
 	testkit.Eventually(t, "the mail alerts "+strings.Join(want, ", "), func() bool {
 		got, _ = mailAlerts(t, n)
 		slices.Sort(got)
@@ -149,18 +154,30 @@ func TestMailOffByRestoreDismissed(t *testing.T) {
 			if _, _, err := n.st.SetMail(t.Context(), func(m *store.Mail) error { m.On = true; return nil }, nil, 0); err != nil {
 				t.Fatal(err)
 			}
+			// a session alone ends no hold: the password is asked
+			path := "/api/v1/mail/dismiss"
+			if how == "the log" {
+				_, ids := mailAlerts(t, n)
+				path = "/api/v1/log/alerts/" + strconv.FormatInt(ids[0], 10) + "/settle"
+			}
+			if got := n.call(t, "POST", path, n.olgaSession, "", ""); got.status != 403 || !strings.Contains(got.text, `"password_needed"`) {
+				t.Fatalf("unasked: %d %s", got.status, got.text)
+			}
+			if v := cardOf(t, n, "GET", "/api/v1/mail", "", ""); !v.OffByRestore {
+				t.Fatal("lifted unasked")
+			}
 			n.step(t, "the dismissal", func() {
 				if how == "the card" {
-					cardOf(t, n, "POST", "/api/v1/mail/dismiss", "", "")
+					cardOf(t, n, "POST", path, "", n.olgaProof(t))
 					return
 				}
-				_, ids := mailAlerts(t, n)
-				n.ok(t, 200, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(ids[0], 10)+"/settle", n.olgaSession, "", "")
+				n.ok(t, 200, "POST", path, n.olgaSession, "", n.olgaProof(t))
 			})
 			if v := cardOf(t, n, "GET", "/api/v1/mail", "", ""); v.OffByRestore || v.On {
 				t.Fatalf("dismissed: %+v", v)
 			}
-			wantAlerts(t, n)
+			// what waited is a notice, which waits with mail off
+			wantAlerts(t, n, "notices_waiting false")
 			if got := n.states(t); !strings.HasSuffix(got, store.MailQueued) {
 				t.Fatalf("at once: %s", got)
 			}
@@ -168,6 +185,7 @@ func TestMailOffByRestoreDismissed(t *testing.T) {
 			if got := n.states(t); !strings.HasSuffix(got, store.MailFailed) || len(n.fake.Messages()) != before {
 				t.Errorf("a day later: %s", got)
 			}
+			wantAlerts(t, n)
 		})
 	}
 }

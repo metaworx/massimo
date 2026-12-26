@@ -112,9 +112,10 @@ func (s *Store) putMailRestore(ctx context.Context, tx *sql.Tx, m MailRestore, b
 	return s.writeSettingIn(ctx, tx, MailRestoreKey, string(raw), by)
 }
 
-// mailOff switches mail off after a restore of the users, where there is a
-// smarthost and a sender to switch. The mails that wait with a link are
-// cancelled: the restore removed their links.
+// mailOff switches mail off after a restore of the users and marks the hold,
+// also where mail is not set up: a later restore of the settings, or a
+// set-up, meets it. The mails that wait with a link are cancelled: the
+// restore removed their links.
 func (r *restorer) mailOff(ctx context.Context) error {
 	if !r.scopes[ScopeUsers] {
 		return nil
@@ -124,10 +125,7 @@ func (r *restorer) mailOff(ctx context.Context) error {
 	if err := readSettingIn(ctx, r.tx, MailKey, &m); err != nil {
 		return failed(err)
 	}
-	if !m.Ready() {
-		return nil
-	}
-	switched := m.On
+	switched := m.On && m.Ready()
 	if switched {
 		m.On = false
 		raw, err := json.Marshal(m)

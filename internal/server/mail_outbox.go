@@ -213,6 +213,7 @@ type mailWorker struct {
 	// noticesOff says that the log's last word on the security notices is
 	// that they are off (stands).
 	noticesOff bool
+	waiting    bool // the warning of notices that wait with mail off is out
 }
 
 var (
@@ -657,7 +658,7 @@ func (w *mailWorker) readAlert(ctx context.Context) {
 		return
 	}
 	slices.SortFunc(evs, func(a, b store.Event) int { return cmp.Compare(b.ID, a.ID) }) // the newest first
-	sending, notices := false, false                                                    // each found
+	sending, notices, waiting := false, false, false                                    // each found
 	for _, ev := range evs {
 		var data struct {
 			Summary struct {
@@ -678,6 +679,11 @@ func (w *mailWorker) readAlert(ctx context.Context) {
 				w.noticesOff = state == mailStateNoticesOff
 			}
 			notices = true
+		case mailStateWaiting, mailStateWaitOver:
+			if !waiting {
+				w.waiting = state == mailStateWaiting
+			}
+			waiting = true
 		}
 	}
 }
@@ -696,7 +702,7 @@ func (w *mailWorker) stands(ctx context.Context) (bool, error) {
 	if err != nil {
 		return restored.Off, err
 	}
-	if restored.Off && !restored.Logged {
+	if restored.Off && !restored.Logged && m.Ready() {
 		if err := w.st.MailRestoreLogged(ctx); err != nil {
 			return true, err
 		}
@@ -711,6 +717,20 @@ func (w *mailWorker) stands(ctx context.Context) (bool, error) {
 		}
 	}
 	return restored.Off, nil
+}
+
+// waits writes the warning that security notices wait with mail off, and the
+// line that settles it, once each.
+func (w *mailWorker) waits(waiting bool) {
+	if waiting == w.waiting {
+		return
+	}
+	w.waiting = waiting
+	if waiting {
+		w.s.logMail(mailStateWaiting, "warn")
+	} else {
+		w.s.logMail(mailStateWaitOver, "info")
+	}
 }
 
 // pass sends every mail that is due, and returns when the next thing is
@@ -736,6 +756,8 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 		}
 		// off by a restore: nothing is sent and nothing ages
 		if restored.Off {
+			// the restore's own warning stands for what waits now
+			w.waits(false)
 			w.paused = false
 			return time.Time{}, nil
 		}
@@ -774,6 +796,7 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				next = earlierOf(next, row.GiveUp)
 			}
 		}
+		w.waits(!on && slices.ContainsFunc(live, func(m store.OutboxMail) bool { return m.Class == store.MailNotice }))
 		if !on || len(live) == 0 {
 			return next, nil
 		}
@@ -892,13 +915,9 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 	// what was begun is written although the server stops
 	keep := context.WithoutCancel(ctx)
 	now := s.mailClock().Now()
-	if row.UserID != 0 {
-		// a disabled user is still told what changed on the account
-		userGone := st.MailUserGone
-		if row.Class == store.MailNotice {
-			userGone = st.MailUserRemoved
-		}
-		gone, err := userGone(ctx, row.UserID)
+	// a disabled or removed user is still told what changed on the account
+	if row.UserID != 0 && row.Class != store.MailNotice {
+		gone, err := st.MailUserGone(ctx, row.UserID)
 		if err != nil {
 			return err
 		}
@@ -1050,6 +1069,8 @@ const (
 	mailStateDismissed  = "dismissed"   // or the warning dismissed
 	mailStateNoticesOff = "notices_off" // the security notices are off
 	mailStateNoticesOn  = "notices_on"
+	mailStateWaiting    = "notices_waiting"      // notices wait with mail off
+	mailStateWaitOver   = "notices_waiting_over" // and they do no more
 )
 
 // logMail writes a line of kind mail of state.
@@ -1068,6 +1089,8 @@ func sameMailAlert(alert, later *event) bool {
 		return state == mailStateSwitchedOn || state == mailStateDismissed
 	case mailStateNoticesOff:
 		return state == mailStateNoticesOn
+	case mailStateWaiting:
+		return state == mailStateWaitOver
 	}
 	return state == mailStateOK
 }
