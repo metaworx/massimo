@@ -3713,6 +3713,10 @@ settings forms and have none of it.
 
 - **Cubes**:
   the Cubes the server serves, kept in its store;
+  above them, for a role with `cubes`,
+  the button **Search for new Cubes…**, which searches the LAN
+  as the Cube choice's entry does and says what it found
+  in the same message (AP HomePage, D4-B);
   the card's head counts them, at every poll whether a panel is open or not:
   how many are served, those not connected as their signs show them
   (red "not connected" for a cross, amber "connection held" or "rebooting"
@@ -3804,7 +3808,8 @@ settings forms and have none of it.
   "The head row"),
   on Cube settings and in this list alike,
   so that it is there with the list's fold closed too:
-  **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
+  **Pair a device**, **Set the clocks**, **Refresh the Cube**,
+  **Search again**, **Repair…**,
   a separator, **Reboot the Cube** and **Remove**,
   each for the roles that hold what it needs,
   the separator only between two groups that both show,
@@ -3821,6 +3826,21 @@ settings forms and have none of it.
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
   it turns, ⋯ with it, until the answer,
   and the message line says the Cube was read again, or the error.
+  **Search again**, for a role with `discover` (which `cubes` includes),
+  shows while the Cube is not connected:
+  it searches the LAN (`POST /api/v1/cubes/discover`),
+  after which the server dials the Cube,
+  at once or after the dial already in flight;
+  it turns, ⋯ with it, until the Cube is connected
+  or about 12 seconds are over,
+  and the message line says so:
+  the Cube is connected;
+  or it is still not found (it did not answer the search),
+  answered it but is not connected,
+  is found at another address than its fixed one,
+  or its connection is held open and no new one is made,
+  each with the server's reason where it has one.
+  It says nothing where the Cube was removed meanwhile.
   **Set the clocks**, for a role with `cubes`,
   gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
   which the Cube sends on to its devices by radio:

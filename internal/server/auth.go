@@ -125,8 +125,10 @@ func validCapability(c string) bool {
 // changes, and a capability disabled for every role is not included. One
 // step: what an included capability includes is not taken. An update and
 // a reboot each restart the server; a reboot does not include an update,
-// which may bring new or incompatible features (D40-A).
+// which may bring new or incompatible features (D40-A). Who adds and
+// configures Cubes searches for them too (AP HomePage v1.0, D11-F).
 var includes = map[string][]string{
+	"cubes":  {"discover"},
 	"update": {"restart"},
 	"reboot": {"restart"},
 	// who makes, pushes and pulls the server's backups sees their state

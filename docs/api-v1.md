@@ -334,7 +334,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `rename` | room and device names | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name` |
 | `structure` | move and remove devices, delete rooms | `PUT …/devices/{rf}` with `room_id` or `room_name`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it | `POST`/`DELETE …/pairing` |
-| `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
+| `discover` | search again for a Cube that is not connected, and search the LAN for Cubes; the manager's and the operator's by default, included in `cubes` | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
@@ -344,7 +344,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
-| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
+| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
@@ -362,6 +362,8 @@ their holder passes every check of `restart` as a holder of `restart` does,
 and `GET /api/v1/me` lists `restart` beside them.
 `backup.server` includes `backup.retry` alike: who makes,
 pushes and pulls the server's backups sees their state and retries one.
+`cubes` includes `discover` (AP HomePage, D11-F):
+who adds and configures Cubes searches for them too.
 The include is taken at the check, on the set the bounds leave
 (the role's set less the capabilities disabled for every role,
 an integration's ceiling and maximum, a call's level):
@@ -5573,7 +5575,21 @@ The audit row's action is `cube.clock`, and the log shows a **change** line.
 Looks for Cubes on the LAN now (UDP discovery, about three seconds) and
 answers with every Cube that answered, configured or not, once each,
 at its own address where a proxy answered for it too, as the
-objects of the found Cubes above:
+objects of the found Cubes above.
+After a run that went through,
+the server dials every Cube it serves that is not connected,
+whether that Cube answered the run or not:
+at once rather than after the rest of its wait between two tries,
+or after the dial already in flight
+(the answer does not wait for the connections;
+`GET /api/v1/cubes` shows them).
+A connection the server holds open after a loss (`link.state` `held`)
+is left as it is and not dialled anew.
+The search counts there all the same:
+a hold that does not resume ends once the Cube
+has answered at the held address for a while (three minutes),
+and an answer from another address moves a Cube that follows discovery
+(one with a fixed address is listed as `found_elsewhere`).
 
 ```json
 {
