@@ -327,7 +327,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -348,6 +348,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
+| `factory.reset` | reset a Cube to its factory state, which loses its rooms, devices and programmes, and allow a client of the LAN proxy to do so; seeded for no role, never an integration's | `POST /api/v1/cubes/{sn}/proxy/reset-window`, `DELETE /api/v1/cubes/{sn}/proxy/reset-window` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
 | `restart` | restart the server through the service manager that runs it, read its settings file again, and read a Cube again at once | `GET`/`POST /api/v1/restart`, `POST /api/v1/reload`, `POST /api/v1/cubes/{sn}/refresh` |
@@ -1031,6 +1032,7 @@ and a change of a Cube that has not said its serial:
 | `cube_reboot_pending` | 409 | `pending` | more radiograms are pending, as the Cube last said, than the request's `pending`: a reboot drops them |
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
+| `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
 | `discovery_port_taken` | 503 | – | `POST …/discover`: another program holds the discovery port |
 
 **A Cube's backups and restores** (`…/backups`, `…/restore`):
@@ -7340,6 +7342,41 @@ the error says to wait for the device's next report.
 `400` for another body, a virtual wall thermostat and the Cube itself,
 which have no batteries.
 
+### The proxy's factory reset window: POST, GET, DELETE /api/v1/cubes/{sn}/proxy/reset-window
+
+A client of the LAN proxy that sends `a:`, the Cube's factory reset,
+is not passed on and gets no reply (the log says `proxy_reset_refused`),
+unless a window is open for that Cube.
+`POST` opens it, or starts it anew, with `{"seconds": 30}`:
+1 to 300, 60 where the body is empty.
+`DELETE` closes it.
+Both need `factory.reset`; `GET` needs `read`.
+Each answers the window:
+
+```json
+{"open": true, "seconds": 60, "until": "2026-12-26T12:00:00Z"}
+```
+
+or `{"open": false}`,
+either with `"sending": true` while an `a:` is on its way to the Cube,
+which closing the window can no longer take back.
+
+A client's `A:` is taken as `a:`.
+An `a:` passes only while the Cube connected is the one of the listener,
+no other `a:` is under way, and no restore, settings run or other change
+of the Cube's rooms and settings is going.
+The window, the client's connection and the Cube's serial are asked again
+when its turn in the queue has come,
+and it holds the Cube as the server's own reset does.
+The window closes when the Cube answers a passed `a:` with `A:`;
+one the Cube does not answer leaves it open until it ends.
+While one `a:` is under way, however long its answer takes, another is refused.
+The window is kept in memory, so that a restart of the server closes it.
+Opening and closing it are lines of the log with the user,
+and so is what became of a passed `a:`
+(a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
+the client's address in `remote` and the user who opened the window).
+
 ### Pairing: POST, GET, DELETE /api/v1/cubes/{sn}/pairing
 
 `POST` with `{"seconds": 60}` (optional; 1 to 255,
@@ -8168,7 +8205,8 @@ of the same Cube, or of the server for the server's own:
 | `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 
-Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
+Any other, such as `proxy_discarded`, `proxy_delete_refused`,
+`proxy_reset_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
@@ -8565,7 +8603,14 @@ the duty cycle at `duty_pct`,
 or `why`: `locked` where the settings are locked for a settings run),
 `proxy_deleted` (the `devices` a client deleted),
 `proxy_delete_refused` at `warn` (`why`: `hidden`, with the `devices`,
-or `not_understood`), `proxy_pairing` (`seconds`,
+or `not_understood`), `proxy_reset_refused` at `warn`
+(a client's `a:`, the Cube's factory reset, not passed on:
+no window is open, or `why`: `waiting`, another one is under way;
+`busy`, a restore, a settings run or another change of the Cube is going;
+`cube`, the Cube connected is not the listener's;
+`offline`, the Cube is not connected;
+`dropped`, it was not sent when its turn came),
+`proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
 `pairing_not_stopped`, `metadata_multipart`,

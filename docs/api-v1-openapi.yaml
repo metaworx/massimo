@@ -4577,6 +4577,63 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/proxy/reset-window:
+    post:
+      summary: Allow a proxy client's factory reset for a while
+      x-capability: factory.reset
+      description: |
+        Opens, or starts anew, the window in which a client of the LAN
+        proxy may send a:, the Cube's factory reset. It closes when the
+        Cube answers a passed a: with A:, when it ends, on DELETE and
+        with the server.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seconds: {type: integer, minimum: 1, maximum: 300, default: 60}
+      responses:
+        "200":
+          description: The window
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResetWindow"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    get:
+      summary: The factory reset window of the LAN proxy
+      x-capability: read
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The window
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResetWindow"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      summary: Close the factory reset window of the LAN proxy
+      x-capability: factory.reset
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: The window, closed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResetWindow"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/cubes/{sn}/pairing:
     post:
       summary: Start pairing (inclusion mode)
@@ -4962,7 +5019,7 @@ paths:
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
-        proxy_pairing, proxy_warning. A state
+        proxy_pairing, proxy_warning, proxy_reset_refused. A state
         event after a device's first one has "changes": per changed value
         of state, {"from": …, "to": …} (null for a value the device did not
         have), and "reported" when the Cube gained or lost its state. A
@@ -9287,6 +9344,14 @@ components:
         type: {$ref: "#/components/schemas/DeviceType"}
         rf_address: {type: string}
         serial: {type: string}
+    ResetWindow:
+      type: object
+      required: [open]
+      properties:
+        open: {type: boolean}
+        seconds: {type: integer, description: "Left, where open"}
+        until: {type: string, format: date-time, description: Where open}
+        sending: {type: boolean, description: An a is on its way to the Cube}
     PairingState:
       type: object
       required: [active, until, paired]

@@ -1921,6 +1921,7 @@ The default roles, as seeded.
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
+| `factory.reset` | | | | | |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server` | | | | | |
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
@@ -1938,6 +1939,10 @@ restarting the server is not rebooting a computer that may run other services to
 nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
+nor is `factory.reset` (2026-12-26, AP ProxyLimits, D13-A):
+a Cube's factory reset loses its rooms, devices and programmes,
+so that the owner alone holds it until giving it to a role,
+and the role integration never holds it;
 `operator` runs the heating, locks, configures, discovers and takes backups;
 `guest` is `operator` without the lock, backups, discovery,
 preferences and notifications;

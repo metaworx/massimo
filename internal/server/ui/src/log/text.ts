@@ -489,6 +489,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_delete_refused":
       if (s.why === "hidden") return t("log.sum.proxyDeleteHidden", { remote: s.remote || "–", devices: (s.devices || []).join(", ") || "–" });
       return t("log.sum.proxyDeleteRefused", { remote: s.remote || "–" });
+    case "proxy_reset_refused":
+      return t({ waiting: "log.sum.proxyResetWaiting", busy: "log.sum.proxyResetBusy", cube: "log.sum.proxyResetWrongCube", dropped: "log.sum.proxyResetDropped", offline: "log.sum.proxyResetOffline" }[String(s.why)]
+        || "log.sum.proxyResetRefused", { remote: s.remote || "–" });
     case "proxy_pairing":
       if (s.joined) return t("log.sum.proxyJoined", { remote: s.remote || "–" });
       return t("log.sum.proxyPairing", { remote: s.remote || "–", seconds: num(s.seconds) });
@@ -721,6 +724,8 @@ function logChangeText(s: Loose, serial: string): string {
       });
     if (parts.length) text += ": " + parts.join(", ");
   }
+  // a proxy client's factory reset, with who opened its window
+  if (s.remote && String(s.action).startsWith("cube.reset_window.")) return t("log.viaClient", { text, remote: s.remote });
   return s.via === "cli" ? t("log.viaCli", { text }) : text;
 }
 

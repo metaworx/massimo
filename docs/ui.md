@@ -3653,6 +3653,16 @@ the Cube's panel in System settings, else Cube settings with the Cube chosen,
 and puts the focus into them.
 A panel is drawn in one place at a time:
 while Cube settings is shown, System settings' list does not hold it.
+In expert mode the panel, here and in System settings, ends in a row
+for a role with `factory.reset`: whether a client of the LAN proxy
+may factory-reset the Cube (docs/proxy.md, "Factory reset").
+A time, 60 s to begin with and 300 at most, and **Allow factory reset**;
+while it is allowed, the countdown and **Stop allowing**.
+While a factory reset is on its way to the Cube the row says so,
+as **Stop allowing** is too late for it.
+The row follows the server each second, so that it goes back
+when the Cube has answered a reset or the time is over.
+
 Under the panel the Cube's **Backup and restore** (with `backup`),
 as Maintenance → Cube backups shows it for each Cube.
 

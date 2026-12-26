@@ -22,7 +22,7 @@ import { enabled, providerFormKey, providers, providerUI, reads, roles, said } f
 import { can } from "../shared/me";
 
 /** ADMIN_CAPS are the capabilities a role may not hold to be given to the users a provider creates (adminCapabilities in internal/server/oidc.go). */
-const ADMIN_CAPS = ["guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart",
+const ADMIN_CAPS = ["guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset", "settings", "update", "restart",
   "reboot", "audit", "auth", "backup.server", "backup.retry"];
 
 /**

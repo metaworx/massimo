@@ -43,6 +43,11 @@ var (
 	codeCubeRebootPending      = errorCode("cube_reboot_pending", "%d radiograms pending as the Cube last said: a reboot drops them", "pending")
 )
 
+// A factory reset of a Cube (reset_window.go).
+var (
+	codeResetWindowSeconds = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")
+)
+
 // A Cube's backups (backups.go, backups_api.go).
 var (
 	codeBackupNoHistory = errorCode("backup_no_history", "this Cube has no row in the store, so no backup history")

@@ -35,7 +35,7 @@ func TestIntegrationRoleIsTheCeiling(t *testing.T) {
 	if !slices.Equal(r.Capabilities, want) {
 		t.Fatalf("the store's integration %v, the server's ceiling %v", r.Capabilities, want)
 	}
-	for _, c := range []string{"users", "passwords", "roles", "roles.disable", "capabilities", "auth", "integrations"} {
+	for _, c := range []string{"users", "passwords", "roles", "roles.disable", "capabilities", "auth", "integrations", "factory.reset"} {
 		if slices.Contains(integrationCeiling, c) {
 			t.Errorf("the ceiling holds %s", c)
 		}

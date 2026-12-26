@@ -451,6 +451,13 @@ Captured on 2026-11-04 while operating the original UI:
 | Room 3 auto | `s:AARAAAAACgEIAwA=` | `S:` |
 | All rooms 6.5 °C until 04.11.2026 02:00 | `s:AARAAAAACgEKAY2kmgQ=` … | `S:` |
 
+`a:`, the factory reset, has not been sent to a Cube here:
+that the Cube answers it `A:` is assumed, not observed
+(the fake Cube of the tests answers so).
+The server takes no reset as done without that answer,
+and the LAN proxy passes a client's `a:` only in a window
+a holder of `factory.reset` opened (docs/proxy.md, "Factory reset").
+
 A second capture (week program, presets, valve settings, renames):
 
 | UI action | Lines sent | Reply |
