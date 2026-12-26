@@ -99,7 +99,10 @@ func (s *Server) sendRelease(ctx context.Context, userID int64, e store.UserEmai
 	if s.mailPublicURL() == "" {
 		return errReleaseOff
 	}
-	link, hash, err := s.mintMailLink(store.LinkRelease, e.OldUntil.Sub(now))
+	// the end was written by another reading of the clock, which may have
+	// stood ahead of this one: the link lives no longer than its kind may
+	life := min(e.OldUntil.Sub(now), releaseLife)
+	link, hash, err := s.mintMailLink(store.LinkRelease, life)
 	if err != nil {
 		return err
 	}
@@ -115,7 +118,7 @@ func (s *Server) sendRelease(ctx context.Context, userID int64, e store.UserEmai
 	}
 	queued, err := s.queueMail(ctx, outgoingMail{Kind: kindReleaseMail, To: old, UserID: userID, Subject: subject, Body: body, Expires: e.OldUntil, perKind: releasePerDay,
 		add: func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error) {
-			return s.opts.Store.QueueRelease(ctx, hash, e.OldUntil, row, body, since, admit)
+			return s.opts.Store.QueueRelease(ctx, hash, now.Add(life), row, body, since, admit)
 		}})
 	switch {
 	case err != nil:
