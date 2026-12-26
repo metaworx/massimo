@@ -23,7 +23,7 @@ import urllib.request
 import pytest
 
 from conftest import CONTROL, api_open, reset_cube, writes_shown
-from helpers import (ROOMS, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
+from helpers import (ROOMS, answered, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
                      reads_of, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
@@ -243,6 +243,7 @@ def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
     tile.locator(".config-tabs [data-tab=devices]").click()
     dev = tile.locator(".cfg-device", has_text="Pair test")
     choose_dots(dev, ".remove-device")
+    answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
     dev.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone" + reconnected(len(before))
     assert page.evaluate("state.rooms.find((r) => r.id === %d).devices.length" % room["id"]) == room["n"], \
@@ -328,6 +329,7 @@ def test_remove_from_devices_without_a_room(page, case, pairing_clean):
     wait_rooms(page)
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".remove-device")
+    answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
