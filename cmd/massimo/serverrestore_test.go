@@ -268,7 +268,7 @@ func TestStoreRestoreNewBox(t *testing.T) {
 	cubed := t.TempDir()
 	storekit.Box(t, cubed).Close()
 	st = storekit.Open(t, cubed)
-	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}); err != nil {
+	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()

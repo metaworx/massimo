@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Software: the update channel, the buttons while the
+"""☰ → Maintenance → Software update: the update channel, the buttons while the
 update helper works, and Update asking in the page. GET /api/v1/update is
 stubbed, and the setting update.channel where the channel is chosen, and
 GET /api/v1/restart where the next start refuses the settings file;

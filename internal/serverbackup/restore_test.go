@@ -253,7 +253,7 @@ func TestRestoreNewBoxRules(t *testing.T) {
 	_, path, key := oldBox(t)
 	o := RestoreOptions{File: path, Key: key, Scopes: []string{ScopeAll}, NoUsers: true, NoData: true, NoBackupFirst: true}
 	held := newRestoreSide(t).c
-	if _, err := held.Store.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}); err != nil {
+	if _, err := held.Store.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := held.Plan(ctx, o); !errors.Is(err, store.ErrRestoreHasData) || !strings.Contains(err.Error(), "1 Cube") {

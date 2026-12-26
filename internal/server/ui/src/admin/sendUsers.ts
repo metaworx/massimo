@@ -231,24 +231,20 @@ export function createUser(body: Record<string, unknown> & { name: string }, pas
   return run(body.name, create, t("users.created", { name: body.name }));
 }
 
-/** loadPasswordLogin reads whether the server takes the password sign-in, whether the password fields offer their eye and the days an API key may stay unused, for a holder of settings, who alone sees them. */
+/** loadPasswordLogin reads whether the server takes the password sign-in, whether the password fields offer their eye and the days an API key may stay unused, for a holder of settings, who alone sees them. A read that fails throws: the switches stay as they were, and the caller says why. */
 export async function loadPasswordLogin(): Promise<void> {
   if (!can("settings")) return;
   const n = session();
-  try {
-    const all = (await api<Record<string, { value?: string }>>("GET", "api/v1/settings")) || {};
-    if (!stillSession(n)) return;
-    const v = all["auth.password_login"];
-    passwordLogin.value = !v || v.value !== "false";
-    const eye = all["auth.password_reveal"];
-    passwordReveal.value = !eye || eye.value !== "false";
-    const settle = all["auth.reset_settle_by_other"];
-    resetSettle.value = !settle || settle.value !== "false";
-    const idle = all["auth.key_idle_days"];
-    keyIdleDays.value = idle ? Number(idle.value) || 0 : 0;
-  } catch {
-    // the switches stay as they were
-  }
+  const all = (await api<Record<string, { value?: string }>>("GET", "api/v1/settings")) || {};
+  if (!stillSession(n)) return;
+  const v = all["auth.password_login"];
+  passwordLogin.value = !v || v.value !== "false";
+  const eye = all["auth.password_reveal"];
+  passwordReveal.value = !eye || eye.value !== "false";
+  const settle = all["auth.reset_settle_by_other"];
+  resetSettle.value = !settle || settle.value !== "false";
+  const idle = all["auth.key_idle_days"];
+  keyIdleDays.value = idle ? Number(idle.value) || 0 : 0;
 }
 
 /**

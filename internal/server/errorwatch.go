@@ -20,6 +20,12 @@ package server
 // failed, and Block 4's resets leave the device alone (autoResets.hold)
 // until its flag has stayed clear for a day.
 //
+// Each entry is judged by what it carried (cubelan.StateEntry), in the
+// order the entries came: the pump may lag, and the snapshot is then
+// newer than the event. An entry older than the newest read is passed
+// over. A warning says next_report only for a reset this run sent, since
+// it cannot know what a device reported while the server was stopped.
+//
 // A flag set for 24 hours without a break, the communication error or
 // the link error (byte 6's 0x40, the device's own report), is an
 // error_watch at error, once in each run of the flag: a timer keyed by the
@@ -47,6 +53,7 @@ import (
 	"sync"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
@@ -95,6 +102,7 @@ type flagRun struct {
 
 // deviceWatch is what the watch keeps of one device.
 type deviceWatch struct {
+	at        time.Time // when the newest entry read had changed
 	err, link flagRun
 	// held is set while the device's communication error came back after
 	// an automatic reset: the resets leave it alone until the flag has
@@ -218,25 +226,22 @@ func (s *Server) clock() notify.Clock {
 	return realClock{}
 }
 
-// watchErrors follows rf's flags at its state event, whose changes are
-// changes. Only the pump calls it, after autoReset.
-func (s *Server) watchErrors(ctx context.Context, rt *runtime, rf cube.RFAddress, changes map[string]view.Change) {
+// watchErrors follows rf's flags at its state event, raised by entry.
+// Only the pump calls it, after autoReset.
+func (s *Server) watchErrors(ctx context.Context, rt *runtime, rf cube.RFAddress, entry *cubelan.StateEntry) {
 	now := s.now()
-	if !s.seedErrorWatch(ctx, rt, now) {
+	if entry == nil || !s.seedErrorWatch(ctx, rt, now) {
 		return
 	}
-	snap := rt.client.Snapshot()
-	st, ok := snap.State(rf)
-	if !ok {
-		return
+	if _, ok := rt.client.Snapshot().State(rf); !ok {
+		return // deleted since
 	}
 	var reset time.Time
 	if s.seedResets(ctx, rt, now) {
 		reset, _ = rt.resets.lastReset(rf)
 	}
-	times, _ := snap.Times(rf)
-	report := reported(changes)
-	f := flagsOf(st)
+	report := entry.Was != nil && reported(view.Changes(view.StateOf(*entry.Was), view.StateOf(entry.Is)))
+	f := flagsOf(entry.Is)
 
 	w := &rt.errWatch
 	w.mu.Lock()
@@ -248,7 +253,7 @@ func (s *Server) watchErrors(ctx context.Context, rt *runtime, rf cube.RFAddress
 	if d == nil {
 		// A device first seen since the seed, as a paired one: its flags
 		// as they are, nothing to judge yet.
-		d = &deviceWatch{}
+		d = &deviceWatch{at: entry.At}
 		w.devices[rf] = d
 		if f.err {
 			s.startFlagRun(rt, w, rf, flagError, now, now)
@@ -258,6 +263,10 @@ func (s *Server) watchErrors(ctx context.Context, rt *runtime, rf cube.RFAddress
 		}
 		return
 	}
+	if entry.At.Before(d.at) {
+		return // older than what was read, as the seed's snapshot
+	}
+	d.at = entry.At
 
 	wasOn := d.err.on
 	switch {
@@ -287,10 +296,12 @@ func (s *Server) watchErrors(ctx context.Context, rt *runtime, rf cube.RFAddress
 	if reset.IsZero() || now.Sub(reset) >= flagBackWithin {
 		return
 	}
-	if a, ok := w.answers[rf]; ok && a.at.Equal(reset) && !times.Changed.After(a.entry) {
+	a, ok := w.answers[rf]
+	answered := ok && a.at.Equal(reset) // this run sent the reset
+	if answered && !entry.At.After(a.entry) {
 		return // read before the answer: the reset's aftermath
 	}
-	next := report && !d.reported.Equal(reset)
+	next := answered && report && !d.reported.Equal(reset)
 	if report {
 		d.reported = reset
 	}
@@ -441,9 +452,12 @@ func (s *Server) seedErrorWatch(ctx context.Context, rt *runtime, now time.Time)
 	}
 	snap := rt.client.Snapshot()
 	states := map[cube.RFAddress]cube.DeviceState{}
+	changed := map[cube.RFAddress]time.Time{}
 	for _, rf := range snap.Devices() {
 		if st, ok := snap.State(rf); ok {
 			states[rf] = st
+			times, _ := snap.Times(rf)
+			changed[rf] = times.Changed
 		}
 	}
 	marks := map[cube.RFAddress][]watchMark{} // newest first
@@ -507,7 +521,7 @@ func (s *Server) seedErrorWatch(ctx context.Context, rt *runtime, now time.Time)
 		w.devices = map[cube.RFAddress]*deviceWatch{}
 	}
 	for rf, st := range states {
-		d := &deviceWatch{}
+		d := &deviceWatch{at: changed[rf]}
 		w.devices[rf] = d
 		f := flagsOf(st)
 		newest := map[string]*watchMark{}

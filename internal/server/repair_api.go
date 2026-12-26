@@ -110,7 +110,8 @@ type repairPlan struct {
 	Plan   string       `json:"plan"`
 	Steps  []repairStep `json:"steps"`
 	// Radiograms counts the s: lines; DutyCostPct is about what they
-	// cost of the hourly radio budget, radioCostPct each.
+	// and the wakeups cost of the hourly radio budget, a high estimate
+	// (radioCostEstimate).
 	Radiograms  int     `json:"radiograms"`
 	DutyCostPct float64 `json:"duty_cost_pct"`
 	// Slots is the memory slots the radiograms take: one each, a
@@ -274,11 +275,8 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 		}
 		if st.cmd.Wakeup {
 			step.Room = st.cmd.RoomID
-			v.Wakeups++
 		}
-		if st.cmd.WakeTarget {
-			v.Wakeups++ // the device's own (engine.Command.WakeTarget)
-		}
+		v.Wakeups += wakeupsOf(st.cmd)
 		fmt.Fprintf(h, "%d %v %v %s\n", st.cmd.RoomID, st.cmd.Wakeup, st.cmd.WakeTarget, strings.Join(step.Lines, " "))
 		v.Steps = append(v.Steps, step)
 	}
@@ -294,7 +292,7 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 		fmt.Fprintf(h, "unconfirmed %s\n", strings.Join(u, " "))
 	}
 	v.Plan = hex.EncodeToString(h.Sum(nil))
-	v.DutyCostPct = float64(v.Radiograms) * radioCostPct
+	v.DutyCostPct = radioCostEstimate(v.Wakeups, v.Radiograms)
 	if err := s.repairRefused(v); err != nil {
 		v.Refused = err.Error()
 		v.Code, v.Params = codeOf(err)
@@ -328,8 +326,12 @@ func (s *Server) repairRefused(v repairPlan) error {
 	if minFree == 0 {
 		minFree = 5
 	}
-	if float64(b.DutyCyclePct)+v.DutyCostPct >= float64(maxDuty) {
-		return refuse(http.StatusConflict, codeRepairDutyCycle, b.DutyCyclePct, v.DutyCostPct, maxDuty)
+	// The refusal counts the radiograms alone, not the preview's
+	// DutyCostPct, which errs high with the wakeups: a repair is not
+	// refused for a figure nobody measured (AP ServerLeftovers, D6-B).
+	cost := float64(v.Radiograms) * radioCostPct
+	if float64(b.DutyCyclePct)+cost >= float64(maxDuty) {
+		return refuse(http.StatusConflict, codeRepairDutyCycle, b.DutyCyclePct, cost, maxDuty)
 	}
 	if b.FreeMemorySlots-v.Held < minFree {
 		return refuse(http.StatusConflict, codeRepairSlots, b.FreeMemorySlots, v.Held, minFree)

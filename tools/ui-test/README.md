@@ -1324,7 +1324,7 @@ hence `failed_checks_forgotten`.
   Import reads it back with a missing token filled from the default
   and an unknown one dropped,
   and a file that is not a scheme shows a message.
-- `test_update.py`, System settings → Software:
+- `test_update.py`, ☰ → Maintenance → Software update:
   both buttons are greyed while the update helper installs (a stubbed
   `GET /api/v1/update`) and come back when it is done;
   Update asks in the page with the version,
@@ -1667,8 +1667,10 @@ Node is not needed.
   its plain routes (`.route(`, not `safe_route`),
   its own definitions of a name `helpers.py` defines, its page scripts'
   writes of the page's `state`, its fills followed by a change event of
-  its own (not `commit_field`), its deadlines of its own on the host's clock
-  and the users and Cubes it removes in a `finally` (not `after_pages`),
+  its own (not `commit_field`), its deadlines of its own on the host's clock,
+  the users and Cubes it removes in a `finally` (not `after_pages`)
+  and the boxes of two elements it reads apart (two `bounding_box()` reads
+  of different expressions whose results are used together, not `boxes()`),
   and per file of the suite its literal timeouts of 1000 ms or more,
   against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,
@@ -1706,7 +1708,10 @@ Node is not needed.
   section 1, "The scale").
 - A check that compares where elements are reads their boxes at one moment,
   with `boxes(page, …)` of `helpers.py`, not with a `bounding_box()` each:
-  the page may draw between two calls (`docs/ui-testing.md`, section 1).
+  the page may draw between two calls (`docs/ui-testing.md`, section 1);
+  where the layout may still be moving,
+  inside `settled(page, lambda: boxes(page, …), ok)`.
+  The idioms guard fails two separate reads whose results are used together.
 - A check of what a request carried waits for the request itself
   (`wait_held` on the route's list, or on `sent_requests` for the page's own),
   not for what the page draws before it sends it.

@@ -13,8 +13,8 @@ settings back."""
 import json
 
 from conftest import api_call
-from helpers import (cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until, row_top,
-                     saved_line, setting)
+from helpers import (answered, cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until,
+                     row_top, saved_line, setting)
 
 # The intervals' lists, their ids, and their texts' keys of what they do.
 INTERVALS = [("#interval-poll", "maint.pollHint"), ("#interval-refresh", "maint.refreshHint"), ("#interval-discover", "maint.discoverHint"),
@@ -114,6 +114,7 @@ def test_the_default_comes_first_and_is_sent_as_null(page, case):
         assert texts[0] == ["default", default], f"Default named with 6 h: {texts[0]}"
         assert ["86400", page.evaluate("fmtUnit(24, 'hour')")] in texts, f"24 h in hours: {texts}"
         sel = page.locator("#interval-refresh")
+        answered(page)  # the Software update card above has drawn its rows, which push the rows below down (test_limits.py)
         below = row_top(page, "#interval-discover")
         hold(page, "**/api/v1/settings", "PUT", held, sent)
         sel.select_option("21600")

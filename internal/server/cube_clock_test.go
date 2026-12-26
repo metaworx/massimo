@@ -381,15 +381,8 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	release := r.holdQueue()
-	type answer struct {
-		code int
-		out  map[string]any
-	}
-	answered := make(chan answer, 1)
-	go func() {
-		code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
-		answered <- answer{code, out}
-	}()
+	answered := make(chan reply, 1)
+	go func() { answered <- tryDo(r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "") }()
 	r.queueHeld()
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
 		t.Fatalf("sent within the hold: %v", cubewatch.Strings(got))
@@ -402,6 +395,9 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	release()
 	testkit.Eventually(t, "the clock's answer", func() bool { return len(answered) == 1 })
 	a := <-answered
+	if a.err != nil {
+		t.Fatal(a.err)
+	}
 	at := clockGreeting.Add(2*time.Minute + 20*time.Second)
 	if a.code != http.StatusOK || a.out["accepted"] != true || a.out["line"] != clockLine(at) {
 		t.Fatalf("answer %d %v, want the line with the time at the hold's end", a.code, a.out)

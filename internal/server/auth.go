@@ -305,6 +305,22 @@ func logFailed(ctx context.Context, log *slog.Logger, level slog.Level, msg stri
 	log.Log(ctx, level, msg, append(attrs, "error", err)...)
 }
 
+// msgCallerNotRead is the line of a caller of a stream or a push who is
+// refused because the store could not be read (admittedNow,
+// stillActsFor).
+const msgCallerNotRead = "api: the caller of a stream or a push not read; it is refused"
+
+// logUnread logs at Error, as logFailed does, that a caller is refused
+// for what could not be read from the store; err is the read's, nil where
+// the row is only missing, and then the line names none.
+func (s *Server) logUnread(ctx context.Context, msg string, err error, attrs ...any) {
+	if err == nil {
+		s.log.Log(ctx, slog.LevelError, msg, attrs...)
+		return
+	}
+	logFailed(ctx, s.log, slog.LevelError, msg, err, attrs...)
+}
+
 // authMode says how the server authenticates now: the store's count of
 // its regular users (store.CountUsers) decides between open and users,
 // so a server is open while it has no user that is not an
@@ -1434,11 +1450,19 @@ func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, boo
 		return nil, false
 	}
 	tok, ok, err := s.opts.Store.TokenAliveAs(ctx, p.token)
+	if err != nil {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !ok {
 		return nil, false
 	}
 	now := time.Now()
 	np, err := s.principalFor(ctx, tok, now)
+	// A refusal of the caller's own is no error of ours, and no line.
+	var refused *forbiddenError
+	if err != nil && !errors.Is(err, errBadToken) && !errors.As(err, &refused) {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !np.has("read") {
 		return nil, false
 	}

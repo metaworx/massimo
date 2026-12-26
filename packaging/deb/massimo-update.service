@@ -1,15 +1,16 @@
 # The update helper of the Debian package, enabled by its postinst:
 # started by massimo-update.path when the server (running unprivileged as
-# massimo) asks for an update by creating /var/lib/massimo/update-request,
+# _massimo) asks for an update by creating /var/lib/massimo/update-request,
 # as POST /api/v1/update does. apt owns /usr/bin/massimo here, so the
-# helper takes the request (whose channel it ignores: apt follows the
-# suite of the massimo source) and runs apt for that source only: apt-get
-# update of /etc/apt/sources.list.d/massimo.sources, then apt-get install
-# --only-upgrade massimo. The package's postinst restarts massimo.service,
-# and the helper waits until /healthz reports the version apt installed;
-# it downgrades nothing. It runs as root because apt does, and without
-# the tarball helper's ProtectSystem: apt and the package's scripts write
-# /usr, /etc and /var, add the user and restart the service
+# helper takes the request and runs apt for the massimo source only,
+# /etc/apt/sources.list.d/massimo.sources. Where the request names another
+# channel than the source's suite, it first points the source at that
+# channel's suite; then apt-get update, and apt-get install --only-upgrade
+# of massimo and its keyring package. The package's postinst restarts
+# massimo.service, and the helper waits until /healthz reports the version
+# apt installed; it downgrades nothing. It runs as root because apt does,
+# and without the tarball helper's ProtectSystem: apt and the package's
+# scripts write /usr, /etc and /var, add the user and restart the service
 # (packaging/README.md, "Debian package"). `massimo install
 # -no-update-helper` turns it off.
 

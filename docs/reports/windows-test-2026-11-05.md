@@ -43,7 +43,7 @@ all Cube traffic went to `massimo fakecube` on 127.0.0.1:62999.
   See step 4.
 - Pre-existing and untouched:
   a `massimo portal` process from the owner's WSL build listening on :8080
-  and 192.168.1.45:80.
+  and 192.0.2.60:80.
   No port overlap with the service (8099, 62910, UDP 23272).
 
 ## Step 1: download and verify. OK
@@ -106,7 +106,7 @@ all Cube traffic went to `massimo fakecube` on 127.0.0.1:62999.
   the Massimo rule covers Domain and Private,
   and no other enabled inbound rule covered massimo.exe or port 8099.
   After switching the Wi-Fi's profile to Private (`Set-NetConnectionProfile`),
-  **it reached the UI at http://192.168.1.73:8099/** with no service restart.
+  **it reached the UI at http://192.0.2.61:8099/** with no service restart.
   So the rule works and the Public exclusion behaves as documented.
 - Service configuration (`sc qc`, `sc qfailure`, `sc qdescription`, registry):
   START_TYPE 2 AUTO_START (not delayed), SERVICE_START_NAME LocalSystem,

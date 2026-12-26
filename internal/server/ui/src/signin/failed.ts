@@ -160,12 +160,32 @@ export async function readHidden(): Promise<void> {
   }
 }
 
+/** What takes back the message line's failure of the last save of each preference, HIDDEN_PREF's and DISMISSED_PREF's (showMessage's return). */
+const failedSaves = new Map<string, () => void>();
+
+/**
+ * keep saves a hiding as the preference pref. A save that fails is said
+ * on the message line; a later one of the same preference that works
+ * takes that line back. An answer after a sign-out does nothing.
+ */
+async function keep(pref: string, doc: unknown): Promise<void> {
+  const n = session();
+  try {
+    await api("PUT", "api/v1/me/preferences/" + pref, doc);
+    if (!stillSession(n)) return;
+    failedSaves.get(pref)?.();
+    failedSaves.delete(pref);
+  } catch (e) {
+    if (stillSession(n)) failedSaves.set(pref, showMessage(t("signins.hideFailed", { error: (e as Error).message }), false));
+  }
+}
+
 /**
  * hideAttempts is Hide: every attempt the notice stands for, those it
  * only counts among them (D12-A), hidden from this person's page, up to
  * the newest of them, and kept (D8-A); a newer one shows again, without
- * these. A save that fails is said on the message line; this page keeps
- * them hidden all the same.
+ * these. A save that fails is said on the message line, which a later one
+ * that works takes back; this page keeps them hidden all the same.
  */
 export async function hideAttempts(): Promise<void> {
   const o = owner();
@@ -177,12 +197,7 @@ export async function hideAttempts(): Promise<void> {
     store(HIDDEN_KEY + o.name, JSON.stringify(doc));
     return;
   }
-  const n = session();
-  try {
-    await api("PUT", "api/v1/me/preferences/" + HIDDEN_PREF, doc);
-  } catch (e) {
-    if (stillSession(n)) showMessage(t("signins.hideFailed", { error: (e as Error).message }), false);
-  }
+  await keep(HIDDEN_PREF, doc);
 }
 
 /** next is the id of the line, of those listed once the line of id has gone, that takes its place, the next older one, else the one above; 0 for none. */
@@ -229,8 +244,8 @@ export function settleAttempt(id: number): Promise<void> {
  * reset hidden from this person's page and the hiding kept, the focus asked
  * for on the one listed in its place. It settles nothing: the finding stays
  * open for whoever holds audit, and My profile keeps saying the last reset.
- * A save that fails is said on the message line; this page keeps it hidden
- * all the same.
+ * A save that fails is said on the message line, which a later one that
+ * works takes back; this page keeps it hidden all the same.
  */
 export async function dismissReset(id: number): Promise<void> {
   const o = owner();
@@ -244,15 +259,10 @@ export async function dismissReset(id: number): Promise<void> {
     store(DISMISSED_KEY + o.name, JSON.stringify(doc));
     return;
   }
-  const n = session();
-  try {
-    await api("PUT", "api/v1/me/preferences/" + DISMISSED_PREF, doc);
-  } catch (e) {
-    if (stillSession(n)) showMessage(t("signins.hideFailed", { error: (e as Error).message }), false);
-  }
+  await keep(DISMISSED_PREF, doc);
 }
 
-/** forgetFailed forgets, at a sign-out, whose hiding was read and what was settled from the notice (MassimoParts.signedOut, index.ts). */
+/** forgetFailed forgets, at a sign-out, whose hiding was read, what was settled from the notice and the failed saves (MassimoParts.signedOut, index.ts). */
 export function forgetFailed(): void {
   reading = "";
   failed.hiddenOf = "";
@@ -261,4 +271,5 @@ export function forgetFailed(): void {
   failed.dismissed = new Set();
   failed.focus = null;
   failed.resetFocus = null;
+  failedSaves.clear();
 }
