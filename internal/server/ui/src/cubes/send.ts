@@ -5,16 +5,18 @@
  * @file internal/server/ui/src/cubes/send.ts
  *
  * What the Cubes' parts send: a change of a Cube's settings, a Cube
- * added, read again, its clock set, rebooted or removed. Each runs through the Cubes' action runner
+ * added, read again, searched for, its clock set, rebooted or removed. Each runs through the Cubes' action runner
  * (shared/action.ts): a reload of the page's data afterwards, so that the
  * header, the tiles and the Cubes follow, and the outcome under the list
  * or under Cube settings' panel.
  */
 
-import type { ClockResult } from "../api";
-import { actionRunner, type OkText } from "../shared/action";
+import type { ClockResult, Cube, Discovery, FoundCube } from "../api";
+import { hostPort } from "../model/cube";
+import { actionRunner, Cancelled, type OkText } from "../shared/action";
 import { cubePath } from "../shared/path";
 import { isShown } from "../shared/pages";
+import { session, stillSession } from "../shared/session";
 
 /** The Cubes' runner: its message under the list, or under Cube settings' panel while that page is shown. */
 const runner = actionRunner({
@@ -53,6 +55,84 @@ export function rebootCube(serial: string, pending: number): Promise<boolean> {
 /** refreshCube reads a Cube again at once by a new connection, nothing sent by radio (POST …/refresh). */
 export function refreshCube(serial: string): Promise<boolean> {
   return run(serial, () => api("POST", cubePath(serial) + "/refresh", {}), t("cubes.refreshed", { serial }));
+}
+
+/**
+ * searchWait is how long Search again waits for the Cube to connect after
+ * the search: a little over one dial, which may take 10 s (holdDialer,
+ * internal/cubelan/hold.go) and which the search does not cut short, so that
+ * the dial the search asks for may only start once the one in flight ends.
+ * searchPause is the time between two looks.
+ */
+const searchWait = 12000;
+const searchPause = 1000;
+
+/**
+ * searchOutcome says what came of a search for a Cube that is still not
+ * connected: found at another address than its fixed one, its connection
+ * held (no new one is made), or whether it answered the search; after that
+ * the server's sentence of its link, where it has one.
+ */
+function searchOutcome(c: Cube, hit: FoundCube | undefined): string {
+  const serial = c.serial;
+  const f = c.found_elsewhere;
+  if (f) return t("cubes.searchElsewhere", { serial, found: f.address, configured: f.configured });
+  const answer = hit ? t("cubes.searchAt", { address: hit.address }) : t("cubes.searchNoAnswer");
+  if (linkState(c) === "held") return [t("cubes.searchHeld", { serial }), linkText(c), answer].join(" ");
+  const said = hit ? t("cubes.searchAnswered", { serial, address: hit.address }) : t("cubes.searchMissed", { serial });
+  return [said, linkText(c)].filter(Boolean).join(" ");
+}
+
+/**
+ * searchCube searches the LAN (POST …/discover), after which the server
+ * dials every Cube that is not connected, and says what came of it for this
+ * one: connected, or what searchOutcome says. It looks at the list until the
+ * Cube is connected, for searchWait at most, and not beyond the first look
+ * for a held connection that the search left where it was. A look that fails
+ * is looked again; where the last one failed too, its error is said. A Cube
+ * that is served no more, removed meanwhile, ends the search with nothing
+ * said (Cancelled).
+ */
+export function searchCube(serial: string): Promise<boolean> {
+  const served = () => state.cubes.find((c) => c.serial === serial);
+  const failed = (e: unknown) => new Error(t("cubes.failed", { serial, error: (e as Error).message }));
+  return runner.run(
+    async () => {
+      const n = session();
+      const before = hostPort(served()?.address).host;
+      let res: Discovery | null;
+      try {
+        res = await api<Discovery | null>("POST", "api/v1/cubes/discover");
+      } catch (e) {
+        throw failed(e);
+      }
+      const hit = res?.found?.find((f) => f.serial === serial);
+      const until = Date.now() + searchWait;
+      for (;;) {
+        if (!stillSession(n)) return;
+        let error: unknown = null;
+        try {
+          await loadCubes();
+        } catch (e) {
+          error = e;
+        }
+        if (!stillSession(n)) return;
+        const last = Date.now() >= until;
+        if (error) {
+          if (last) throw failed(error);
+        } else {
+          const c = served();
+          if (!c) throw new Cancelled();
+          if (c.connected) return;
+          const held = linkState(c) === "held" && (!hit || hit.address === before);
+          if (held || last) throw new Error(searchOutcome(c, hit));
+        }
+        await new Promise((done) => setTimeout(done, searchPause));
+      }
+    },
+    t("cubes.searchConnected", { serial }),
+    (error) => error,
+  );
 }
 
 /**

@@ -18,8 +18,7 @@ import type { Cube } from "../api";
 import { CubeIcon, CubeSign, chosenCube, cubeEntry } from "../model/cube";
 import { Picker, type PickEntry } from "../shared/menu";
 import { KindIcons, problemKinds } from "../shared/problems";
-import { discoverCubes } from "./send";
-import { discovery } from "./store";
+import { discoverCubes, discovery } from "../shared/discover";
 import { can } from "../shared/me";
 import { useLook } from "../shared/look";
 

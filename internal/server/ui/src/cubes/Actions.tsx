@@ -9,7 +9,8 @@
  * dropping to a line of its own under the name where it does not fit beside
  * it (AP Dropdowns v1.3, Block 12, D28-B; D28-A had it left of the pill; v1.4,
  * Block 15, D39-E), each item shown where the role holds what it
- * needs: Pair a device, Set the clocks, Refresh the Cube, Repair…, a
+ * needs: Pair a device, Set the clocks, Refresh the Cube, Search again (while
+ * the Cube is not connected; AP HomePage v1.0, Block 4), Repair…, a
  * separator, Reboot the Cube and Remove. Pair a device and Repair… open the
  * panel and show their part in its body (Work): the pairing with its run, and
  * the shared RepairBox. Set the clocks, Reboot and Remove ask first, in a box
@@ -34,7 +35,7 @@ import { type AskWhat, Question, useAskWhat, useBusy } from "../shared/question"
 import { RepairBox, repairOpen, repairScope, toggleRepair } from "../shared/repair";
 import { flowOf, openPairing } from "./flow";
 import { Pairing } from "./Pairing";
-import { rebootCube, refreshCube, removeCube, setClocks } from "./send";
+import { rebootCube, refreshCube, removeCube, searchCube, setClocks } from "./send";
 import { cubeUI, openPanel } from "./store";
 import { fmtShortTime } from "../shared/time";
 import { useLook } from "../shared/look";
@@ -151,12 +152,14 @@ export function CubeMenu({ c, page, editable, a }: { c: Cube; page: boolean; edi
   const scope = repairScope(c.serial, "cube");
   const repairing = repairOpen(scope);
   const refresh = useBusy();
+  const search = useBusy();
   const off = a.ask.sending.busy;
-  const first = can("pair") || can("cubes") || can("restart") || can("repair");
+  const searchable = search.busy || (!c.connected && can("discover")); // shown to the end of its own search
+  const first = can("pair") || can("cubes") || can("restart") || searchable || can("repair");
   const second = can("cubes.reboot") || (editable && can("cubes"));
   return (
     <>
-      <Dots cls="cube-dots" summaryCls="cube-dots-sum" summaryRef={a.ask.ref} busy={off || refresh.busy} onClick={keepFold}
+      <Dots cls="cube-dots" summaryCls="cube-dots-sum" summaryRef={a.ask.ref} busy={off || refresh.busy || search.busy} onClick={keepFold}
         label={t("cubes.menuLabel", { name: c.name || c.serial })}>
         {can("pair") && (
           <MenuItem cls="pair-open" label={t("pairing.open")} disabled={off || f.form || f.active} onClick={() => {
@@ -168,6 +171,11 @@ export function CubeMenu({ c, page, editable, a }: { c: Cube; page: boolean; edi
         {can("restart") && (
           <MenuItem cls="cube-refresh-btn" label={t("cubes.refresh")} disabled={off} busy={refresh.busy} onClick={() => {
             void refresh.run(() => refreshCube(c.serial));
+          }} />
+        )}
+        {searchable && (
+          <MenuItem cls="cube-search-btn" label={t("cubes.searchAgain")} disabled={off} busy={search.busy} onClick={() => {
+            void search.run(() => searchCube(c.serial));
           }} />
         )}
         {can("repair") && (
