@@ -31,10 +31,9 @@ import (
 )
 
 // The figures of a run's cost, estimates in per cent of the hour's
-// radio budget: a wakeup about 3, a radiogram 1.25 (radioCostPct), and
-// the ceiling a run never plans above.
+// radio budget: a wakeup about 3, a radiogram 1.25 (wakeupCostPct and
+// radioCostPct, radiocost.go), and the ceiling a run never plans above.
 const (
-	wakeupCostPct = 3.0
 	runCeilingPct = 70.0
 	// spareSlots are the free memory slots a command leaves over.
 	spareSlots = 5

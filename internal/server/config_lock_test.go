@@ -8,8 +8,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -177,25 +177,22 @@ func TestConfigRunLocksUnderTheLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var wg sync.WaitGroup
-		wg.Add(1)
-		var code int
-		var text string
+		answered := make(chan reply, 1)
 		from := r.lines.Mark()
-		go func() {
-			defer wg.Done()
-			code, text = callAPI(t, r.ts, x[0], confirmBase+x[1], "", x[2])
-		}()
-		<-passed
+		go func() { answered <- tryDo(r.ts, x[0], confirmBase+x[1], x[2]) }()
+		select {
+		case <-passed:
+		case got := <-answered:
+			t.Fatalf("%s %s answered before it waited for the lock: %+v", x[0], x[1], got)
+		}
 		// The run registers, as it does under this lock.
 		run := &configRun{id: restoreID(), state: runWaiting}
 		if err := r.rt.runs.start(run, func(context.Context, context.Context, int) {}); err != nil {
 			t.Fatal(err)
 		}
 		unlock()
-		wg.Wait()
-		if code != 409 || !strings.Contains(text, "config_locked") {
-			t.Errorf("%s %s: %d %s", x[0], x[1], code, text)
+		if got := <-answered; got.err != nil || got.code != 409 || !strings.Contains(fmt.Sprint(got.out), "config_locked") {
+			t.Errorf("%s %s: %+v", x[0], x[1], got)
 		}
 		r.lines.HasNot(t, from, "a settings command", cubewatch.Type('s', 'z'))
 		run.set(runDone, "")

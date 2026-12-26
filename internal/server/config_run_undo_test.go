@@ -342,17 +342,17 @@ func TestConfigRunTwoRetriesAtOnce(t *testing.T) {
 	}
 	from := r.lines.Mark()
 	var wg sync.WaitGroup
-	var codes [2]int
-	for i := range codes {
+	var got [2]reply
+	for i := range got {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codes[i], _ = callAPI(t, r.ts, "POST", runPath+"?plan="+plan.Plan, "", body)
+			got[i] = tryDo(r.ts, "POST", runPath+"?plan="+plan.Plan, body)
 		}()
 	}
 	wg.Wait()
-	if (codes[0] == 202) == (codes[1] == 202) {
-		t.Errorf("answers %v", codes)
+	if got[0].err != nil || got[1].err != nil || (got[0].code == 202) == (got[1].code == 202) {
+		t.Errorf("answers %+v", got)
 	}
 	r.awaitRun(runDone, "", unitConfirmed)
 	if got := r.radio(from); !slices.Equal(got, []string{"11 0a0204"}) {

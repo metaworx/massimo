@@ -76,7 +76,7 @@ func storeOptionsAt(t *testing.T, dir, token string, now func() time.Time) Optio
 	// The fake Cube has a row, as a served Cube has in production, so
 	// that the audit can name it; the runtime itself comes from Cubes.
 	if _, ok, _ := st.Cube(t.Context(), "KEQ0000100"); !ok {
-		if _, err := st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000100", Configured: true, Source: store.SourceEnv}); err != nil {
+		if _, err := st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000100", Configured: true, Source: store.SourceEnv}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}

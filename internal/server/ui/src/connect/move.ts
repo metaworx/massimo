@@ -55,11 +55,14 @@ export async function moveableLan(s: Server, url: string) {
 // answer there. A pinned server moves at once to an https address, its
 // certificate or CA proving it; any other move waits for the user's tap
 // (askMove, H7-move: A), a pinned server's to http too, which its pin
-// does not cover.
+// does not cover. One kept at the phone's own loopback is asked there first:
+// what its row last showed may be from before the server on the phone started,
+// and it stays while it answers (AP MobileApp v2.4, D211-A).
 export async function maybeMoveLan(s: Server | null) {
   const url = s && s.node && conn.seen[s.node];
   const p = (s && conn.probes[s.id]) || {};
   if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
+  if (s.lan && new URL(s.lan).hostname === "127.0.0.1" && (await moveableLan(s, s.lan))) return;
   const proven = !!(s.ca_fingerprint || s.fp) && url.startsWith("https://");
   if (!proven && (conn.moveAsking || conn.moveNo.has(s.id + " " + url))) return;
   if (!(await moveableLan(s, url))) return;

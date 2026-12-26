@@ -159,7 +159,7 @@ def test_two_messages_stand_one_above_the_other_each_with_its_own_time(page):
 def test_the_pointer_and_the_focus_hold_a_messages_time(page):
     """A card's time stands while the pointer is on it or the focus in it, at
     most 30 s since either last moved, a movement holding it anew, and runs on
-    with what was left once one rested so long or is gone (D115-A)."""
+    with what was left once one rested so long or is gone (UiCleanup.D115-A)."""
     page.mouse.move(0, 0)
     pause_clock(page)
     for by in ("pointer", "focus"):

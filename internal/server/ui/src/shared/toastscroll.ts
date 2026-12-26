@@ -230,8 +230,8 @@ export function release(): void {
 /**
  * wheel keeps the page still while the pile is open: the column scrolls by
  * itself where it can, and where the wheel goes on past an end, or the column
- * cannot scroll, it is pulled and bounces back (D95-A). A box opened from the
- * bar scrolls itself where it has to.
+ * cannot scroll, it is pulled and bounces back (UiCleanup.D95-A).
+ * A box opened from the bar scrolls itself where it has to.
  */
 export function wheel(e: WheelEvent): void {
   if (!view || e.ctrlKey) return;

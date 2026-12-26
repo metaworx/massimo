@@ -9,6 +9,8 @@ Only the server talks to the Cube,
 and its command queue sees every radio command,
 so the duty cycle and the memory slots are accounted for once.
 
+**The proxy has no authentication, like the Cube: bind it to a trusted LAN.**
+
 ```bash
 massimo serve                       # proxy on :62910, discovery on UDP 23272
 massimo serve -proxy 192.168.1.5    # one interface
@@ -216,8 +218,12 @@ Nothing of a virtual wall thermostat reaches the Cube:
 Pairing a real wall thermostat through the original software is refused by it,
 since every room shows one: pair it through Massimo's web UI,
 or with the option off.
-The option is off until the test with the original software has passed (AP RoomApi,
-Block 8).
+The option is off until a test with the original software has passed:
+through the proxy with the option on, the greeting, a setpoint,
+a week programme, a configuration,
+a move of an RT into a room with a virtual wall thermostat,
+a rename and a metadata write,
+and nothing reaching a device it would not reach without the option.
 
 ## Pairing
 
@@ -355,7 +361,3 @@ at its own address, with this server's address under `proxies`.
 A Cube it serves by serial only goes to the proxy,
 since this server holds the Cube's one LAN connection,
 and stays there while the proxy answers.
-
-## Not supported yet
-
-The proxy has no authentication, like the Cube; bind it to a trusted LAN.
