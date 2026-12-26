@@ -2741,6 +2741,7 @@
   "email.resentNoUrl": "Keine E-Mail gesendet: Der Server hat keine öffentliche https-Adresse für den Link.",
   "email.resentUserOff": "Keine E-Mail gesendet: Dieser Benutzer ist deaktiviert oder abgelaufen.",
   "email.resentFailed": "Keine E-Mail gesendet: Der Server konnte sie nicht in die Warteschlange stellen. Versuche es später erneut.",
+  "email.stale": "Die Adressen haben sich inzwischen geändert; nichts wurde getan. Sieh noch einmal nach.",
   "email.dropPending": "Neue Adresse verwerfen",
   "email.removeBoth": "Sowohl {address} als auch die unbestätigte Adresse {pending} entfernen? {address} erhält noch 7 Tage lang Hinweise.",
   "me.passwordSet": "Passwort festgelegt.",

@@ -69,6 +69,15 @@ export function emailResent(address: string, got: Pick<User, "email_mail"> | nul
   return t("email.resentFailed");
 }
 
+/**
+ * emailsMoved reports whether the user's addresses are other ones by now
+ * than the page holds in u: another page set or confirmed one meanwhile, so
+ * that setting the confirmed one of u again would mail a stale address.
+ */
+export function emailsMoved(u: User, now: User): boolean {
+  return (now.email || "") !== (u.email || "") || (now.email_pending || "") !== (u.email_pending || "");
+}
+
 /** pendingSaid is the line of the address that waits: why no mail can go to it, where the server says so. */
 function pendingSaid(u: User, address: string): string {
   switch (u.email_blocked) {
@@ -87,8 +96,9 @@ function pendingSaid(u: User, address: string): string {
  * formKey and formName are its form's (shared/forms.ts), show brings it
  * into sight; own says the address is the caller's, which adds the
  * current password; save sends an address ("" removes it) with the
- * password typed and resolves to whether it was taken, resend mails the
- * link again; say says a refusal of the form itself.
+ * password typed and resolves to whether it was taken, with drop to give up
+ * the address that waits, which it sends only where the server still holds
+ * the two addresses of u; resend mails the link again; say says a refusal of the form itself.
  */
 export function Email({ u, id, own, open, onToggle, formKey, formName, show, save, resend, say }: {
   u: User;
@@ -99,7 +109,7 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   formKey: string;
   formName: { key: string; args?: Record<string, string> };
   show: () => void;
-  save: (address: string, current: string) => Promise<boolean>;
+  save: (address: string, current: string, drop?: boolean) => Promise<boolean>;
   resend: () => Promise<unknown>;
   say: (text: string, ok?: boolean) => void;
 }) {
@@ -134,7 +144,7 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   // the confirmed address set again leaves no other one waiting
   const drop = async () => {
     if (needs()) return;
-    if (await save(verified, current)) form.reset();
+    if (await save(verified, current, true)) form.reset();
   };
   const both = !!verified && !!pending;
   const removes = both ? (

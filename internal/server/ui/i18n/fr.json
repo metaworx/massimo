@@ -2743,6 +2743,7 @@
   "email.resentNoUrl": "Aucun e-mail envoyé : le serveur n'a pas d'adresse https publique pour le lien.",
   "email.resentUserOff": "Aucun e-mail envoyé : cet utilisateur est désactivé ou expiré.",
   "email.resentFailed": "Aucun e-mail envoyé : le serveur n'a pas pu le mettre en file d'attente. Réessayez plus tard.",
+  "email.stale": "Les adresses ont changé entre-temps ; rien n'a été fait. Vérifiez à nouveau.",
   "email.dropPending": "Abandonner la nouvelle adresse",
   "email.removeBoth": "Supprimer {address} et {pending}, non confirmée ? {address} reçoit encore les avis pendant 7 jours.",
   "me.passwordSet": "Mot de passe défini.",

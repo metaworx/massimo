@@ -2824,6 +2824,7 @@
   "email.resentNoUrl": "Nie wysłano wiadomości: serwer nie ma publicznego adresu https dla linku.",
   "email.resentUserOff": "Nie wysłano wiadomości: ten użytkownik jest wyłączony lub wygasł.",
   "email.resentFailed": "Nie wysłano wiadomości: serwer nie mógł dodać jej do kolejki. Spróbuj później.",
+  "email.stale": "Adresy zmieniły się w międzyczasie; nic nie zrobiono. Sprawdź ponownie.",
   "email.dropPending": "Odrzuć nowy adres",
   "email.removeBoth": "Usunąć zarówno {address}, jak i niepotwierdzony {pending}? {address} przez 7 dni nadal otrzymuje powiadomienia.",
   "me.passwordSet": "Hasło ustawione.",

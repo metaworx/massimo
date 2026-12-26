@@ -21,7 +21,7 @@
  * capabilities'.
  */
 
-import { emailResent, emailSaid } from "../shared/email";
+import { emailResent, emailSaid, emailsMoved } from "../shared/email";
 import type { EmailMail, User } from "../api";
 import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
@@ -152,13 +152,16 @@ export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users
  * caller's where the server asks. What is said tells whether the mail with
  * the link went out (shared/email.tsx).
  */
-export function saveEmail(u: User, address: string, current: string): Promise<boolean> {
+export function saveEmail(u: User, address: string, current: string, drop = false): Promise<boolean> {
   let got: User | null = null;
+  let stale = false;
   return run(u.name, async () => {
+    stale = drop && emailsMoved(u, await api<User>("GET", accountPath(u.name)));
+    if (stale) return; // nothing sent: the read that follows shows what holds
     const body: Record<string, unknown> = isMe(u.name) ? await currentPassword(u, current) : {};
     body.email = address;
     got = await api<User>("PUT", accountPath(u.name), body);
-  }, () => emailSaid(address, got));
+  }, () => (stale ? t("email.stale") : emailSaid(address, got)));
 }
 
 /** resendEmail mails the link of a user's address that waits again (POST …/email/verify). */

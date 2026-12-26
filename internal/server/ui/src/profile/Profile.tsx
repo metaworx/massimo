@@ -307,7 +307,7 @@ function Mine({ who }: { who: User }) {
       {ofIntegration ? <p id="me-no-sign-in" class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p> : <PasswordForm who={who} />}
       {u && !ofIntegration && (
         <Email u={u} id="me-email" own open={profile.emailOpen} onToggle={(o) => { profile.emailOpen = o; }} formKey={EMAIL_FORM} formName={{ key: "email.title" }}
-          show={() => openForm(EMAIL_FORM)} save={(address, current) => saveEmail(u, address, current)} resend={() => resendEmail(u)} say={profileMsg} />
+          show={() => openForm(EMAIL_FORM)} save={(address, current, drop) => saveEmail(u, address, current, drop)} resend={() => resendEmail(u)} say={profileMsg} />
       )}
       {u && !ofIntegration && factorMissing(u) && (
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />

@@ -2743,6 +2743,7 @@
   "email.resentNoUrl": "Nessuna e-mail inviata: il server non ha un indirizzo https pubblico per il link.",
   "email.resentUserOff": "Nessuna e-mail inviata: questo utente è disattivato o scaduto.",
   "email.resentFailed": "Nessuna e-mail inviata: il server non è riuscito a metterla in coda. Riprova più tardi.",
+  "email.stale": "Gli indirizzi sono cambiati nel frattempo; non è stato fatto nulla. Ricontrolla.",
   "email.dropPending": "Scarta il nuovo indirizzo",
   "email.removeBoth": "Rimuovere sia {address} sia {pending}, non confermato? {address} riceve ancora gli avvisi per 7 giorni.",
   "me.passwordSet": "Password impostata.",

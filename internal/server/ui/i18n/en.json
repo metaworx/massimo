@@ -2741,6 +2741,7 @@
   "email.resentNoUrl": "No mail was sent: the server has no public https address for the link.",
   "email.resentUserOff": "No mail was sent: this user is disabled or has ended.",
   "email.resentFailed": "No mail was sent: the server could not queue it. Try again later.",
+  "email.stale": "The addresses changed meanwhile; nothing was done. Look again.",
   "email.dropPending": "Drop the new address",
   "email.removeBoth": "Remove both {address} and {pending}, which is not confirmed? {address} still receives notices for 7 days.",
   "me.passwordSet": "Password set.",

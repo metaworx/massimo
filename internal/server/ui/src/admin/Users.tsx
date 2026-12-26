@@ -523,7 +523,7 @@ function UserPanel({ u }: { u: User }) {
             showUser(u.name);
             ui.emailOpen = true;
             focusForm(emailFormKey(u.name));
-          }} save={(address, current) => saveEmail(u, address, current)} resend={() => resendEmail(u)} say={usersMsg} />
+          }} save={(address, current, drop) => saveEmail(u, address, current, drop)} resend={() => resendEmail(u)} say={usersMsg} />
       )}
       {affected.question}
       {ask.asking && what === "remove" && (
