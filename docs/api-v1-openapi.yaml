@@ -3508,7 +3508,8 @@ paths:
       x-capability: configure
       description: >-
         Nothing is sent. A change with locked needs the capability lock too.
-        400 config_nothing_to_send where nothing differs, config_min_above_max
+        400 config_nothing_to_send where nothing differs, config_min_above_max;
+        of a retry or an undo 404 config_run_unknown, 409 config_run_running
         (docs/api-v1.md).
       parameters: [{$ref: "#/components/parameters/sn"}]
       requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
@@ -3543,10 +3544,11 @@ paths:
       summary: Start a settings run
       x-capability: configure
       description: >-
-        The body of POST …/config/plan and the hash it answered. The run sends
-        one room at a time, waits for the budget, the Cube or a silent member
-        (docs/api-v1.md). 409 config_plan_changed, config_run_running or
-        restore_running; 503 config_backup_not_stored.
+        The body of POST …/config/plan and the hash it answered, a retry or an
+        undo too. The run sends one room at a time, waits for the budget, the
+        Cube or a silent member, and locks the Cube's settings meanwhile
+        (docs/api-v1.md). 404 config_run_unknown; 409 config_plan_changed,
+        config_run_running or restore_running; 503 config_backup_not_stored.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/sn"}
@@ -4707,7 +4709,7 @@ paths:
                           serial: {type: string}
                     changes: {type: object, description: "A state event's or a config event's differences, by name: {from, to}"}
                     while_disconnected: {type: boolean, description: What a connection's greeting found changed while the Cube was disconnected or the server down}
-                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
                     command: {type: integer, description: "The command the event belongs to (GET /api/v1/commands/{id}); absent for none, and once the command is pruned"}
                     by:
                       type: object
@@ -4771,7 +4773,7 @@ paths:
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
                     time: {type: string, format: date-time}
-                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -6985,8 +6987,11 @@ components:
         application/json:
           schema:
             type: object
-            required: [changes]
+            description: changes, or of and action for a retry or an undo of the run held
             properties:
+              of: {type: string, description: The id of the Cube's run, which is over}
+              action: {type: string, enum: [retry, undo]}
+              room_id: {type: integer, description: A retry of this room alone}
               changes:
                 type: array
                 items:
@@ -9072,12 +9077,21 @@ components:
             properties:
               rf_address: {type: string}
               field: {type: string}
+        changed:
+          type: array
+          description: What a retry or an undo leaves alone, something else having changed it
+          items:
+            type: object
+            required: [rf_address, field]
+            properties:
+              rf_address: {type: string}
+              field: {type: string}
     ConfigRun:
       type: object
       required: [state]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [send]}
+        kind: {type: string, enum: [send, undo]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
         why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, idle, stopped, away, starter]}
         by: {type: string}

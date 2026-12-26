@@ -181,6 +181,13 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 			return err
 		}
 		if run {
+			// The re-send of a configuration writes settings: a settings run
+			// refuses it before it says anything else.
+			if action == repairResend {
+				if err := s.checkUnlocked(r.Context(), rt); err != nil {
+					return err
+				}
+			}
 			return s.runRepair(w, r, rt, build)
 		}
 		a, err := build(r, rt)
@@ -201,6 +208,9 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 		return nil
 	}
 }
+
+// repairResend is the action of the re-send of a configuration.
+const repairResend = "config"
 
 // repairNothing is the preview of a repair with nothing to send now:
 // no plan and no steps, nothing saying why, with why's code and params,
@@ -368,8 +378,10 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 			return repairRefusal(w, err)
 		}
 	}
+	// The one repair that writes settings is the re-send of a configuration,
+	// which a settings run locks.
 	if a.config {
-		unlock, err := rt.lockConfig(ctx)
+		unlock, err := s.lockSettings(ctx, rt)
 		if err != nil {
 			return err
 		}
