@@ -194,6 +194,11 @@ Moved to [docs/install/android.md](docs/install/android.md).
 
 Moved to [docs/install/source.md](docs/install/source.md).
 
+<!-- For whoever resolves a later merge: text that a maintenance or feature
+     branch adds below here belongs in the page under docs/admin/
+     (or docs/releasing.md, docs/use/screenshots.md) that holds its section.
+     Move it there; never drop it. -->
+
 ## Server
 
 `massimo serve` keeps every Cube connected and serves the web UI and a JSON API;

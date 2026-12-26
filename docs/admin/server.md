@@ -129,7 +129,9 @@ changes nothing and is such a warning too,
 since every command stops on it at its start;
 the warning names the bad line by its number and never quotes it.
 A missing one changes nothing either, as an editor may be replacing it.
-A line the read sets aside (see ["Cube variables"](configuration.md#cube-variables)) is a warning too,
+A line the read sets aside
+(see ["How the settings file is read"](configuration.md#how-the-settings-file-is-read))
+is a warning too,
 on the process's log and in the log after "the settings file: ", but no refusal:
 `GET /api/v1/restart` and the web UI's **Restart** do not name it.
 A start that finds one says it in the log after its start,
@@ -281,7 +283,7 @@ and announces itself on it at once.
 ## Common passwords
 
 `serve` refuses a new password that is one of the commonest
-(["Command line"](cli.md#command-line), `massimo user`).
+(["Command line"](cli.md#users-massimo-user), `massimo user`).
 `-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
 turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
@@ -302,7 +304,8 @@ the rest of the program stays enforced.
 
 The codes of authenticator apps, the second factor of a password sign-in:
 
-- **Where:** `mac` in [`internal/totp/totp.go`](../../internal/totp/totp.go),
+- **Where:**
+  `mac` in [`internal/totp/totp.go`](../../internal/totp/totp.go),
   whose function given to `WithoutEnforcement` holds the HMAC-SHA-1 and
   nothing else.
 - **For what:** to compute a code (TOTP, RFC 6238),

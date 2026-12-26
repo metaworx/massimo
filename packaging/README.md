@@ -270,8 +270,8 @@ writing `MASSIMO_LOCAL_NAMES` into `/etc/massimo/env`,
 which later installs keep; `-local-names off` takes it out.
 The CA may sign what the list names from the next start on;
 a name taken out of it stays in the CA certificate until
-`sudo -u _massimo massimo tls ca -renew`
-(docs/admin/https.md, "The box's certificate and its CA").
+`sudo -u _massimo massimo tls ca -renew` (docs/admin/https.md,
+"The box's certificate and its CA").
 
 `-tls-cert <pem> -tls-key <pem>` adds a public certificate,
 presented for the names it is for:
@@ -507,8 +507,9 @@ as "Install by hand" describes.
 A new password that is one of the commonest is refused
 (`MASSIMO_COMMON_PASSWORDS=off` there takes them, for a test server;
 docs/admin/server.md, "Common passwords").
-The service listens on the LAN, so it announces itself by mDNS
-(docs/admin/server.md, "The announcement on the LAN"; `MASSIMO_ANNOUNCE=off` stops it);
+The service listens on the LAN,
+so it announces itself by mDNS (docs/admin/server.md,
+"The announcement on the LAN"; `MASSIMO_ANNOUNCE=off` stops it);
 a firewall on the box lets in 5353/udp for that,
 beside 62910/tcp and 23272/udp for the proxy and 8099/tcp for the page (with ufw:
 `sudo ufw allow 5353/udp`).

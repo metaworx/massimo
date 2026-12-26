@@ -25,10 +25,10 @@ nor named in `packaging/site/site.py` as left unlisted.
   building from source
 - [docs/admin/server.md](docs/admin/server.md): running `massimo serve`:
   the API, the log, restarts, the Cubes, the proxy, the original software
-- [docs/admin/https.md](docs/admin/https.md): HTTPS, the certificates and
-  the listener
-- [docs/admin/backup.md](docs/admin/backup.md): the key file, moving to a new
-  box, a stolen key
+- [docs/admin/https.md](docs/admin/https.md): HTTPS,
+  the certificates and the listener
+- [docs/admin/backup.md](docs/admin/backup.md): the key file,
+  moving to a new box, a stolen key
 - [docs/admin/cli.md](docs/admin/cli.md): the command line, `massimo store`
   and `massimo user` included
 - [docs/admin/configuration.md](docs/admin/configuration.md): the settings file

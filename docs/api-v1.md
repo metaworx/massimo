@@ -1,8 +1,8 @@
 # Massimo HTTP API, version 1
 
 The API is served by `massimo serve` (default `127.0.0.1:8099`).
-The port speaks TLS, and plain HTTP beside it
-(docs/admin/https.md, "The listener and plain HTTP"):
+The port speaks TLS,
+and plain HTTP beside it (docs/admin/https.md, "The listener and plain HTTP"):
 over TLS with the box's own certificate, signed by the server's own CA,
 and with a public certificate (`-tls files`, `-tls acme`) for that certificate's names;
 on a connection that showed the public certificate
@@ -4083,9 +4083,9 @@ carries no installation id and is not held to one,
 but ends at an attach, which revokes the key it was opened with.
 
 **On the LAN.**
-A server that announces itself (docs/admin/server.md, "The announcement on the LAN")
-also looks for
-Home Assistant's zeroconf records, `_home-assistant._tcp`,
+A server that announces itself (docs/admin/server.md,
+"The announcement on the LAN") also looks for Home Assistant's zeroconf records,
+`_home-assistant._tcp`,
 at the start and every 30 minutes.
 `GET /api/v1/integrations/found` answers what the last look saw,
 `?refresh=1` looking now:
@@ -4107,8 +4107,8 @@ An integration or request whose installation id the last look saw is
 marked `"seen": true`: a request's id confirmed by the LAN.
 Home Assistant finds the server the same way:
 the TXT record of `_massimo._tcp` carries `url`,
-where the API is reached
-(docs/admin/server.md, "The announcement on the LAN"), `loc`, the installation's name,
+where the API is reached (docs/admin/server.md,
+"The announcement on the LAN"), `loc`, the installation's name,
 `reg=1` while requests are taken, and `api=1`,
 `GET /healthz` listing the features.
 
@@ -5095,7 +5095,8 @@ it is kept in memory only, so it is missing until the Cube has answered `c`,
 after a restart too.
 To use it, add it with `POST /api/v1/cubes` (below),
 or configure it in the settings file (its address,
-or its serial with `-sn` or a `_NAME`, see docs/admin/configuration.md) and restart serve.
+or its serial with `-sn` or a `_NAME`,
+see docs/admin/configuration.md) and restart serve.
 The answers of serve's own proxies (docs/proxy.md) are not listed.
 A found Cube is listed while it answers:
 from its first answer until a complete run of discovery does not hear it,
@@ -5416,8 +5417,8 @@ the browser's own eye hidden either way;
 since the sign-in reads it before anyone signs in,
 and System settings → Users has its switch (docs/ui.md).
 `announce`, `auto` by default,
-says whether the server announces itself on the LAN by mDNS
-(docs/admin/server.md, "The announcement on the LAN"):
+says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
+"The announcement on the LAN"):
 `on`, `off`, or `auto`, on unless it listens on a loopback address;
 it applies at the next start, `in_effect` saying `on` or `off` for this run,
 and where `-announce` or `MASSIMO_ANNOUNCE` decides instead,
@@ -8383,7 +8384,8 @@ never quoted; GET /api/v1/restart's `refused` says the same,
 each with its settings,
 and a read whose settings did not change writes its `settings_read` where that
 differs from the last read's, as a DNS hook made or removed meanwhile makes it;
-docs/admin/server.md, "Restart, reboot and reload", says which settings it checks;
+docs/admin/server.md, "Restart, reboot and reload",
+says which settings it checks;
 at `warn` too where the read found notes on the file, the lines it set aside,
 which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
@@ -9455,8 +9457,8 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot`
-(docs/admin/server.md, "Restart, reboot and reload"),
+or `serve -allow-reboot` (docs/admin/server.md,
+"Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
 installs (packaging/README.md, "Rebooting from the web UI");
 the Windows service reboots by itself.

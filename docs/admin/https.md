@@ -1,7 +1,8 @@
 # HTTPS and the listener
 
 How `massimo serve` listens:
-plain HTTP and TLS on one port, the certificates, and what a reverse proxy needs.
+plain HTTP and TLS on one port, the certificates,
+and what a reverse proxy needs.
 
 ## The listener and plain HTTP
 
@@ -249,4 +250,5 @@ and the proxy's of `MASSIMO_PROXY_LAN_ADDRESS`.
 ## See also
 
 The design of a server reached at home and from outside under one name:
-[docs/server.md](../server.md#one-name-at-home-and-away), "One name at home and away".
+[docs/server.md](../server.md#one-name-at-home-and-away),
+"One name at home and away".

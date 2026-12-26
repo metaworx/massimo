@@ -1,6 +1,10 @@
 # Command line
 
-The commands of `massimo` beyond `serve`, the store and the users among them.
+The commands of `massimo`, the server's store and its users among them;
+`serve` and `restart` are described in [Running the server](server.md),
+`tls` in [HTTPS and the listener](https.md),
+`config` in [Configuration](configuration.md),
+and `install` and `update` in [packaging/README.md](../../packaging/README.md).
 
 `massimo help` lists the commands; the ones useful today:
 
@@ -211,7 +215,7 @@ the text of each of its files with the licence it is known by.
 It needs no store, no settings file and no running server;
 a name the list does not hold is an error that names `massimo credits`.
 
-## The Cube's store: `massimo store`
+## The server's store: `massimo store`
 
 `massimo store backup <file>` writes a consistent copy of the store,
 also while `serve` runs (copying `massimo.db` alone can miss the last writes,

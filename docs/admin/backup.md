@@ -10,7 +10,9 @@ the users' passwords and the sealed secrets of the store,
 and the box's CA key derives from it.
 The server's backups hold it only with `-key-in-backups` (or
 `MASSIMO_KEY_IN_BACKUPS=on` in the settings file;
-`massimo install -key-in-backups` sets it), the same kind of switch.
+`massimo install -key-in-backups` sets it),
+a switch that takes the same values as `MASSIMO_REBOOT` does.
+[Restart, reboot and reload](server.md#restart-reboot-and-reload) lists them.
 With it they hold the key of the server's own certificate too
 (`-tls self-signed`);
 without it a restore issues a new certificate.
@@ -78,9 +80,7 @@ What else to do: [docs/server.md](../server.md), "A stolen key".
 
 ## See also
 
-- [docs/server.md](../server.md#a-stolen-key), "A stolen key":
-  what else to do when a key is in other hands.
 - [docs/store.md](../store.md#server-backups), "Server backups":
   what a backup holds and how it is made and restored.
-- [The command line](cli.md#the-cubes-store-massimo-store):
+- [The command line](cli.md#the-servers-store-massimo-store):
   the `massimo store` commands.

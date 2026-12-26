@@ -1,10 +1,10 @@
 <!-- GENERATED FILE - DO NOT EDIT.
      Source: project/_README.md + project/_CONTRACT.md + shared/_README.md
      Regenerate: GUIDELINES/shared/tools/sync-docs.sh
-     Contract version: v1.1.1 -->
+     Contract version: v1.1.2 -->
 
 
-# Massimo (v1.1.1)
+# Massimo (v1.1.2)
 
 Massimo is open-source successor software for eQ-3 MAX! heating systems (the MAX!
 Cube LAN gateway, radiator and wall thermostats, window contacts,
@@ -35,7 +35,7 @@ in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo serve -addr
 once (`tools/ui-test/README.md`), then `make ui-test`.
 Real hardware is reached through the `.env` file (gitignored;
 `docs/admin/configuration.md`,
-"Cube variables") and only through the proxy of a running `serve`.
+"How the settings file is read") and only through the proxy of a running `serve`.
 
 ## The rules that apply here
 

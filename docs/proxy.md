@@ -124,8 +124,8 @@ a client that speaks the protocol sends its own `z:` and `r:` lines,
 as the original software does.
 
 A client's radio write (`s:`) that the Cube took is followed up as the server's
-own writes are
-(docs/admin/server.md, "Refresh, poll and a lost Cube"):
+own writes are (docs/admin/server.md,
+"Refresh, poll and a lost Cube"):
 after a configuration write (week programme,
 preset temperatures, valve settings,
 room group) the server reads the device's `C` line again for about six minutes
@@ -339,8 +339,8 @@ One that connects meanwhile waits up to 15 s for the Cube
 and is refused without it ("What a client gets").
 The server itself is found whatever its Cube does:
 it announces itself by mDNS as `_massimo._tcp`, which the apps,
-`massimo discover` and Home Assistant browse
-(docs/admin/server.md, "The announcement on the LAN");
+`massimo discover` and Home Assistant browse (docs/admin/server.md,
+"The announcement on the LAN");
 the Cube's discovery has no answer for a server,
 since the original software would take one for another Cube.
 

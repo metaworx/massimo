@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.124.0)
+# Massimo — CI Conventions (v1.124.1)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2034,8 +2034,8 @@ and every row to a setting the program reads,
 but for the names it excepts, each with its reason.
 Each script's description says what it does not read.
 All read tracked files alone;
-the first two take their anchors from
-`GUIDELINES/shared`'s `md_html.py`, as the site's pages do.
+the first two take their anchors from `GUIDELINES/shared`'s `md_html.py`,
+as the site's pages do.
 They are scripts and not Go tests,
 so that a change of documents alone stays a cheap run
 (AP ReaderDocs, Blocks 7 and 9).

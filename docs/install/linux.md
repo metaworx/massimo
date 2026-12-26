@@ -64,8 +64,8 @@ With `-settings .env` it starts the service at once;
 a service that runs is restarted in any case.
 It listens on `:8099` on every interface.
 It warns when `MASSIMO_API_TOKEN` is missing,
-and refuses a `.env` that `serve` cannot read before it writes anything
-([Cube variables](../admin/configuration.md#cube-variables)).
+and refuses a `.env` that `serve` cannot read before it writes anything,
+as [the rules](../admin/configuration.md#how-the-settings-file-is-read) of that file say.
 `-listen :80` moves the API and web UI to another address (kept by later installs),
 `-no-update-helper` leaves the helper out,
 and removes it where an earlier install put it,

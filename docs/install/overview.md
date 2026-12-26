@@ -87,7 +87,8 @@ openssl pkeyutl -verify -pubin -inkey internal/update/release-key.pem -rawin -in
 ```
 
 `serve` reads its settings from the environment or from a `.env` in the
-directory it is started from (see [Cube variables](../admin/configuration.md#cube-variables)).
+directory it is started from.
+See [how that is read](../admin/configuration.md#how-the-settings-file-is-read).
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
