@@ -3934,8 +3934,9 @@ paths:
       description: |
         Needs apartments beside read (AP Apartments v1.4, Block 7b); a
         scoped user needs read alone and gets its scope's rooms, no replay
-        (every Cube a resync) and no serial, by, effective_user or real_user
-        (Block 9, part 9c). One
+        (every Cube a resync) and no serial; of by, effective_user and
+        real_user it gets its own name and those of the users it made alone
+        (Block 9, part 9c; Block 19 item 2). One
         stream of the events of the rooms the apartment holds and of
         their devices, of every Cube: state, change, config, battery,
         unconfirmed, disagree, drift, clock, wall_reset, error_reset,
@@ -6892,7 +6893,7 @@ paths:
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
                     time: {type: string, format: date-time}
-                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen, other], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known. A scoped reader is told user only for itself and the users it made (by), and other for any other user, no user and a proxy, without by, command or summary"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}

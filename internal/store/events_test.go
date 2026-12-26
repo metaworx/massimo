@@ -995,7 +995,7 @@ func TestEventsPageQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE log SET command_id = ? WHERE cube_id = ? AND id % 301 = 0`, cmd.ID, a.ID); err != nil {
+	if _, err := s.db.Exec(`UPDATE log SET command_id = ? WHERE cube_id = ? AND (id % 301 = 0 OR set_by IS NOT NULL AND id % 200 = 0)`, cmd.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Rooms of Cube a, whose rows lie in a room by their id: a window is a
@@ -1086,7 +1086,7 @@ func TestEventsPageQuery(t *testing.T) {
 		{"forward, a command, with the server's and the audit's", EventQuery{CubeID: a.ID, Server: true, Forward: true, AfterID: int64(n / 2), CommandID: cmd.ID, Audit: true, MinLevel: &info}},
 		{"forward, every Cube", EventQuery{CubeIDs: []int64{a.ID, b.ID}, Server: true, Forward: true, AfterID: int64(n / 2), MinLevel: &info}},
 	}
-	setpoint, setpointIndex := setpointShapes(a.ID, b.ID, room, n, start.Add(24*time.Hour), mid)
+	setpoint, setpointIndex := setpointShapes(a.ID, b.ID, room, cmd.ID, n, start.Add(24*time.Hour), mid)
 	shapes = append(shapes, setpoint...)
 	// The shapes each walk of which reads migration 0011's index.
 	warnIndex := map[string]bool{"warnings": true, "errors": true, "warnings and id": true,
@@ -1133,6 +1133,9 @@ func TestEventsPageQuery(t *testing.T) {
 		if sh.q.UserID != 0 && (!strings.Contains(joined, "log_user") || !strings.Contains(joined, "log_real_user")) {
 			t.Errorf("%s: not by log_user and log_real_user: %s", sh.name, joined)
 		}
+		if sh.q.Windows != nil && sh.q.RoomID != 0 && strings.Contains(joined, "log USING INDEX log_cube ") {
+			t.Errorf("%s: a walk of the Cube's rows: %s", sh.name, joined)
+		}
 		if strings.Contains(joined, "TEMP B-TREE") || strings.Contains(joined, "SCAN log") {
 			t.Errorf("%s: %s", sh.name, joined)
 		}
@@ -1142,17 +1145,26 @@ func TestEventsPageQuery(t *testing.T) {
 			if slices.Contains(walks, 0) {
 				t.Errorf("%s: a walk of the server's rows: %v", sh.name, walks)
 			}
-			if !strings.Contains(joined, "COVERING INDEX log_cube_time") {
+			// a room's rows are looked up by id (roomRows), no walk of a span
+			// and no id bounds of one
+			byRoom := sh.q.RoomID != 0 && sh.q.CommandID == 0
+			if byRoom && strings.Contains(joined, "log_cube_time") {
+				t.Errorf("%s: id bounds read for a room's rows: %s", sh.name, joined)
+			}
+			if !byRoom && !strings.Contains(joined, "COVERING INDEX log_cube_time") {
 				t.Errorf("%s: the id bounds of the windows are not read by the covering index log_cube_time: %s", sh.name, joined)
 			}
-			if !strings.Contains(joined, "rowid>?") {
+			if byRoom && !strings.Contains(joined, "INTEGER PRIMARY KEY (rowid=?)") {
+				t.Errorf("%s: the room's rows are not looked up by id: %s", sh.name, joined)
+			}
+			if !byRoom && sh.q.CommandID == 0 && !strings.Contains(joined, "rowid>?") {
 				t.Errorf("%s: the windows' span is no range of the walk: %s", sh.name, joined)
 			}
 		}
 		if warnIndex[sh.name] && strings.Count(joined, "USING INDEX log_cube_warn (") != len(walks) {
 			t.Errorf("%s: not every walk reads log_cube_warn: %s", sh.name, joined)
 		}
-		if ix := termIndex[sh.name]; ix != "" && strings.Count(joined, "USING INDEX "+ix+" (") != len(walks) {
+		if ix := termIndex[sh.name]; ix != "" && strings.Count(joined, "USING INDEX "+ix+" (")+strings.Count(joined, "USING COVERING INDEX "+ix+" (") != len(walks) {
 			t.Errorf("%s: not every walk reads %s: %s", sh.name, ix, joined)
 		}
 		q := sh.q
@@ -1429,5 +1441,62 @@ func TestEventsLastStates(t *testing.T) {
 	}
 	if p := strings.Join(plan, "; "); !strings.Contains(p, "log_cube_serial (cube_id=? AND serial=?)") || strings.Contains(p, "TEMP B-TREE") {
 		t.Errorf("the plan: %s", p)
+	}
+}
+
+// A row written between a move to no room and the new life lies in no
+// room; a windowed page of the room the device left holds it (roomRows),
+// and the page of a room it did not leave does not.
+func TestEventsRoomOfADeviceMovedToNoRoom(t *testing.T) {
+	t.Parallel()
+	s, a, _ := eventsStore(t, t.TempDir())
+	ctx := t.Context()
+	rooms, err := s.SyncRooms(ctx, a.ID, []uint8{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	res, err := s.db.Exec(`INSERT INTO devices (uuid, device_key, serial, rf_address, cube_id, room_id, started_at, ended_at, created_at, updated_at)
+		VALUES ('00000000-0000-8000-8000-000000000001', x'01', 'KEQ0000000', '0abc01', ?, ?, ?, ?, ?, ?)`,
+		a.ID, rooms[0].ID, formatTime(now.Add(-time.Hour)), formatTime(now), formatTime(now), formatTime(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO devices (uuid, device_key, life, serial, rf_address, cube_id, started_at, created_at, updated_at)
+		VALUES ('00000000-0000-8000-8000-000000000002', x'01', 1, 'KEQ0000000', '0abc01', ?, ?, ?, ?)`,
+		a.ID, formatTime(now), formatTime(now), formatTime(now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertEvent(ctx, Event{CubeID: a.ID, Time: now.Add(-time.Minute), Kind: "state", Serial: "KEQ0000000",
+		DeviceID: old, SetBy: "device", Visibility: VisibilityRead, Data: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	// and a line of that life that names no serial
+	if err := s.InsertEvent(ctx, Event{CubeID: a.ID, Time: now.Add(-time.Minute), Kind: "structure",
+		DeviceID: old, Visibility: VisibilityRead, Data: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, room := range rooms {
+		for _, setpoints := range []bool{false, true} {
+			page, err := s.Events(ctx, EventQuery{CubeIDs: []int64{a.ID}, RoomID: room.ID, Setpoints: setpoints,
+				Windows: []LogWindow{{RoomID: rooms[0].ID, CubeID: a.ID}, {RoomID: rooms[1].ID, CubeID: a.ID}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if room.ID == rooms[0].ID {
+				want = 2
+				if setpoints {
+					want = 1
+				}
+			}
+			if len(page) != want {
+				t.Errorf("room %d, setpoints %v: %d rows, want %d", room.ID, setpoints, len(page), want)
+			}
+		}
 	}
 }

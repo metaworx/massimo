@@ -2729,8 +2729,14 @@ shown in the log's place at its own address:
 `#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
 `setpoints=no_program` without the week programme's changes,
 and `range=` as the log's, so that a reload and back show the same view.
-It is not offered where an apartment is shown:
-its address opened there, and the apartment chosen over it, show the plain log.
+Where an apartment is shown it lists the changes of the apartment's rooms,
+of every Cube that holds some, read room by room, with the apartment's stream
+bringing the new ones;
+a user limited to an apartment gets it too.
+A change it may not name, another user's or a proxy client's,
+reads **Someone else**.
+Its room or device that is not in the apartment says that it is not there.
+Another apartment chosen ends the view, as another Cube does.
 The title names the room or the device.
 An entry is one line, newest first:
 the time, from → to (the setpoint alone where it did not change),
@@ -2740,6 +2746,7 @@ the mode where it changed, and who or what changed it:
 |--------|-------|
 | a request of a user | their name; **By Massimo** where it names nobody, as in a house without users |
 | a client of the LAN proxy | **Proxy** and its address |
+| another user's request, or a proxy client, to a user limited to an apartment | **Someone else** |
 | the room check | **Room check** |
 | a boost or holiday that ran out | **Boost or holiday ended** |
 | a window contact | **Window** |
@@ -2776,14 +2783,15 @@ New changes come in on top as they happen.
 A holiday's end set says **holiday until** and the time.
 A live line folds with the room its device was in as it came.
 A room or device without a change says **No setpoint changes**,
-one that is not on the header's Cube, or is no uid or serial number at all,
+one that is not on the header's Cube (or not in the apartment shown),
+or is no uid or serial number at all,
 says that it is not there; a deleted room's lines still show.
 A load that fails says so as the log does, live lines still coming in,
 and at the stream's resync the view reads on from its newest line,
 as the log does, what Older fetched kept.
 **Whole log** goes back to the log with its own choices,
 as does opening the log from another page;
-another Cube in the header ends the view too.
+another Cube or apartment in the header ends the view too.
 
 ### A reset of one's second factor
 

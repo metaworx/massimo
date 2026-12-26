@@ -179,7 +179,12 @@ type EventQuery struct {
 	// (windowTerm; AP Apartments v1.5, Block 12): a scoped user's log, with
 	// no server row. An empty list is no row at all, nil no limit.
 	Windows []LogWindow
-	Limit   int
+	// SetpointUsers, with Windows and a CommandID, are the users whose
+	// setpoint changes the command finds: another user's or a proxy's, which
+	// a scoped reader reads as "other" without a command id, is found by
+	// neither (AP Apartments v1.6, Block 19 item 2).
+	SetpointUsers []int64
+	Limit         int
 	// byReal makes a walk of UserID's rows by their real user alone
 	// (Events).
 	byReal bool
@@ -987,6 +992,10 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 		}
 	}
 	where, args := []string{cubeTerm(cube)}, cubeArgs(cube)
+	// The rows of one room of a page of windows are looked up by id
+	// (roomRows): the time bounds are then a filter alone, their id bounds
+	// a scan of the Cube's whole time range for nothing.
+	byRoom := q.Windows != nil && q.RoomID != 0 && q.CommandID == 0
 	if q.AfterID > 0 {
 		where, args = append(where, "id > ?"), append(args, q.AfterID)
 	}
@@ -1002,13 +1011,19 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if !q.Before.IsZero() {
 		at := formatTime(q.Before)
-		where = append(where, "id <= (SELECT max(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time < ?)", "+time < ?")
-		args = append(args, cubeArgs(cube, at, at)...)
+		if !byRoom {
+			where = append(where, "id <= (SELECT max(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time < ?)")
+			args = append(args, cubeArgs(cube, at)...)
+		}
+		where, args = append(where, "+time < ?"), append(args, at)
 	}
 	if !q.Since.IsZero() {
 		at := formatTime(q.Since)
-		where = append(where, "id >= (SELECT min(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time >= ?)", "+time >= ?")
-		args = append(args, cubeArgs(cube, at, at)...)
+		if !byRoom {
+			where = append(where, "id >= (SELECT min(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time >= ?)")
+			args = append(args, cubeArgs(cube, at)...)
+		}
+		where, args = append(where, "+time >= ?"), append(args, at)
 	}
 	if q.Kind != "" {
 		where, args = append(where, "kind = ?"), append(args, q.Kind)
@@ -1023,13 +1038,27 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 		where, args = append(where, "serial = ?"), append(args, q.Serial)
 	}
 	if q.RoomID != 0 {
-		where, args = append(where, "room_id = ?"), append(args, q.RoomID)
+		// A page of windows reads a row by the room it is read by
+		// (effectiveRoom), so that a move's row never answers for the room
+		// the device went to.
+		term := "room_id = ?"
+		if q.Windows != nil {
+			term = effectiveRoom + " = ?"
+		}
+		where, args = append(where, term), append(args, q.RoomID)
 	}
 	// The literal term: SQLite takes the partial indexes of the setpoint
 	// changes (migration 0300, log_set and log_set_room) only for terms
 	// that imply their WHERE.
+	// With windows and a command (a scoped reader's) the term is a filter:
+	// log_command reads the command's few rows, not log_set every
+	// setpoint change of the Cube.
 	if q.Setpoints || q.NoProgram {
-		where = append(where, "set_by IS NOT NULL")
+		term := "set_by IS NOT NULL"
+		if q.Windows != nil && q.CommandID != 0 {
+			term = "+set_by IS NOT NULL"
+		}
+		where = append(where, term)
 	}
 	if q.NoProgram {
 		where = append(where, "+set_by <> 'program'")
@@ -1045,6 +1074,11 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if q.CommandID != 0 {
 		where, args = append(where, "command_id = ?"), append(args, q.CommandID)
+		if q.Windows != nil {
+			users, _ := json.Marshal(append([]int64{}, q.SetpointUsers...))
+			where = append(where, "+(set_by IS NULL OR set_by NOT IN ('user', 'proxy') OR set_by = 'user' AND effective_user_id IN (SELECT value FROM json_each(?)))")
+			args = append(args, string(users))
+		}
 	}
 	if q.Windows != nil {
 		term, a := windowTerm(ws)
@@ -1071,9 +1105,51 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Windows != nil {
 		read = effectiveRoom
 	}
+	from := "log"
+	if byRoom {
+		// The room's rows by id, looked up by the rowid alone: a walk of
+		// the Cube's index would read the whole Cube for a quiet room. A
+		// command's few rows are read by log_command as they are.
+		term, a := roomRows(q, cube)
+		where, args = append(where, term), append(args, a...)
+		from = "log NOT INDEXED"
+	}
 	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by,
-		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), ` + read + ` FROM log WHERE ` + strings.Join(where, " AND ") +
+		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), ` + read + ` FROM ` + from + ` WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
+}
+
+// roomRows is the term of a windowed page of one room (RoomID) that names
+// the rows that can be read by it (effectiveRoom), by an index of the
+// room: those that lie in it, or in the room a device that left it went
+// to, a move's row lying there, and, for a device that left it for no
+// room, the device's rows with no room. The terms of the room and of the
+// windows still hold each row.
+func roomRows(q EventQuery, cube int64) (string, []any) {
+	const left = `FROM devices l JOIN devices n ON n.cube_id = l.cube_id AND n.device_key = l.device_key
+		AND n.started_at = l.ended_at WHERE l.room_id = ?`
+	const rooms = `(SELECT ? UNION ALL SELECT n.room_id ` + left + ` AND n.room_id IS NOT NULL)`
+	var inRooms string
+	var args []any
+	if q.Setpoints || q.NoProgram {
+		inRooms = "SELECT id FROM log INDEXED BY log_set_room WHERE " + cubeTerm(cube) + " AND room_id IN " + rooms + " AND set_by IS NOT NULL"
+		args = append(cubeArgs(cube), q.RoomID, q.RoomID)
+	} else {
+		inRooms = "SELECT id FROM log INDEXED BY log_room_time WHERE room_id IN " + rooms
+		args = []any{q.RoomID, q.RoomID}
+		if !q.Since.IsZero() {
+			inRooms, args = inRooms+" AND time >= ?", append(args, formatTime(q.Since))
+		}
+		if !q.Before.IsZero() {
+			inRooms, args = inRooms+" AND time < ?", append(args, formatTime(q.Before))
+		}
+	}
+	roomless := "SELECT id FROM log INDEXED BY log_cube_serial WHERE " + cubeTerm(cube) +
+		" AND serial IN (SELECT l.serial " + left + " AND n.room_id IS NULL" +
+		// a row of such a device may name no serial
+		" UNION ALL SELECT '' WHERE EXISTS (SELECT 1 " + left + " AND n.room_id IS NULL)) AND room_id IS NULL"
+	args = append(append(args, cubeArgs(cube)...), q.RoomID, q.RoomID)
+	return "id IN (" + inRooms + " UNION ALL " + roomless + ")", args
 }
 
 // NewestEventID is the id of the log's newest row, of any Cube, the

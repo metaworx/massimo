@@ -29,7 +29,7 @@ import { logState } from "./state";
 import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
 import { leaveSetpoints } from "./setpointsStore";
 import {
-  appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
+  apartmentEvent, apartmentResumed, appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
   logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
 } from "./store";
 
@@ -99,6 +99,9 @@ const log = register("log", {
   event(ev: LogEvent): void {
     appendLogEvent(ev);
   },
+  /** apartmentEvent and apartmentResumed follow the apartment's stream (app.js connectAptEvents). */
+  apartmentEvent,
+  apartmentResumed,
   render: renderLog,
   load: loadLog,
   poll: pollLog,

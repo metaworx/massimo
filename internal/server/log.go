@@ -123,6 +123,9 @@ type logQuery struct {
 	// window (store.EventQuery.Windows): a scoped principal's log (AP
 	// Apartments v1.5, Block 12).
 	windows []store.LogWindow
+	// setpointUsers are the users whose setpoint changes command= finds in a
+	// page of windows.
+	setpointUsers []int64
 }
 
 // parseLogQuery reads after (an event's id, 0 for the start: the page
@@ -276,9 +279,6 @@ func (s *Server) getLog(w http.ResponseWriter, r *http.Request) error {
 // Cubes' rings merged by id, the server's events, which every ring
 // holds, once.
 func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
-	if principalOf(r).scoped() {
-		r = withoutSetpointFilters(r)
-	}
 	lq, err := parseLogQuery(r)
 	if err != nil {
 		return err
@@ -336,23 +336,6 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// withoutSetpointFilters is r without setpoints and room, which a caller
-// limited to apartments is not offered yet (AP Apartments v1.6, Block 19
-// item 2): they are ignored as any parameter the route does not know.
-// Without this, setpoints would tell which lines have a set_by, which no
-// line of such a caller carries (D64-A), and room, by the room a line is
-// not read by, where a device moved to.
-func withoutSetpointFilters(r *http.Request) *http.Request {
-	q := r.URL.Query()
-	q.Del("setpoints")
-	q.Del("room")
-	u := *r.URL
-	u.RawQuery = q.Encode()
-	cp := *r
-	cp.URL = &u
-	return &cp
-}
-
 // scopedWindows are the windows of the log rows a scoped principal reads:
 // its stays' (store.LogWindows), of the rooms its scope reaches now; none for
 // a call through an integration. An error
@@ -392,6 +375,15 @@ func (s *Server) scopedLog(ctx context.Context, p *principal, lq logQuery, names
 	if err != nil {
 		return nil, err
 	}
+	if lq.room != "" {
+		// The asked room's windows alone: a room with none, another's as
+		// one no Cube has, asks the log nothing, and so answers as fast.
+		room, err := st.RoomByUID(ctx, lq.room)
+		if err != nil && !errors.Is(err, store.ErrNoRoom) {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		ws = slices.DeleteFunc(ws, func(w store.LogWindow) bool { return err != nil || w.RoomID != room.ID })
+	}
 	var rows []event
 	if len(ws) > 0 {
 		if err := st.FlushEvents(ctx); err != nil {
@@ -407,6 +399,9 @@ func (s *Server) scopedLog(ctx context.Context, p *principal, lq logQuery, names
 				cubes[id] = ""
 			}
 			lq.windows = ws
+			// command= must not tell a hidden user's change from a proxy's
+			// (store.EventQuery.SetpointUsers).
+			lq.setpointUsers = names.allowed()
 			if rows, err = s.storedLog(ctx, st, cubes, lq); err != nil {
 				return nil, err
 			}
@@ -609,7 +604,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	ids := slices.Sorted(maps.Keys(cubes))
 	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
-		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, Windows: lq.windows, Limit: lq.limit})
+		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, Windows: lq.windows, SetpointUsers: lq.setpointUsers, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
 		return nil, afterBeyond(lq.after)
 	}

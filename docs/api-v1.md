@@ -700,6 +700,26 @@ is scoped as that user is.
   none of the made users', and no room's row (D65-A).
   `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
   no `/cubes` route from Block 10, part 10e, on.
+  **Setpoint changes (AP Apartments v1.6, Block 19 item 2, D7-A):**
+  a row of a room says who or what changed a setpoint, in `set_by`.
+  A request's is `user`, with `by`, only where the row's user is the reader
+  itself or a user it made.
+  Any other user's, no user's and a LAN proxy client's read `set_by` `other`,
+  a value a scoped reader alone gets,
+  with nothing on the line that tells them apart:
+  no `by`, `effective_user`, `real_user`, `command`, `summary` or `params`.
+  `server`, `end`, `window`, `program`, `device` and `unseen` read as they do for anyone;
+  `summary.via` is never told.
+  `setpoints=` and `room=` work as for anyone, inside the reader's windows:
+  `limit` counts the rows after the filter.
+  A `room=` outside them, or a uid the server does not know,
+  answers `200` with `[]`, one the same as the other;
+  the room a row is read by counts,
+  so that the row of a move answers for the room the device left alone.
+  The lines of the reader's own account are no setpoint changes and in no room:
+  either filter leaves them out.
+  `command=` finds no setpoint change that reads `other`.
+  A bad `setpoints` is `400`, as for anyone.
 - `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
   each with `settle`, and the alerts of the house whose line is a row of its
   rooms inside its windows, listed without `settle`
@@ -5008,11 +5028,18 @@ a first connection is as any, with none.
 Its event ids are a count of the stream's own, not the cursor,
 whose gaps would tell how much the other rooms do;
 the client still sends the last one and is told to resync.
-Its events come without `serial`, `cube_serial`, `by`, `effective_user`,
-`real_user` and `error`, which name devices of the house, its Cubes'
-addresses and other people; without `summary`, which names devices and the
-Cube's names, but for a `battery` event's `level`; the `code` and `params` of
-a failure stay.
+Its events come without `serial`, `cube_serial` and `error`, which name devices
+of the house and its Cubes' addresses; `by`, `effective_user`, `real_user` and
+`set_by` are told by the log's rule ("A scoped user"): the names of the reader
+itself and the users it made alone,
+`other` for any other user's or a proxy's change.
+The rule is read again at each keep-alive and nudge, so that a user no longer
+the reader's own loses its name; one made while the stream is open may read
+`other` until then.
+They come without `summary`, which names devices and the Cube's names,
+but for a `battery` event's `level`.
+A failure's `code` stays, and of its `params` the numbers, the room and the
+device's radio address, as in the log.
 The `state` of a device has no `serial` (a virtual wall thermostat's stays),
 `stored_name` or `mismatches`.
 At each keep-alive and at each nudge the stream asks again
@@ -9796,7 +9823,8 @@ go from the last known mode, setpoint and holiday end.
 and on events from before the server recorded it.
 The times of these rules are not measured on real devices yet.
 
-A scoped reader is not told `set_by`, whatever it says,
+A scoped reader is told `set_by` by its own rule ("A scoped user", above),
+with the value `other`,
 and its log has no `config_run` or `config_run_room` line.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
@@ -9877,8 +9905,8 @@ and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
 A scoped principal gets the rows of its rooms inside its stays' windows and its
 own account's lines ("The filtered routes", under "A scoped user").
-For a scoped principal `setpoints` and `room` are ignored,
-as a parameter the route does not know is.
+For a scoped principal `setpoints` and `room` hold inside its stays' windows,
+and a room outside them answers as one no Cube has.
 
 ### GET /api/v1/log/alerts?after=&seen=&lines=
 

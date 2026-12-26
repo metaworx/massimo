@@ -29,6 +29,8 @@ export interface SetpointEvent {
   summary?: Record<string, any>;
   by?: { name: string; display_name?: string };
   real_user?: { display?: string };
+  /** The uid of the apartment's room the line was read for (log/setpointsStore.ts); the server sends none. */
+  apt_room?: string;
 }
 
 /** SetpointRow is a row of the log that changed a setpoint, a mode or a holiday's end. */
@@ -58,7 +60,7 @@ export interface SetpointRow {
   mode: string;
   /** The holiday's end the row changed to, "" where it set none. */
   until: string;
-  /** A live line's: the uid of the room its device was in as it came. */
+  /** A live line's: the uid of the room its device was in as it came; an apartment's stored line's, the room it was read for. */
   room?: string;
 }
 
@@ -105,6 +107,7 @@ export function setpointRow(ev: SetpointEvent): SetpointRow | null {
     from: num(ch.setpoint?.from),
     mode: ch.mode?.to || "",
     until: ch.until?.to || "",
+    room: ev.apt_room,
   };
 }
 
@@ -225,17 +228,18 @@ export interface SetpointPages {
 /**
  * readSetpoints reads pages older than held, one at least, until enough
  * says so or the log ends: get answers the page before an id (the newest
- * without one), oldest first, and a page shorter than size is the last.
+ * without one), oldest first, and a page shorter than size is the last, or
+ * ended says it for a get whose pages are of no one size.
  * null where stale says, between two pages, that nobody waits any more.
  */
 export async function readSetpoints(held: SetpointPages, get: (before: number | undefined) => Promise<SetpointEvent[]>, size: number,
-  enough: (p: SetpointPages) => boolean, stale: () => boolean): Promise<SetpointPages | null> {
+  enough: (p: SetpointPages) => boolean, stale: () => boolean, ended?: () => boolean): Promise<SetpointPages | null> {
   let p = held;
   do {
     const evs = await get(p.before);
     if (stale()) return null;
     const rows = evs.map(setpointRow).filter((r): r is SetpointRow => !!r);
-    p = { rows: rows.concat(p.rows), before: evs[0]?.id || p.before, ended: evs.length < size || !evs[0]?.id };
+    p = { rows: rows.concat(p.rows), before: evs[0]?.id || p.before, ended: ended ? ended() : evs.length < size || !evs[0]?.id };
   } while (!p.ended && !enough(p));
   return p;
 }

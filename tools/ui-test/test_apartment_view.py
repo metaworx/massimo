@@ -687,15 +687,19 @@ def test_the_home_notice_of_the_cube_is_not_shown_above_an_apartment(page, case,
         page.evaluate("() => { loadCubes(); }")
 
 
-def test_the_setpoint_view_is_a_cubes_alone(page, case, after_pages):
-    """The log's view of setpoint changes is not offered where an apartment is
-    shown: its address opened there, at once or after a reload, shows the
-    plain log."""
+def test_the_setpoint_view_stays_where_an_apartment_is_shown(page, case, after_pages):
+    """The log's view of setpoint changes is offered where an apartment is
+    shown: its address opened there, at once or after a reload, reads the
+    server's log by the apartment's rooms; a Cube chosen ends the view."""
     view = View(page, case, after_pages)
-    plain = "location.hash.startsWith('#log') && !location.hash.includes('setpoints') && !MassimoParts.log.state.setpoints && !document.querySelector('#sp-lines[aria-busy]')"
+    shown = ("!!MassimoParts.log.state.setpoints && !!document.querySelector('#sp-lines[aria-busy=false]')"
+             " && !!state.apt && state.apt.uid === %s" % json.dumps(view.uid))
     choose_apartment(page, view.uid)
+    reads = sent_requests(page, "GET", "**/api/v1/log?setpoints=*")
     page.evaluate("() => { location.hash = '#log?setpoints=all'; }")
-    assert wait_until(page, plain, 10), "the plain log, the apartment chosen"
-    page.evaluate("() => { location.hash = '#log?setpoints=all'; }")
+    assert wait_until(page, shown, 10), "the view, the apartment chosen"
+    assert any("&room=" + view.real[0]["room_uid"] in r.url for r in reads), [r.url for r in reads]
     page.reload()
-    assert wait_until(page, "typeof state !== 'undefined' && !!state.apt && state.apt.uid === %s && %s" % (json.dumps(view.uid), plain), 15), "and after a reload"
+    assert wait_until(page, "typeof state !== 'undefined' && %s" % shown, 15), "and after a reload"
+    choose_cube(page, CUBE)
+    assert wait_until(page, "location.hash === '#log' && !MassimoParts.log.state.setpoints", 10), "the Cube's plain log"

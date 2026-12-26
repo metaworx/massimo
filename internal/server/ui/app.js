@@ -1696,7 +1696,7 @@ function selectApartment(uid, name) {
   state.apt = { uid, name };
   storeApartment(uid, name);
   renderHomeNotice(); // the Cube's notice is not the apartment's
-  MassimoParts.log.apartmentChosen(); // the view of setpoint changes is a Cube's alone
+  MassimoParts.log.apartmentChosen(); // the view of setpoint changes ends: its room or device is the one before's
   state.details = {};
   for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
   state.ui = {};
@@ -1713,6 +1713,7 @@ function selectApartment(uid, name) {
 async function apartmentGone(read = true) {
   closeAptEvents();
   state.apt = null;
+  MassimoParts.log.apartmentChosen(); // the view of setpoint changes ends with the apartment it was of
   forgetApartmentChoice();
   const n = MassimoParts.session();
   if (read) await loadMe(false).catch(() => {});
@@ -1819,7 +1820,7 @@ const EVENTS_RETRY_MAX_MS = 60000;
 let eventsRetry = EVENTS_RETRY_MS;
 let eventsTimer = null;
 const cubeStream = { gen: 0, connecting: false, last: null }; // the Cube's: gen counts its connections, an outdated one does nothing
-const aptStream = { gen: 0, retry: EVENTS_RETRY_MS, timer: null, last: null }; // the apartment's
+const aptStream = { gen: 0, retry: EVENTS_RETRY_MS, timer: null, last: null, lost: false }; // the apartment's; lost: an error since it was last open
 // last is the last event id read and what it is of (a Cube's serial, or "apt:<uid>"): the next stream of it sends it as last_event_id
 // and resumes after it, without the state burst, or answers resync when it cannot.
 
@@ -2091,6 +2092,8 @@ async function connectAptEvents() {
   es.onopen = () => {
     state.aptEventsOpen = true;
     aptStream.retry = EVENTS_RETRY_MS;
+    if (aptStream.lost) MassimoParts.log.apartmentResumed(); // the view of setpoint changes reads what it missed
+    aptStream.lost = false;
   };
   // An error, or the end of a stream the server closed (at a change of the apartment's rooms or Cubes), opens a new one with a fresh
   // ticket, which resumes by the last id; the rooms are read again meanwhile, as the poll reads them.
@@ -2099,19 +2102,24 @@ async function connectAptEvents() {
     es.close();
     state.aptEvents = null;
     state.aptEventsOpen = false;
+    aptStream.lost = true;
     if (scopeApartments()) rereadScope().catch(() => {}); // the server ends a bounded user's streams where its scope changed: who is in is read again
     loadRooms().catch(() => {});
     retryAptEvents(gen);
   };
   // one Cube of the apartment could not be resumed: its rooms are read again, with the others' (the Cubes' own parts have nothing to follow)
-  on("resync", () => loadRooms().catch(() => {}));
+  on("resync", () => {
+    loadRooms().catch(() => {});
+    MassimoParts.log.apartmentResumed();
+  });
   // A scoped user has no Cube stream: its own notifications of the apartment's rooms come on this one, as toasts (AP Apartments v1.5, Block 11);
   // for any other the server sends none here, the Cube's stream carries them.
   on("notification", (ev) => notifyToast(JSON.parse(ev.data).notification));
   // An apartment's stream has the rooms' events alone: a battery's level, a configuration and the rest that changes what a tile shows,
-  // which the rooms' read gives, as a Cube's does; nothing of the Cube's own, and no line of the log.
+  // which the rooms' read gives, as a Cube's does; nothing of the Cube's own, and no line of the log, but for its view of setpoint changes.
   on("state", (ev) => {
     const data = JSON.parse(ev.data);
+    if (!(data.state && data.state.virtual)) MassimoParts.log.apartmentEvent(data);
     if (data.state) updateDevice(data.state, data.cube);
   });
   on("battery", (ev) => {

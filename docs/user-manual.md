@@ -986,6 +986,9 @@ The page never offers it the list of all apartments: it is shown its own.
   the guest before or after it, of the days between two stays, or of a room
   before the apartment took it in, and none after its last stay.
   A stay made after the fact reads from the moment it was saved.
+  The view of setpoint changes (address `#log?setpoints=all`) lists who or what
+  changed the temperatures in the apartment's rooms; a change by anyone but the
+  guest or a user it made reads **Someone else**.
   The lines show no serial number, no name the Cube holds, no address or
   error text of the house, and no one's name but the guest's own and that of
   the users it made: who else acted is left out.

@@ -7,14 +7,15 @@ back, live lines, a room without a change and a load that fails; and one
 room command of the server's as one entry. The view's reads of the log
 are answered by the test (SetpointLog) but in that last one."""
 import json
+import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 import pytest
 
-from conftest import api_call
-from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_cube, frames, has_focus, isolate_log, log_event, page_text, reads_of
-from helpers import scroll_width, settled, show_view, undo, wait_log_live, wait_until
+from conftest import CUBE, api_call
+from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_apartment, choose_cube, frames, has_focus, isolate_log, log_event, make_apartment
+from helpers import page_text, reads_of, safe_route, scroll_width, settled, show_view, undo, wait_log_live, wait_until
 
 # Noon two days back: the rows are in the past and every one within "all".
 BASE = datetime.now(timezone.utc).replace(hour=10, minute=0, second=0, microsecond=0) - timedelta(days=2)
@@ -495,3 +496,142 @@ def test_a_room_command_is_one_entry(page, case):
     assert wait_until(page, "%s.length === 1" % mine, 10), page.locator("#sp-lines").inner_text()
     assert other["name"] in page.locator("#logview h2").inner_text(), "the device in the title"
     show_view(page, "tiles")
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_an_apartments_changes(page, case, after_pages):
+    """With an apartment chosen the view is of its rooms, read from the
+    server's log by each room: the server's own change live and after a
+    reload, a change by a user it may not name as "Someone else", and a room of
+    the Cube that is not in the apartment says so."""
+    rooms = page.evaluate(RADIATORS)
+    assert len(rooms) >= 2, "two rooms with a radiator thermostat"
+    here, there = rooms[0], rooms[1]
+    key, uid = make_apartment(case, after_pages, "sp", "Setpoints")
+    api_call("PUT", "api/v1/apartments/%s/rooms/%s" % (key, here["uid"]))
+    choose_apartment(page, uid)
+    open_view(page, "setpoints=all&range=1h&room=" + here["uid"])
+
+    temp = 23.5 + (case.width < 500) + 2 * (case.lang == "de")  # a new one for each case: the file's cases share the server
+    api_call("PUT", "api/v1/cubes/%s/rooms/%d/setpoint" % (CUBE, here["id"]), {"temp": temp, "mode": "manual"}, seconds=60)
+    top = "%s[0]?.innerText || ''" % ENTRIES
+    set_to = "%.1f °C" % temp if case.lang == "en" else ("%.1f °C" % temp).replace(".", ",")
+
+    def read():
+        api_call("POST", "api/v1/cubes/%s/refresh" % CUBE)  # no poll: the server reads what the Cube holds
+        return page.evaluate(top)
+
+    ok, seen = settled(page, read, lambda got: set_to in got, 30)
+    assert ok, "the live line: " + seen
+    page.reload()
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=false]') && (%s).includes(%s)"
+                      % (top, json.dumps(set_to)), 30), "after a reload: " + page.evaluate(top)
+    room_name = page.evaluate("(uid) => state.rooms.find((r) => r.room_uid === uid).name", here["uid"])
+    assert room_name in page.locator("#logview h2").inner_text(), "the room in the title"
+    other = {"name": "anna", "display_name": "Anna"}
+    assert wait_until(page, "state.aptEventsOpen", 10), "the apartment's stream"
+    # a second on: since_base cuts the time to the second, in which the change above may have come
+    line = row(1, dict(here, type="radiator_thermostat"), since_base() + 1, 23.0, "other", by=None)
+    line.pop("id")
+    page.evaluate("(e) => state.aptEvents.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(e) }))", line)
+    assert wait_until(page, "(%s).includes(%s)" % (top, json.dumps(page_text(page, "setpoints.by.other"))), 10), "Someone else: " + page.evaluate(top)
+    assert other["display_name"] not in page.evaluate(top)
+    for query, text in (("room=" + there["uid"], "setpoints.noRoomApartment"), ("device=" + there["serial"], "setpoints.noDeviceApartment")):
+        open_view(page, "setpoints=all&" + query)
+        assert wait_until(page, "document.querySelector('#sp-lines .sp-none')?.textContent === %s" % json.dumps(page_text(page, text)), 10), query
+        assert page.locator("#sp-lines .sp-entry").count() == 0, query
+    assert scroll_width(page) <= case.width, "nothing wider than the window"
+    show_view(page, "tiles")
+    choose_cube(page, CUBE)
+
+
+class ManyRooms:
+    """An apartment the page is told has rooms of its own, listed by the
+    test, and whose log by room the test answers: rows of set_by "proxy",
+    each naming its id as the client, newest last."""
+
+    def __init__(self, page, rows_of):
+        self.rooms, self.rows_of, self.asked, self.template = [], rows_of, [], None
+        safe_route(page, re.compile(r"/api/v1/apartments/[^/]+/rooms\?"), self.list_rooms)
+        safe_route(page, re.compile(r"/api/v1/log\?"), self.log)
+
+    @staticmethod
+    def uid(n):
+        return "00000000-0000-4000-8000-%012d" % n
+
+    def room(self, n):
+        device = dict(self.template["devices"][0], rf_address="0b%04x" % n, name="T%02d" % n)
+        return dict(self.template, id=100 + n, room_uid=self.uid(n), name="R%02d" % n, devices=[device])
+
+    def list_rooms(self, route):
+        answer = route.fetch()
+        real = answer.json()
+        self.template = self.template or next(r for r in real if r["devices"])
+        route.fulfill(response=answer, json=[self.room(n) for n in self.rooms])
+
+    def log(self, route):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(route.request.url).query).items()}
+        if "setpoints" not in q:
+            route.fulfill(json=[])  # Older's look whether the log is still the same
+            return
+        self.asked.append(q)
+        n = int(q["room"][-12:])
+        before = int(q.get("before", 10**9))
+        rows = [i for i in self.rows_of(n) if i < before][-int(q["limit"]):]
+        route.fulfill(json=[self.line(n, i) for i in rows])
+
+    def line(self, n, i):
+        at = datetime.now(timezone.utc) - timedelta(seconds=(2000 - i) * 600)
+        device = {"rf": "0b%04x" % n, "serial": "", "name": "T%02d" % n, "type": "radiator_thermostat"}
+        return dict(row(i, device, int((at - BASE).total_seconds()), 20.0, "proxy", summary={"remote": "row%04d." % i}), id=i)
+
+
+def shown_rows(page):
+    return [int(n) for n in re.findall(r"row(\d{4})\.", page.evaluate("document.querySelector('#sp-lines').innerText"))]
+
+
+def many_rooms_view(page, case, after_pages, rows_of, rooms):
+    key, uid = make_apartment(case, after_pages, "mr", "Many")
+    room = page.evaluate(RADIATORS)[0]
+    api_call("PUT", "api/v1/apartments/%s/rooms/%s" % (key, room["uid"]))
+    stub = ManyRooms(page, rows_of)
+    stub.rooms = rooms
+    choose_apartment(page, uid)
+    open_view(page, "setpoints=all&range=all")
+    return stub
+
+
+def test_an_apartment_of_many_rooms(page, case, after_pages):
+    """Each of many rooms is asked for its share of a page, the list goes
+    down only to where every room is read, and Older reads on the rooms that
+    hold it back, from their own oldest row: none missing, none twice."""
+    every = range(1, 1001)
+
+    def rows_of(n):  # room 1 is as busy as the 19 others together
+        return [i for i in every if (i % 2 == 0 if n == 1 else i % 2 == 1 and (i // 2) % 19 == n - 2)]
+
+    stub = many_rooms_view(page, case, after_pages, rows_of, list(range(1, 21)))
+    assert len(stub.asked) == 20 and {q["limit"] for q in stub.asked} == {"20"}, stub.asked
+    seen = shown_rows(page)
+    assert seen == list(range(1000, 1000 - len(seen), -1)) and len(seen) >= 30, seen
+    for older in (1, 2):
+        stub.asked.clear()
+        page.click("#sp-older")
+        assert wait_until(page, "document.querySelectorAll('#sp-lines .sp-entry').length > %d && !!document.querySelector('#sp-lines[aria-busy=false]')" % len(seen), 10), "Older %d" % older
+        # the busy room alone holds the list back
+        assert [(q["room"], q["limit"]) for q in stub.asked] == [(stub.uid(1), "20")] and "before" in stub.asked[0], stub.asked
+        more = shown_rows(page)
+        assert more == list(range(1000, 1000 - len(more), -1)), "none missing, none twice: %s" % more
+        seen = more
+
+
+def test_the_view_reads_anew_where_the_apartments_rooms_change(page, case, after_pages):
+    """A room added to the apartment while the view is open shows its older
+    rows, and a room it loses takes its rows with it."""
+    stub = many_rooms_view(page, case, after_pages, lambda n: [n, 10 + n], [1, 2])
+    assert sorted(shown_rows(page)) == [1, 2, 11, 12]
+    for rooms, want in (([1, 2, 3], [1, 2, 3, 11, 12, 13]), ([2], [2, 12])):
+        stub.rooms = rooms
+        page.evaluate("() => { loadRooms(); }")
+        ok = wait_until(page, "(document.querySelector('#sp-lines[aria-busy=false]')?.innerText.match(/row\\d{4}\\./g) || []).length === %d" % len(want), 10)
+        assert ok and sorted(shown_rows(page)) == want, (rooms, shown_rows(page))

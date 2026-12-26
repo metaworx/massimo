@@ -7,6 +7,8 @@ package server
 // user limited to apartments (AP Apartments v1.6, Block 19).
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,32 +114,51 @@ func TestScopedSettingsLock(t *testing.T) {
 	}
 }
 
-// A scoped reader's log does not take setpoints and room yet: they are
-// ignored, a bad value too, and the answer is the plain log's.
-func TestScopedLogIgnoresSetpointFilters(t *testing.T) {
+// A scoped reader's setpoints= and room= are taken as anyone's: a bad value is
+// 400, setpoints= keeps the changes alone, and a room outside its scope or a
+// uid the server does not know answers an empty page (AP Apartments v1.6, Block
+// 19 item 2).
+func TestScopedLogTakesSetpointFilters(t *testing.T) {
 	t.Parallel()
 	v := startViewRig(t)
 	v.scopeWorld(t)
 	gina, key := v.guest(t, "gina", lodger, 0)
 	v.stayNow(t, time.Now(), "casa", gina.Name)
-	ev := nEvent("change", 1, "", 1, time.Now())
-	ev.SetBy = setByProxy
-	v.rt.emit(ev)
-	read := func(query string) string {
-		code, text := callAPI(t, v.ts, "GET", "/api/v1/log"+query, key, "")
-		if code != 200 {
+	for n, setBy := range []string{setByProxy, setByProgram, ""} {
+		ev := nEvent("state", 1, "", n+1, time.Now())
+		ev.SetBy = setBy
+		v.rt.emit(ev)
+	}
+	read := func(query string) (int, string) {
+		return callAPI(t, v.ts, "GET", "/api/v1/log"+query, key, "")
+	}
+	sources := func(query string) (got []string) {
+		code, text := read(query)
+		var lines []map[string]any
+		if code != 200 || json.Unmarshal([]byte(text), &lines) != nil {
 			t.Fatalf("%q: %d %s", query, code, text)
 		}
-		return text
-	}
-	testkit.Eventually(t, "the line", func() bool { return strings.Contains(read(""), `"change"`) })
-	plain := read("")
-	if strings.Contains(plain, "set_by") {
-		t.Errorf("set_by on a scoped line: %s", plain)
-	}
-	for _, q := range []string{"?setpoints=no_program", "?setpoints=bogus", "?room=" + v.room["KEQ0000100"][2], "?setpoints=all&room=none"} {
-		if got := read(q); got != plain {
-			t.Errorf("%q: %s, want %s", q, got, plain)
+		for _, l := range lines {
+			if l["kind"] == "state" {
+				s, _ := l["set_by"].(string)
+				got = append(got, s)
+			}
 		}
+		return got
+	}
+	testkit.Eventually(t, "the lines", func() bool { return len(sources("")) >= 3 })
+	for query, want := range map[string][]string{
+		"?setpoints=all":        {setByOther, setByProgram},
+		"?setpoints=no_program": {setByOther},
+		"?room=" + v.room["KEQ0000100"][1] + "&setpoints=all": {setByOther, setByProgram},
+		"?room=" + v.room["KEQ0000100"][2]:                    nil,
+		"?setpoints=all&room=none":                            nil,
+	} {
+		if got := sources(query); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", query, got, want)
+		}
+	}
+	if code, text := read("?setpoints=bogus"); code != 400 {
+		t.Errorf("a bad setpoints: %d %s", code, text)
 	}
 }

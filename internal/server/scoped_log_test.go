@@ -278,6 +278,19 @@ func TestScopedLogDeviceMovedBetweenApartments(t *testing.T) {
 	if got := logIDsOf(t, v.ts, gusKey, "?level=debug", nil); !slices.Equal(got, []int64{newRow}) {
 		t.Errorf("the other's guest reads %v, want %v (not the move's %d)", got, []int64{newRow}, moveRow)
 	}
+	// room= goes by the room a row is read by: the move's row answers for the
+	// room the device left, never for the one it went to (AP Apartments v1.6,
+	// Block 19 item 2)
+	rt2 := v.s.runtimeOfSerial("KEQ0000100")
+	uid := func(n uint8) string { return v.room[rt2.cubeSerial()][n] }
+	for q, want := range map[string][]int64{uid(1): {oldRow, setpoint, moveRow}, uid(2): nil} {
+		if got := logIDsOf(t, v.ts, ginaKey, "?level=debug&room="+q, nil); !slices.Equal(got, want) {
+			t.Errorf("casa's guest, room %s: %v, want %v", q, got, want)
+		}
+	}
+	if got := logIDsOf(t, v.ts, gusKey, "?level=debug&room="+uid(2), nil); !slices.Equal(got, []int64{newRow}) {
+		t.Errorf("the other's guest, its room: %v, want %v", got, []int64{newRow})
+	}
 }
 
 // The stay routes are open and nudge the streams: a stay shortened or ended
