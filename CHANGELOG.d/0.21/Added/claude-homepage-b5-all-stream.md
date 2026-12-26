@@ -1,0 +1,1 @@
+- API: one event stream for all Cubes, `GET /api/v1/events`.

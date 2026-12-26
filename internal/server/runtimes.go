@@ -189,6 +189,7 @@ func (s *Server) register(rt *runtime) error {
 	}
 	s.cubes[key] = rt
 	s.order = append(s.order, key)
+	s.cubesChanged.nudge()
 	return nil
 }
 
@@ -227,6 +228,7 @@ func (s *Server) unregister(rt *runtime) {
 		}
 	}
 	s.order = kept
+	s.cubesChanged.nudge()
 }
 
 // trackRuntime is track for a runtime: counted while Run's context

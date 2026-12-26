@@ -325,7 +325,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -475,6 +475,8 @@ The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
 and `GET /api/v1/cubes/{sn}/events?ticket=<ticket>` opens the stream with it.
+The stream of all Cubes has its own pair,
+`POST /api/v1/events/ticket` and `GET /api/v1/events?ticket=<ticket>`.
 A ticket is good for one connection to that Cube's stream within a minute
 and carries the user that asked for it;
 a client gets a new one for every connection,
@@ -886,6 +888,7 @@ each with the statuses it comes with and its `params`;
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `cube_unknown` | 404 | `cube` | the server serves no Cube of that serial |
+| `cube_none` | 404 | – | `GET /api/v1/events` and its ticket: the server serves no Cube |
 | `cube_not_connected_yet` | 503 | – | the Cube has not sent its greeting yet |
 | `room_unknown` | 404 | `room` | the Cube has no room of that id, or the room is hidden |
 | `device_unknown` | 404 | `device` | the Cube has no device of that radio address or serial, or the device is hidden |
@@ -8656,6 +8659,64 @@ is refused `401` as a token that ended is, counting toward no lockout,
 and the stream sends nothing.
 Without a token configured the stream is open and the ticket not needed,
 but the route answers all the same.
+
+### GET /api/v1/events
+
+The streams of every Cube the server serves, as one `text/event-stream`;
+the per-Cube streams stay.
+It carries every event of each Cube's stream,
+of every kind, as described under
+"GET /api/v1/cubes/{sn}/events",
+with the same parameters (`devices`, `last_event_id`, `Last-Event-ID`),
+the same rights, keep-alive and end of a caller no longer let in,
+and the same end of a client that falls behind.
+`POST /api/v1/events/ticket` answers as the ticket of a Cube's stream does;
+its ticket opens this stream alone, and a Cube's ticket does not open it.
+A server that serves no Cube answers both `404` `cube_none`.
+
+What differs from a Cube's stream:
+
+- Every event of a Cube and every `resync` names its Cube in `cube_serial`
+  (`serial` is the device's, `cube` a found Cube's).
+  A Cube whose serial the server has not learned yet
+  (one served by its address that has not answered) has none:
+  its events carry no `cube_serial`,
+  and it is never resumed,
+  so that a reconnection brings the state of its devices, if any,
+  and no `resync` for it.
+- What every Cube's stream carries a copy of,
+  the server's own events (`cube_found` and `cube_gone` among them)
+  and notifications, comes once, without `cube_serial`.
+- On connect, the state of every Cube's devices.
+  Each Cube's events keep their order;
+  events of different Cubes have no order among them
+  (those replayed are merged by their times).
+- The stream ends when a Cube is added or removed,
+  or the server learns a Cube's serial;
+  the client opens a new one.
+
+**Ids and resume.**
+An event's `id` is a cursor over all the Cubes,
+`<serial>:<epoch>-<number>` for each, joined by `,`,
+with an item `*:<epoch>-<number>` for the copied events,
+which a client passes back as it is:
+
+```
+id: KEQ0000100:mh8k2q3x-41,KEQ0000200:mh8k2q51-7,*:mh8k2p00-3
+event: state
+data: {"kind":"state","cube_serial":"KEQ0000200","device":"0a0102",…}
+```
+
+As on a Cube's stream, the last state event of each Cube carries one on connect,
+and every event after it.
+A resuming client gets what came since, and no state.
+A Cube that cannot be resumed
+(its item missing, too old, from before a restart, or one the server never
+issued; a Cube added since) gets a `resync` event naming it,
+then the state of its devices; the other Cubes resume,
+and bring the copied events the client missed.
+Items of Cubes the server does not serve are ignored,
+and a cursor longer than 8192 bytes resumes nothing.
 
 ### GET /api/v1/app-link
 

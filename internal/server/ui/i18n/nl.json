@@ -197,6 +197,7 @@
   "err.cube_hidden_bad": "{address} is geen radioadres van zes hexadecimale cijfers",
   "err.cube_name_bad": "de naam telt hoogstens {max} bytes tekst, zonder stuurtekens",
   "err.cube_no_reply": "de Cube heeft niet op tijd op de opdracht geantwoord",
+  "err.cube_none": "deze server bedient geen Cube",
   "err.cube_not_connected": "de server is niet met de Cube verbonden",
   "err.cube_not_connected_yet": "de Cube is nog niet verbonden",
   "err.cube_not_served": "de Cube {cube} wordt niet bediend, dus geen back-up en geen herstel; zijn back-ups kunnen nog worden gedownload, vergeleken en verwijderd",
