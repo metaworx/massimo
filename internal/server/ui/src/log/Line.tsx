@@ -8,8 +8,9 @@
  * renderLogCommand, the template tpl-log-line): the time, the kind, the
  * device when the line has one, by its room and name (logDeviceName),
  * with its S/N as the tooltip and, with its radio address, in expert
- * mode, and the text. The Cube's own configuration is the Cube's, by its
- * S/N; a removed device is named by the text alone. Under All Cubes a
+ * mode, the line's id in expert mode too ("#4711", which a line that
+ * counts more like it names), and the text. The Cube's own
+ * configuration is the Cube's, by its S/N; a removed device is named by the text alone. Under All Cubes a
  * Cube's line names its Cube first, "Upstairs › Kitchen › Window", and
  * the Cube's own lines by it alone. An open alert not marked seen is
  * highlighted, with its mark and Mark seen; an open alert that a person
@@ -128,6 +129,7 @@ export function Line({ line }: { line: LogLine }) {
       {name && <span class="log-device" title={sn || undefined}>{cube && name !== cube ? logNamePath(cube, name) : name}</span>}
       {sn && <span class="mono expert-only log-sn">{sn}</span>}
       {line.device && <span class="mono expert-only log-rf">{line.device}</span>}
+      {line.id > 0 && <span class="mono expert-only log-id">#{line.id}</span>}
       <span class="log-text">{logText(line)}</span>
       {tone && <Handed to={line.id} cls="log-mark" label={t("log.markSeen")} onClick={() => seen(line.id)} />}
       {settles && <Handed to={`settle:${line.id}`} cls="log-settle" label={t("log.settle")} onClick={() => settle(line.id)} />}
