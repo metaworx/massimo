@@ -1548,6 +1548,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_alone` | 400 | – | `email` in a `PUT` of a user beside another field than `current_password`, `code` and `proof` |
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
+| `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
 | `mail_address_bad` | 400 | – | the test mail's recipient, or a user's e-mail address, is not one plain address |
@@ -3593,6 +3594,12 @@ an address that waits receives the mail with its link and nothing else.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
   and an address that was in effect in between goes at once.
+- **Dropping the new address.**
+  `{"drop_pending": "<address>"}`, proved as a change and sent instead of `email`,
+  gives up the address that waits and leaves the confirmed one;
+  where none is confirmed it is a removal.
+  It names the address it drops:
+  where another waits by now, or none, nothing is changed (`409 email_pending_changed`).
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
   user is void, and a confirmed address stays in effect for 7 days,

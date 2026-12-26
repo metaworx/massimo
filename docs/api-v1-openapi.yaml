@@ -9527,6 +9527,7 @@ components:
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
         password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
         current_password: {type: string, description: "Required when a user sets its own password or e-mail address, unless proof is given"}
+        drop_pending: {type: string, maxLength: 254, description: "In place of email: the address that waits, given up while the confirmed one stays; 409 email_pending_changed where it is no longer the one that waits"}
         email: {type: string, maxLength: 254, description: "The user's e-mail address, one plain ASCII address; \"\" removes it. It goes in a request of its own, beside current_password, code and proof alone (400 email_alone). It is stored as email_pending and mailed a link"}
         code: {type: string, description: "With current_password, for a user with a second factor: the code of the authenticator app"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}

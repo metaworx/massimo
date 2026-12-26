@@ -283,6 +283,11 @@ export interface UserChange {
    */
   current_password?: string;
   /**
+   * In place of email: the address that waits, given up while the confirmed one
+   * stays; 409 email_pending_changed where it is no longer the one that waits
+   */
+  drop_pending?: string;
+  /**
    * The user's e-mail address, one plain ASCII address; "" removes it. It goes
    * in a request of its own, beside current_password, code and proof alone (400
    * email_alone). It is stored as email_pending and mailed a link

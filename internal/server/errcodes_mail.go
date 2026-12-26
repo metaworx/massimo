@@ -21,6 +21,7 @@ var (
 	codeEmailNeedsPassword   = errorCode("email_needs_password", "set a password first: your e-mail address is changed with your password alone")
 	codeEmailIntegrationUser = errorCode("email_integration_user", "%s is an integration's user, which has no e-mail address", "user")
 	codeEmailNonePending     = errorCode("email_none_pending", "no e-mail address waits to be confirmed")
+	codeEmailPendingChanged  = errorCode("email_pending_changed", "another e-mail address waits by now, or none; nothing was dropped")
 	codeEmailVerifyLimit     = errorCode("email_verify_limit", "at most %d confirmation mails an hour and %d a day for one account; try again later", "hour", "day")
 	codeOwnerCapability      = errorCode("owner_capability", "only the owner holds the capability %q", "capability")
 )

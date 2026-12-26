@@ -70,6 +70,9 @@ type userRequest struct {
 	// verification, or with "" removes it (PUT only, in a request of its
 	// own; users_email.go; AP Mail v1.0, Block 6).
 	Email *string `json:"email"`
+	// DropPending names the address that waits and gives it up, the one in
+	// effect staying (PUT only, in place of email).
+	DropPending *string `json:"drop_pending"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -903,7 +906,7 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, endOthersAlone)
 	}
 	// a user's address goes with a request of its own, never ignored
-	if req.Email != nil {
+	if req.Email != nil || req.DropPending != nil {
 		return refuse(http.StatusBadRequest, codeEmailAlone)
 	}
 	ctx := r.Context()
@@ -1171,7 +1174,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
-	if req.Email != nil {
+	if req.Email != nil || req.DropPending != nil {
 		// the address, proved and written by itself (users_email.go)
 		return s.putUserEmail(w, r, st, u, a, req)
 	}

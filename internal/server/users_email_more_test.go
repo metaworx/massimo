@@ -670,3 +670,48 @@ func TestEmailProviderAddressGoesWithTheLink(t *testing.T) {
 		t.Errorf("after the unlink: %+v", e)
 	}
 }
+
+// "Drop the new address" names what it drops: a page that names one that
+// waits no longer changes nothing.
+func TestEmailDropPendingNamesIt(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(outboxStart)
+	r := limitedRig(t, func(o *Options) { o.AuthFailures, o.mailClock = 100, kitClock{clock} })
+	p := r.withProvider(t, "ben", store.RoleViewer)
+	p.signIn(t, "ben@example.org")
+	session := r.session(t, p.user, false)
+	put := func(body string) (int, string) {
+		return callAPI(t, r.ts, "PUT", ownRoute, session, `{`+body+`,"current_password":"`+secondPassword+`"}`)
+	}
+	if code, text := put(`"email":"new@example.org"`); code != 200 {
+		t.Fatalf("set: %d %s", code, text)
+	}
+	for _, body := range []string{`"drop_pending":"old@example.org"`, `"drop_pending":""`} {
+		if code, text := put(body); code != 409 || !strings.Contains(text, "email_pending_changed") {
+			t.Errorf("%s: %d %s", body, code, text)
+		}
+	}
+	if code, text := put(`"drop_pending":"new@example.org","email":"x@example.org"`); code != 400 || !strings.Contains(text, "email_alone") {
+		t.Errorf("both: %d %s", code, text)
+	}
+	if e := p.address(t); e.Pending != "new@example.org" {
+		t.Fatalf("after the refusals: %+v", e)
+	}
+	identity := p.address(t).Identity
+	if code, text := put(`"drop_pending":"New@example.org"`); code != 200 {
+		t.Fatalf("drop: %d %s", code, text)
+	}
+	if e := p.address(t); e.Pending != "" || e.Verified() != "ben@example.org" || e.Identity != identity || e.Removed {
+		t.Errorf("dropped: %+v", e)
+	}
+	// the only address, never confirmed: its drop is a removal
+	o := r.withProvider(t, "cora", store.RoleViewer)
+	session = r.session(t, o.user, false)
+	put(`"email":"cora@example.org"`)
+	if code, text := put(`"drop_pending":"cora@example.org"`); code != 200 {
+		t.Fatalf("drop the only one: %d %s", code, text)
+	}
+	if e := o.address(t); e.Pending != "" || !e.Removed {
+		t.Errorf("the only one: %+v", e)
+	}
+}

@@ -7,6 +7,7 @@ package server
 // docs/api-v1.md, "The e-mail address").
 //
 //	PUT  /api/v1/users/{name}               {email}  → the address set, pending, or removed with ""
+//	PUT  /api/v1/users/{name}        {drop_pending}  → the address that waits given up, named
 //	POST /api/v1/users/{name}/email/verify           → the verification mail again
 //
 // and their twins under /api/v1/me/profile. An address set is stored as the
@@ -152,18 +153,21 @@ func (req userRequest) emailAlone() bool {
 }
 
 // putUserEmail is putUser for a request that sets or removes the address
-// of u (req.Email), which the caller may see and change as targetUser
+// of u (req.Email, or req.DropPending), which the caller may see and change as targetUser
 // found.
 func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access, req userRequest) error {
 	ctx := r.Context()
 	p := principalOf(r)
-	if !req.emailAlone() {
+	if !req.emailAlone() || req.Email != nil && req.DropPending != nil {
 		return refuse(http.StatusBadRequest, codeEmailAlone)
 	}
 	if u.IntegrationID != 0 {
 		return refuse(http.StatusForbidden, codeEmailIntegrationUser, u.Name)
 	}
-	address := strings.ToLower(strings.TrimSpace(*req.Email))
+	var address string
+	if req.Email != nil {
+		address = strings.ToLower(strings.TrimSpace(*req.Email))
+	}
 	if address != "" && mail.CheckUserAddress(address) != nil {
 		return refuse(http.StatusBadRequest, codeMailAddressBad)
 	}
@@ -203,8 +207,15 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	// The address is proved or asked: it is written whether or not the client
 	// still waits, and its mail follows.
 	ctx = context.WithoutCancel(ctx)
-	e, err := st.SetEmailIf(ctx, u.ID, address, now, by, checked)
+	var e store.UserEmail
+	if req.DropPending != nil {
+		e, err = st.DropPendingEmail(ctx, u.ID, strings.TrimSpace(*req.DropPending), now, by, checked)
+	} else {
+		e, err = st.SetEmailIf(ctx, u.ID, address, now, by, checked)
+	}
 	switch {
+	case errors.Is(err, store.ErrEmailChanged):
+		return refuse(http.StatusConflict, codeEmailPendingChanged)
 	case errors.Is(err, store.ErrPasswordChanged):
 		// a mark this request made was by a password that is gone
 		if p.named() && p.token.Kind == store.TokenSession {
@@ -228,7 +239,7 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	if (was.Email != "") != (e.Email != "") {
 		auditChange(r, "email", was.Email != "", e.Email != "")
 	}
-	s.log.Info("address changed", "user", u.Name, "by_self", a.self, "pending", mail.Mask(e.Pending), "removed", address == "", "mail", sent, "remote", s.clientIP(r))
+	s.log.Info("address changed", "user", u.Name, "by_self", a.self, "pending", mail.Mask(e.Pending), "removed", e.Email == "" && e.Pending == "", "dropped", req.DropPending != nil, "mail", sent, "remote", s.clientIP(r))
 	if u, _, err = st.User(ctx, u.Name); err != nil {
 		return userFail(err)
 	}

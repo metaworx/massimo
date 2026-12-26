@@ -257,6 +257,21 @@ func (s *Store) SetEmail(ctx context.Context, userID int64, address string, now 
 // SetEmailIf is SetEmail that, with expect, writes only while the user's
 // password is still it (ErrPasswordChanged), as SetPasswordIf.
 func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, now time.Time, by int64, expect *PasswordState) (UserEmail, error) {
+	return s.setEmail(ctx, userID, address, "", now, by, expect)
+}
+
+// DropPendingEmail gives up the address that waits, pending, and leaves the
+// one in effect: ErrEmailChanged where another waits by now, or none. Where
+// no address is confirmed, it is a removal. expect is SetEmailIf's.
+func (s *Store) DropPendingEmail(ctx context.Context, userID int64, pending string, now time.Time, by int64, expect *PasswordState) (UserEmail, error) {
+	if pending == "" {
+		return UserEmail{}, ErrEmailChanged
+	}
+	return s.setEmail(ctx, userID, "", pending, now, by, expect)
+}
+
+// setEmail is SetEmailIf, or with drop DropPendingEmail.
+func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string, now time.Time, by int64, expect *PasswordState) (UserEmail, error) {
 	if err := s.writable(); err != nil {
 		return UserEmail{}, err
 	}
@@ -290,6 +305,12 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 	}
 	e.expireOld(now)
 	verified := e.Verified()
+	if drop != "" {
+		if !strings.EqualFold(e.Pending, drop) {
+			return UserEmail{}, ErrEmailChanged
+		}
+		address = verified // nothing waits, or with none confirmed nothing is left
+	}
 	// the address that waits set again is a mail sent again: its link and
 	// mail stay until another is queued (QueueVerification)
 	again := address != "" && strings.EqualFold(address, e.Pending)
@@ -318,7 +339,7 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 		}
 	case strings.EqualFold(address, verified):
 		e.Pending = ""
-		if by == userID {
+		if by == userID && drop == "" {
 			e.Identity = 0 // set again by the user, with the password
 		}
 	default:
