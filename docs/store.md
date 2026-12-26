@@ -4583,7 +4583,8 @@ A row of the backup is brought over where all of this holds:
 - it is of the class of security notices and of a kind the server writes
   as one, waits (`queued` or `sending`), carries no link (no expiry),
   was made less than 72 hours ago, the longest a mail waits,
-  and is no larger than a notice is;
+  is no larger than a notice is,
+  and holds the line every notice ends with, in one of the six languages;
 - the restore brings its user, who is not removed after it
   (a disabled user's notices come over);
 - that user holds the recipient's address after the restore
@@ -4592,7 +4593,8 @@ A row of the backup is brought over where all of this holds:
   which is queued again;
   a notice sent, failed or still waiting is not queued a second time;
 - the limits of a notice have room, every row that waits counting,
-  however old: those that wait, the recipient's of a day,
+  however old: those that wait (not asked of a kind that tells of a takeover),
+  the recipient's of a day,
   and the kind's of a day for one user and recipient.
 
 One restore brings at most 100.
@@ -4604,9 +4606,13 @@ the log says how many were queued and how many left.
 The server's limits of an hour and a day hold for it as for any other mail.
 A restricted restore brings none: its backup is not trusted.
 
-A restore that gives the store another key leaves the outbox alone
-until the server's restart: nothing is sent or given up
+A restore that gives the store another key holds the outbox
+until the server's restart, and a `mail` warning says that it is paused:
+nothing is sent, and nothing given up for a body that does not open,
 while the running server still holds the key of before.
+A mail queued in that time is sealed with the restore's key,
+so that the next start sends it;
+a row past its expiry or 72 hours old goes although the outbox is held.
 
 ##### A backup from before the box's key
 

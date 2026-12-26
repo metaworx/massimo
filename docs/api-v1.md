@@ -5501,11 +5501,16 @@ At most 5 of one kind go to a user and address in a day.
 The recipient's 20 a day leave out password set, changed and removed,
 address changed and removed, factor turned off and reset,
 a one-time code in place of the password and a linked account,
-which are also sent first;
-where a notice is dropped for a limit,
-one a day says that more changes followed.
+which are also sent first and are queued however many wait.
+Where a notice is dropped for a limit or a full queue,
+a mail says that more changes followed: one a day to a recipient,
+and, where one of those kinds was dropped,
+again once an hour has passed since the last.
 One user's notices take at most a third of the server's 30 an hour
 and 200 a day.
+The first of each of those kinds to a user and address in a day
+is outside both numbers,
+and among equals the user with the fewest sent in a day goes first.
 A restore of the users brings the backup's waiting notices over
 (docs/store.md, "Restore by scope").
 

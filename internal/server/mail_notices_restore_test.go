@@ -151,3 +151,100 @@ func TestMailNoticeRestoreRouteWakes(t *testing.T) {
 	n.ok(t, 200, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", a.olgaSession, string(body), n.olgaProof(t))
 	testkit.Eventually(t, "the restored notice sent", func() bool { return len(a.fake.Messages()) == 1 })
 }
+
+// A notice told after a restore that took another key, before the restart, is
+// sealed with that key: the next start opens it. The log warns that the
+// outbox is held, and a row past its longest wait goes although.
+func TestMailNoticeSealedForTheNextStart(t *testing.T) {
+	t.Parallel()
+	a, b := startAddress(t), startAddress(t)
+	for _, box := range []*addressRig{a, b} {
+		box.clock.Add(time.Since(box.clock.Now()))
+	}
+	(&noticeRig{addressRig: b}).confirmed(t, b.ann, "ann@example.org")
+	// both rigs have the same token of the settings, which one store holds once
+	if _, err := storekit.Raw(t, b.st).Exec(`DELETE FROM tokens`); err != nil {
+		t.Fatal(err)
+	}
+	dir := backupDir(t, b)
+	if _, err := a.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir, TakeKey: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.step(t, "the wake", a.s.wakeMail)
+	if !strings.Contains(a.mailLines(t), "paused") {
+		t.Errorf("no warning of the hold: %q", a.mailLines(t))
+	}
+	u, ok, err := a.st.User(t.Context(), "ann")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	a.s.tellAccount(u.ID, noticeUnlocked, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"}, nil)
+	a.s.notices.Wait()
+
+	next := t.TempDir()
+	if err := a.st.Backup(t.Context(), store.Path(next)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{store.IdentityKeyFileName, store.OpaqueKeyFileName} {
+		key, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(next, name), key, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(next, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rows, err := st.OutboxMails(t.Context())
+	if err != nil || len(rows) != 1 {
+		t.Fatal(len(rows), err)
+	}
+	if body, lost := st.OpenMailBody(rows[0]); lost || !strings.Contains(body, "example.org") {
+		t.Errorf("the body does not open at the next start: %q", body)
+	}
+
+	a.pass(t, mailMaxAge+time.Minute)
+	if got := a.states(t); got != store.MailFailed {
+		t.Errorf("past its longest wait: %s", got)
+	}
+}
+
+// A restore that lands between the worker's look and its send gives the mail
+// up no more than one before it.
+func TestMailNoticeRestoreDuringASend(t *testing.T) {
+	t.Parallel()
+	a, b := startAddress(t), startAddress(t)
+	for _, box := range []*addressRig{a, b} {
+		box.clock.Add(time.Since(box.clock.Now()))
+	}
+	// the smarthost's refusal keeps the mail waiting
+	a.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	a.queue(t, testMail("live"))
+	testkit.Eventually(t, "the pause", func() bool { return a.mailLines(t) != "" })
+	if _, err := storekit.Raw(t, b.st).Exec(`DELETE FROM tokens`); err != nil {
+		t.Fatal(err)
+	}
+	dir := backupDir(t, b)
+	m, secret, err := a.st.Mail(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, err := a.st.QueuedMail(t.Context())
+	if err != nil || len(seen) != 1 {
+		t.Fatal(len(seen), err)
+	}
+	if _, err := a.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir, TakeKey: true}); err != nil {
+		t.Fatal(err)
+	}
+	w := &mailWorker{s: a.s, st: a.st, refused: map[string]bool{}}
+	if err := w.send(t.Context(), seen[0], m, secret); err != nil {
+		t.Fatal(err)
+	}
+	if rows := a.rows(t); len(rows) != 1 || rows[0].State != store.MailQueued || rows[0].Body == "" {
+		t.Errorf("%+v", rows)
+	}
+}

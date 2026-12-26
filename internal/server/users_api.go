@@ -1442,7 +1442,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// that the record is of the same password.
 		by := toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}
 		if upgrading {
-			by.cause = causeSignIn
+			by.cause = causeUpgrade
 		}
 		s.tellPassword(u.ID, u.HasPassword, req.Record != nil || *req.Password != "", by)
 		switch {

@@ -546,7 +546,13 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	// set while the restore holds the store's one connection, so that no
 	// read of the restored rows comes before it
 	if sel.TakeKey {
-		s.keyReplaced.Store(!bytes.Equal(r.newKey, r.liveKey))
+		var replaced []byte
+		if !bytes.Equal(r.newKey, r.liveKey) {
+			replaced = r.newKey
+		}
+		s.secretMu.Lock()
+		s.replaced = replaced
+		s.secretMu.Unlock()
 	}
 	return r.rep, nil
 }

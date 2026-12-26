@@ -829,7 +829,10 @@ Massimo mails you when something changes how your account is signed in to:
 A notice says what happened, to which account, when,
 from which network address and by whom:
 a user (or an API key of theirs), or "at a sign-in to this account".
-It names an API key by its number and the time it was made, not by its label.
+It names an API key by its number and the time it was made, not by its label,
+and a sign-in provider by its key, not by its display name.
+A login name with a dot or `@` is written with spaces around them
+("www . example . com"), so that no mail program makes a link of it.
 It holds no password, no code and no link.
 If that was not you, change your password
 and tell an administrator of the server.
@@ -844,8 +847,10 @@ Massimo never asks you by mail to call a number, open a link or send a password.
   The password, the address, turning off or resetting the second factor,
   a one-time code in place of the password and a linked account
   are held by the five alone.
-  When a notice is left out, one mail a day says that more changes followed:
+  When a notice is left out, a mail says that more changes followed:
   check your account then.
+  It comes once a day,
+  and again, at most once an hour, when a notice of the urgent kinds is left out.
 - While sending mail is switched off, notices wait, for a day at most.
 - A change made on the box's command line (`massimo user …`) sends none.
 - After a restore of the users, notices that were still waiting

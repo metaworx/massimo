@@ -21,7 +21,6 @@ package server
 // issuer's discovery document is reached and names it (checkIssuer).
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -303,14 +302,14 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
-	name, linked, err := st.RemoveProvider(r.Context(), key, principalOf(r).userID())
+	_, linked, err := st.RemoveProvider(r.Context(), key, principalOf(r).userID())
 	if err != nil {
 		return providerFail(err)
 	}
 	// the accounts at it went with it: each user is told
 	by := toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(principalOf(r)), viaKey: keyActs(principalOf(r))}
 	for _, id := range linked {
-		s.tellAccount(id, noticeAccountRemoved, by, map[string]string{"provider": cmp.Or(name, key)})
+		s.tellAccount(id, noticeAccountRemoved, by, map[string]string{"provider": key})
 	}
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider removed", "provider", p.Key, "remote", s.clientIP(r))

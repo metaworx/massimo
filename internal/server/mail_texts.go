@@ -210,11 +210,12 @@ func fillMail(log *slog.Logger, kind string, k mailKind, layout string, texts ma
 	return subject, body.String(), nil
 }
 
-// unlinked is a login name, shown whole, that no mail program reads as a
-// link or an address: a word joiner, which shows nothing, stands after each
-// dot and @ (a login name holds no other sign a link is made of).
+// unlinked is a login name as a mail shows it, which no mail program reads
+// as a link or an address: a space stands on each side of every dot and @ (a
+// login name holds no other sign a link is made of). A name without them is
+// whole.
 func unlinked(login string) string {
-	return strings.NewReplacer(".", ".\u2060", "@", "@\u2060").Replace(login)
+	return strings.NewReplacer(".", " . ", "@", " @ ").Replace(login)
 }
 
 // mailName makes of a name a user set plain words: letters, digits and

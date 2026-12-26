@@ -12,7 +12,8 @@ package store
 // no other mail comes over, and the live rows stay as they are.
 //
 // A notice comes over where it is of a kind the server names
-// (NoticeKinds), no larger than a notice is, younger than MailMaxAge, its
+// (NoticeKinds), no larger than a notice is and ends as one does
+// (NoticeClosings), younger than MailMaxAge, its
 // user is brought by the restore and is not removed after it, and the user
 // holds the address it goes to after it (UserEmail.Holds). A live row of the
 // same mail (by its uuid) stays as it is, but a cancelled one, which is
@@ -132,7 +133,7 @@ func (r *restorer) bringNotice(ctx context.Context, m OutboxMail) (bool, error) 
 			ofKind++
 		}
 	}
-	if waiting >= 2*MailNoticesPerDay || ofKind >= MailNoticesPerKind || r.s.NoticeFull(recent, now.Add(-mailDay), m.Kind, m.Recipient) {
+	if waiting >= 2*MailNoticesPerDay && !NoticeReserved(m.Kind) || ofKind >= MailNoticesPerKind || r.s.NoticeFull(recent, now.Add(-mailDay), m.Kind, m.Recipient) {
 		return false, nil
 	}
 	// the sealed body, checked as the worker checks it, and written anew for
@@ -144,7 +145,7 @@ func (r *restorer) bringNotice(ctx context.Context, m OutboxMail) (bool, error) 
 	plain, err := openBox(r.bkKey, m.UUID, box)
 	var held MailContent
 	if err != nil || json.Unmarshal([]byte(plain), &held) != nil || held.To != m.Recipient || held.UserID != m.UserID ||
-		len(held.Subject) > maxBroughtSubject || len(held.Body) > maxBroughtBody {
+		len(held.Subject) > maxBroughtSubject || len(held.Body) > maxBroughtBody || !closed(held.Body) {
 		return false, nil
 	}
 	held.UserID = user

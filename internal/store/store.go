@@ -134,8 +134,9 @@ type Store struct {
 	mark     []byte // of the outbox's forgotten recipients (markKey)
 	legacy   []byte
 
-	// keyReplaced is KeyReplaced.
-	keyReplaced atomic.Bool
+	// replaced is the sealing key a restore gave the store, under
+	// secretMu; nil where it is the one the process holds (KeyReplaced).
+	replaced []byte
 
 	// decoy is what a one-time code is judged against where there is none
 	// (decoyCode, setupcodes.go), made once; codesJudged counts the codes

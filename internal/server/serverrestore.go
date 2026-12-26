@@ -308,10 +308,8 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		}
 	}
 	// A restore of users may have queued the backup's notices. Where it took
-	// another key the outbox waits for the restart (mail_outbox.go).
-	if !s.opts.Store.KeyReplaced() {
-		s.wakeMail()
-	}
+	// another key the worker holds the outbox and warns (mail_outbox.go).
+	s.wakeMail()
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),
