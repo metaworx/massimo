@@ -63,6 +63,12 @@ ALLOWED = {
         REPO + '/blob/main/packaging/README.md#homebrew',
         REPO + '/blob/main/packaging/README.md#install-with-massimo-install',
         REPO + '/blob/main/LICENSE',
+        REPO + '/blob/main/docs/install/overview.md',
+        REPO + '/blob/main/docs/install/source.md',
+        REPO + '/blob/main/docs/install/windows.md',
+    ),
+    'docs/fragments/_trust.md': (
+        REPO + '/blob/main/docs/install/source.md',
     ),
 }
 
@@ -241,6 +247,9 @@ def self_test():
         'docs/fragments/_f.md': '[r](README.md)\n',
         'packaging/README.md': '# P\n\n## Homebrew\n\n## Moving from the old address\n\n'
                                '## The apt repository\n\n## Install with massimo install\n',
+        'docs/install/overview.md': '# O\n',
+        'docs/install/source.md': '# S\n',
+        'docs/install/windows.md': '# W\n',
         'LICENSE': 'x\n',
         LANDING: '<h2 id="s">S</h2><a href="#s">s</a> <a href="/site.css">c</a> <a href="/docs/x">d</a>\n'
                  + ''.join('<a href="%s">l</a>\n' % u for u in ALLOWED[LANDING]),

@@ -53,7 +53,7 @@ the rolling repository of the nightly app has a key and a certificate of its own
 where the site has the repository.
 Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
-[From source](https://github.com/metaworx/massimo#from-source).
+[From source](https://github.com/metaworx/massimo/blob/main/docs/install/source.md).
 <!-- END GENERATED PARTIAL docs/fragments/_trust.md -->
 
 The build record says how a release was built:
