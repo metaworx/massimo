@@ -6136,6 +6136,9 @@ a label also holds no format character but the zero-width joiner.
 Each write is an audit row (`unit.label`, `unit.label_remove`)
 without the request's body, a refused one with the error's `code` alone;
 none is a command or a line of the log.
+The row's `path` names an item without an option's value
+(`option:<field>:`, of a field's key that holds `:` its part before it),
+and holds `…` for a text that is no item's form.
 
 ### GET /api/v1/cubes
 

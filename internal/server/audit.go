@@ -23,6 +23,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -548,11 +549,63 @@ func pathTarget(r *http.Request, pattern string) string {
 	return ""
 }
 
+// recordedPath is the path of r as an audit row keeps it, of a request of
+// the route pattern. A route of an item of a unit ("…/units/{id}/items/…")
+// holds text of the source and of the caller in its path: its row is made
+// from the pattern, the unit's id and the language cut, the item as
+// recordedItem keeps it, and any other part of the path "…". It reads the
+// path itself, since a request refused before the mux has no path values.
+// Any other route's path is kept as sent.
+func recordedPath(r *http.Request, pattern string) string {
+	if !strings.Contains(pattern, "/units/{id}/items/") {
+		return r.URL.Path
+	}
+	_, route, _ := strings.Cut(pattern, " ")
+	parts, sent := strings.Split(route, "/"), strings.Split(r.URL.EscapedPath(), "/")
+	for i, part := range parts {
+		if !strings.HasPrefix(part, "{") || i >= len(sent) {
+			continue
+		}
+		value, err := url.PathUnescape(sent[i])
+		switch {
+		case err != nil:
+		case part == "{item}":
+			parts[i] = recordedItem(value)
+		case part == "{id}", part == "{lang}":
+			parts[i] = units.Cut(value, units.MaxKey)
+		default:
+			parts[i] = "…"
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+// recordedItem is an item of a unit as an audit row keeps it: the heading,
+// field or action of a key as it is, an option's field without the value,
+// which is the source's text and not for every holder of audit, and "…" for
+// all else. It keeps what it knows and no more, so that another form of the
+// item on the wire is not recorded by itself. Of a field's key that holds
+// ":" an option keeps the part before it.
+func recordedItem(item string) string {
+	if rest, ok := strings.CutPrefix(item, units.ItemOption); ok {
+		if field, _, ok := strings.Cut(rest, ":"); ok && units.ValidKey(field) {
+			return units.OptionItem(field, "")
+		}
+		return "…"
+	}
+	for _, prefix := range []string{units.ItemGroup, units.ItemField, units.ItemAction} {
+		if key, ok := strings.CutPrefix(item, prefix); ok && units.ValidKey(key) {
+			return item
+		}
+	}
+	return "…"
+}
+
 // beginAudit prepares the row of an authenticated request, whose
 // answer w records: the body of an authorized one is read ahead and
 // handed on; a refused one's is not read.
 func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action string, authorized bool) (*auditInfo, *http.Request) {
-	a := &auditInfo{action: action, pattern: pattern, path: r.URL.Path, method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w, authorized: authorized}
+	a := &auditInfo{action: action, pattern: pattern, path: recordedPath(r, pattern), method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w, authorized: authorized}
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
@@ -917,7 +970,7 @@ func (ra *refusalAudit) note(r *http.Request, pattern, action, remote string, st
 		for len(ra.open) >= ra.max {
 			due = append(due, ra.takeLocked(ra.oldestLocked()))
 		}
-		nf := &refusal{remote: remote, action: action, target: pathTarget(r, pattern), sn: r.PathValue("sn"), method: r.Method, path: r.URL.Path,
+		nf := &refusal{remote: remote, action: action, target: pathTarget(r, pattern), sn: r.PathValue("sn"), method: r.Method, path: recordedPath(r, pattern),
 			first: now, status: status, statuses: map[int]int{}}
 		if !ra.closed {
 			nf.timer = time.AfterFunc(ra.window, func() { ra.flush(remote, nf) })

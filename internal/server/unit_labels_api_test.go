@@ -5,12 +5,14 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
+	"go.metaworx.ch/massimo/internal/units"
 )
 
 // itemLabels is the label path of an item of the unit of the uuid, the
@@ -237,7 +239,8 @@ func TestUnitLabelOfAnOptionWithAnyValue(t *testing.T) {
 }
 
 // A label written is an audit row without its body, of a refused one with
-// the error's code alone, and neither a command row nor a log line.
+// the error's code alone, and neither a command row nor a log line. Its path
+// holds no option's value and no text that is no item, however long.
 func TestUnitLabelAudit(t *testing.T) {
 	t.Parallel()
 	r, _, _, u := unitRig(t)
@@ -250,35 +253,52 @@ func TestUnitLabelAudit(t *testing.T) {
 	}
 	before, m := commands(), logMarkAs(t, r.ts, "secret")
 	rows := len(auditRows(t, r.ts, "secret", "?limit=1000"))
-	for _, c := range []struct {
-		method, path, body string
+	base := "/api/v1/units/" + u.ID
+	writes := []struct {
+		method, item, body string
 		code               int
+		path               string // as the row keeps it, under the unit
 	}{
-		{"PUT", itemLabels(u.ID, "field:mode") + "/de", `{"label":"Geheim"}`, 200},
-		{"PUT", itemLabels(u.ID, "field:none") + "/de", `{"label":"Geheim"}`, 400},
-		{"DELETE", itemLabels(u.ID, "field:mode") + "/de", "", 200},
-		{"PUT", itemLabels(u.ID, "") + "/de", `{"label":"Geheim"}`, 200},
-		{"DELETE", itemLabels(u.ID, "") + "/de", "", 200},
-	} {
-		if code, text := callAPI(t, r.ts, c.method, c.path, "secret", c.body); code != c.code {
-			t.Fatalf("%s %s: %d %s", c.method, c.path, code, text)
+		{"PUT", "field:mode", `{"label":"Geheim"}`, 200, "/items/field:mode/labels/de"},
+		{"PUT", "field:none", `{"label":"Geheim"}`, 400, "/items/field:none/labels/de"},
+		{"DELETE", "field:mode", "", 200, "/items/field:mode/labels/de"},
+		{"PUT", "option:mode:Standby", `{"label":"Geheim"}`, 200, "/items/option:mode:/labels/de"},
+		{"PUT", "option:mode:Verborgen", `{"label":"Geheim"}`, 400, "/items/option:mode:/labels/de"},
+		{"DELETE", "option:mode:Standby", "", 200, "/items/option:mode:/labels/de"},
+		{"DELETE", "Verborgen", "", 200, "/items/…/labels/de"},
+		{"DELETE", "option:Verborgen", "", 200, "/items/…/labels/de"},
+		{"PUT", "field:" + strings.Repeat("Verborgen", 20000), `{"label":"Geheim"}`, 400, "/items/…/labels/de"},
+		{"DELETE", "option:mode:" + strings.Repeat("Verborgen", 20000), "", 200, "/items/option:mode:/labels/de"},
+		{"PUT", "", `{"label":"Geheim"}`, 200, "/labels/de"},
+		{"DELETE", "", "", 200, "/labels/de"},
+	}
+	for _, c := range writes {
+		if code, text := callAPI(t, r.ts, c.method, itemLabels(u.ID, c.item)+"/de", "secret", c.body); code != c.code {
+			t.Fatalf("%s %.60s: %d %.300s", c.method, c.item, code, text)
 		}
 	}
 	got := auditRows(t, r.ts, "secret", "?limit=1000")
-	if len(got) != rows+5 {
-		t.Fatalf("%d rows, want %d", len(got), rows+5)
+	if len(got) != rows+len(writes) {
+		t.Fatalf("%d rows, want %d", len(got), rows+len(writes))
 	}
 	actions := map[string]int{}
-	for _, row := range got[:5] {
+	for i, c := range writes {
+		row := got[len(writes)-1-i] // the newest first
 		actions[row.Action]++
-		if row.Target != "unit:"+u.ID || strings.Contains(string(row.Detail), "Geheim") {
-			t.Errorf("row %s %s: %s", row.Action, row.Target, row.Detail)
+		detail := string(row.Detail)
+		if row.Target != "unit:"+u.ID || detailOf(t, row)["path"] != base+c.path || len(detail) > 600 {
+			t.Errorf("row %d %s %s: %.600s", i, row.Action, row.Target, detail)
+		}
+		for _, text := range []string{"Geheim", "Standby", "Verborgen"} {
+			if strings.Contains(detail, text) {
+				t.Errorf("row %d holds %q: %.600s", i, text, detail)
+			}
 		}
 		if e := detailOf(t, row)["error"]; row.Result == store.ResultFailed && e != "unknown_item" {
 			t.Errorf("a refused row's error: %v", e)
 		}
 	}
-	if actions["unit.label"] != 3 || actions["unit.label_remove"] != 2 {
+	if actions["unit.label"] != 6 || actions["unit.label_remove"] != 6 {
 		t.Errorf("actions: %v", actions)
 	}
 	if n := commands(); n != before {
@@ -291,5 +311,34 @@ func TestUnitLabelAudit(t *testing.T) {
 	logAfter(t, m, "the role label's line", func(e event) bool { return e.Summary["action"] == "role.label" })
 	if got := logLines(t, m, func(e event) bool { s, _ := e.Summary["action"].(string); return strings.HasPrefix(s, "unit.") }); len(got) != 0 {
 		t.Errorf("a unit's label wrote a log line: %+v", got)
+	}
+}
+
+// A request refused before anyone is known, or as another site's, is
+// counted with its path as a row keeps it, also where the mux has set no
+// path values.
+func TestRecordedPath(t *testing.T) {
+	t.Parallel()
+	const pattern = "PUT /api/v1/units/{id}/items/{item}/labels/{lang}"
+	for path, want := range map[string]string{
+		"/api/v1/units/x/items/option%3Amode%3ATag%2FNacht/labels/de": "/api/v1/units/x/items/option:mode:/labels/de",
+		"/api/v1/units/x/items/action:dhw_once/labels/de":             "/api/v1/units/x/items/action:dhw_once/labels/de",
+		"/api/v1/units/x/items/Verborgen/labels/de":                   "/api/v1/units/x/items/…/labels/de",
+		"/api/v1/units/" + strings.Repeat("x", units.MaxKey+1) + "/items/group:circuit/labels/de": "/api/v1/units/" +
+			strings.Repeat("x", units.MaxKey) + "…/items/group:circuit/labels/de",
+	} {
+		req := httptest.NewRequest("PUT", path, nil)
+		if got := recordedPath(req, pattern); got != want {
+			t.Errorf("%.80s: %.200s, want %.200s", path, got, want)
+		}
+		ra := newRefusalAudit(func(refusal) {})
+		ra.note(req, pattern, "unit.label", "192.0.2.1", http.StatusForbidden)
+		ra.mu.Lock()
+		noted := ra.open["192.0.2.1"].path
+		ra.mu.Unlock()
+		ra.close()
+		if noted != want {
+			t.Errorf("the refusal of %.80s: %.200s", path, noted)
+		}
 	}
 }
