@@ -234,6 +234,9 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	if e.Pending != "" {
 		sent, _ = s.sendVerification(ctx, u, e.Pending)
 	}
+	if was.Verified() != "" && e.Verified() == "" {
+		s.tellAddress(u.ID, was, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)})
+	}
 	// what changed, without the address: whether one waits, and whether one
 	// is in effect
 	auditChange(r, "email_pending", was.Pending != "", e.Pending != "")
@@ -401,10 +404,12 @@ func verifyLink(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) er
 	return err
 }
 
-// verifiedByLink logs a verification that is written.
-func verifiedByLink(s *Server, l store.MailLink) {
+// verifiedByLink logs a verification that is written and tells the change it
+// made, where it replaced an address.
+func verifiedByLink(s *Server, r *http.Request, l store.MailLink, was store.UserEmail) {
 	s.wakeMail()
 	s.log.Info("address verified by its link", "user", l.UserName, "address", mail.Mask(l.Address))
+	s.tellAddress(l.UserID, was, l.Address, toldBy{cause: causeSession, from: s.clientIP(r), actor: l.UserName})
 }
 
 // vouchedAddress is an address a sign-in provider says it verified, kept
@@ -449,6 +454,11 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 			return
 		}
 	}
+	was, _, err := s.opts.Store.UserEmail(ctx, u.ID)
+	if err != nil {
+		s.log.Warn("api: a provider's address not taken", "provider", v.provider, "user", u.Name, "error", err)
+		return
+	}
 	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.identity, v.address, s.mailClock().Now())
 	if err != nil {
 		s.log.Warn("api: a provider's address not taken", "provider", v.provider, "user", u.Name, "error", err)
@@ -457,6 +467,7 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 	if took {
 		s.wakeMail()
 		s.log.Info("address verified by a provider", "provider", v.provider, "user", u.Name, "address", mail.Mask(v.address))
+		s.tellAddress(u.ID, was, v.address, toldBy{cause: causeSignIn, from: s.clientIP(r), actor: u.Name})
 	}
 }
 

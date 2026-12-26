@@ -481,7 +481,10 @@ type Options struct {
 	// mailCrash, where it says so, ends a send before it is written as
 	// sent, as a server that stops then does.
 	mailClock notify.Clock
-	mailCrash func() bool
+	// noticeQueuing runs in the goroutine that queues a security notice,
+	// before it does (a test's).
+	noticeQueuing func(ctx context.Context, kind string)
+	mailCrash     func() bool
 	// mailKinds are further kinds of mail, for the tests (mailKinds).
 	mailKinds map[string]mailKind
 	// linkKinds are kinds of link in place of linkKinds' own, for the tests.
@@ -593,6 +596,7 @@ type Server struct {
 	verifyHour requestLimit
 	verifyDay  requestLimit
 	outbox     mailState         // the outbox's worker (mail_outbox.go)
+	notices    sync.WaitGroup    // the security notices being queued (mail_notices.go)
 	integFound foundIntegrations // integrations_found.go
 	logins     opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
 	factorMu   sync.Mutex        // one code of a second factor judged at a time (second_api.go)
@@ -2216,6 +2220,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/mail", capMail, s.getMail)
 	api("PUT /api/v1/mail", capMail, s.putMail)
 	api("POST /api/v1/mail/test", capMail, s.postMailTest)
+	api("POST /api/v1/mail/dismiss", capMail, s.postMailDismiss)
 	api("POST /api/v1/mail-links/open", "none", s.postLinkOpen)
 	api("POST /api/v1/mail-links/register", "none", s.postLinkRegister)
 	api("POST /api/v1/mail-links/redeem", "none", s.postLinkRedeem)

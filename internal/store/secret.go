@@ -80,6 +80,32 @@ func (s *Store) markKey() []byte {
 	return s.mark
 }
 
+// KeyReplaced reports whether a restore gave the store another key than the
+// one this process holds: what the store keeps is sealed with a key read
+// only at the next start, and nothing that does not open now is given up.
+func (s *Store) KeyReplaced() bool { return s.replacedKey() != nil }
+
+func (s *Store) replacedKey() []byte {
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	return s.replaced
+}
+
+// sealMail seals a queued mail's body under its row's uuid: with the key a
+// restore gave the store where the process still holds the one before, so
+// that the next start opens it.
+func (s *Store) sealMail(uuid, body string) (string, error) {
+	key := s.replacedKey()
+	if key == nil || body == "" {
+		return s.sealSecret(uuid, body)
+	}
+	box, err := sealBox(key, uuid, body)
+	if err != nil {
+		return "", err
+	}
+	return sealedPrefix + box, nil
+}
+
 // sealKey is the sealing key, derived when opaque.key was read; nil in a
 // store opened read-only that could not read it.
 func (s *Store) sealKey() []byte {

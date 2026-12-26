@@ -1441,6 +1441,13 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		case err != nil:
 			return passwordFail(err)
 		}
+		// An upgrade is told too, as at a sign-in: the server cannot know
+		// that the record is of the same password.
+		by := toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}
+		if upgrading {
+			by.cause = causeUpgrade
+		}
+		s.tellPassword(u.ID, u.HasPassword, req.Record != nil || *req.Password != "", by)
 		switch {
 		case upgrading:
 			// The same password stored anew: what was asked with it stands.
@@ -1541,6 +1548,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// A role given may need a second factor: the user's running streams
 		// look again at once.
 		s.streamNudge.nudge()
+		s.tellUserChanged(r, roles, judged, written)
 		u = written
 	}
 	if clears {
@@ -1552,12 +1560,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return userFail(err)
 			}
 			auditChange(r, "bound_by_maker", true, false)
+			s.tellAccount(u.ID, noticeBoundCleared, s.requestBy(r), nil)
 		}
 		if req.Scoped != nil && u.Scoped {
 			if u, err = st.ClearScoped(ctx, u.Name, by); err != nil {
 				return userFail(err)
 			}
 			auditChange(r, "scoped", true, false)
+			s.tellAccount(u.ID, noticeScopeCleared, s.requestBy(r), nil)
 		}
 		s.streamNudge.nudge()
 	}
@@ -1722,10 +1732,11 @@ func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by i
 	delete(s.enrolments, u.ID)
 	s.logins.dropProofs(u.ID) // of the password that went
 	s.streamNudge.nudge()
+	s.tellPassword(u.ID, u.HasPassword, false, toldBy{cause: causePasswordRemoved, from: s.clientIP(r), actor: actorName(principalOf(r)), viaKey: keyActs(principalOf(r))})
 	if took.Factor {
 		s.logFactorReset(u.Name, principalOf(r).user, s.clientIP(r))
 		tellSessions()
-		s.tellFactor(u.ID, factorReset, values)
+		s.tellFactor(u.ID, factorReset, toldBy{cause: causePasswordRemoved, from: s.clientIP(r), actor: actorName(principalOf(r)), viaKey: keyActs(principalOf(r))}, values)
 	}
 	return took, nil
 }
@@ -1790,9 +1801,11 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) error {
 		by = p.user.ID
 	}
 	wasUsers := s.authMode(r.Context()) == modeUsers
+	told := s.tellsDeleted(r, u)
 	if err := st.DeleteUser(r.Context(), u.Name, by); err != nil {
 		return userFail(err)
 	}
+	told()
 	// The users it made may hold a copy of its scope now (Q1), and its own streams
 	// end: every stream asks again at once, as for an apartment written.
 	s.streamNudge.nudge()
@@ -2030,6 +2043,7 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		line = append(line, "bound", true)
 	}
 	s.log.Info("api key created", line...)
+	s.tellKey(r, u, noticeKeyMade, tok)
 	writeJSON(w, http.StatusCreated, newKeyAnswer(secret, viewToken(tok)))
 	return nil
 }
@@ -2089,6 +2103,10 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.forgetMarks(id) // a session's mark goes with it (asks.go)
+	// ending one's own is a sign-out
+	if tok.Kind == store.TokenSession && principalOf(r).userID() != u.ID {
+		s.tellAccount(u.ID, noticeSessionsEnded, s.requestBy(r), nil)
+	}
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }
@@ -2269,6 +2287,9 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		line = append(line, "manages_users", got.ManagesUsers)
 	}
 	s.log.Info("token changed", line...)
+	if widerKey(tok, got) {
+		s.tellKey(r, u, noticeKeyWidened, got)
+	}
 	writeJSON(w, http.StatusOK, viewToken(got))
 	return nil
 }
@@ -2380,6 +2401,7 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("api key given a new secret", "user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r))
+	s.tellKey(r, u, noticeKeyRekeyed, tok)
 	writeJSON(w, http.StatusOK, newKeyAnswer(secret, viewToken(got)))
 	return nil
 }

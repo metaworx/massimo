@@ -371,44 +371,88 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 	return out, err
 }
 
+// ProviderUsers returns the ids of the users with an account linked at the
+// provider of the key, ascending; none for a key that is no provider's.
+func (s *Store) ProviderUsers(ctx context.Context, key string) ([]int64, error) {
+	p, ok, err := s.provider(ctx, s.db, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	users, err := linkedUsers(ctx, s.db, p.ID)
+	if err != nil {
+		return nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	return users, nil
+}
+
+// linkedUsers are the users with an identity at the provider id, read in q.
+func linkedUsers(ctx context.Context, q querier, id int64) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT u.id FROM user_identities i JOIN users u ON u.id = i.effective_user_id
+		WHERE i.provider_id = ? AND i.deleted_at IS NULL AND u.deleted_at IS NULL ORDER BY u.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []int64
+	for rows.Next() {
+		var user int64
+		if err := rows.Scan(&user); err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	return users, errors.Join(rows.Err(), rows.Close())
+}
+
 // DeleteProvider removes a provider: a tombstone, whose key is free
 // again, and every identity at it deleted, so that no user signs in
 // through it any more. addresses says what becomes of the addresses they
 // vouched for, AddressKeep where not given.
 func (s *Store) DeleteProvider(ctx context.Context, key string, by int64, addresses ...AddressFate) error {
+	_, _, err := s.RemoveProvider(ctx, key, by, addresses...)
+	return err
+}
+
+// RemoveProvider is DeleteProvider, and returns the name the provider had
+// and the users, not removed, whose accounts at it went with it.
+func (s *Store) RemoveProvider(ctx context.Context, key string, by int64, addresses ...AddressFate) (string, []int64, error) {
 	if err := s.writable(); err != nil {
-		return err
+		return "", nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: provider %s: %w", key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", key, err)
 	}
 	defer tx.Rollback()
 	p, ok, err := s.provider(ctx, tx, key)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if !ok {
-		return fmt.Errorf("%w: %s", ErrNoProvider, key)
+		return "", nil, fmt.Errorf("%w: %s", ErrNoProvider, key)
+	}
+	users, err := linkedUsers(ctx, tx, p.ID)
+	if err != nil {
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	now := s.nowText()
 	if _, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1 WHERE provider_id = ? AND deleted_at IS NULL`,
 		now, now, s.nodeID, p.ID); err != nil {
-		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE auth_providers SET deleted_at = ?, client_secret = '', updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		now, now, nullID(by), s.nodeID, p.ID); err != nil {
-		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	asked, err := identitiesAt(ctx, tx, p.ID)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if err := s.settleDistrusted(ctx, tx, 0, asked, askedOf(addresses, AddressKeep), by); err != nil {
-		return err
+		return "", nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
-	return nil
+	return p.Name, users, nil
 }

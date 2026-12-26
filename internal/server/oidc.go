@@ -986,6 +986,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	i, err := s.opts.Store.LinkIdentity(r.Context(), u.ID, p.providerID, p.subject, p.details, fate)
 	if errors.Is(err, store.ErrIdentityTaken) {
 		return refuse(http.StatusConflict, codeIdentityTaken)
@@ -993,10 +994,12 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return providerFail(err)
 	}
+	dropped(s.requestBy(r))
 	s.noteWayIn(r.Context())
 	s.wakeMail()
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
 	writeJSON(w, http.StatusOK, viewIdentity(i))
 	return nil
 }

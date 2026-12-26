@@ -346,7 +346,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
-| `mail` | account mail: the smarthost, the sender and the test mail ("Mail", below); the owner's alone: no other role can be given it, no integration's maximum holds it, and an open server refuses its routes | `GET`/`PUT /api/v1/mail`, `POST /api/v1/mail/test` |
+| `mail` | account mail: the smarthost, the sender and the test mail ("Mail", below); the owner's alone: no other role can be given it, no integration's maximum holds it, and an open server refuses its routes | `GET`/`PUT /api/v1/mail`, `POST /api/v1/mail/test`, `POST /api/v1/mail/dismiss` |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
@@ -861,6 +861,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always | – |
+| `POST /api/v1/mail/dismiss` | always | – |
 | `POST /api/v1/mail/test` | – | always: it uses the stored settings alone |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -1421,6 +1422,7 @@ first why this box starts none from the API, then why not now:
 | `server_backup_key_wrong` | 422 | – | none of the keys in `key_file` opens the backup |
 | `server_backup_newer_schema` | 422 | – | the backup's store is newer than this server's |
 | `server_restore_needs_restart` | 409 | `reason` | users and sign-in, or the identity, on a server that cannot restart itself; `reason` is why not, as an error answer |
+| `server_restore_key_waits` | 409 | – | a restore before this one replaced the server's key and the server has not restarted since |
 | `server_restore_missing` | 409 | – | the backup's rows name rows of other scopes this store lacks; with the `report` |
 | `server_restore_no_owner` | 409 | – | users and sign-in would leave the server without an enabled owner; with the `report` |
 | `new_box_closed` | 409 | – | the server has users: the new box's window has closed |
@@ -5515,6 +5517,7 @@ the last to this computer alone), `user`, `ca` (the smarthost's CA certificate
 as PEM text, empty for the system's), `from_name`, `from`, `reply_to`,
 `per_hour` (30), `per_day` (200, the server's own limits on mail),
 `public_url` (the address mailed links go to, "Mailed links")
+`security_notices`, `off_by_restore` and `waiting` (below),
 and `password`, `none`, `set` or `lost` (stored, and not opened by `opaque.key`
 or not sealed for the server now stored).
 The password is never answered.
@@ -5537,6 +5540,53 @@ and says of the password `set`, `kept`, `lost`, `cleared` or `none`.
 `"on": false` switches mail off and keeps the settings,
 as `massimo mail off` does on the box.
 
+`security_notices` (true by default) is a switch of its own.
+False, no security notice is queued, every other mail goes as before,
+and a restore brings no waiting notice over.
+Switching it off first queues a last notice (`notice_notices_off`)
+to every owner's confirmed addresses, saying who did it and from where,
+switching it on again a matching one (`notice_notices_on`).
+While it is off the log holds a `mail` warning of state `notices_off`,
+which the switch alone settles.
+
+**Switching mail off, or changing anything else of the settings**
+(`host`, `port`, `mode`, `user`, the password, `ca`, `from_name`, `from`,
+`reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
+is told every owner (`notice_mail_changed`),
+and so is the notices' own switch in the same request.
+Where mail was switched on, these mails are sent by the settings of **before**
+the change, and one that does not go then is queued;
+where it was off, they are queued like any notice.
+An address gets at most 6 of them a day.
+The log holds a `mail` warning of state `untold`, the owner's to settle,
+where an owner was not told by the settings of before:
+a send failed, the day's 6 were reached,
+or mail was switched off on the box (`massimo mail off`).
+While security notices wait with mail off the log holds a `mail` warning
+of state `notices_waiting`, which `notices_waiting_over` settles
+once mail is on again or none waits.
+
+**After a restore of the users** (the route, a new box's and
+`massimo store restore`; not a plan) mail is held off:
+`on` is false, and where a smarthost and a sender are set up
+`off_by_restore` true and `waiting` the number of mails that wait.
+The hold is marked also where mail is not set up,
+so that a later restore of the settings, or setting mail up, meets it.
+Nothing is sent and no waiting mail ages
+(neither the 24 hours of mail switched off nor the 72 hours count),
+whatever a later restore of the settings brings.
+The log holds a `mail` warning of state `restored`.
+Two requests alone end the hold, and each asks for the password:
+`PUT /api/v1/mail` with `"on": true` switches mail on again,
+`POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
+as any mail switched off; the owner's settle of the log's warning
+does the same.
+Either way the 24 and 72 hours of the waiting mails run from that moment.
+A mail with a link that waited is cancelled by the restore,
+which removes its link,
+and so is one that waits for an address at which its restored user
+gets no security notices.
+
 `POST /api/v1/mail/test`, `{"to": "user@example.org"}`,
 sends one mail by the stored settings alone, switched on or off:
 no request names a server.
@@ -5557,7 +5607,8 @@ A test mail the smarthost took counts into the server's limits below.
 
 Mail that the server itself sends waits in an outbox (docs/store.md,
 `mail_outbox`), sent one at a time, at least once, with one Message-ID.
-Nothing is queued or sent while mail is off or the server has no user.
+Nothing is queued or sent while mail is off or the server has no user,
+but security notices, which are queued while mail is set up and off.
 A temporary failure is tried again after 1, 5 and 30 minutes, 2 hours and
 then every 6 hours, and given up after 24 hours, or at the mail's expiry
 if sooner; a `5xx` to RCPT or DATA gives the mail up at once.
@@ -5579,6 +5630,62 @@ an unverified address has a limit of its own ("The e-mail address", above).
 The log's line of kind `mail` says that mail fails, that three recipients
 in a row were refused for good, or that the outbox is paused, and another
 that it goes out again ("The log", below).
+
+The server queues a **security notice** to a user's confirmed address,
+and for 7 days after a change or removal to the old one,
+when the password, a one-time code, the second factor or its recovery codes,
+an API key, a provider's account or the address changes,
+or a session is unlocked;
+also when the provider's account that confirmed an address
+no longer vouches for it, the address removed or kept
+(`notice_address_unvouched`, to the address itself too;
+a restore and the start of the server tell it as well).
+when the old address is dropped by its link
+(`notice_address_released`, to the address in effect alone),
+when the user is disabled or enabled, its end moves later or goes,
+its `scoped` or `bound_by_maker` is cleared, its role or its role's rights change,
+the second factor after a provider sign-in is switched,
+a key is widened (`allowed_from`, `manages_users`, `idle_exempt`, `expires_at`),
+a provider's issuer or client changes,
+sessions are ended by another or all by the user,
+or the users are restored from a backup
+(at most 200 users told by one restore)
+(the events are listed in docs/user-manual.md, "Security notices").
+An address that a change of the address or of a provider's account
+takes from the account at once gets the notice of that change and no other:
+the one mail the outbox takes to an address the account no longer holds,
+read before the change.
+No request asks for one or turns them off,
+no answer changes where a notice cannot be queued or sent,
+and a disabled user's go too, as do a removed user's:
+those that waited, and one that says the account was deleted
+(`notice_user_deleted`), to the addresses read before the removal.
+They are queued while mail is set up and switched off.
+The recipient's 20 count anew from the confirmation of the address.
+At most 5 of one kind go to a user and address in a day.
+The recipient's 20 a day leave out password set, changed and removed,
+address changed and removed, factor turned off and reset,
+a one-time code in place of the password, a linked account,
+the user enabled again, its end later, a limit of it lifted,
+more rights of its role,
+no second factor after a provider sign-in, a key widened
+a provider changed
+and the old address dropped by its link,
+which are also sent first and are queued however many wait.
+Where a notice is dropped for a limit or a full queue,
+a mail says that more changes followed: one a day to a recipient,
+and, where one of those kinds was dropped,
+again once an hour has passed since the last.
+One user's notices take at most a third of the server's 30 an hour
+and 200 a day.
+The first of each of those kinds to a user and address in a day
+is outside both numbers.
+Those firsts have a reserve of their own, 60 an hour and 400 a day,
+in which they wait for their turn and are not dropped;
+they are sent before everything else,
+and among equals the user with the fewest sent in a day goes first.
+A restore of the users brings the backup's waiting notices over
+(docs/store.md, "Restore by scope").
 
 ### Mailed links: /api/v1/mail-links
 

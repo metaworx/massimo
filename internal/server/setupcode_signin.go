@@ -153,7 +153,7 @@ func (s *Server) openReset(ctx context.Context, u store.User) map[string]any {
 // against one; the one that makes the code void is logged. It returns the
 // keys it locked out.
 func (s *Server) wrongOneTimeCode(ctx context.Context, u store.User, ip string, failures int) []string {
-	s.tellFactor(u.ID, factorWrongCode, map[string]any{"address": ip})
+	s.tellFactor(u.ID, factorWrongCode, toldBy{cause: causeWrongCode, from: ip}, map[string]any{"address": ip})
 	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
 	s.logWrongCode(u.Name, ip, "setup_code")
 	if failures == store.FactorMaxFailures {
@@ -226,9 +226,11 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 	// Rows and lines of their own say what was made, by its user; the
 	// request's row stays the sign-in's.
 	if in.Password != nil {
+		hadPassword := u.HasPassword
 		s.noteWayIn(ctx)
 		s.auditBeside(r, "user.update", u)
 		s.log.Info("password set", "user", u.Name, "by_self", true, "remote", ip)
+		s.tellPassword(u.ID, hadPassword, true, toldBy{cause: causeSignIn, from: ip, actor: u.Name})
 		// The session is made for the user as the password left it.
 		if again, ok, err := s.opts.Store.User(ctx, u.Name); err == nil && ok {
 			u = again
@@ -243,7 +245,7 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 		s.logins.dropProofs(u.ID) // given without a code (D86-A)
 		s.auditBeside(r, "second_factor.on", u)
 		s.log.Info("second factor turned on", "user", u.Name, "at", "sign-in", "others_ended", req.EndOthers, "remote", ip)
-		s.tellFactor(u.ID, factorOn, nil)
+		s.tellFactor(u.ID, factorOn, toldBy{cause: causeSignIn, from: ip, actor: u.Name}, nil)
 	}
 	second := p.passedBy
 	switch {

@@ -53,7 +53,9 @@ func TestRestoreTakesTheKeyIntoTheRecord(t *testing.T) {
 	if w, _ := s.KeyWarning(ctx); !w.Open {
 		t.Error("a restore settled the box's warning")
 	}
-	// a restore of the same key again lists nothing twice
+	// a restore of the same key again, after the start that reads it, lists
+	// nothing twice
+	s = reopen(t, s, from)
 	if _, err := s.Restore(ctx, RestoreSelection{Scopes: RestoreScopes, Source: from, TakeKey: true, SourceKey: key}); err != nil {
 		t.Fatal(err)
 	}

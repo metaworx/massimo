@@ -3709,6 +3709,28 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/mail/dismiss:
+    post:
+      summary: Dismiss that a restore switched mail off
+      x-capability: mail
+      description: |
+        After a restore of the users mail is off and no waiting mail ages
+        (off_by_restore). This ends that with mail switched off as any
+        other; PUT /api/v1/mail with on true ends it by switching on.
+        Asks for the password.
+        Nothing to dismiss changes nothing.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MailSettings"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/mail/test:
     post:
       summary: Send a test mail
@@ -8184,7 +8206,9 @@ paths:
             server_restore_no_owner), each with the report; or no key for the
             backup taken first, no copy, a restart or an update under way,
             or users and sign-in or the identity on a server that cannot
-            restart itself
+            restart itself, or a restore before this one replaced the
+            server's key and it has not restarted since
+            (server_restore_key_waits)
           content:
             application/json:
               schema:
@@ -9791,7 +9815,7 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: Shown once}
     MailSettings:
       type: object
-      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password, public_url]
+      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password, public_url, security_notices, off_by_restore, waiting]
       properties:
         on: {type: boolean, description: "Mail is switched on"}
         host: {type: string, example: mail.example.org}
@@ -9805,6 +9829,9 @@ components:
         per_hour: {type: integer, description: "The server's mails per hour, at most"}
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, enum: [none, set, lost], description: "Whether a password is stored; it is never answered. lost: it does not open, or was sealed for another server"}
+        security_notices: {type: boolean, description: "Security notices are queued"}
+        off_by_restore: {type: boolean, description: "A restore of the users switched mail off and nobody has answered it: on is then false, and nothing is sent"}
+        waiting: {type: integer, description: "The mails that wait while off_by_restore, 0 otherwise"}
         public_url: {type: string, description: "The https address mailed links go to; empty where there is none, and no link is mailed"}
     EmailMail:
       type: object
@@ -9835,6 +9862,7 @@ components:
         per_hour: {type: integer, description: "The server's mails per hour, at most"}
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, description: "Stored sealed; \"\" removes it"}
+        security_notices: {type: boolean, description: "Switch the security notices; the owners are mailed of either change"}
     MailTest:
       type: object
       required: [ok]
@@ -11932,6 +11960,11 @@ components:
           description: Live rows outside the scopes that went with a row the restore removed
           items: {$ref: "#/components/schemas/ServerRestoreCount"}
         secrets_lost: {type: integer, description: 'Sealed secrets that did not open, each to be entered again'}
+        mail_off:
+          type: object
+          description: Present where the restore switched mail off
+          properties:
+            waiting: {type: integer, description: Mails that wait for mail to be switched on again}
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}

@@ -1383,8 +1383,10 @@ Notes on the tables:
   `GET /api/v1/settings` does not show it.
   Account mail is two settings (AP Mail, docs/api-v1.md, "Mail"):
   `mail`, a JSON object of the switch, the smarthost's host, port, mode,
-  user and CA certificate, the sender and reply addresses
-  and the server's two limits,
+  user and CA certificate, the sender and reply addresses,
+  the server's two limits
+  and `notices_off`, the switch of the security notices turned off
+  (left out while they are on),
   and `mail.password`, sealed as `push.vapid` is, its key its additional data;
   the box holds the password with a mark of the host, port, mode, user
   and CA it was entered for, and reads as lost beside any other,
@@ -1497,11 +1499,13 @@ Notes on the tables:
   The hash's key is derived from the key file, apart from the sealing key;
   after a new key file the limits no longer know the older hashes.
   A row sent, failed or cancelled goes after 30 days.
-  A user removed or disabled, by a restore too, has its waiting mails cancelled.
-  The table is never restored: a restore must not send old mail.
+  A user removed or disabled, by a restore too, has its waiting mails cancelled,
+  but a disabled user's security notices, which still go.
+  A restore never replaces or removes a row of the table, and brings over
+  from the backup the waiting security notices alone
+  ("Restore by scope", section 7): a restore must not send an old link.
   A server backup carries the table as it is
-  (recipients readable, but the forgotten ones, bodies sealed),
-  as it carries other never-restored tables, and a restore never brings it back.
+  (recipients readable, but the forgotten ones, bodies sealed).
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
   model of section 6;
   the first migration seeds the six default roles with their sets.
@@ -4658,6 +4662,85 @@ a table added later is placed there, or a restore would leave it out.
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+##### Waiting security notices
+
+`mail_outbox` belongs to no scope's replacement: the live queue stays as it is.
+A restore of `users` adds the backup's security notices that still wait
+(the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
+and asks nothing.
+A row of the backup is brought over where all of this holds:
+
+- it is of the class of security notices and of a kind the server writes
+  as one, waits (`queued` or `sending`), carries no link (no expiry),
+  was made less than 72 hours ago, the longest a mail waits,
+  is no larger than a notice is,
+  and holds the line every notice ends with, in one of the six languages;
+- the restore brings its user, who is not removed after it
+  (a disabled user's notices come over);
+- that user holds the recipient's address after the restore
+  (the confirmed one or the old one of the last seven days);
+- the live table has no row of its `uuid`, or a cancelled one,
+  which is queued again;
+  a notice sent, failed or still waiting is not queued a second time;
+- the limits of a notice have room, every row that waits counting,
+  however old: those that wait (not asked of a kind that tells of a takeover),
+  the recipient's of a day,
+  and the kind's of a day for one user and recipient.
+
+One restore brings at most 100.
+
+Beside those, the server tells each user a restore of `users` brought,
+at the address it then holds, that the users come from a backup of its time
+(`notice_restored`, at most 200 users a restore, not from a restricted backup
+nor in a plan; queued by the server after the restore, sealed with the
+restore's key as any mail queued then).
+It keeps its `uuid`, Message-ID and age, is due at once,
+is given up 24 hours later, and its body is sealed again with the key
+the box has after the restore.
+A notice whose body does not open with the backup's key is left;
+the log says how many were queued and how many left.
+The server's limits of an hour and a day hold for it as for any other mail.
+A restricted restore brings none: its backup is not trusted.
+With the security notices switched off, as the settings are after the restore,
+none is brought over either, and the line counts them as left.
+
+##### Mail off by a restore
+
+A restore of `users` (`internal/store/mail_off.go`) writes in its own
+transaction, whether or not mail is set up:
+
+- the switch of `mail` off, where it is set up;
+- the setting `mail.off_by_restore`,
+  `{"off": true, "since": …, "lifted": …, "logged": …}`.
+  It is the box's own, restored by no restore, so that restored settings
+  with mail on neither switch it on nor lift it,
+  and it survives restarts, a key taken by the restore included
+  (the outbox is then held until the restart, and off by the restore after it);
+- the waiting mails that carry a link cancelled: the restore removed the links.
+
+The restore also cancels every waiting mail to an address at which its
+restored user gets no security notices.
+
+While `off` is true nothing is sent, no waiting mail is given up by its age,
+and no release mail is made.
+Switching mail on or dismissing the warning sets `off` false and `lifted`,
+and gives every waiting mail 24 hours from then;
+the 72 hours of a mail run from `lifted` where that is later than its making.
+The server writes the `mail` warning of state `restored` once (`logged`),
+when mail is set up, at its next start where the restore ran without one.
+
+A restore that gives the store another key holds the outbox
+until the server's restart, and a `mail` warning says that it is paused:
+nothing is sent, and nothing given up for a body that does not open,
+while the running server still holds the key of before.
+A mail queued in that time is sealed with the restore's key,
+so that the next start sends it;
+a row past its expiry or 72 hours old goes although the outbox is held,
+but no security notice, and none while mail is off by the restore.
+Until that restart, the server refuses any further restore and its plan
+(`server_restore_key_waits`, 409):
+it would seal with the key of before.
 
 ##### A backup from before the box's key
 

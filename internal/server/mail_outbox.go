@@ -19,6 +19,8 @@ package server
 //     hourly, and at once when the settings change (mailChanged);
 //   - a mail over the server's limit waits; the 24 hours run neither then
 //     nor while the outbox is paused, the expiry does;
+//   - after a restore of the users mail is off until a person answers
+//     (store/mail_off.go): nothing is sent and no waiting mail ages;
 //   - a warning line of kind mail says that mail fails, that the smarthost
 //     refuses one recipient after another, or that the outbox is paused, and
 //     one line that mail goes out again (logalerts.go settles the alert).
@@ -33,6 +35,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -43,12 +46,14 @@ import (
 
 // The limits of the outbox beside the server's two of the settings.
 const (
-	mailNoticesPerHour       = 30  // security notices, a budget of their own
-	mailNoticesPerDay        = 200 // that no other kind counts against
-	mailNoticesPerRecipient  = 20  // a day
-	mailPerRecipient         = 10  // any other mail, a day
-	mailResetsPerRecipient   = 3   // a day
-	mailUnverifiedPerAddress = 4   // a day, of all accounts together
+	mailNoticesPerHour       = 30                            // security notices, a budget of their own
+	mailNoticesPerDay        = store.MailNoticesPerDay       // that no other kind counts against
+	mailFirstsPerHour        = 60                            // the firsts of the takeover kinds (firstOfKind),
+	mailFirstsPerDay         = 400                           // a reserve beside the notices' budget
+	mailNoticesPerRecipient  = store.MailNoticesPerRecipient // a day
+	mailPerRecipient         = 10                            // any other mail, a day
+	mailResetsPerRecipient   = 3                             // a day
+	mailUnverifiedPerAddress = 4                             // a day, of all accounts together
 	// mailUnverifiedPerAddressCap bounds, a day, what an account with no
 	// mail to the address yet is still admitted beyond the above
 	mailUnverifiedPerAddressCap = 8
@@ -56,10 +61,10 @@ const (
 )
 
 const (
-	mailGiveUp = 24 * time.Hour
+	mailGiveUp = store.MailGiveUp
 	mailKeep   = 30 * 24 * time.Hour // a row sent or given up
 	// mailMaxAge is the longest a mail waits, its 24 hours stopped or not.
-	mailMaxAge = 72 * time.Hour
+	mailMaxAge = store.MailMaxAge
 	// mailIdle is the longest the worker sleeps, so that old rows go.
 	mailIdle = time.Hour
 	// mailTrouble is when the worker tries again after the store failed it.
@@ -92,9 +97,15 @@ type outgoingMail struct {
 	// perKind is the most mails of Kind that one user's recipient gets a
 	// day; 0 for no such limit.
 	perKind int
+	// again says of a NoticeMore that a notice of a reserved kind was
+	// dropped: it goes unless one went in the last MailMoreAgain.
+	again bool
 	// add, where not nil, stores the row in place of store.NewMail, with what
 	// the same transaction must do (store.QueueVerification).
 	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
+	// former says that the account's change that the mail tells took To
+	// from it: it is admitted, for a security notice alone (queueTo)
+	former bool
 }
 
 // mailKind is what a kind of mail is: its class, and the placeholders its
@@ -106,6 +117,9 @@ type mailKind struct {
 	// address, which stays whole. Nothing a user typed may go here: a
 	// name a user set goes into names alone.
 	serverValues []string
+	// logins are those of serverValues that are login names, shown so that
+	// no mail program makes a link of one (unlinked).
+	logins []string
 	// names are set by a user, such as a display name: a mail shows them as
 	// plain words (mailName).
 	names []string
@@ -140,6 +154,12 @@ var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
 
+func init() {
+	for kind, k := range noticeKinds() {
+		mailKinds[kind] = k
+	}
+}
+
 // mailKindOf is the kind named; false for one that is none.
 func (s *Server) mailKindOf(kind string) (mailKind, bool) {
 	if k, ok := mailKinds[kind]; ok {
@@ -163,15 +183,8 @@ const (
 	mailUnverified                 // its kind goes to a verified address alone, and this is none
 )
 
-// sealedMail is what the sealed body of a row holds: the recipient and the
-// user too, so that a row whose columns were edited is not sent.
-type sealedMail struct {
-	To      string `json:"to"`
-	UserID  int64  `json:"user_id,omitempty"`
-	ToName  string `json:"to_name,omitempty"`
-	Subject string `json:"subject"`
-	Body    string `json:"body"`
-}
+// sealedMail is what the sealed body of a row holds.
+type sealedMail = store.MailContent
 
 // mailState is what the server holds of the outbox's worker.
 type mailState struct {
@@ -182,6 +195,7 @@ type mailState struct {
 	// releases are the release mails a limit held back, by the user; the
 	// worker's alone
 	releases map[int64]releaseWait
+	telling  sync.Mutex // one job at a time tells the owners of a change of the settings
 }
 
 // mailWorker is the worker's own state.
@@ -198,6 +212,10 @@ type mailWorker struct {
 	// refused are the recipients refused for good since the last mail that
 	// went.
 	refused map[string]bool
+	// noticesOff says that the log's last word on the security notices is
+	// that they are off (stands).
+	noticesOff bool
+	waiting    bool // the warning of notices that wait with mail off is out
 }
 
 var (
@@ -217,7 +235,12 @@ func (s *Server) mailSetup(ctx context.Context) (store.Mail, store.MailSecret, b
 	if err != nil {
 		return store.Mail{}, store.MailSecret{}, false, err
 	}
-	return m, secret, m.Enabled(), nil
+	// off by a restore, also where a later one brought the switch on
+	restored, err := s.opts.Store.MailRestore(ctx)
+	if err != nil {
+		return store.Mail{}, store.MailSecret{}, false, err
+	}
+	return m, secret, m.Enabled() && !restored.Off, nil
 }
 
 // mailClock is the outbox's clock: Options.mailClock in the tests.
@@ -262,7 +285,12 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	if err != nil {
 		return mailOff, err
 	}
-	if !on || s.opts.Store.ReadOnly() {
+	// a security notice waits while mail is set up and off, as the rows
+	// queued before it was switched off do
+	if !on && !(class == store.MailNotice && m.Ready()) || s.opts.Store.ReadOnly() {
+		return mailOff, nil
+	}
+	if class == store.MailNotice && m.NoticesOff {
 		return mailOff, nil
 	}
 	if k.link && s.mailPublicURL() == "" {
@@ -282,6 +310,8 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	if err != nil {
 		return mailOff, err
 	}
+	// the one exception: a notice of the change that took the address
+	verified = verified || q.former && class == store.MailNotice
 	if !verified && !k.unverified {
 		s.log.Warn("mail not queued: its address is not a verified one", "mail", q.Kind, "to", mail.Mask(q.To))
 		return mailUnverified, nil
@@ -302,7 +332,9 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		add = s.opts.Store.NewMail
 	}
 	_, err = add(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
-		if queueFull(rows, class, m.PerDay) {
+		// a reserved notice is bound by its kind's limit, and the one for
+		// what was dropped by its own
+		if q.Kind != store.NoticeMore && !store.NoticeReserved(q.Kind) && queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
 		if overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q) {
@@ -312,10 +344,10 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	})
 	switch {
 	case errors.Is(err, errMailLimit):
-		s.log.Warn("mail not queued: the recipient's limit", "mail", q.Kind, "to", mail.Mask(q.To))
+		s.log.Warn("mail not queued: the recipient's limit", "mail", q.Kind, "user", q.UserID, "to", mail.Mask(q.To))
 		return mailLimited, nil
 	case errors.Is(err, errMailFull):
-		s.log.Warn("mail not queued: too many mails wait", "mail", q.Kind, "to", mail.Mask(q.To))
+		s.log.Warn("mail not queued: too many mails wait", "mail", q.Kind, "user", q.UserID, "to", mail.Mask(q.To))
 		return mailFull, nil
 	case err != nil:
 		return mailOff, err
@@ -391,7 +423,10 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 		return true
 	}
 	if class == store.MailNotice {
-		return notices >= mailNoticesPerRecipient
+		if q.again {
+			since = since.Add(24*time.Hour - store.MailMoreAgain)
+		}
+		return st.NoticeFull(rows, since, q.Kind, q.To)
 	}
 	return others >= mailPerRecipient || class == store.MailReset && resets >= mailResetsPerRecipient
 }
@@ -443,6 +478,93 @@ func budgetFree(class store.MailClass, sent []store.OutboxMail, m store.Mail, no
 	return slices.MaxFunc(free, time.Time.Compare)
 }
 
+// firstOfKind reports whether row is the first notice of a reserved kind
+// that its user's address gets in the day of sent: it goes outside the
+// server's budget of notices and the user's share, so that no number of
+// other users' notices, nor the user's own, holds the news of a takeover.
+// The firsts have a reserve of their own (reserveFree), since a server has
+// as many of them as users.
+func firstOfKind(st *store.Store, row store.OutboxMail, sent []store.OutboxMail) bool {
+	if row.Class != store.MailNotice || row.UserID == 0 || !store.NoticeReserved(row.Kind) {
+		return false
+	}
+	return !slices.ContainsFunc(sent, func(o store.OutboxMail) bool {
+		return o.Kind == row.Kind && o.UserID == row.UserID && st.SentTo(o, row.Recipient)
+	})
+}
+
+// countedMail are the mails of sent, the oldest first, that the budgets
+// count: all but the first of each reserved kind to each of its user's
+// addresses (firstOfKind).
+func countedMail(st *store.Store, sent []store.OutboxMail) []store.OutboxMail {
+	out := make([]store.OutboxMail, 0, len(sent))
+	sorted := slices.SortedStableFunc(slices.Values(sent), func(a, b store.OutboxMail) int { return a.SentAt.Compare(b.SentAt) })
+	for i, row := range sorted {
+		if !firstOfKind(st, row, sorted[:i]) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// reserveFree is when the reserve of the firsts takes another, the mails of
+// a day in sent and those of them the budgets count in counted; the zero
+// time where it takes one now.
+func reserveFree(sent, counted []store.OutboxMail, now time.Time) time.Time {
+	held := map[int64]bool{}
+	for _, row := range counted {
+		held[row.ID] = true
+	}
+	var firsts []time.Time
+	for _, row := range sent {
+		if !held[row.ID] {
+			firsts = append(firsts, row.SentAt)
+		}
+	}
+	slices.SortFunc(firsts, time.Time.Compare)
+	a := windowFree(firsts, now, time.Hour, mailFirstsPerHour)
+	if b := windowFree(firsts, now, 24*time.Hour, mailFirstsPerDay); b.After(a) {
+		return b
+	}
+	return a
+}
+
+// shareFree is when row's user may send a security notice again, the
+// counted mails of a day in sent; the zero time where it may now. One user's
+// notices take at most a third of the server's hourly and daily budget of
+// them, over all their recipients, so that no user holds the others'. The
+// one that says that more were dropped is outside it.
+func shareFree(row store.OutboxMail, sent []store.OutboxMail, now time.Time) time.Time {
+	if row.Class != store.MailNotice || row.UserID == 0 || row.Kind == store.NoticeMore {
+		return time.Time{}
+	}
+	var own []time.Time
+	for _, o := range sent {
+		if o.Class == store.MailNotice && o.UserID == row.UserID && o.Kind != store.NoticeMore {
+			own = append(own, o.SentAt)
+		}
+	}
+	slices.SortFunc(own, time.Time.Compare)
+	a := windowFree(own, now, time.Hour, mailNoticesPerHour/3)
+	if b := windowFree(own, now, 24*time.Hour, mailNoticesPerDay/3); b.After(a) {
+		return b
+	}
+	return a
+}
+
+// turnOf is a mail's place among those of its class: the first of each
+// takeover kind goes ahead of everything (first), then the other notices
+// that tell of a takeover.
+func turnOf(m store.OutboxMail, first bool) int {
+	switch {
+	case first:
+		return 0
+	case m.Class == store.MailNotice && (store.NoticeReserved(m.Kind) || m.Kind == store.NoticeMore):
+		return 1
+	}
+	return 2
+}
+
 // earlierOf is the earlier of two times, the zero time counting as none.
 func earlierOf(a, b time.Time) time.Time {
 	if a.IsZero() || !b.IsZero() && b.Before(a) {
@@ -468,9 +590,11 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 	requeue := true
 	// once, before the first mail: the addresses no identity vouches for any
 	// more, which an older binary may have left
+	dropped := s.watchProviderAddresses(ctx)
 	if err := st.DropUnvouched(ctx); err != nil && ctx.Err() == nil {
 		s.log.Warn("mail: the addresses of unlinked accounts not dropped", "error", err)
 	}
+	dropped(toldBy{cause: causeServer})
 	for ctx.Err() == nil {
 		now := clock.Now()
 		if requeue {
@@ -495,7 +619,14 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 		if err := st.PruneEmailOld(ctx, now); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the addresses replaced not forgotten", "error", err)
 		}
-		s.sendReleases(ctx)
+		if restored, err := w.stands(ctx); err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("mail: the switches not read", "error", err)
+			}
+		} else if !restored {
+			// while a restore holds mail off, the release mails stay due
+			s.sendReleases(ctx)
+		}
 		next, err := w.pass(ctx)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the outbox failed", "error", err)
@@ -520,21 +651,87 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 	}
 }
 
-// readAlert takes the warning that is out from the log, so that a restart
-// writes it no second time.
+// readAlert takes the warnings that are out from the log, so that a restart
+// writes none a second time.
 func (w *mailWorker) readAlert(ctx context.Context) {
-	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: "mail", Limit: 1})
+	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: "mail", Limit: 100})
 	if err != nil {
 		w.s.log.Warn("mail: the log's mail lines not read", "error", err)
 		return
 	}
-	var data struct {
-		Summary struct {
-			State string `json:"state"`
-		} `json:"summary"`
+	slices.SortFunc(evs, func(a, b store.Event) int { return cmp.Compare(b.ID, a.ID) }) // the newest first
+	sending, notices, waiting := false, false, false                                    // each found
+	for _, ev := range evs {
+		var data struct {
+			Summary struct {
+				State string `json:"state"`
+			} `json:"summary"`
+		}
+		if json.Unmarshal(ev.Data, &data) != nil {
+			continue
+		}
+		switch state := data.Summary.State; state {
+		case mailStateOK, mailStateFailing, mailStateRefusing, mailStatePaused:
+			if !sending && state != mailStateOK {
+				w.alert = state
+			}
+			sending = true
+		case mailStateNoticesOff, mailStateNoticesOn:
+			if !notices {
+				w.noticesOff = state == mailStateNoticesOff
+			}
+			notices = true
+		case mailStateWaiting, mailStateWaitOver:
+			if !waiting {
+				w.waiting = state == mailStateWaiting
+			}
+			waiting = true
+		}
 	}
-	if len(evs) > 0 && evs[0].Level >= store.LevelWarn && json.Unmarshal(evs[0].Data, &data) == nil {
-		w.alert = data.Summary.State
+}
+
+// stands writes the warnings of the two switches where the log has not got
+// them, that a restore switched mail off and that the security notices are
+// off, and reports the former.
+func (w *mailWorker) stands(ctx context.Context) (bool, error) {
+	w.s.settleMu.Lock()
+	defer w.s.settleMu.Unlock()
+	restored, err := w.st.MailRestore(ctx)
+	if err != nil {
+		return false, err
+	}
+	m, _, err := w.st.Mail(ctx)
+	if err != nil {
+		return restored.Off, err
+	}
+	if restored.Off && !restored.Logged && m.Ready() {
+		if err := w.st.MailRestoreLogged(ctx); err != nil {
+			return true, err
+		}
+		w.s.logMail(mailStateRestored, "warn")
+	}
+	if m.NoticesOff != w.noticesOff {
+		w.noticesOff = m.NoticesOff
+		if m.NoticesOff {
+			w.s.logMail(mailStateNoticesOff, "warn")
+		} else {
+			w.s.logMail(mailStateNoticesOn, "info")
+		}
+	}
+	return restored.Off, nil
+}
+
+// waits writes the warning that security notices wait with mail off, and the
+// line that settles it, once each.
+func (w *mailWorker) waits(waiting bool) {
+	if waiting == w.waiting {
+		return
+	}
+	w.waiting = waiting
+	if waiting {
+		w.s.logMail(mailStateWaiting, "warn")
+	} else {
+		w.s.logMail(mailStateWaitOver, "info")
 	}
 }
 
@@ -549,6 +746,22 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 			if err := w.st.ReleaseMail(ctx, 0, now); err != nil {
 				return time.Time{}, err
 			}
+		}
+		restored, err := w.st.MailRestore(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
+		// a restore gave the store another key: the rows are sealed with it
+		// and wait for the restart, whose worker sends them
+		if w.st.KeyReplaced() {
+			return w.held(ctx, now, restored)
+		}
+		// off by a restore: nothing is sent and nothing ages
+		if restored.Off {
+			// the restore's own warning stands for what waits now
+			w.waits(false)
+			w.paused = false
+			return time.Time{}, nil
 		}
 		rows, err := w.st.QueuedMail(ctx)
 		if err != nil {
@@ -571,7 +784,7 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 		var next time.Time
 		live := rows[:0]
 		for _, row := range rows {
-			old := row.Created.Add(mailMaxAge)
+			old := ageFrom(row, restored).Add(mailMaxAge)
 			if expired := !row.Expires.IsZero() && !now.Before(row.Expires); expired || !now.Before(old) || !on && !now.Before(row.GiveUp) {
 				w.s.log.Warn("mail given up unsent", "mail", row.Kind, "to", mail.Mask(row.Recipient), "expired", expired)
 				if err := w.st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now); err != nil {
@@ -585,6 +798,7 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				next = earlierOf(next, row.GiveUp)
 			}
 		}
+		w.waits(!on && slices.ContainsFunc(live, func(m store.OutboxMail) bool { return m.Class == store.MailNotice }))
 		if !on || len(live) == 0 {
 			return next, nil
 		}
@@ -599,12 +813,26 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 			if live, err = w.st.QueuedMail(ctx); err != nil {
 				return time.Time{}, err
 			}
-		} else {
-			slices.SortStableFunc(live, func(a, b store.OutboxMail) int { return cmp.Compare(a.Class, b.Class) })
 		}
 		sent, err := w.st.SentMailSince(ctx, now.Add(-24*time.Hour))
 		if err != nil {
 			return time.Time{}, err
+		}
+		counted := countedMail(w.st, sent)
+		if !w.paused {
+			// by class, the news of a takeover first, and among equals the
+			// user who has had the fewest
+			had := map[int64]int{}
+			for _, row := range sent {
+				had[row.UserID]++
+			}
+			first := map[int64]bool{}
+			for _, row := range live {
+				first[row.ID] = firstOfKind(w.st, row, sent)
+			}
+			slices.SortStableFunc(live, func(a, b store.OutboxMail) int {
+				return cmp.Or(cmp.Compare(a.Class, b.Class), cmp.Compare(turnOf(a, first[a.ID]), turnOf(b, first[b.ID])), cmp.Compare(had[a.UserID], had[b.UserID]))
+			})
 		}
 		var due *store.OutboxMail
 		for i, row := range live {
@@ -612,7 +840,16 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				next = earlierOf(next, row.NextTry)
 				continue
 			}
-			if free := budgetFree(row.Class, sent, m, now); !free.IsZero() {
+			var free time.Time
+			if firstOfKind(w.st, row, sent) {
+				free = reserveFree(sent, counted, now)
+			} else {
+				free = budgetFree(row.Class, counted, m, now)
+				if share := shareFree(row, counted, now); share.After(free) {
+					free = share
+				}
+			}
+			if !free.IsZero() {
 				if err := w.st.HoldMail(ctx, row.ID, now); err != nil {
 					return time.Time{}, err
 				}
@@ -632,6 +869,46 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 	return time.Time{}, nil
 }
 
+// ageFrom is when row's longest wait began: its making, or the end of the
+// time a restore held mail off.
+func ageFrom(row store.OutboxMail, restored store.MailRestore) time.Time {
+	if restored.Lifted.After(row.Created) {
+		return restored.Lifted
+	}
+	return row.Created
+}
+
+// held is pass while a restore's key waits for the restart: nothing is sent
+// or given up for what does not open, a warning says so, and a mail past its
+// expiry or its longest wait goes, as it would after the restart; a security
+// notice stays.
+func (w *mailWorker) held(ctx context.Context, now time.Time, restored store.MailRestore) (time.Time, error) {
+	rows, err := w.st.QueuedMail(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	w.fails(mailStatePaused, "restart", 0)
+	var next time.Time
+	for _, row := range rows {
+		if row.Class == store.MailNotice || restored.Off {
+			continue
+		}
+		old := ageFrom(row, restored).Add(mailMaxAge)
+		if !row.Expires.IsZero() && row.Expires.Before(old) {
+			old = row.Expires
+		}
+		if now.Before(old) {
+			next = earlierOf(next, old)
+			continue
+		}
+		w.s.log.Warn("mail given up unsent", "mail", row.Kind, "to", mail.Mask(row.Recipient))
+		if err := w.st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now); err != nil {
+			return time.Time{}, err
+		}
+	}
+	return next, nil
+}
+
 // send makes one try of a queued mail and writes how it went. A send that
 // the server's stop cuts short leaves the row as being sent, so that the
 // next start sends it again.
@@ -640,7 +917,8 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 	// what was begun is written although the server stops
 	keep := context.WithoutCancel(ctx)
 	now := s.mailClock().Now()
-	if row.UserID != 0 {
+	// a disabled or removed user is still told what changed on the account
+	if row.UserID != 0 && row.Class != store.MailNotice {
 		gone, err := st.MailUserGone(ctx, row.UserID)
 		if err != nil {
 			return err
@@ -656,6 +934,9 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 	row.Body = sealed
 	var held sealedMail
 	body, lost := st.OpenMailBody(row)
+	if lost && st.KeyReplaced() {
+		return nil // the restore came between: the next start's
+	}
 	if lost || json.Unmarshal([]byte(body), &held) != nil {
 		s.log.Warn("mail given up: its sealed body does not open", "mail", row.Kind, "to", mail.Mask(row.Recipient))
 		return st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now)
@@ -781,6 +1062,55 @@ const (
 	mailStatePaused   = "paused"   // the outbox paused
 )
 
+// The states of mail going out again and of the two switches, whose warnings
+// only their own answers settle (sameMailAlert).
+const (
+	mailStateOK         = "ok"
+	mailStateRestored   = "restored"    // a restore switched mail off
+	mailStateSwitchedOn = "switched_on" // and it was switched on again
+	mailStateDismissed  = "dismissed"   // or the warning dismissed
+	mailStateNoticesOff = "notices_off" // the security notices are off
+	mailStateNoticesOn  = "notices_on"
+	mailStateWaiting    = "notices_waiting"      // notices wait with mail off
+	mailStateWaitOver   = "notices_waiting_over" // and they do no more
+	// the settings changed, or mail was switched off on the box, without
+	// every owner being told by the settings of before
+	mailStateUntold = "untold"
+)
+
+// MailUntoldEvent is the log's warning that mail was switched off on the box,
+// where no owner is told: for the command, which runs no server.
+func MailUntoldEvent() store.Event {
+	ev := systemEvent("mail", 0, map[string]any{"state": mailStateUntold})
+	ev.Level = "warn"
+	ev.server = true
+	return storedEvent(0, ev)
+}
+
+// logMail writes a line of kind mail of state.
+func (s *Server) logMail(state, level string) {
+	ev := systemEvent("mail", 0, map[string]any{"state": state})
+	ev.Level = level
+	s.logServer(ev)
+}
+
+// sameMailAlert reports whether a later line of kind mail settles an alert of
+// that kind: each switch's by its own answers, any other by mail going out.
+func sameMailAlert(alert, later *event) bool {
+	state := summaryText(later, "state")
+	switch summaryText(alert, "state") {
+	case mailStateRestored:
+		return state == mailStateSwitchedOn || state == mailStateDismissed
+	case mailStateNoticesOff:
+		return state == mailStateNoticesOn
+	case mailStateWaiting:
+		return state == mailStateWaitOver
+	case mailStateUntold:
+		return state == mailStateUntold // a later one says it anew
+	}
+	return state == mailStateOK
+}
+
 // mailStateRank says which warning says more than another.
 var mailStateRank = map[string]int{mailStateFailing: 1, mailStateRefusing: 2, mailStatePaused: 3}
 
@@ -813,5 +1143,5 @@ func (w *mailWorker) works() {
 		return
 	}
 	w.alert, w.rearmed = "", false
-	w.s.logServer(systemEvent("mail", 0, map[string]any{"state": "ok"}))
+	w.s.logServer(systemEvent("mail", 0, map[string]any{"state": mailStateOK}))
 }

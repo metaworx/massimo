@@ -4469,7 +4469,9 @@ holds, and how many more you may not see;
 The card **E-mail** (`#sys-mail`, a part, `ui/src/mail/`; AP Mail),
 after Sign-in providers, shows to the owner alone,
 and not on a server without users.
-Its form has the switch **Send mail** first, then the smarthost, port,
+Its form has the switches **Send mail** and **Security notices** first
+(under the second, while off, a standing line that nobody is told of changes),
+then the smarthost, port,
 connection, user name, password, CA certificate (PEM text),
 sender name and address, reply-to address and the two limits, and **Save**,
 which sends the changed fields and, as every change that gives access,
@@ -4483,6 +4485,39 @@ with its reply where it gave one;
 it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
+After a restore of the users, a block above the form says that mail is off
+for that reason and how many mails wait, with **Dismiss**
+(mail stays off; it asks for the password);
+the switch **Send mail** reads off, and switching it on
+and saving sends what waited.
+
+The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)
+have no part in the page but the owner's switch above: a user cannot turn them off.
+The server mails one to a user's confirmed address,
+and for seven days after a change or removal to the old one too,
+when the password is set, changed or removed, a one-time code is given,
+the second factor is turned on or off, reset, its recovery codes renewed,
+one of them used, the code entry closed or a session unlocked by a one-time code,
+an API key is made or given a new secret,
+a provider's account linked or removed (by removing the provider too),
+the address changed or removed,
+a provider's account no longer vouching for an address (kept or removed),
+the user disabled or enabled, its end later, a limit of it lifted,
+its role or its role's rights changed,
+the second factor after a provider sign-in switched, a key widened,
+a provider's issuer or client changed, sessions ended by another or all by the user,
+or the users restored from a backup.
+It names the account, the time in the server's zone, the client's address
+and who acted (a login name, an API key of one, or a sign-in to the account),
+in the recipient's language, and holds no secret, no link
+and no text a key's maker chose.
+A login name stands in quotation marks, with a space on each side
+of each dot and `@`, so that no mail program makes a link of it;
+a provider is named by its key.
+A password's stored form renewed at a sign-in has a subject and intro of its own.
+A disabled user is told too.
+One wrong code sends none, and a mail that cannot go changes nothing
+of what it reports.
 
 A link from a mail opens the page with `#mail=<token>` (AP Mail, Block 5).
 The page takes the token out of the address at once, in `<head>`

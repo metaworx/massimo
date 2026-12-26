@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/mail"
@@ -142,7 +143,10 @@ func releaseLink(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) e
 	return err
 }
 
-// releasedByLink logs a release that is written.
-func releasedByLink(s *Server, l store.MailLink) {
+// releasedByLink logs a release that is written and tells the address in
+// effect of it.
+func releasedByLink(s *Server, r *http.Request, l store.MailLink, _ store.UserEmail) {
 	s.log.Info("old address dropped by its link", "user", l.UserName, "address", mail.Mask(l.Address))
+	// to the address in effect alone: the one dropped receives nothing more
+	s.tellAccount(l.UserID, noticeAddressReleased, toldBy{cause: causeSession, from: s.clientIP(r), actor: l.UserName}, nil)
 }

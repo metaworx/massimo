@@ -45,6 +45,8 @@ type Mail struct {
 	ReplyTo  string `json:"reply_to"`
 	PerHour  int    `json:"per_hour"`
 	PerDay   int    `json:"per_day"`
+	// NoticesOff is the switch of the security notices, off: none is queued.
+	NoticesOff bool `json:"notices_off,omitempty"`
 }
 
 // DefaultMail is the settings of a server that has none.
@@ -224,6 +226,36 @@ func (s *Store) writeSettingIn(ctx context.Context, tx *sql.Tx, key, value strin
 	return nil
 }
 
+// The bounds of the security notices (AP Mail v1.0, Block 7): a day's, of
+// all and of one recipient, and of one kind about one user to one recipient.
+const (
+	MailNoticesPerDay       = 200
+	MailNoticesPerRecipient = 20
+	MailNoticesPerKind      = 5
+	// MailMoreAgain is how soon the notice that says that more were dropped
+	// goes to a recipient again, where one of a reserved kind was dropped.
+	MailMoreAgain = time.Hour
+)
+
+// How long a mail waits: given up after MailGiveUp, which stands still while
+// it waits for a limit or a paused outbox, and at the latest MailMaxAge after
+// it was queued.
+const (
+	MailGiveUp = 24 * time.Hour
+	MailMaxAge = 72 * time.Hour
+	mailDay    = 24 * time.Hour // the window of a day's bounds
+)
+
+// MailContent is what the sealed body of a row holds: the recipient and the
+// user too, so that a row whose columns were edited is not sent.
+type MailContent struct {
+	To      string `json:"to"`
+	UserID  int64  `json:"user_id,omitempty"`
+	ToName  string `json:"to_name,omitempty"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
 // The outbox of account mail (AP Mail v1.0, Block 3): the rows of
 // mail_outbox. The server's worker decides when a mail is sent or given
 // up; the store keeps the rows, seals each body with the row's uuid as its
@@ -334,7 +366,7 @@ func (s *Store) NewMail(ctx context.Context, m OutboxMail, body string, since ti
 		return "", err
 	}
 	uuid := newUUID()
-	sealed, err := s.sealSecret(uuid, body)
+	sealed, err := s.sealMail(uuid, body)
 	if err != nil {
 		return fail(err)
 	}
@@ -379,12 +411,18 @@ func (s *Store) recentMail(ctx context.Context, tx *sql.Tx, since time.Time) ([]
 // SentMail records a mail that was sent outside the outbox, the test mail,
 // so that it counts into the server's limit: no body and no recipient.
 func (s *Store) SentMail(ctx context.Context, messageID, kind string, class MailClass, at time.Time) error {
+	return s.SentMailTo(ctx, messageID, kind, class, 0, "", at)
+}
+
+// SentMailTo is SentMail of a mail to recipient about the user of userID, 0
+// for none: a notice sent outside the outbox counts for its recipient too.
+func (s *Store) SentMailTo(ctx context.Context, messageID, kind string, class MailClass, userID int64, recipient string, at time.Time) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
 	now := formatTime(at)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, state, give_up_at, next_try, sent_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), messageID, kind, class, MailSent, now, now, now, now, now); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, state, give_up_at, next_try, sent_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), messageID, kind, class, recipient, nullID(userID), MailSent, now, now, now, now, now); err != nil {
 		return fmt.Errorf("store: mail outbox: %w", err)
 	}
 	return nil
@@ -617,9 +655,12 @@ func (s *Store) PruneMail(ctx context.Context, before time.Time) error {
 	return err
 }
 
-// cancelUserMail cancels the queued mails of a user removed or disabled.
+// cancelUserMail cancels the queued mails of a user removed or disabled, but
+// no security notice: whoever may disable or remove a user could silence the
+// news of a change with it.
 func (s *Store) cancelUserMail(ctx context.Context, tx *sql.Tx, userID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ? WHERE user_id = ? AND state IN (?, ?)`,
-		MailCancelled, s.nowText(), userID, MailQueued, MailSending)
+	_, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+		WHERE user_id = ? AND state IN (?, ?) AND class != ?`,
+		MailCancelled, s.nowText(), userID, MailQueued, MailSending, MailNotice)
 	return err
 }

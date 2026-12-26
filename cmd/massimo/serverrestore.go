@@ -700,6 +700,13 @@ func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 		}
 	}
 	c.printMissing(r.Report)
+	if off := r.Report.MailOff; off != nil && !plan {
+		fmt.Fprintf(c.out, "  mail is off until it is switched on again on the Mail settings card; %d mails wait\n", off.Waiting)
+	}
+	// only a restore on the store lists them: serve tells their users by mail
+	if n := len(r.Report.Untied); n > 0 && !plan {
+		fmt.Fprintf(c.out, "  addresses of %d users no longer stand on a sign-in provider's account; no security notice can be queued here, so tell them\n", n)
+	}
 	if plan && r.Restricted {
 		if r.Report.AccountsOnly != nil {
 			c.printAccountsOnly(*r.Report.AccountsOnly)

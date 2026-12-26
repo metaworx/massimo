@@ -204,6 +204,10 @@ type Restored struct {
 	// committed, or a file put in place. From then on the server is to
 	// restart, also where an error follows (Restore's error).
 	Committed bool `json:"-"`
+	// BackupTime is when the backup was made; Restricted says it is one
+	// from before the box's key, whose rows are not trusted.
+	BackupTime time.Time `json:"-"`
+	Restricted bool      `json:"-"`
 	// At is when the store was restored. What the server wrote between
 	// the backup taken first (Before.Time) and then is in neither.
 	At time.Time `json:"-"`
@@ -574,6 +578,7 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		err = noKeyFor(err)
 		p.Refused, p.RefusedBy = err.Error(), err
 	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner), errors.Is(err, store.ErrKeyReplaced),
+		errors.Is(err, store.ErrRestoreKeyHeld),
 		errors.Is(err, store.ErrRestoreAccountsNoUsers):
 		p.Refused, p.RefusedBy = err.Error(), err
 	case err != nil:
@@ -607,7 +612,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 		return Restored{}, err
 	}
 	defer ob.close()
-	res := Restored{Selection: sel}
+	res := Restored{Selection: sel, BackupTime: ob.m.Created, Restricted: ob.restricted}
 	files, err := c.placeFiles(ob, sel, o)
 	if err != nil {
 		return res, err

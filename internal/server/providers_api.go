@@ -291,6 +291,7 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 	if req.RemoveAddresses != nil && *req.RemoveAddresses {
 		fate = store.AddressRemove
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	p, err := st.UpdateProvider(r.Context(), key, func(p *store.AuthProvider) error {
 		req.apply(p)
 		p.Issuer = now.Issuer
@@ -300,6 +301,15 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 		return providerFail(err)
 	}
 	s.wakeMail()
+	dropped(s.requestBy(r))
+	// who signs in by it is another's word now: each user linked is told
+	if p.Issuer != before.Issuer || p.ClientID != before.ClientID {
+		linked, err := st.ProviderUsers(context.WithoutCancel(r.Context()), p.Key)
+		if err != nil {
+			s.log.Warn("mail: security notices not queued: the accounts at a provider not read", "provider", p.Key, "error", err)
+		}
+		s.tellUsers(linked, noticeProviderChanged, s.requestBy(r), map[string]string{"provider": p.Key}, 0)
+	}
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider changed", "provider", p.Key, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewProvider(p))
@@ -326,10 +336,18 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := st.DeleteProvider(r.Context(), key, principalOf(r).userID(), fate); err != nil {
+	dropped := s.watchProviderAddresses(r.Context())
+	_, linked, err := st.RemoveProvider(r.Context(), key, principalOf(r).userID(), fate)
+	if err != nil {
 		return providerFail(err)
 	}
 	s.wakeMail() // for an address that went with it
+	dropped(s.requestBy(r))
+	// the accounts at it went with it: each user is told
+	by := toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(principalOf(r)), viaKey: keyActs(principalOf(r))}
+	for _, id := range linked {
+		s.tellAccount(id, noticeAccountRemoved, by, map[string]string{"provider": key})
+	}
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider removed", "provider", p.Key, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": p.Key})
@@ -460,6 +478,7 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity assigned", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
 	writeJSON(w, http.StatusCreated, viewIdentity(i))
 	return nil
 }
@@ -508,6 +527,7 @@ func (s *Server) putIdentity(w http.ResponseWriter, r *http.Request) error {
 	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity changed", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
 	writeJSON(w, http.StatusOK, viewIdentity(i))
 	return nil
 }
@@ -552,12 +572,15 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	dropped := s.watchProviderAddresses(r.Context())
 	if err := st.DeleteIdentity(r.Context(), u.ID, id, fate); err != nil {
 		return providerFail(err)
 	}
+	dropped(s.requestBy(r))
 	s.wakeMail() // for an address that went with it
 	auditSubject(r, identitySubject(gone, u))
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountRemoved, gone.Provider)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 	return nil
 }

@@ -777,6 +777,24 @@ which passes it on and signs it with DKIM.
   the one chosen under **My settings**,
   else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
+- **After a restore of the users** mail is off, so that you can look
+  at the restored accounts before anything is mailed to them.
+  The card says so and how many mails wait, and the log holds a warning.
+  Switch **Send mail** on and save to send them,
+  or press **Dismiss** to leave mail off; both ask for your password.
+  Until you do one of the two, waiting mail does not get too old.
+  `massimo store restore` says so too, with how many mails wait;
+  run without a serving server, it also says how many users' addresses
+  no longer stand on a provider's account, of which no mail can tell them.
+- **Security notices** is a switch of its own, on by default.
+  Off, nobody is told of changes to their account;
+  all other mail, such as confirmation links, goes on.
+  Every owner is mailed when it is switched off and on again,
+  and the card and the log say so while it is off.
+  Switching **Send mail** off, or changing any other setting of the card,
+  mails every owner too, by the settings of before, at most 6 a day.
+  The log warns where that mail could not go, also after `massimo mail off`,
+  and while security notices wait with mail off.
 
 ### Your e-mail address
 
@@ -841,6 +859,86 @@ then try again the next day or ask an administrator.
   where the sign-in through the provider asks for its code;
   a user whose role needs a factor and whose session is limited gets none,
   also after unlocking it, and gives the address here.
+
+### Security notices
+
+Massimo mails you when something changes how your account is signed in to,
+or what it may do:
+
+- your password is set, changed or removed,
+  an old password's storage brought up to date at a sign-in among them;
+- a one-time code is given for you;
+- your second factor is turned on, turned off or reset,
+  its recovery codes are renewed, a recovery code is used,
+  the code entry is closed after many wrong codes,
+  or a session is unlocked with a one-time code;
+- an API key is made for your account or gets a new secret;
+- a sign-in provider's account is linked to yours or removed from it,
+  also because the provider itself was removed;
+- your e-mail address is changed or removed (to the old address too);
+  an address that a further change within the seven days drops
+  is told of that change, though it gets nothing after it;
+- the sign-in provider's account that confirmed an address of yours
+  no longer vouches for it:
+  the address was kept as your own, or removed
+  (told at it too, with until when it gets security mails);
+- your old address is dropped by the link mailed to it
+  (told at your present address, never at the dropped one);
+- your account is disabled or enabled again,
+  or its end date is moved later or removed;
+- a limit of your account to certain rooms, or one from whoever made it, is lifted;
+- your role is changed, or what your role may do,
+  also when the role is switched off or on;
+- the second factor after a provider sign-in is turned on or off for you;
+- an API key of yours is changed so that it can do more:
+  usable from more addresses, allowed to manage users,
+  kept from the limit on unused keys, or ending later;
+- a sign-in provider you have an account at is changed to another issuer or client;
+- a session of yours is ended by another,
+  or you end all your other sessions and keys
+  (not at an ordinary sign-out);
+- the server's users are restored from a backup:
+  passwords, second factors, keys and addresses are then those of the backup's time;
+- your account is deleted.
+
+A notice says what happened, to which account, when,
+from which network address and by whom:
+a user (or an API key of theirs), or "at a sign-in to this account".
+It names an API key by its number and the time it was made, not by its label,
+and a sign-in provider by its key, not by its display name.
+A login name with a dot or `@` is written with spaces around them
+("www . example . com"), so that no mail program makes a link of it.
+It holds no password, no code and no link.
+If that was not you, change your password
+and tell an administrator of the server.
+Massimo never asks you by mail to call a number, open a link or send a password.
+
+- Notices go only to a **confirmed** address.
+- For seven days after your address changes or is removed,
+  the old one receives them too.
+- An address that goes at once, rather than staying for seven days,
+  gets one last notice of the change that took it.
+- You cannot turn them off for your account, and a disabled account
+  still gets them. The owner can switch them off for the whole server
+  ("E-mail" above).
+- One wrong code sends no mail.
+- Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
+  The password, the address, turning off or resetting the second factor,
+  a one-time code in place of the password, a linked account
+  and what widens a way into your account (enabled again, more rights,
+  a later end, a limit lifted,
+  no second factor after a provider sign-in, a key that can do more,
+  a changed provider, the old address dropped) are held by the five alone.
+  When a notice is left out, a mail says that more changes followed:
+  check your account then.
+  It comes once a day,
+  and again, at most once an hour, when a notice of the urgent kinds is left out.
+- While sending mail is switched off, notices wait, for a day at most.
+- A change made on the box's command line (`massimo user …`) sends none;
+  a login name is changed there alone.
+- After a restore of the users, notices that were still waiting
+  in the backup and are less than three days old are sent then.
+  Mails with a link are not: ask for a new one.
 
 ## At home, in a browser
 

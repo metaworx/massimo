@@ -96,6 +96,8 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupNewerSchema)
 	case errors.Is(err, serverbackup.ErrNoIdentityKey):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerRestoreNoIdentityKey)
+	case errors.Is(err, store.ErrRestoreKeyHeld):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyWaits)
 	case errors.Is(err, store.ErrKeyReplaced):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyReplaced)
 	case errors.Is(err, store.ErrKeyMismatch):
@@ -307,6 +309,10 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			return restoreFail(err)
 		}
 	}
+	// A restore of users may have queued the backup's notices. Where it took
+	// another key the worker holds the outbox and warns (mail_outbox.go).
+	s.tellRestored(r, res)
+	s.wakeMail()
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),

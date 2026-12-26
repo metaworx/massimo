@@ -195,7 +195,14 @@ func (s *Store) UserEmail(ctx context.Context, userID int64) (UserEmail, bool, e
 // UserEmails returns the addresses of every regular user that has one, by
 // the user's id.
 func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users WHERE `+regularUser)
+	return userEmails(ctx, s.db)
+}
+
+// userEmails is UserEmails on q.
+func userEmails(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}) (map[int64]UserEmail, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users WHERE `+regularUser)
 	if err != nil {
 		return nil, fmt.Errorf("store: addresses: %w", err)
 	}
@@ -572,7 +579,7 @@ func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpi
 		return "", err
 	}
 	uuid := newUUID()
-	sealed, err := s.sealSecret(uuid, body)
+	sealed, err := s.sealMail(uuid, body)
 	if err != nil {
 		return failed(err)
 	}

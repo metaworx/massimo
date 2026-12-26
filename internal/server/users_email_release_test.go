@@ -35,9 +35,7 @@ func (a *addressRig) confirmed(t *testing.T, address, old string) (release, text
 		redeem()
 		return "", ""
 	}
-	release = a.mailed(t, old, redeem)
-	all := a.fake.Messages()
-	return release, mailBodyText(t, all[len(all)-1])
+	return a.linkMailed(t, old, redeem)
 }
 
 // releaseCall opens or redeems a release link.
@@ -119,9 +117,8 @@ func TestEmailReleaseAfterARemovalAndItsEnd(t *testing.T) {
 			t.Fatalf("remove: %d %s", got.status, got.text)
 		}
 	}
-	token := a.mailed(t, v, remove)
-	all := a.fake.Messages()
-	if text := mailBodyText(t, all[len(all)-1]); !strings.Contains(text, "was removed on") {
+	token, text := a.linkMailed(t, v, remove)
+	if !strings.Contains(text, "was removed on") {
 		t.Errorf("the removal's text: %q", text)
 	}
 	if code, body := a.releaseCall(t, redeemRoute, a.annSession, token); code != 204 {

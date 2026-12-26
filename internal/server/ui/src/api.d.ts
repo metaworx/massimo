@@ -702,6 +702,15 @@ export interface MailSettings {
    * or was sealed for another server
    */
   password: "none" | "set" | "lost";
+  /** Security notices are queued */
+  security_notices: boolean;
+  /**
+   * A restore of the users switched mail off and nobody has answered it: on is
+   * then false, and nothing is sent
+   */
+  off_by_restore: boolean;
+  /** The mails that wait while off_by_restore, 0 otherwise */
+  waiting: number;
   /**
    * The https address mailed links go to; empty where there is none, and no
    * link is mailed
@@ -758,6 +767,8 @@ export interface MailWrite {
   per_day?: number;
   /** Stored sealed; "" removes it */
   password?: string;
+  /** Switch the security notices; the owners are mailed of either change */
+  security_notices?: boolean;
 }
 
 export interface MailTest {
@@ -4361,6 +4372,11 @@ export interface ServerRestoreReport {
   removed?: ServerRestoreCount[];
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
+  /** Present where the restore switched mail off */
+  mail_off?: {
+    /** Mails that wait for mail to be switched on again */
+    waiting?: number;
+  };
   cubes?: ServerRestoreCube[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A

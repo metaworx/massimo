@@ -245,6 +245,7 @@ func TestRestoreKeepsEveryKeyItReplaced(t *testing.T) {
 		t.Fatal("the first restore did not keep K0")
 	}
 	k1, _ := os.ReadFile(store.IdentityKeyPath(dir))
+	c.Store = reopenSide(t, side)
 	if _, err := c.Restore(ctx, RestoreOptions{File: pathB, Key: keyB, Scopes: []string{ScopeUsers}}); err != nil {
 		t.Fatal(err)
 	}
