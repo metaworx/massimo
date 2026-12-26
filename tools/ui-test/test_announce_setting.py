@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Maintenance, Announce on the LAN (AP AnnounceSetting
+"""☰ → Maintenance, Announce on the LAN (AP AnnounceSetting
 v1.0, Block 2), as the owner: the test server listens on the loopback
 without -announce, so the choice is Automatic and the server does not
 announce itself. On is stored and waits for the next restart; where
@@ -40,8 +40,8 @@ def test_announce_choice(page, case):
         assert setting("announce").get("in_effect") == "off", "in effect only at the next start"
         after = page.locator("#announce-text").inner_text()
         assert after != before, "the hint says the change waits for the restart"
-        named_buttons(page, "System settings → Maintenance")
-        assert scroll_width(page) <= case.width, "no horizontal scroll in System settings → Maintenance"
+        named_buttons(page, "☰ → Maintenance")
+        assert scroll_width(page) <= case.width, "no horizontal scroll in ☰ → Maintenance"
     finally:
         api_call("PUT", "api/v1/settings", {"announce": None})
         show_view(page, "tiles")

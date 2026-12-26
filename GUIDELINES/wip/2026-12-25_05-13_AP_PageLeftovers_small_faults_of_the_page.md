@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.0: small faults of the page
+# AP PageLeftovers v1.1: small faults of the page
 
 ## TL;DR
 
@@ -13,7 +13,7 @@ each with the test that shows it.
 - unread switch: silent → line said; read even where the list fails
 - leftovers: a declaration, two ids, a comment, `hideToast()`,
   a field's place
-- Blocks 1 to 5 on `maint/0.19`, merged upward; Blocks 6 and 7 on `main`
+- Blocks 1 to 6 on `maint/0.19` → `maint/0.20` → `main`; Block 7 on `main`
 
 ### Blocks
 
@@ -29,13 +29,21 @@ each with the test that shows it.
 
 In this plan `ui/` is `internal/server/ui/`.
 
-- **D1-A.** Blocks 1 to 5 go to `maint/0.19` and merge upward;
-  Blocks 6 and 7 go to `main` (the owner, 2026-12-25).
+- **D1-B.** The lines (the owner, 2026-12-25, PLAN++:
+  "adapt to maint/0.19, maint/0.20 and main").
+  A fix lands on the lowest of `maint/0.19`, `maint/0.20` and `main`
+  that has the fault, and is merged upward.
+  - B (taken): Blocks 1 to 6 on `maint/0.19`;
+    Block 7's tidy-ups, which mend nothing, on `main`.
+  - A (not taken, replaced): Blocks 1 to 5 on `maint/0.19`,
+    Blocks 6 and 7 on `main`:
+    0.19 and 0.20 would keep Block 6's fault.
+
   None of the faults is a security fix.
   Block 4's fault can lose one settings change, no other data:
   the change must fall within the one request that reads the settings,
   and the user sees the setting go back.
-  0.17 and 0.18 have it too and are left.
+  0.17 and 0.18 are left out, as decided, though they have it too.
 - **D2-A.** A settings read that fails says a message line,
   and the settings are read where the card's list read fails too
   (the owner, 2026-12-25).
@@ -43,41 +51,55 @@ In this plan `ui/` is `internal/server/ui/`.
   while drafts are kept, stays a documented known gap of `docs/ui.md`
   (the owner, 2026-12-25).
 - **D4-A.** Older measures the log's scroll position
-  when its answer is drawn, not before it asks (this plan).
+  when its answer is drawn, not before it asks
+  (the owner, 2026-12-25, PLAN++).
   - A (taken): a tap on **Older** during a read on is never lost,
     and no state is added.
-  - B: Older waits for the read on and runs after it:
+  - B (not taken): Older waits for the read on and runs after it:
     more state, and the button answers later.
-  - C: the button is disabled while a read on runs:
+  - C (not taken): the button is disabled while a read on runs:
     under **All Cubes** it would flicker at every poll.
 - **D5-A.** While the settings are read, their pushes wait,
-  and what was changed meanwhile is laid over the answer (this plan).
+  and what was changed meanwhile is laid over the answer
+  (the owner, 2026-12-25, PLAN++).
   - A (taken): the change is kept and then sent.
-  - B: the controls of **My settings** are disabled until the answer:
-    every page load would show them dead for a moment.
-  - C: the answer is judged as a change held at a sign-in is:
+  - B (not taken): the controls of **My settings** are disabled
+    until the answer: every page load would show them dead for a moment.
+  - C (not taken): the answer is judged as a change held at a sign-in is:
     a change made a second ago could be dropped as "superseded".
-- **D6-D.** What a press on a tooltip shown by hover does (this plan;
-  **open for the owner**).
-  Today a control under a tip can be pressed through it.
-  - D (recommended, planned): the press presses nothing
-    and takes the tip away, so a second press reaches the control under it.
+- **D6-D.** A press on a tooltip shown by hover
+  (the owner, 2026-12-25, PLAN++).
+  - D (taken): the press presses nothing and takes the tip away,
+    so a second press reaches the control under it.
     Cost: one wasted press.
-  - A: the tip stays after the press.
+  - A (not taken): the tip stays after the press.
     Cost: a control under it cannot be pressed
     until the mouse leaves the tip or Escape.
-  - B: the tip stays click-through, as today,
+  - B (not taken): the tip stays click-through, as today,
     and is kept while the mouse is over it.
     Cost: a press on it presses a control that the user cannot see.
-  - C: the tip goes after a short delay.
+  - C (not taken): the tip goes after a short delay.
     Cost: a slow hand loses it.
 - **D7-A.** The line of a failed settings read is the card's own result line,
-  under **Users** and under **Integrations** (this plan).
+  under **Users** and under **Integrations**
+  (the owner, 2026-12-25, PLAN++).
   - A (taken): it stands beside the switches that it explains,
     as the **Maintenance** card does.
-  - B: the page's message line at the top: far from the switches.
-- **D8-A.** `hideToast()` is deleted on `main` only (this plan):
-  it has no caller on either line, and removing it fixes nothing in 0.19.
+  - B (not taken): the page's message line at the top:
+    far from the switches.
+- **D8-A.** `hideToast()` is deleted on `main` only
+  (the owner, 2026-12-25, PLAN++).
+  - A (taken): it has no caller, and removing it fixes nothing in a release.
+  - B (not taken): deleted on `maint/0.19` and merged up:
+    a change of a released line for no user.
+- **D9-B.** Block 6's line, as 0.19 has its fault too
+  (the coordinating session, 2026-12-25, under the owner's rule:
+  "decide on where to land each fix").
+  - B (taken): `maint/0.19`, merged upward:
+    the lowest line with the fault (D1-B).
+  - A (not taken): `maint/0.20`, merged into `main`:
+    one merge less, but 0.19 keeps switches that stay disabled
+    without saying why.
 
 ### Not in this plan
 
@@ -91,16 +113,22 @@ In this plan `ui/` is `internal/server/ui/`.
 
 ## Analysis
 
-The line numbers are those of `maint/0.19`; `main` has the same lines
-for every file named here.
+The line numbers are those of `maint/0.19`.
+The source files named here are the same on `maint/0.19`, `maint/0.20`
+and `main`, but for `ui/components.js`, `ui/style.css` and `docs/ui.md`,
+so 0.20 and `main` have every fault below that 0.19 has.
 All items were read in the code; none was tried in a browser.
 
 ### Collisions with open plans
 
-- The plans in `GUIDELINES/wip/` on `main` and on `feat/0.21` were searched
-  for the files and functions below:
-  no open block changes them.
-  `feat/0.21` changes no file of `ui/` against `main`'s merge base.
+- The plans in `GUIDELINES/wip/` on `maint/0.19`, `maint/0.20` and `main`
+  were searched for the files and functions below:
+  no open block does this work.
+  `feat/0.21` changes only `ui/src/api.d.ts` under `ui/`, the UI tests
+  and `docs/ui.md` against its merge base with `main`.
+  Nothing merged since v1.0 does a block's work.
+- **AP DocLeftovers** edits other sentences of `docs/ui.md`,
+  its "Known gaps" among them.
 - **AP Dropdowns** (one floating box) says that the tooltip is no box
   of its popup stack, and changes neither `ui/src/shared/tooltip.tsx`
   nor `.tooltip`.
@@ -108,12 +136,16 @@ All items were read in the code; none was tried in a browser.
   One point touches it: a click on the tip must not reach the popup's
   click-outside handler (`ui/src/shared/popup.ts:399-401`),
   which would close an open menu.
-
-- **AP HomePage**, a plan in build and not on any pushed branch,
-  changes `loadOlder` of `ui/src/log/store.ts`
-  and touches `ui/components.js`, `ui/app.js`, `ui/style.css`,
-  `ui/src/rooms/Devices.tsx` and `docs/ui.md`.
-  Blocks 2, 5 and 7 expect merge work.
+- **AP HomePage**: its Block 1 is merged into `maint/0.17` (#932)
+  and not yet into the lines above.
+  It changes `ui/app.js`, `ui/rooms.js`, parts under `ui/src/rooms/`
+  (`Devices.tsx` among them) and `docs/ui.md`;
+  it changes neither `loadOlder`, `ui/components.js` nor `ui/style.css`.
+  When it has been merged upward, line numbers in `Devices.tsx`
+  and `docs/ui.md` move, and `VirtualSettings` takes its Cube's serial.
+  Its later blocks change `ui/style.css`, `rooms/Devices.tsx`
+  and, in its Block 8, `loadOlder`:
+  whichever lands second keeps Block 2's measure at the draw.
 
 ### The certificate's reading
 
@@ -125,7 +157,7 @@ All items were read in the code; none was tried in a browser.
   An event's read then finds no reading and starts the readings anew:
   one extra request beside the one on its way.
 - Fix: take `session()` before, clear only where `stillSession`.
-- Lines: `maint/0.19` and `main` (`shared/session.ts` is the same).
+- Lines: `maint/0.19`, `maint/0.20` and `main`.
 
 ### Older
 
@@ -202,13 +234,14 @@ All items were read in the code; none was tried in a browser.
 
 ### A settings read that fails
 
-- Today (`main`):
+- Today:
   `loadPasswordLogin` (`ui/src/admin/sendUsers.ts:235`) and
   `loadRequestsSwitch` (`ui/src/integrations/store.ts:231`) swallow
   a failed read.
   Each runs after its card's list read (`ui/src/admin/index.tsx:55-61`,
   `ui/src/integrations/index.tsx:32-34`), so a failing list skips it.
   The switches are disabled until read, which is safe.
+- Lines: `maint/0.19`, `maint/0.20` and `main`.
 - Fault: **Accept passwords sent to the server**,
   **Eye button on password fields**, the reset-settle switch,
   the key idle field and **Integrations may ask to be registered**
@@ -230,51 +263,46 @@ All items were read in the code; none was tried in a browser.
 - The header of `ui/src/leaving/index.tsx` (lines 14 to 17) says that
   the page's chrome is plain. The chrome is parts now;
   `docs/ui.md` says "it is no part of the page's chrome".
-- `hideToast` (`ui/components.js:255`) has no caller on `maint/0.19`
-  or on `main` but the tests (D8-A).
+- `hideToast` (`ui/components.js:255`) has no caller on `maint/0.19`,
+  `maint/0.20` or `main` but the tests (D8-A).
 - The virtual WT's address field (`ui/src/rooms/Devices.tsx:279`,
   `wide={false}`) was reported as indented under its label
   and a few pixels past the row's edge.
   Not verified: the field styles changed since the report.
   A non-wide control that wraps goes to the right of its line
-  (`ui/style.css:2331`, `margin-left: auto`).
+  (`ui/style.css:2336`, `margin-left: auto`).
 
 ## Implementation Plan
 
 ### How the plan runs
 
-- Blocks on `maint/0.19` are built on a branch of their own cut from
-  `origin/maint/0.19` (never a branch named `maint/*`),
-  each in a pull request into `maint/0.19`.
-  The coordinating session merges a pull request of this plan once it is
-  open and green (the owner, 2026-12-25: "you as coordinator merge open and
-  green PRs and tell the subagents to continue"),
-  then merges `maint/0.19` upward into `main` with a `merge:` commit.
-- Blocks on `main` are pull requests into `main`, merged the same way.
+- The coordinating session runs the plan with one building sub-agent,
+  one pull request per block from a branch of its own
+  (never a branch named `maint/*`) into the block's line.
+  The coordinating session merges it once it is green,
+  and merges upward (the owner, 2026-12-25).
+- A block on `maint/0.19` is merged upward in two `merge:` commits,
+  `maint/0.19` into `maint/0.20`, then `maint/0.20` into `main`.
 - The coordinating session decides the line of each fix,
   and asks the session "RELEASES" where it is unsure.
-- 0.17 and 0.18 were checked and are left:
-  the owner decided on 2026-12-25 that these fixes go to `maint/0.19`
-  and upward.
-  None is a security fix.
-  Block 4's fault can lose one settings change and no other data (D1-A).
+- 0.17 and 0.18 were checked and are left, as the owner decided (D1-B).
   Each pull request says which lines were checked.
-- Builders are Sonnet sub-agents, reviewers Opus sub-agents;
-  the session coordinates and verifies.
-- Every commit cites `AP PageLeftovers v1.0, Block <n>`, is signed,
+- Every commit cites `AP PageLeftovers v1.1, Block <n>`, is signed,
   ends with `Assisted-by: claude-code:<model-id>`
   and has no `Co-Authored-By`.
+  This revision's commit rides with Block 1's pull request.
 - Nothing is sent to a real Cube; tests use the fake Cube.
+- Focused tests run locally at `nice -n 10`, the suites on CI.
 - UI tests go into the existing file of their area in `tools/ui-test/`,
   with the kit's helpers (`docs/ui-testing.md`, section 1),
   never with a fixed sleep.
   A builder runs the touched files only, in the four cases
   (1100 and 390 px, en and de), as
-  `tools/ui-test/run.sh smoke <file>`; the whole suite is CI's.
+  `nice -n 10 tools/ui-test/run.sh smoke <file>`.
 
 ### Block 1: The certificate's reading keeps to its session
 
-- Line: `maint/0.19`.
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
 - `ui/src/sysinfo/store.ts`, `certRead`:
   `const n = session();` before the load,
   and `if (stillSession(n)) cert.reading = false;` in its `finally`.
@@ -310,7 +338,7 @@ All items were read in the code; none was tried in a browser.
 
 ### Block 2: Older keeps the view where it is
 
-- Line: `maint/0.19`.
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
 - `ui/src/log/store.ts`, `loadOlder`:
   remove `const top = ...` before the request (line 456);
   read it instead after the answer's checks, directly before `draw()`.
@@ -342,7 +370,7 @@ All items were read in the code; none was tried in a browser.
 
 ### Block 3: A hiding that works takes the failed one's line back
 
-- Line: `maint/0.19`.
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
 - `ui/src/signin/failed.ts`:
   - a module record of the take-back of each preference's failed save,
     for `HIDDEN_PREF` and `DISMISSED_PREF`;
@@ -373,7 +401,7 @@ All items were read in the code; none was tried in a browser.
 
 ### Block 4: A change made while the settings are read is kept
 
-- Line: `maint/0.19`.
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
 - `ui/login.js`:
   - a set of the reads under way, each
     `{ ui: new Set(), schemes: new Set(), mark, done }`,
@@ -454,7 +482,7 @@ All items were read in the code; none was tried in a browser.
 
 ### Block 5: A tooltip stays while the mouse is on it
 
-- Line: `maint/0.19`.
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
 - `ui/src/shared/tooltip.tsx`:
   - the box has the class `tooltip hover` for a tip shown by hover;
   - `mouseMoved`, first, for a hover's tip that is shown:
@@ -504,7 +532,7 @@ All items were read in the code; none was tried in a browser.
 
 ### Block 6: A settings read that fails is said
 
-- Line: `main`.
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
 - `ui/src/admin/sendUsers.ts`, `loadPasswordLogin`:
   no `try`/`catch` of its own: a failed read throws.
 - `ui/src/admin/index.tsx`, System settings shown:
@@ -535,12 +563,13 @@ All items were read in the code; none was tried in a browser.
     `GET /api/v1/integrations`).
   All fail without the fix.
 - Docs: `docs/ui.md`, "where the read fails it stays disabled until the page
-  is shown again" (line 3645 on `main`): add that a line beside it says why,
+  is shown again" (line 3691 on `maint/0.19`):
+  add that a line beside it says why,
   for every switch and row the sentence names
   (**Announce on the LAN**, the Cube intervals and **Limits** have it
   already), and that **Users** and **Integrations** read the settings even
   where their list cannot be read.
-- CHANGELOG: `CHANGELOG.d/0.20/Fixed/claude-pageleftovers-switches.md`,
+- CHANGELOG: `CHANGELOG.d/0.19/Fixed/claude-pageleftovers-switches.md`,
   "- **Users** and **Integrations** say where their settings cannot be read,
   and read them where their list cannot be."
 - **Verification:**
@@ -551,10 +580,14 @@ All items were read in the code; none was tried in a browser.
 
 ### Block 7: Leftovers of the page
 
-- Line: `main`.
+- Line: `main` for the tidy-ups.
+  A fix of the virtual WT's address field goes to the lowest of
+  `maint/0.19`, `maint/0.20` and `main` that shows the fault,
+  and is merged upward.
 - First, the look: with expert mode, `open_vwt` in the UI test's browser,
   a screenshot of the virtual WT's settings at 1100 and at 390 px,
-  in en and de.
+  in en and de, on `maint/0.19`, then on `maint/0.20` and on `main`
+  (their `ui/style.css` differs from 0.19's).
   Where the address field is indented under its label or passes the row's
   edge, fix it (`wide` on that `TextField` in `ui/src/rooms/Devices.tsx`,
   or the style that causes it) and add to
@@ -590,8 +623,10 @@ All items were read in the code; none was tried in a browser.
 - Commits: the leftovers are one `refactor(ui)` commit with no CHANGELOG
   fragment, its Key changes saying so (nothing a user reads changes,
   `GUIDELINES/shared/COMMIT.md` §5.2).
-  A fix of the field is a `fix(ui)` commit of its own, with
-  `CHANGELOG.d/0.20/Fixed/claude-pageleftovers-field.md`,
+  A fix of the field is a `fix(ui)` commit of its own,
+  in its own pull request into its line, with
+  `CHANGELOG.d/<that line>/Fixed/claude-pageleftovers-field.md`
+  (`0.19`, `0.20`, or `main`'s `0.21`),
   "- The virtual WT's address field stays in its row."
 - **Verification:**
   `tools/ui-test/run.sh smoke test_toasts.py`, `test_connect.py`
@@ -602,9 +637,11 @@ All items were read in the code; none was tried in a browser.
 
 ## Proposed commit message
 
-Registration:
-`chore(aps): +PageLeftovers v1.0` -
-"Plan: the web page's small faults that retired plans left open."
+Registration, made:
+`chore(aps): +PageLeftovers v1.0`.
+This revision:
+`chore(aps): PageLeftovers v1.1` -
+"The lines are 0.19, 0.20 and main, and every decision is taken."
 
 One per block:
 
@@ -620,5 +657,11 @@ One per block:
 
 ## Change History
 
+- v1.1 (2026-12-25): the owner's PLAN++.
+  Every decision is taken, D6 as D6-D and the new D9 as D9-B.
+  0.20 is frozen: Block 6 moves to `maint/0.19` (D9-B),
+  the upward merges pass through `maint/0.20`,
+  and a fix of the address field goes to the lowest line that shows it.
+  AP HomePage's Block 1 is merged into `maint/0.17`.
 - v1.0 (2026-12-25): first revision.
   It takes the small faults of the page that retired plans left open.

@@ -54,7 +54,7 @@ var (
 	ErrBadMessage = errors.New("store: malformed OPAQUE message")
 	// ErrNoOpaque is a store without the server's keys: one opened
 	// read-only.
-	ErrNoOpaque = errors.New("store: no OPAQUE keys: opaque.key is not readable in a store opened read-only")
+	ErrNoOpaque = errors.New("store: no OPAQUE keys: identity.key is not readable in a store opened read-only")
 )
 
 // opaqueConf is the configuration, the same on both sides.
