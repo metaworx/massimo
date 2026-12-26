@@ -386,6 +386,11 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	p.mu.Lock()
 	p.conns[s] = struct{}{}
 	p.mu.Unlock()
+	// A stop that closed the clients before this one was listed: ctx is
+	// done by then.
+	if ctx.Err() != nil {
+		return
+	}
 
 	r := cube.NewReader(conn)
 	for {

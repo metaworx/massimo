@@ -765,10 +765,14 @@ Let in are:
   makes every request look local:
   such a set-up must not rely on the settings file's key being held to the box.
 
-A stream ticket is no session:
-an event stream opened by `?ticket=` or `?token=` is refused too.
-This version leaves the streams that are open already open,
-and the proxies and discovery answering.
+An event stream opened by `?ticket=` or `?token=` is refused too,
+unless its ticket or token is that of a session the maintenance key opened.
+Within a few seconds of the switch every other event stream ends,
+one opened with the settings file's key among them,
+and none of those opens while the mode is on.
+The Cube proxies and their discovery replies close too,
+unless `maintenance on` was given `-proxies keep`
+(docs/server.md, "Maintenance mode").
 `GET /healthz` says `maintenance: true` while the mode is on;
 the page's files and `GET /ca.crt` are answered as ever.
 At each start with the mode on the log has a `maintenance` warning,

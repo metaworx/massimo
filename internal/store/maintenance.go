@@ -29,6 +29,11 @@ const MaintenanceKey = "maintenance"
 // is off, has no key, or another one.
 var ErrMaintenanceKey = errors.New("store: not the maintenance key of a mode that is on")
 
+// ErrMaintenanceValue is a setting of the mode that is no value of one:
+// the mode counts as on. Another error of Maintenance says only that the
+// setting could not be read.
+var ErrMaintenanceValue = errors.New("not a maintenance mode")
+
 // Maintenance is the maintenance mode as the store keeps it.
 type Maintenance struct {
 	On    bool      `json:"on"`
@@ -67,7 +72,7 @@ func (s *Store) Maintenance(ctx context.Context) (Maintenance, error) {
 	}
 	m, err := parseMaintenance(raw)
 	if err != nil {
-		return Maintenance{On: true}, fmt.Errorf("store: setting %s: %w", MaintenanceKey, err)
+		return Maintenance{On: true}, fmt.Errorf("store: setting %s: %w: %w", MaintenanceKey, ErrMaintenanceValue, err)
 	}
 	return m, nil
 }

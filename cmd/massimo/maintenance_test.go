@@ -73,8 +73,12 @@ func TestMaintenanceCommands(t *testing.T) {
 		!strings.Contains(out, "for anna, 0 session(s)") || strings.Contains(out, key) {
 		t.Errorf("status: %q %v", out, err)
 	}
-	if out, err := runMaintenanceWith(t, "on", "-user", "vera"); err != nil || !strings.Contains(out, "maintenance key of vera") {
+	if out, err := runMaintenanceWith(t, "on", "-user", "vera"); err != nil || !strings.Contains(out, "maintenance key of vera") ||
+		!strings.Contains(out, "closes its proxies") {
 		t.Errorf("on again: %q %v", out, err)
+	}
+	if out, err := runMaintenanceWith(t, "status"); err != nil || !strings.Contains(out, "proxies: closed by a running server") {
+		t.Errorf("status without -proxies keep: %q %v", out, err)
 	}
 	if out, err := runMaintenanceWith(t, "off"); err != nil || !strings.Contains(out, "maintenance mode is off") {
 		t.Errorf("off: %q %v", out, err)

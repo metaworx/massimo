@@ -11,7 +11,8 @@ package server
 // settings file's key from the box itself. Sessions and API keys are
 // refused, not ended. The server's own work does not ask the mode. A
 // session the maintenance key opened makes no credential that would
-// outlive the mode (credentialRoutes, openSessionFrom).
+// outlive the mode (credentialRoutes, openSessionFrom). Event streams
+// end (streamShut), and the proxies close (maintenance_follow.go).
 
 import (
 	"encoding/json"
@@ -123,6 +124,10 @@ func (s *Server) maintenanceShut(r *http.Request, pattern string) (shut bool, vi
 	st := s.opts.Store
 	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || secret == "" {
+		// a browser's stream carries no header, but a ticket
+		if tok, found := s.streamToken(r); found && m.Opened(tok) {
+			return false, tok.ID
+		}
 		return true, 0
 	}
 	// The settings file's key may be a word its owner chose: from the box,
@@ -156,6 +161,36 @@ func (s *Server) maintenanceShut(r *http.Request, pattern string) (shut bool, vi
 		return false, tok.ID
 	}
 	return true, 0
+}
+
+// streamToken is the token an event stream's request would open it with
+// in place of a header: its ticket's, not used up, or ?token='s.
+func (s *Server) streamToken(r *http.Request) (store.Token, bool) {
+	if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/events") {
+		return store.Token{}, false
+	}
+	q := r.URL.Query()
+	if p, ok := s.tickets.peek(q.Get("ticket"), ticketKey(r)); ok {
+		return p.token, p.named()
+	}
+	secret := q.Get("token")
+	if secret == "" {
+		return store.Token{}, false
+	}
+	tok, found, err := s.opts.Store.TokenByHash(r.Context(), store.HashToken(secret))
+	if err != nil {
+		logFailed(r.Context(), s.log, slog.LevelError, "api: token not resolved", err)
+		return store.Token{}, false
+	}
+	return tok, found
+}
+
+// streamShut reports whether the mode ends, or does not open, the event
+// stream of p: every one but that of a session the maintenance key
+// opened.
+func (s *Server) streamShut(r *http.Request, p *principal) bool {
+	m := s.maintenance(r)
+	return m.On && !(p.named() && m.Opened(p.token))
 }
 
 // onTheBox reports whether a request comes from the box itself: its TCP

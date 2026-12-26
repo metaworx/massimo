@@ -32,8 +32,10 @@ func maintenanceUsage() {
               owner), and from the settings file's key on the box itself.
               Sessions and API keys are refused, not ended. On again while on
               makes a new key and ends the sessions of the one before.
-              -proxies keep asks for the proxies and discovery to stay open;
-              this version does not close them either way
+              The running server ends every event stream but those of the
+              maintenance key, and closes its proxies with their discovery
+              replies, within a few seconds; -proxies keep leaves proxies
+              and discovery open
   off         open the API again and end the maintenance key's sessions
   status      whether the mode is on, since when and by whom
 
@@ -123,7 +125,11 @@ func maintenanceOn(u *userCmd, args []string) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "maintenance mode is on: the API answers 503%s\n", u.where())
-	fmt.Fprintln(stdout, "the proxies and discovery stay open: this version does not close them")
+	if m.KeepProxies {
+		fmt.Fprintln(stdout, "the proxies and discovery stay open (-proxies keep); event streams end")
+	} else {
+		fmt.Fprintln(stdout, "a running server closes its proxies and discovery replies, and ends the event streams, within a few seconds")
+	}
 	if ended > 0 {
 		fmt.Fprintf(stdout, "%d session(s) of the maintenance key before ended\n", ended)
 	}
@@ -212,7 +218,7 @@ func maintenanceStatus(u *userCmd, args []string) error {
 		fmt.Fprintf(stdout, "maintenance mode is off%s\n", u.where())
 		return nil
 	}
-	proxies := "not asked to stay open (this version does not close them)"
+	proxies := "closed by a running server, with their discovery replies"
 	if m.KeepProxies {
 		proxies = "kept open"
 	}

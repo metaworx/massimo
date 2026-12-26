@@ -323,6 +323,10 @@ type Options struct {
 	// view.StaleAfter, view.StaleAfterWall); SetStaleAfter and
 	// SetStaleAfterWall change them while the server runs.
 	StaleAfter, StaleAfterWall time.Duration
+	// maintenanceEvery is how often the running server reads the
+	// maintenance mode to close or open its proxies and end its event
+	// streams, for the tests; 0 takes maintenanceTick.
+	maintenanceEvery time.Duration
 	// notifyClock is the notification rules' clock, for the tests; nil
 	// is the real one.
 	notifyClock notify.Clock
@@ -652,6 +656,9 @@ type Server struct {
 	discWake chan struct{} // wakeDiscovery
 	proxyMu  sync.Mutex
 	proxies  []*proxyRun
+	// proxiesShut says, under proxyMu, that the maintenance mode holds
+	// the proxy listeners closed (maintenance_follow.go).
+	proxiesShut bool
 	// staleAfter and staleAfterWall are the stale thresholds in effect,
 	// in nanoseconds.
 	staleAfter, staleAfterWall atomic.Int64
@@ -1223,6 +1230,9 @@ func (s *Server) Run(ctx context.Context) error {
 	// connected is removed by nothing but the API, so the pump finds the
 	// listeners of a runtime it removes among s.proxies and stops them,
 	// where a listener started after the removal would fail its lookup.
+	// Before a listener starts: one started while the mode is on would
+	// let a client in.
+	seen := s.startMaintenance(ctx)
 	for _, pl := range s.opts.Proxy {
 		if pl.Discovery {
 			s.ensureResponder()
@@ -1250,6 +1260,8 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() { defer s.wg.Done(); s.notify.Run(ctx) }()
 	}
 	if s.opts.Store != nil {
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.maintenanceLoop(ctx, seen) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
 		s.wg.Add(1)
@@ -2821,6 +2833,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// Taken before the answer's headers, so that a nudge reaches every
 	// stream whose caller has its answer (streamNudge).
 	nudged := s.streamNudge.wait()
+	// Asked again after that: a mode switched on since api let the
+	// request in may have nudged before.
+	if s.streamShut(r, p) {
+		return refuse(http.StatusServiceUnavailable, codeMaintenance)
+	}
 	// The replay and the subscription under one lock, so that no event
 	// falls between them; head is the id of the newest event so far.
 	rt.subsMu.Lock()
@@ -2870,7 +2887,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
 		q, ok := s.admittedNow(r.Context(), p)
-		if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
+		if ok && (s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil || s.streamShut(r, q)) {
 			ok = false
 		}
 		if !ok {

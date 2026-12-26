@@ -258,10 +258,23 @@ and stays open:
 after an update, restart the server before you rely on it,
 and check that `GET /healthz` says `maintenance: true`.
 
-This version shuts the API alone:
-event streams that are open already stay open,
-and the proxies and discovery go on answering on the LAN,
-with `-proxies keep` or without it.
+Within a few seconds of the switch the running server also
+
+- ends every event stream but those of the maintenance key's sessions;
+- closes its Cube proxies (docs/proxy.md):
+  their clients are dropped, the ports refuse new ones,
+  and they no longer answer discovery.
+  A proxy that a Cube added or re-addressed meanwhile would open
+  stays closed too.
+
+`off` opens them again, those of `-proxy` among them;
+with `-proxy off` there is none to open.
+`on -proxies keep` leaves the proxies and discovery as they are;
+the streams end all the same.
+A server started while the mode is on opens no proxy.
+The connection to each Cube, its polls and everything scheduled stay;
+a write that a proxy client had handed over before the switch
+may still be sent.
 No restore of a backup switches the mode on or off.
 
 ## One name at home and away
