@@ -58,21 +58,22 @@ export function come(time: string, s: Switch): boolean {
 }
 
 /**
- * useNextSwitch is when the room's week programme next changes its
- * temperature (GET …/rooms/{id}/program), while open: read as it opens,
+ * useNextSwitch is when the week programme of the room roomId of the Cube
+ * cube, the tile's, whichever is chosen, next changes its temperature
+ * (GET …/rooms/{id}/program), while open: read as it opens,
  * then every minute, and sooner where what the box says changes before: as
  * the switch point or end, the holiday's end ("" outside one), comes, and a
  * second after the switch point. UNREAD before the first answer; next and
  * now "" where the server does not know them and where the read fails. The
  * second value reads it now and gives what it says.
  */
-export function useNextSwitch(roomId: number, open: boolean, end: string): [Switch, () => Promise<Switch>] {
+export function useNextSwitch(cube: string, roomId: number, open: boolean, end: string): [Switch, () => Promise<Switch>] {
   const [seen, setSeen] = useState(UNREAD);
   const isOpen = useRef(open);
   isOpen.current = open;
   const read = useCallback(() => {
     const n = session();
-    return api<ProgramWithTag>("GET", base() + "/rooms/" + roomId + "/program")
+    return api<ProgramWithTag>("GET", roomPath(cube, roomId) + "/program")
       .then(
         (p) => ({ next: p.next_switch || "", now: p.cube_now || "", read: Date.now() }),
         () => ({ ...UNREAD, read: Date.now() }),
@@ -81,7 +82,7 @@ export function useNextSwitch(roomId: number, open: boolean, end: string): [Swit
         if (isOpen.current && stillSession(n)) setSeen(s);
         return s;
       });
-  }, [roomId]);
+  }, [cube, roomId]);
   useLayoutEffect(() => {
     if (open) read();
     else setSeen(UNREAD);
