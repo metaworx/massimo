@@ -103,6 +103,9 @@ var (
 	// with it. Narrowest: only a sealed value in a row taken refuses;
 	// a backup with none restores as it did.
 	ErrRestoreNoSourceKey = errors.New("store: the backup's key file is not known, and the rows taken hold sealed secrets")
+	// ErrRestoreKeyHeld is a restore after one that gave the store another
+	// key, before the restart that reads it (KeyReplaced).
+	ErrRestoreKeyHeld = errors.New("store: a restore gave the store another key and the server has not restarted since")
 	// ErrRestoreHasData is a new box's restore (RestoreSelection.NoData)
 	// on a store that holds what a restore without a backup first would
 	// lose: a Cube, a room, an integration.
@@ -456,6 +459,11 @@ type RestoredCube struct {
 func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreReport, error) {
 	if err := s.writable(); err != nil {
 		return RestoreReport{}, err
+	}
+	// what this process would seal with its key of before, the next start
+	// could not open
+	if s.KeyReplaced() {
+		return RestoreReport{}, ErrRestoreKeyHeld
 	}
 	scopes, err := checkScopes(sel.Scopes)
 	if err != nil {

@@ -272,6 +272,13 @@ func restartNeededRefusal(why string, v restartView) error {
 	return refuseSaying(http.StatusConflict, why, codeServerRestoreNeedsRestart, v.refusalBody())
 }
 
+// keyHeldRefusal is the refusal of a restore while the server still holds
+// the key of before the last one (store.ErrRestoreKeyHeld).
+func keyHeldRefusal() error {
+	return refuseSaying(http.StatusConflict, store.ErrRestoreKeyHeld.Error(), codeServerRestoreNeedsRestart,
+		causeReason(store.ErrRestoreKeyHeld))
+}
+
 // restartFailed is why a restore's restart did not start, for err, as
 // the answer's blocked.
 func restartFailed(err error) blocking {

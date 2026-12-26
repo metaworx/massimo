@@ -4612,7 +4612,11 @@ nothing is sent, and nothing given up for a body that does not open,
 while the running server still holds the key of before.
 A mail queued in that time is sealed with the restore's key,
 so that the next start sends it;
-a row past its expiry or 72 hours old goes although the outbox is held.
+a row past its expiry or 72 hours old goes although the outbox is held,
+but no security notice.
+Until that restart, the server refuses any further restore and its plan
+(`server_restore_needs_restart`):
+it would seal with the key of before.
 
 ##### A backup from before the box's key
 

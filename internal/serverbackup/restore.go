@@ -574,6 +574,7 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		err = noKeyFor(err)
 		p.Refused, p.RefusedBy = err.Error(), err
 	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner), errors.Is(err, store.ErrKeyReplaced),
+		errors.Is(err, store.ErrRestoreKeyHeld),
 		errors.Is(err, store.ErrRestoreAccountsNoUsers):
 		p.Refused, p.RefusedBy = err.Error(), err
 	case err != nil:

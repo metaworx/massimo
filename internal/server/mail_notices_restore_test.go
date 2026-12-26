@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,7 +155,8 @@ func TestMailNoticeRestoreRouteWakes(t *testing.T) {
 
 // A notice told after a restore that took another key, before the restart, is
 // sealed with that key: the next start opens it. The log warns that the
-// outbox is held, and a row past its longest wait goes although.
+// outbox is held, and a mail past its longest wait goes although, but no
+// security notice.
 func TestMailNoticeSealedForTheNextStart(t *testing.T) {
 	t.Parallel()
 	a, b := startAddress(t), startAddress(t)
@@ -207,9 +209,11 @@ func TestMailNoticeSealedForTheNextStart(t *testing.T) {
 		t.Errorf("the body does not open at the next start: %q", body)
 	}
 
+	// past the longest wait a notice stays, any other mail goes
+	a.queue(t, testMail("plain"))
 	a.pass(t, mailMaxAge+time.Minute)
-	if got := a.states(t); got != store.MailFailed {
-		t.Errorf("past its longest wait: %s", got)
+	if got := a.states(t); got != store.MailQueued+" "+store.MailFailed {
+		t.Errorf("past the longest wait: %s", got)
 	}
 }
 
@@ -246,5 +250,49 @@ func TestMailNoticeRestoreDuringASend(t *testing.T) {
 	}
 	if rows := a.rows(t); len(rows) != 1 || rows[0].State != store.MailQueued || rows[0].Body == "" {
 		t.Errorf("%+v", rows)
+	}
+}
+
+// A server that still runs after a restore that took another key, its
+// restart failed, refuses the next restore and its plan.
+func TestMailNoticeRestoreRouteRefusesASecond(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	r, keyFile := startSB(t, at)
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	if err := json.Unmarshal([]byte(text), &made); err != nil || code != http.StatusCreated {
+		t.Fatal(code, text, err)
+	}
+	// the server's own store with another box's keys
+	other, src := storekit.Box(t, ""), t.TempDir()
+	if err := r.st.Backup(t.Context(), store.Path(src)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{store.IdentityKeyFileName, store.OpaqueKeyFileName} {
+		key, err := os.ReadFile(filepath.Join(other.Dir(), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, name), key, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: src, TakeKey: true}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"key_file":` + string(jsonBody(string(keyFile))) + `,"scopes":["settings"]}`
+	path := "/api/v1/server-backups/" + made.Backup.UUID + "/restore"
+	code, text = callAPI(t, r.ts, "POST", path, "secret", body)
+	if code != http.StatusConflict || !strings.Contains(text, `"code": "server_restore_needs_restart"`) {
+		t.Errorf("a restore: %d %s", code, text)
+	}
+	code, text = callAPI(t, r.ts, "POST", path+"/plan", "secret", body)
+	if code != http.StatusOK || !strings.Contains(text, `"refused_code": "server_restore_needs_restart"`) {
+		t.Errorf("a plan: %d %s", code, text)
 	}
 }
