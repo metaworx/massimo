@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -292,11 +293,6 @@ func TestRestoreNoticesBoundsAndDisabled(t *testing.T) {
 	if _, err := live.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, b.s)}); err != nil {
 		t.Fatal(err)
 	}
-	{
-		x, ok, e := b.s.User(ctx, "dan")
-		y, ok2, e2 := live.User(ctx, "dan")
-		t.Log(x.ID, x.Disabled, ok, e, y.ID, y.Disabled, ok2, e2, dan.ID, here.ID, rows(t, live, "users"))
-	}
 	if u, _, err := live.User(ctx, "dan"); err != nil || !u.Disabled {
 		t.Fatal(u.Disabled, err)
 	}
@@ -318,5 +314,55 @@ func queueContent(t *testing.T, s *Store, c MailContent) {
 		Recipient: c.To, UserID: c.UserID, GiveUp: now.Add(MailGiveUp), NextTry: now, Created: now}, string(body), now,
 		func([]OutboxMail) error { return nil }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A full queue of notices keeps the backup's ordinary notice out, and not
+// one that tells of a takeover.
+func TestRestoreNoticesIntoAFullQueue(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	ctx := context.Background()
+	bob := userWithAddress(t, b.s, "bob")
+	queueIn(t, b.s, bob.ID, "bob@example.org", "ordinary")
+	queueIn(t, b.s, bob.ID, "bob@example.org", "takeover", func(m *OutboxMail) { m.Kind = NoticePasswordChanged })
+	dir := backupDir(t, b.s)
+	dst := open(t, t.TempDir())
+	for range 2 * MailNoticesPerDay {
+		queueIn(t, dst, 0, "other@example.org", "waits")
+	}
+	if _, err := dst.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+		t.Fatal(err)
+	}
+	got := subjectsOf(t, dst)
+	if !slices.Contains(got, "takeover") || slices.Contains(got, "ordinary") {
+		t.Errorf("brought %v", slices.Compact(got))
+	}
+}
+
+// Once a restore gave the store another key, another is refused until the
+// next start, with or without taking a key.
+func TestRestoreAfterAnotherKeyWaitsForTheStart(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	ctx := context.Background()
+	userWithAddress(t, b.s, "bob")
+	dir := backupDir(t, b.s)
+	dst := open(t, t.TempDir())
+	sel := RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, TakeKey: true}
+	if _, err := dst.Restore(ctx, sel); err != nil {
+		t.Fatal(err)
+	}
+	for name, again := range map[string]RestoreSelection{
+		"without the key": {Scopes: []string{ScopeSettings}, Source: dir},
+		"with it":         sel,
+		"a dry run":       {Scopes: []string{ScopeUsers}, Source: dir, DryRun: true},
+	} {
+		if _, err := dst.Restore(ctx, again); !errors.Is(err, ErrRestoreKeyHeld) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := reopen(t, dst, dir).Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: dir}); err != nil {
+		t.Errorf("after a start: %v", err)
 	}
 }

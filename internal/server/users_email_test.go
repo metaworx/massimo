@@ -230,8 +230,10 @@ func TestEmailSetVerifyChangeRemove(t *testing.T) {
 	}
 	a.advance(t, time.Second)
 	a.put(t, `{"on":true}`) // wakes the worker, which forgets what has ended
-	if got := a.stored(t, a.ann); len(got.Receives(a.clock.Now())) != 1 || got.Old != "" {
-		t.Errorf("after seven days, the worker's prune past: %+v", got)
+	// an earlier wake's pass may answer the wait of put: the prune is waited for
+	testkit.Eventually(t, "the worker's prune of the address before", func() bool { return a.stored(t, a.ann).Old == "" })
+	if got := a.stored(t, a.ann).Receives(a.clock.Now()); len(got) != 1 {
+		t.Errorf("notices after seven days go to %v", got)
 	}
 
 	// a removal: in effect for seven days more, nothing waits

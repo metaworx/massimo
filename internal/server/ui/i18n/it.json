@@ -523,6 +523,7 @@
   "err.server_restore_no_env_place": "questo server non legge un file env in cui mettere quello del backup: avvialo con uno (MASSIMO_ENV_FILE)",
   "err.server_restore_no_identity_key": "il backup non contiene un file di chiave, e quello di questa macchina non è quello che il registro del backup nomina: indica il file di chiave della macchina da cui proviene",
   "err.server_restore_key_replaced": "la chiave di questo backup è stata sostituita apposta da una nuova su questa macchina e non torna con un ripristino",
+  "err.server_restore_key_waits": "un ripristino precedente ha sostituito la chiave del server, che da allora non è stato riavviato: riavvialo, poi ripristina",
   "err.server_restore_key_wrong": "il file di chiave indicato non è quello che il registro delle chiavi del backup nomina",
   "err.server_restore_accounts_unconfirmed": "questo backup è precedente alla chiave di questa box: utenti, accesso e integrazioni ne tornano solo senza alcuna credenziale, dopo la conferma dell'elenco",
   "err.server_restore_accounts_changed": "ciò che tornerebbe non è più l'elenco confermato; rileggilo",

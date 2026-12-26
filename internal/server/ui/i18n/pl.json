@@ -528,6 +528,7 @@
   "err.server_restore_no_env_place": "ten serwer nie czyta pliku env, do którego mógłby trafić ten z kopii: uruchom go z takim plikiem (MASSIMO_ENV_FILE)",
   "err.server_restore_no_identity_key": "kopia nie zawiera pliku klucza, a plik klucza tego urządzenia nie jest tym, który wskazuje rejestr kopii: podaj plik klucza urządzenia, z którego pochodzi",
   "err.server_restore_key_replaced": "klucz tej kopii został na tym urządzeniu celowo zastąpiony nowym i nie wraca z przywróceniem",
+  "err.server_restore_key_waits": "wcześniejsze przywracanie zastąpiło klucz serwera, a serwer od tego czasu nie został uruchomiony ponownie: uruchom go ponownie, a potem przywróć",
   "err.server_restore_key_wrong": "podany plik klucza nie jest tym, który wskazuje rejestr kluczy kopii",
   "err.server_restore_accounts_unconfirmed": "ta kopia pochodzi sprzed klucza tego urządzenia: użytkownicy, logowanie i integracje wracają z niej tylko bez danych logowania, po potwierdzeniu listy",
   "err.server_restore_accounts_changed": "to, co by wróciło, nie jest już potwierdzoną listą; przeczytaj ją ponownie",

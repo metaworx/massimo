@@ -83,6 +83,7 @@ func (n *noticeRig) told(t *testing.T, do func()) []noticed {
 	n.s.notices.Wait()
 	want := sent + len(n.rows(t)) - rows
 	testkit.Eventually(t, "the notices sent", func() bool { return len(n.fake.Messages()) >= want })
+	n.written(t)
 	var out []noticed
 	for _, m := range n.fake.Messages()[sent:want] {
 		msg, err := netmail.ReadMessage(strings.NewReader(m.Data))
@@ -141,6 +142,15 @@ func (n *noticeRig) want(t *testing.T, got []noticed, to, by string, secrets []s
 	if !slices.Equal(want, have) {
 		t.Errorf("notices %q, want %q", have, want)
 	}
+}
+
+// written waits until no mail is being sent: the smarthost has a mail before
+// its row says so.
+func (n *noticeRig) written(t *testing.T) {
+	t.Helper()
+	testkit.Eventually(t, "the rows written", func() bool {
+		return !slices.ContainsFunc(n.rows(t), func(m store.OutboxMail) bool { return m.State == store.MailSending })
+	})
 }
 
 // ok sends a request and wants the status; it returns the answer's text.
@@ -954,30 +964,38 @@ func TestMailNoticeFirstOutsideTheShare(t *testing.T) {
 	}
 }
 
-// Among mails of one turn the user who has had the fewest goes first, and a
-// notice of a takeover, or the one that says more were dropped, before the
-// others.
+// The first of a takeover kind goes before everything, then the other news
+// of a takeover and the one that says more were dropped, and among mails of
+// one turn the user who has had the fewest goes first.
 func TestMailNoticeTurns(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
 	ben := n.user(t, "ben")
-	n.queueFor(t, ben, noticeKeyMade, 3)
-	testkit.Eventually(t, "ben's three", func() bool { return len(n.fake.Messages()) == 3 })
+	n.queueFor(t, ben, noticeKeyMade, 2)
+	n.queueFor(t, ben, noticePasswordChanged, 1)
+	sent := func(count int) {
+		t.Helper()
+		testkit.Eventually(t, "the mails sent", func() bool {
+			rows := n.rows(t)
+			return len(rows) == count && !slices.ContainsFunc(rows, func(m store.OutboxMail) bool { return m.State != store.MailSent })
+		})
+	}
+	sent(3)
 	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
 	n.queueFor(t, ben, noticeKeyMade, 1)
-	testkit.Eventually(t, "the pause", func() bool { return n.mailLines(t) != "" })
+	// the pause is written: the mail taken is back in the queue, held
+	testkit.Eventually(t, "the pause", func() bool {
+		rows := n.rows(t)
+		return n.mailLines(t) != "" && rows[3].State == store.MailQueued && !rows[3].HeldSince.IsZero()
+	})
 	n.queueFor(t, n.ann, noticeKeyMade, 1)
 	n.queueFor(t, ben, noticeMore, 1)
 	n.queueFor(t, ben, noticePasswordChanged, 1)
+	n.queueFor(t, ben, noticeFactorReset, 1)
 	n.fake.SetReply(smtpfake.AUTH, "")
 	n.s.mailChanged()
-	testkit.Eventually(t, "all seven", func() bool { return len(n.fake.Messages()) == 7 })
+	sent(8)
 	var order []string
-	for _, row := range n.rows(t) {
-		if row.State != store.MailSent {
-			t.Fatalf("%+v", row)
-		}
-	}
 	for _, m := range n.fake.Messages()[3:] {
 		for _, row := range n.rows(t) {
 			if strings.Contains(m.Data, "Message-ID: "+row.MessageID) {
@@ -985,9 +1003,78 @@ func TestMailNoticeTurns(t *testing.T) {
 			}
 		}
 	}
-	want := []string{noticeMore + " ben@example.org", noticePasswordChanged + " ben@example.org", noticeKeyMade + " ann@example.org", noticeKeyMade + " ben@example.org"}
+	want := []string{noticeFactorReset + " ben@example.org", noticeMore + " ben@example.org", noticePasswordChanged + " ben@example.org",
+		noticeKeyMade + " ann@example.org", noticeKeyMade + " ben@example.org"}
 	if !slices.Equal(order, want) {
 		t.Errorf("sent %v, want %v", order, want)
+	}
+}
+
+// The firsts of the takeover kinds have a reserve of their own, in which
+// they wait: however many users there are, no more than it holds goes in an
+// hour, and all of them within the day.
+func TestMailNoticeReserveOfTheFirsts(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	const users = 25 // 75 firsts, past the hour's 60
+	kinds := []string{noticePasswordChanged, noticeFactorReset, noticeAddressChanged}
+	for i := range users {
+		u := n.user(t, "u"+strconv.Itoa(i))
+		for _, kind := range kinds {
+			n.queueFor(t, u, kind, 1)
+		}
+	}
+	// done counts the mails sent and held for a budget, and says whether
+	// all that wait are held
+	done := func() (count int, all bool) {
+		count, all = len(n.fake.Messages()), true
+		for _, m := range n.rows(t) {
+			switch {
+			case m.State == store.MailQueued && !m.HeldSince.IsZero():
+				count++
+			case m.State == store.MailQueued || m.State == store.MailSending:
+				all = false
+			}
+		}
+		return count, all
+	}
+	for hour, total := 1, users*len(kinds); ; hour++ {
+		want := min(hour*mailFirstsPerHour, total)
+		// a wait for each step: hundreds take long under the race detector
+		for {
+			had, all := done()
+			if all && len(n.fake.Messages()) >= want {
+				break
+			}
+			testkit.Eventually(t, "the next mail sent or held", func() bool {
+				count, all := done()
+				return count != had || all && len(n.fake.Messages()) >= want
+			})
+		}
+		if got := len(n.fake.Messages()); got != want {
+			t.Fatalf("hour %d: %d mails, want %d", hour, got, want)
+		}
+		if want == total {
+			break
+		}
+		n.clock.Add(time.Hour)
+		n.s.wakeMail()
+	}
+}
+
+// reserveFree holds the firsts to a day's number too.
+func TestMailNoticeReserveOfADay(t *testing.T) {
+	t.Parallel()
+	now := outboxStart
+	var sent []store.OutboxMail
+	for i := range mailFirstsPerDay {
+		sent = append(sent, store.OutboxMail{ID: int64(i + 1), SentAt: now.Add(-20*time.Hour + time.Duration(i)*time.Second)})
+	}
+	if got := reserveFree(sent, nil, now); !got.Equal(sent[0].SentAt.Add(24 * time.Hour)) {
+		t.Errorf("the day's: %v", got)
+	}
+	if got := reserveFree(sent, sent[:1], now); !got.IsZero() {
+		t.Errorf("a counted mail takes of the reserve: %v", got)
 	}
 }
 

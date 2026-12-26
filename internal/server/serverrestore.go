@@ -96,6 +96,8 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupNewerSchema)
 	case errors.Is(err, serverbackup.ErrNoIdentityKey):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerRestoreNoIdentityKey)
+	case errors.Is(err, store.ErrRestoreKeyHeld):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyWaits)
 	case errors.Is(err, store.ErrKeyReplaced):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyReplaced)
 	case errors.Is(err, store.ErrKeyMismatch):

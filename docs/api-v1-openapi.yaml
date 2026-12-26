@@ -8225,7 +8225,9 @@ paths:
             server_restore_no_owner), each with the report; or no key for the
             backup taken first, no copy, a restart or an update under way,
             or users and sign-in or the identity on a server that cannot
-            restart itself
+            restart itself, or a restore before this one replaced the
+            server's key and it has not restarted since
+            (server_restore_key_waits)
           content:
             application/json:
               schema:
