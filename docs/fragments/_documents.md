@@ -9,7 +9,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ## Using it
 
-- [README.md](README.md): what Massimo is, installing it, the server,
+- [README.md](README.md): what Massimo is, installing it in short, the server,
   the command line, the versions and channels
 - [docs/install/overview.md](docs/install/overview.md):
   installing: which binary, what its checks prove, the first settings
