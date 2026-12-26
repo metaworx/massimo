@@ -95,6 +95,9 @@ func TestAuditOfEveryWrite(t *testing.T) {
 		switch {
 		case r.method == "POST" && r.path == "/api/v1/users":
 			body = `{"role":"guest"}`
+		case r.method == "POST" && r.path == "/api/v1/password-reset":
+			// only a request that is looked up has a row
+			body = `{"name":"nobody"}`
 		case r.path == "/api/v1/login":
 			body, want = `{"user":"nobody","password":"x"}`, "login.failed"
 		case r.path == "/api/v1/tokens/revoke":
@@ -146,7 +149,7 @@ func TestAuditOfEveryWrite(t *testing.T) {
 		// by code and a mailed link's redeem have no caller yet, whatever token they carry; the login
 		// by key is its key's user's.
 		anonymous := r.path == "/api/v1/login" || strings.HasPrefix(r.path, "/api/v1/login/") && r.path != "/api/v1/login/key" ||
-			strings.HasPrefix(r.path, "/api/v1/integrations/requests") || r.path == "/api/v1/tokens/revoke" || r.path == "/api/v1/mail-links/redeem"
+			strings.HasPrefix(r.path, "/api/v1/integrations/requests") || r.path == "/api/v1/tokens/revoke" || r.path == "/api/v1/mail-links/redeem" || r.path == "/api/v1/password-reset"
 		if !anonymous && row.User != store.BootstrapUser || anonymous && row.User != "" {
 			t.Errorf("%s %s: user %q", r.method, r.path, row.User)
 		}

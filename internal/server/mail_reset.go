@@ -441,7 +441,7 @@ func (s *Server) passwordWasReset(r *http.Request, u store.User, ended []int64) 
 	s.tellAccount(u.ID, noticePasswordReset, toldBy{cause: causeMailReset, from: ip, actor: u.Name}, map[string]string{"provider": list})
 	s.logServer(event{Kind: "password_reset", Source: "server", Level: "warn", Time: time.Now(), audit: true,
 		Summary: map[string]any{"user": u.Name, "remote": ip}})
-	auditAction(r, "password_reset.redeem")
+	auditAction(r, actionPasswordResetRedeem)
 	auditTarget(r, "user:"+u.Name)
 	auditDetail(r, map[string]any{"tokens_ended": len(ended)})
 	s.log.Info("password reset by mail", "user", u.Name, "remote", ip, "tokens_ended", len(ended))

@@ -240,9 +240,13 @@ var actions = map[string]string{
 // DELETE …/second-factor is a reset where the factor is another user's.
 const actionFactorReset = "second_factor.reset"
 
+// actionPasswordResetRedeem is the name a redeemed reset link gives its
+// row, which is registered as any mailed link's.
+const actionPasswordResetRedeem = "password_reset.redeem"
+
 // renamedActions are the actions no route is registered with, a handler
 // renaming its row to one; each says its line in changeLines too.
-var renamedActions = []string{actionFactorReset}
+var renamedActions = []string{actionFactorReset, actionPasswordResetRedeem}
 
 // streamedBodies are the routes whose body the audit does not read
 // ahead: a server backup uploaded, of up to gigabytes, which the handler
@@ -267,7 +271,7 @@ var changeLines = map[string]string{
 	"mail_link.redeem": "",
 	// a request for a reset changes nothing, and a reset's password is the
 	// log's own line (mail_reset.go)
-	"password_reset.request": "", "password_reset.redeem": "", "password_reset.mail": "",
+	"password_reset.request": "", "password_reset.redeem": "",
 	// it changes nothing: the audit row says that it was asked
 	"second_factor.ask": "",
 	"setpoint":          "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",

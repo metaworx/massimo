@@ -20,10 +20,6 @@ TOKEN = "stubbed-token-of-the-ui-test"
 NEW = "a fresh password of the ui test 7"
 
 
-def said(page, key):
-    return page.evaluate("(k) => t(k)", key)
-
-
 def test_forgot_password_asks_for_the_mail(new_context, case, watch, guard):
     """Where the server offers the reset, "Forgot password?" takes the name
     typed and says one line; the one-time code's way stays beside it."""
@@ -49,7 +45,7 @@ def test_forgot_password_asks_for_the_mail(new_context, case, watch, guard):
     name.press("Enter")
     line = page.locator("#login-reset-said")
     line.wait_for()
-    assert line.inner_text() == said(page, "login.resetSent")
+    assert line.inner_text() == page.evaluate("t('login.resetSent')")
     assert asked == [{"name": "anna"}], "asked once, and no sign-in sent"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     page.locator("#login-reset-code").click()
@@ -107,7 +103,7 @@ def test_reset_link_sets_the_password(page, case, watch, after_pages):
         form.locator(".mail-link-go").click()
         done = dialog.locator(".mail-link-done")
         done.wait_for()
-        assert done.inner_text() == said(page, "mailLink.resetDone")
+        assert done.inner_text() == page.evaluate("t('mailLink.resetDone')")
         assert registered == [TOKEN, TOKEN]
         assert redeemed[-1]["code"] == "654321" and redeemed[-1]["record"] and redeemed[-1]["ksf"]
         assert redeemed[-1]["token"] == TOKEN and redeemed[-1]["purpose"] == "reset"
@@ -128,7 +124,7 @@ def test_reset_settings_on_the_mail_card(page, case, watch):
         card.locator("label.switch:has(#mail-reset)").click()
         roles = card.locator(".mail-reset-roles")
         roles.wait_for()
-        assert roles.locator(".mail-reset-warning").inner_text() == said(page, "mail.resetWarning")
+        assert roles.locator(".mail-reset-warning").inner_text() == page.evaluate("t('mail.resetWarning')")
         owner = roles.locator("input[value='owner']")
         assert owner.is_checked() and owner.is_disabled(), "the owner is never reset"
         viewer = roles.locator("input[value='viewer']")
