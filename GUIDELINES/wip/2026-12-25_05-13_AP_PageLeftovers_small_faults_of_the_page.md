@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.4: small faults of the page
+# AP PageLeftovers v1.5: small faults of the page
 
 ## TL;DR
 
@@ -11,8 +11,7 @@ each with the test that shows it.
 - settings change during the settings' read: overwritten → kept
 - tooltip: vanishes under the mouse → can be hovered
 - unread switch: silent → line said; read even where the list fails
-- leftovers: a declaration, two ids, a comment, `hideToast()`,
-  a field's place
+- leftovers: a declaration, a comment, `hideToast()`, a field's place
 - personal page's title on a phone: cut beside **Forget key** → whole
 - colour scheme waiting behind the settings' save: a read of the settings
   writes over it → kept
@@ -759,8 +758,10 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
   with the screenshots.
 - `ui/src/plain/header.d.ts`: declare `let serverSkew: number;`
   with its comment; remove it from `ui/src/plain/app.d.ts`.
-- `ui/src/prefs/Appearance.tsx`: `Preview`'s `id` optional;
-  drop `icon-window-preview` and `icon-radio-preview`.
+- ~~`ui/src/prefs/Appearance.tsx`: `Preview`'s `id` optional;
+  drop `icon-window-preview` and `icon-radio-preview`.~~
+  Not done: `tools/ui-test/test_icon_choice.py:124` reads both ids
+  through a composed name, `#icon-%s-preview`.
 - `ui/src/leaving/index.tsx`, header: a region of its own because it is no
   part of the page's chrome and no region imports another.
 - `ui/components.js`: delete `hideToast` and its comment;
@@ -920,7 +921,12 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
     is not tried again, and nothing is said;
   - a save that fires between another user's sign-in
     and the read of who they are, where nobody was known before,
-    can go under their sign-in (as before this block).
+    can go under their sign-in (as before this block);
+  - a sign-in card closed after another user's sign-in
+    but before the page has read who they are
+    sends what it held under that sign-in;
+    no button or key of that card closes it then;
+    whether to close it is an open question for the owner.
 - Tests, `tools/ui-test/test_preferences.py`, with the clock paused,
   the reads held by `ReadsHeld` and the settings' `PUT` held:
   - a read begun while the settings' save is out,
@@ -1009,9 +1015,12 @@ Revision v1.2, made:
 Revision v1.3, made:
 `chore(aps): PageLeftovers v1.3` -
 "What the sign-in card holds beside a read, and D10's options."
-This revision:
+Revision v1.4, made:
 `chore(aps): +PageLeftovers v1.4` -
 "D11-B, D12-D and Block 9."
+This revision:
+`chore(aps): +PageLeftovers v1.5` -
+"Block 7 keeps the preview ids, and Block 9 names one more hole."
 
 One per block:
 
@@ -1029,6 +1038,10 @@ One per block:
 
 ## Change History
 
+- v1.5 (2026-12-26): Block 7 does not drop the two preview ids,
+  which a UI test reads through a composed name.
+  Block 9's "What stays" gains the sign-in card closed
+  before the page has read who signed in.
 - v1.4 (2026-12-26): the owner's decisions D11-B and D12-D.
   New Block 9: a colour scheme waiting behind the settings' save is kept;
   the window between the two `PUT`s leaves "Not in this plan".
