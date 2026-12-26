@@ -197,7 +197,11 @@ type EventQuery struct {
 
 // eventWriter is the state of the writer goroutine.
 type eventWriter struct {
-	queue chan Event
+	// queue holds pointers: its room is taken as the store opens, and an
+	// event is some 200 bytes, so eventBuffer of them would take nearly a
+	// megabyte a store. The tests' runner keeps the stores of a package's
+	// finished tests until its end, which a 32-bit process has no room for.
+	queue chan *Event
 	flush chan chan error
 	prune chan struct{}
 	// pruneCommands asks for a prune of the finished commands
@@ -214,7 +218,7 @@ type eventWriter struct {
 }
 
 func (w *eventWriter) init() {
-	w.queue = make(chan Event, eventBuffer)
+	w.queue = make(chan *Event, eventBuffer)
 	w.flush = make(chan chan error)
 	w.prune = make(chan struct{}, 1)
 	w.pruneCommands = make(chan struct{}, 1)
@@ -253,7 +257,7 @@ func (s *Store) AddEvent(e Event) {
 		return
 	}
 	select {
-	case s.ev.queue <- e:
+	case s.ev.queue <- &e:
 	default:
 		n := s.ev.dropped.Add(1)
 		if s.warn("full") {
@@ -329,7 +333,7 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 		for {
 			select {
 			case e := <-w.queue:
-				batch = append(batch, e)
+				batch = append(batch, *e)
 			default:
 				return
 			}
@@ -372,7 +376,7 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 	for {
 		select {
 		case e := <-w.queue:
-			batch = append(batch, e)
+			batch = append(batch, *e)
 			if len(batch) >= flushAt {
 				write()
 			} else if due == nil {
