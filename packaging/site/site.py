@@ -21,7 +21,8 @@ documents; and
 docs/images/ and docs/screenshots/ are copied as they are. A link to any
 other file of the repository goes to GitHub at that commit; one to a file
 the commit does not have fails. --strict fails where a document under
-docs/ is not in the list; without it, that is a warning.
+docs/ is neither in the list nor in UNLISTED, the documents left unlisted
+on purpose; without it, that is a warning.
 
 index: OUT/docs/channels.json from the channels docs wrote,
 OUT/docs/index.html, which sends a reader to the most stable of them, and
@@ -45,6 +46,16 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = 'docs/fragments/_documents.md'
+# The documents under docs/ left out of the list on purpose: the test plans
+# and the reports of their runs and of measurements, which stay in the
+# repository alone.
+UNLISTED = (
+    'docs/testing-windows.md',
+    'docs/testing-writes.md',
+    'docs/reports/stream-of-all-cubes-2026-12-25.md',
+    'docs/reports/windows-test-2026-11-05.md',
+    'docs/reports/write-test-2026-11-05.md',
+)
 # Most stable first: /docs/ sends a reader to the first one built.
 ORDER = ['stable', 'beta', 'alpha', 'nightly', 'devel', 'main']
 GUIDELINES = 'https://gitlab.com/metaworx/open-source/mwx-guidelines/-/blob/%s/'
@@ -192,7 +203,7 @@ def docs(a):
         dirs[:] = [d for d in dirs if d != 'fragments']
         for name in files:
             rel = os.path.relpath(os.path.join(top, name), a.tree).replace(os.sep, '/')
-            if rel.endswith('.md') and rel not in pages:
+            if rel.endswith('.md') and rel not in pages and rel not in UNLISTED:
                 unlisted.append(rel)
     if unlisted:
         level = 'error' if a.strict else 'warning'

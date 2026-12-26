@@ -998,17 +998,17 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     assert bridge_calls(page, "trust") == [], "no certificate is pinned anew"
 
 
-def service(name, host, node, tls=True):
+def service(name, host, node, tls=True, port=8099):
     """A service discovery finds, as the adapter sends it, with TLS unless
     told otherwise: Add takes no plain answer from the found list (AP
     AppPages v2.2, Block 31, D57-A)."""
-    return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": tls, "fp": ""}
+    return {"name": name, "host": host, "port": port, "node": node, "version": "v0.0.0-test", "tls": tls, "fp": ""}
 
 
-def hear(page, name, host, node, tls=True):
+def hear(page, name, host, node, tls=True, port=8099):
     """A found event, as discovery sends one."""
     page.evaluate("(svc) => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'found', service: svc } }))",
-                  service(name, host, node, tls))
+                  service(name, host, node, tls, port))
 
 
 def test_connect_found_list_holds_what_is_heard(new_context, case, watch, guard):
@@ -2761,6 +2761,491 @@ def test_connect_core_card_forgot_the_password(new_context, case, watch, guard):
     ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.coreFailed", error="Massimo Server is busy."), 3)
     assert ok, got
     assert box.locator("button[type=submit]").is_disabled(), "no user to set it for"
+
+
+# The phone's own server (AP MobileApp v2.3): the node above, at the loopback and, with Other devices may connect, at the phone's
+# address on the network over TLS under its own CA, which the phone does not trust.
+OWN_CA = "SHA256:" + "e" * 43
+OWN_IP = "192.168.1.44"
+OWN_LAN = f"https://{OWN_IP}:8099/"
+OWN_PLAIN = f"http://{OWN_IP}:8099/"  # which the phone's server answers to the phone itself in plain HTTP
+OWN_LOOPBACK_TLS = "https://127.0.0.1:8099/"
+OWN_STALE = "https://192.168.1.7:8099/"  # an address the phone had before: nothing answers there
+OWN_STALE_PLAIN = "http://192.168.1.7:8099/"
+OWN_ELSEWHERE = "https://192.168.1.50:8099/"  # the server moved to another box
+OWN_BOX = {"node": CORE_NODE, "fingerprint": "SHA256:" + ":".join(["C3"] * 32), "self_signed": True, "ca": OWN_CA}
+# another server with the phone's node under its own CA, as one whose backup the phone's was restored from without its key
+PI_CA = "SHA256:" + "f" * 43
+PI_BOX = dict(OWN_BOX, ca=PI_CA, fingerprint="SHA256:" + ":".join(["D4"] * 32))
+
+
+def own_config(servers=(), core=None, **config):
+    """A connect page on a phone whose own server runs, Other devices may connect: it answers at the loopback, plain and over TLS,
+    and at the phone's address on the network. core names the status's fields where they are not those of a server that runs."""
+    status = dict(mode="permanent", lan=True, **CORE_RUNS) if core is None else core
+    answers = {CORE_URL: {"node": CORE_NODE}, OWN_LOOPBACK_TLS: OWN_BOX, OWN_LAN: OWN_BOX, OWN_PLAIN: {"node": CORE_NODE}}
+    return dict({"servers": list(servers), "core": status, "answers": answers}, **config)
+
+
+def own_link():
+    """The link of the phone's own server, as its page gives it for another phone."""
+    return a_link(node=CORE_NODE, ca=OWN_CA, name="Phone", addresses=(OWN_LAN,))
+
+
+def own_sheet(page, name=None):
+    """Waits for the sheet that says that a server to add is the phone's own, which the app keeps as name ("This phone" in the
+    page's language where not given)."""
+    page.locator("#move-dialog").wait_for(state="visible")
+    assert page.locator("#move-title").inner_text() == page_text(page, "connect.ownTitle")
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.ownText", name=name or page_text(page, "connect.coreName"))
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.ownYes")
+
+
+def assert_this_phone_opened(page):
+    """The phone's server is in the list as "This phone", at the loopback alone, and was opened there."""
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    got = page.evaluate("window.__fakeBridge.servers.map((s) => [s.name, s.lan, s.remote])")
+    assert got == [[page_text(page, "connect.coreName"), CORE_URL, ""]], f"one entry, at the loopback: {got}"
+    sid = page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "open") == [["open", sid, CORE_URL]]
+    assert [c[1]["lan"] for c in bridge_calls(page, "save")] == [CORE_URL], "nothing saved at another address"
+    assert bridge_calls(page, "trust") == [], "no certificate is trusted"
+
+
+def old_entry(lan="", remote="", ca="", fp=""):
+    """An entry of the phone's own server that an earlier app made at an address that is not the loopback's (v0.20.0-alpha.1),
+    under a name of the user's and signed in there."""
+    return dict(server("s1", "Kitchen", CORE_NODE, lan=lan, remote=remote, fp=fp, login="anna", session="anna"), ca_fingerprint=ca)
+
+
+def assert_old_entry_opened(page, at, opens=1):
+    """The entry of before is the one opened, at at, which is its LAN address now, its name and sign-in kept: no second entry is
+    made, and nothing is trusted anew."""
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === {opens}", 5), "opened"
+    got = page.evaluate("window.__fakeBridge.servers.map((s) => [s.id, s.name, s.lan, s.session, s.login])")
+    assert got == [["s1", "Kitchen", at, "anna", "anna"]], f"one entry, moved, signed in as before: {got}"
+    assert bridge_calls(page, "open")[-1] == ["open", "s1", at]
+    assert [(c[1]["id"], c[1]["lan"]) for c in bridge_calls(page, "save")] == [("s1", at)], "the one save is of its address"
+    assert bridge_calls(page, "trust") == [], "no certificate is trusted"
+
+
+def loopback_probes(page):
+    """The probes the page has asked the fake bridge for at the phone's own port."""
+    return [c for c in bridge_calls(page, "probe") if any("127.0.0.1" in url for url in c[1])]
+
+
+def test_connect_core_server_is_not_found_on_the_network(new_context, case, watch, guard):
+    """Discovery hears the phone's own server at the phone's address on the network, and does not offer it; a server on the same
+    phone that is not the add-on's, at another port, is offered and added as before, and one typed that another CA signed is
+    confirmed by the password, as any new server is."""
+    other, typed = f"https://{OWN_IP}:9000/", f"https://{OWN_IP}:9001/"
+    config = own_config()
+    config["answers"][other] = {"node": NODE3, "fingerprint": FP1}
+    config["answers"][typed] = a_box(node=NODE2, ca=CA2)
+    page = open_connect(new_context, guard, watch, config)
+    assert probe_started(page, OWN_LOOPBACK_TLS), "the page asks who answers at the address the add-on gave"
+    assert ["probe", [CORE_URL, OWN_LOOPBACK_TLS], ""] in bridge_calls(page, "probe"), "plain and over TLS, nothing pinned"
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    hear(page, "Termux", OWN_IP, NODE3, port=9000)
+    page.locator(".found-server", has_text="Termux").wait_for()
+    assert wait_until(page, "document.querySelectorAll('.found-server').length === 1", 3), "the phone's own is not offered"
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    assert page.evaluate("conn.found.map((f) => f.name)") == ["Termux"], "nor when heard again"
+    hear(page, "Phone", OWN_IP, CORE_NODE, port=9000)
+    assert page.evaluate("conn.found.map((f) => f.name)") == ["Termux"], "its node claimed at another server's address hides nothing"
+    page.locator(".found-add").click()
+    wait_toast(page, "Termux")
+    assert page.evaluate("window.__fakeBridge.servers.map((s) => [s.name, s.lan])") == [["Termux", other]]
+    open_add(page)
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#move-dialog").is_hidden() and bridge_calls(page, "open") == [], "not the phone's own"
+
+
+def test_connect_core_server_heard_before_it_is_known(new_context, case, watch, guard):
+    """Discovery may hear the phone's own server before the page knows which it is: what is offered then goes once it is known,
+    and a row's Add tapped meanwhile asks to open "This phone" instead of adding the server. A server that did not say who it is
+    is asked again at the next status."""
+    release = "() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }"
+    page = open_connect(new_context, guard, watch, own_config(holdProbe=True))
+    assert probe_started(page, OWN_LOOPBACK_TLS)
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    found = page.locator(".found-server", has_text="Phone")
+    found.wait_for()
+    page.evaluate(release)
+    found.wait_for(state="detached")
+
+    page = open_connect(new_context, guard, watch, own_config(holdProbe=True))
+    assert probe_started(page, OWN_LOOPBACK_TLS)
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    page.locator(".found-add").click()
+    page.evaluate(release)
+    own_sheet(page)
+    page.locator("#move-yes").click()
+    assert_this_phone_opened(page)
+
+    page = open_connect(new_context, guard, watch, own_config(holdProbe=True))
+    assert probe_started(page, OWN_LOOPBACK_TLS)
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    found = page.locator(".found-server", has_text="Phone")
+    found.wait_for()
+    # nothing answers at the first question
+    page.evaluate("(url) => { window.__fakeBridgeConfig.holdProbe = false; delete window.__fakeBridgeConfig.answers[url]; window.__fakeBridge.releaseProbes(); }", CORE_URL)
+    assert found.count() == 1, "not known, so offered"
+    page.evaluate("([url, node]) => { window.__fakeBridgeConfig.answers[url] = { node }; window.__fakeBridge.coreEvent(); }", [CORE_URL, CORE_NODE])
+    found.wait_for(state="detached")
+
+
+@pytest.mark.parametrize("typed", [OWN_LAN, f"http://{OWN_IP}:8099", f"{OWN_IP}:8099"], ids=["https", "plain", "host-and-port"])
+def test_connect_core_server_typed_opens_this_phone(new_context, case, watch, guard, typed):
+    """The phone's own server typed by its address on the network is not added there: the page says why, and Open saves it as
+    "This phone" at the loopback, as the card's button does, and opens it; no password is asked at that address."""
+    page = open_connect(new_context, guard, watch, own_config())
+    add_typed(page, typed)
+    own_sheet(page)
+    assert_axe(page, "the question of the phone's own server")
+    assert page.locator("#signin-dialog").is_hidden() and bridge_calls(page, "save") == [], "nothing asked of it, nothing saved yet"
+    page.locator("#move-yes").click()
+    assert_this_phone_opened(page)
+    assert wait_until(page, "document.getElementById('add-address').value === ''", 3), "the address is done with"
+
+
+def test_connect_core_server_typed_asks_before_it_opens(new_context, case, watch, guard):
+    """Cancel adds nothing and keeps the address typed, and a server that stopped while the question was open is not opened. One
+    saved already is named by the name the list has for it, and Open opens that entry, adding nothing."""
+    page = open_connect(new_context, guard, watch, own_config())
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+    page.locator("#move-no").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == [], "Cancel adds nothing"
+    assert page.locator("#add-address").input_value() == OWN_LAN
+
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '' }); window.__fakeBridge.coreEvent(); }")
+    page.locator("#move-yes").click()
+    assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').classList.contains('busy')", 3)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == [], "nothing goes to the port of a server that is off"
+
+    # one that restarts meanwhile, as in "while the app is open" after another app was looked at, is waited for
+    page = open_connect(new_context, guard, watch, own_config())
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, starting: true, address: '', url: '' }); window.__fakeBridge.coreEvent(); }")
+    page.locator("#move-yes").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == []
+    page.evaluate("(url) => { Object.assign(window.__fakeBridge.core, { running: true, starting: false, address: '127.0.0.1:8099', url });"
+                  " window.__fakeBridge.coreEvent(); }", CORE_URL)
+    assert_this_phone_opened(page)
+
+    page = open_connect(new_context, guard, watch, own_config(servers=[server("s1", "Pocket", CORE_NODE, lan=CORE_URL)]))
+    wait_state(page, "Pocket", STATE[case.lang]["lan"])
+    open_add(page)
+    add_typed(page, OWN_LAN)
+    own_sheet(page, name="Pocket")
+    page.locator("#move-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5)
+    assert bridge_calls(page, "open") == [["open", "s1", CORE_URL]]
+    assert bridge_calls(page, "save") == [] and len(page.evaluate("window.__fakeBridge.servers")) == 1, "nothing added"
+
+
+@pytest.mark.parametrize("how", ["typed", "followed"])
+def test_connect_core_server_link_opens_this_phone(new_context, case, watch, guard, how):
+    """A link of the phone's own server, typed into Add or followed from another app, asks no question of adding it and none of
+    its addresses is asked: it asks to open "This phone"."""
+    config = own_config(links={LINK: own_link()}, pending=[own_link()] if how == "followed" else [])
+    page = open_connect(new_context, guard, watch, config)
+    if how == "typed":
+        add_typed(page, LINK)
+    own_sheet(page)
+    assert page.locator("#link-dialog").is_hidden()
+    page.locator("#move-yes").click()
+    assert_this_phone_opened(page)
+    assert probes_started(page, OWN_LAN) == 0, "the link's address is not asked"
+
+
+def test_connect_core_server_link_while_it_starts(new_context, case, watch, guard):
+    """A link of the phone's own server followed from another app before the page was loaded, while the app's coming to the front
+    starts the server: the page waits for the start, and never asks whether to add it."""
+    config = own_config(core={"mode": "foreground", "lan": True, "starting": True}, pending=[own_link()])
+    page = open_connect(new_context, guard, watch, config)
+    assert wait_until(page, "window.__fakeBridge.coreAnswered >= 2 && window.__fakeBridge.calls.some((c) => c[0] === 'takeLink')", 3)
+    assert page.locator("#link-dialog").is_hidden() and page.locator("#move-dialog").is_hidden()
+    page.evaluate("(url) => { Object.assign(window.__fakeBridge.core, { starting: false, running: true, address: '127.0.0.1:8099', url });"
+                  " window.__fakeBridge.coreEvent(); }", CORE_URL)
+    own_sheet(page)
+    assert page.locator("#link-dialog").is_hidden()
+    page.locator("#move-yes").click()
+    assert_this_phone_opened(page)
+
+
+@pytest.mark.parametrize("core", [{"mode": "off"}, {"mode": "foreground", "owner": False}, {"addon": "absent"}, {"addon": "untrusted"},
+                                  {"addon": "unreachable"}], ids=["off", "no-owner", "no-add-on", "untrusted-add-on", "silent-add-on"])
+def test_connect_core_server_that_does_not_run_is_not_asked(new_context, case, watch, guard, core):
+    """Where the phone's server does not run, for want of a mode, an owner or the add-on, the page asks nothing at its port, and
+    what discovery hears is offered as any server."""
+    page = open_connect(new_context, guard, watch, own_config(core=core))
+    assert wait_until(page, "window.__fakeBridge.coreAnswered >= 1", 3)
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    page.locator(".found-server", has_text="Phone").wait_for()
+    assert loopback_probes(page) == []
+
+
+def test_connect_core_server_started_while_the_page_is_open(new_context, case, watch, guard):
+    """A server turned on while the page is open takes the phone's own off the list of those found; turned off again, what is
+    announced with its node is offered, since another device may have that node now, and nothing is asked at its port
+    meanwhile."""
+    page = open_connect(new_context, guard, watch, own_config(core={"mode": "off", "lan": True}))
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    found = page.locator(".found-server", has_text="Phone")
+    found.wait_for()
+    page.locator("#core-mode-foreground").click()
+    found.wait_for(state="detached")
+    page.locator("#core-mode-off").click()
+    # the line says it once the page has the app's answer: the mode checked and the app's own state change at the click
+    core_says(page, "connect.coreStopped")
+    asked = len(loopback_probes(page))
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    found.wait_for()
+    assert len(loopback_probes(page)) == asked
+
+
+@pytest.mark.parametrize("old, at", [({"lan": OWN_STALE, "ca": OWN_CA}, OWN_LOOPBACK_TLS),
+                                     ({"lan": OWN_STALE, "fp": OWN_BOX["fingerprint"]}, OWN_LOOPBACK_TLS),
+                                     ({"lan": OWN_STALE_PLAIN}, CORE_URL)], ids=["ca", "pin", "plain"])
+def test_connect_core_server_card_opens_the_entry_of_an_earlier_address(new_context, case, watch, guard, old, at):
+    """The card opens the entry that an earlier app made at the phone's address on the network: brought to the loopback, over TLS
+    under its CA or pin and plain where it was kept plain. So it opens with Other devices may connect off, on no network and after
+    the phone's address changed, as nothing answers at the address saved."""
+    config = own_config(servers=[old_entry(**old)], core=dict(mode="permanent", lan=False, **CORE_RUNS))
+    del config["answers"][OWN_LAN], config["answers"][OWN_PLAIN]
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    page.locator("#core-open").click()
+    assert_old_entry_opened(page, at)
+    assert wait_until(page, "!document.getElementById('core-open').classList.contains('busy')", 3)
+    page.locator("#core-open").click()
+    assert_old_entry_opened(page, at, opens=2)
+
+
+@pytest.mark.parametrize("way", ["link", "typed"])
+def test_connect_core_server_link_or_address_opens_the_entry_of_an_earlier_address(new_context, case, watch, guard, way):
+    """A link or a typed address of the phone's own server asks to open the entry that an earlier app made of it, under its name,
+    and opens that one, instead of saying that the list has it."""
+    config = own_config(servers=[old_entry(lan=OWN_LAN, ca=OWN_CA)], pending=[own_link()] if way == "link" else [])
+    page = open_connect(new_context, guard, watch, config)
+    if way == "typed":
+        open_add(page)
+        add_typed(page, OWN_LAN)
+    own_sheet(page, name="Kitchen")
+    assert bridge_calls(page, "save") == [], "nothing changed before the user says so"
+    page.locator("#move-yes").click()
+    assert_old_entry_opened(page, OWN_LOOPBACK_TLS)
+    assert page.locator("#link-dialog").is_hidden()
+
+
+def test_connect_core_server_entry_not_proven_at_the_loopback_stays(new_context, case, watch, guard):
+    """An entry that the loopback does not prove itself to, as one reached by a public name under a certificate the system
+    trusts, stays as it is, and the card opens it where it answers: no second entry, and nothing trusted."""
+    config = own_config(servers=[server("s1", "Kitchen", CORE_NODE, remote=HOME_REMOTE)])
+    config["answers"][HOME_REMOTE] = {"node": CORE_NODE, "fingerprint": FP1}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["remote"])
+    page.locator("#core-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_REMOTE]]
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+    assert page.evaluate("window.__fakeBridge.servers.map((s) => s.id)") == ["s1"]
+
+
+def test_connect_core_server_entry_at_the_loopback_is_not_moved_back(new_context, case, watch, guard):
+    """An entry at the loopback is not moved to the address at which discovery hears the phone's server, though its row was last
+    asked before that server started: it is asked at the loopback first. One that answers there no more, as a server moved to
+    another box, is followed as any saved server."""
+    config = own_config(servers=[old_entry(lan=OWN_LOOPBACK_TLS, ca=OWN_CA)], core={"mode": "off", "lan": True})
+    loopback = {url: config["answers"].pop(url) for url in (CORE_URL, OWN_LOOPBACK_TLS)}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    page.evaluate("(more) => Object.assign(window.__fakeBridgeConfig.answers, more)", loopback)
+    before = probes_started(page, OWN_LOOPBACK_TLS)
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    assert probe_started(page, OWN_LOOPBACK_TLS, before), "asked where it is"
+    assert probes_started(page, OWN_LAN) == 0 and bridge_calls(page, "save") == [], "and left there"
+
+    config = own_config(servers=[old_entry(lan=OWN_LOOPBACK_TLS, ca=OWN_CA)], core={"mode": "off", "lan": True})
+    del config["answers"][CORE_URL], config["answers"][OWN_LOOPBACK_TLS]
+    config["answers"][OWN_ELSEWHERE] = OWN_BOX
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    hear(page, "Phone", "192.168.1.50", CORE_NODE)
+    assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {OWN_ELSEWHERE!r}", 5), "followed to where it answers"
+
+
+@pytest.mark.parametrize("way", ["card", "link", "typed"])
+def test_connect_core_server_entry_of_another_server_is_left(new_context, case, watch, guard, way):
+    """An entry of the phone's node under another CA is another server's: the button, a link and a typed address of the phone's
+    server neither move nor open it, ask nothing, and say that it is to be removed first, as the app keeps one entry of a node with
+    a CA."""
+    config = own_config(servers=[old_entry(lan=OWN_ELSEWHERE, ca=PI_CA)], pending=[own_link()] if way == "link" else [])
+    config["answers"][OWN_ELSEWHERE] = PI_BOX
+    page = open_connect(new_context, guard, watch, config)
+    if way == "card":
+        wait_state(page, "Kitchen", STATE[case.lang]["lan"])
+        page.locator("#core-open").click()
+    elif way == "typed":
+        open_add(page)
+        add_typed(page, OWN_LAN)
+    wait_toast(page, page_text(page, "connect.ownOther", name="Kitchen"), bad=True)
+    assert page.locator("#move-dialog").is_hidden() and page.locator("#link-dialog").is_hidden(), "nothing asked"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "trust") == []
+
+
+def test_connect_core_server_of_another_ca_is_not_the_phones(new_context, case, watch, guard):
+    """A link that names another CA than the phone's server shows is another server's, whatever node it names: it goes on as any
+    server's, to the link's own question."""
+    pi = a_link(node=CORE_NODE, ca=PI_CA, name="Pi", addresses=(OWN_ELSEWHERE,))
+    config = own_config(pending=[pi])
+    config["answers"][OWN_ELSEWHERE] = PI_BOX
+    page = open_connect(new_context, guard, watch, config)
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert page.locator("#move-dialog").is_hidden(), "not asked to open the phone's own"
+
+
+def test_connect_core_server_entry_changed_while_it_is_asked_keeps_the_change(new_context, case, watch, guard):
+    """The entry is saved as the list has it once the loopback answered: a name and a choice changed while it was asked stay."""
+    page = open_connect(new_context, guard, watch, own_config(servers=[old_entry(lan=OWN_STALE, ca=OWN_CA)]))
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    assert probe_started(page, OWN_LOOPBACK_TLS)
+    before = probes_started(page, OWN_LOOPBACK_TLS)
+    page.evaluate("window.__fakeBridgeConfig.holdProbe = true")
+    page.locator("#core-open").click()
+    assert probe_started(page, OWN_LOOPBACK_TLS, before), "the entry is asked for at the loopback"
+    page.evaluate("() => { conn.servers = conn.servers.map((s) => ({ ...s, name: 'Pocket', ask: 'return' })); }")
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    saved = [(c[1]["name"], c[1]["ask"], c[1]["lan"]) for c in bridge_calls(page, "save")]
+    assert saved == [("Pocket", "return", OWN_LOOPBACK_TLS)], f"the address alone changed: {saved}"
+
+
+@pytest.mark.parametrize("ca", [OWN_CA, PI_CA], ids=["own", "another"])
+def test_connect_core_server_entry_whose_ca_the_app_just_learned(new_context, case, watch, guard, ca):
+    """An entry pinned to a certificate that was renewed since is refused by the record the page holds, which lacks the CA the app
+    has learned meanwhile: the list is read again and the entry judged once more, moved under the phone's CA and left as another
+    server's under another."""
+    old = old_entry(lan=OWN_STALE, fp="SHA256:" + ":".join(["E5"] * 32))
+    page = open_connect(new_context, guard, watch, own_config(servers=[old]))
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    page.evaluate("(ca) => { window.__fakeBridge.servers[0].ca_fingerprint = ca; }", ca)
+    page.locator("#core-open").click()
+    if ca == OWN_CA:
+        assert_old_entry_opened(page, OWN_LOOPBACK_TLS)
+    else:
+        wait_toast(page, page_text(page, "connect.ownOther", name="Kitchen"), bad=True)
+        assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == []
+
+
+def test_connect_core_server_link_as_the_app_comes_back(new_context, case, watch, guard):
+    """A link followed as the app comes back to the front is judged by the server as it runs now, not by the status of before,
+    whose event may still be on its way: the page reads the status anew."""
+    page = open_connect(new_context, guard, watch, own_config(core={"mode": "foreground", "lan": True}))
+    assert wait_until(page, "window.__fakeBridge.coreAnswered >= 1", 3)
+    page.evaluate("([url, link]) => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url });"
+                  " window.__fakeBridge.link(link); }", [CORE_URL, own_link()])
+    own_sheet(page)
+    assert page.locator("#link-dialog").is_hidden()
+    page.locator("#move-yes").click()
+    assert_this_phone_opened(page)
+
+
+def test_connect_core_server_started_while_its_link_is_asked(new_context, case, watch, guard):
+    """A server that comes to run while the question of its link is open is judged again once the link's addresses answered,
+    before any password: the page asks to open "This phone", and nothing is saved at the link's address."""
+    page = open_connect(new_context, guard, watch, own_config(core={"mode": "off", "lan": True}, pending=[own_link()]))
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.evaluate("(url) => Object.assign(window.__fakeBridge.core, { mode: 'permanent', running: true, address: '127.0.0.1:8099', url })",
+                  CORE_URL)
+    page.locator("#link-add").click()
+    own_sheet(page)
+    assert page.locator("#signin-dialog").is_hidden()
+    page.locator("#move-yes").click()
+    assert_this_phone_opened(page)
+
+
+def test_connect_core_server_typed_while_it_starts(new_context, case, watch, guard):
+    """An address of the phone's own server typed while it starts, when nothing answers there yet, is asked once it runs."""
+    config = own_config(core={"mode": "foreground", "lan": True, "starting": True})
+    del config["answers"][OWN_LAN]
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, OWN_LAN)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'core.status').length >= 2", 5), "waiting for the start"
+    assert probes_started(page, OWN_LAN) == 0
+    page.evaluate("([url, lan, box]) => { window.__fakeBridgeConfig.answers[lan] = box; Object.assign(window.__fakeBridge.core,"
+                  " { starting: false, running: true, address: '127.0.0.1:8099', url }); window.__fakeBridge.coreEvent(); }",
+                  [CORE_URL, OWN_LAN, OWN_BOX])
+    own_sheet(page)
+
+
+def test_connect_core_server_start_that_does_not_end(new_context, case, watch, guard):
+    """A start of the phone's server that does not end holds an add up for a limit, once: a followed link says meanwhile that
+    it is being checked and is then asked about as any link, and a later add does not wait for that start again."""
+    other = "https://192.168.1.60:62910/"
+    config = own_config(core={"mode": "foreground", "lan": True, "starting": True}, pending=[a_link()])
+    config["answers"].update({LINK_LAN: a_box(), other: a_box(node=NODE3, ca=CA2)})
+    page = open_connect(new_context, guard, watch, config, clock=True)
+    wait_toast(page, page_text(page, "connect.link.checking"))
+    assert page.locator("#link-dialog").is_hidden()
+    page.clock.fast_forward("00:16")
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert toast_gone(page), "the message goes with the wait"
+    page.locator("#link-cancel").click()
+    page.locator("#link-dialog").wait_for(state="hidden")
+    open_add(page)
+    asked = page.evaluate("Date.now()")
+    add_typed(page, other)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.evaluate("Date.now()") - asked < 14000, "not waited for again"
+
+
+def test_connect_core_server_ca_asked_again(new_context, case, watch, guard):
+    """Where the server's CA did not come with its node, it is asked again, and a CA once known of the server stays: an https
+    address on the network is known by the CA alone."""
+    config = own_config()
+    del config["answers"][OWN_LOOPBACK_TLS]
+    page = open_connect(new_context, guard, watch, config)
+    assert probe_started(page, OWN_LOOPBACK_TLS)
+    page.evaluate("([url, box]) => { window.__fakeBridgeConfig.answers[url] = box; }", [OWN_LOOPBACK_TLS, OWN_BOX])
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+    page.locator("#move-no").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+
+    # the server started anew, and its TLS half does not answer
+    page.evaluate("(url) => { delete window.__fakeBridgeConfig.answers[url]; Object.assign(window.__fakeBridge.core, { running: false,"
+                  " address: '', url: '' }); window.__fakeBridge.coreEvent(); }", OWN_LOOPBACK_TLS)
+    page.evaluate("(url) => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url });"
+                  " window.__fakeBridge.coreEvent(); }", CORE_URL)
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+
+
+def test_connect_core_server_asked_twice_is_saved_once(new_context, case, watch, guard):
+    """Two questions about the phone's own server, of an address typed and of a link that came meanwhile, both answered with
+    Open while the first opening is under way, save "This phone" once."""
+    page = open_connect(new_context, guard, watch, own_config(holdSave=True))
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+    page.evaluate("(link) => window.__fakeBridge.link(link)", own_link())
+    assert wait_until(page, "window.sheets.waiting.length === 1", 5)
+    page.locator("#move-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 5), "the first opening is under way"
+    assert wait_until(page, "window.sheets.waiting.length === 0 && document.getElementById('move-dialog').open", 5)
+    page.locator("#move-yes").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    assert not wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length > 1", 2), "one opening"
+    page.evaluate("window.__fakeBridge.answerSave()")
+    assert_this_phone_opened(page)
 
 
 def test_server_page_token_from_bridge(new_context, case, watch, guard):
@@ -5933,14 +6418,15 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert_axe(page, "the Certificate section of a changed certificate")
 
     # while the first probe runs: that the certificate shows once the server answers, then the certificate
-    slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
+    slow = open_connect(new_context, guard, watch, dict(config, holdProbe=True))
     assert wait_until(slow, "!!conn.probes.s1 && conn.probes.s1.state === 'probing'", 3)
     panel = settings_of(slow, "Home", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certWaiting"), "waiting, not down"
+    slow.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
     panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=scaled_ms(8))
     assert panel.locator(".server-certificate .cert-fp").inner_text() == FP1
     # a server of plain HTTP alone, no fingerprint pinned: none, also while its first probe runs
-    slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
+    slow = open_connect(new_context, guard, watch, dict(config, holdProbe=True))
     assert wait_until(slow, "!!conn.probes.s2 && conn.probes.s2.state === 'probing'", 3)
     panel = settings_of(slow, "Cabin", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certPlain"), "plain HTTP while the probe runs"

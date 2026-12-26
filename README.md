@@ -5,7 +5,6 @@ Cube LAN gateway, radiator and wall thermostats, window contacts,
 eco switches) after the vendor's end of life.
 
 Status: early development;
-Phase 0 of [docs/design.md](docs/design.md) is done, Phase 1 in progress;
 every release is a pre-release on the `alpha` channel (see [Versions](#versions)).
 
 ## Contents
@@ -53,9 +52,10 @@ the web UI in any current browser, on a phone or a desktop.
 ## Documentation
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_documents.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-Every document of the project, in the README and on the site's docs index
-(`packaging/site/build.sh` builds a page of each one listed here, and fails
-on a document under `docs/` that is not).
+The documents of the project, in the README and on the site's docs index.
+`packaging/site/build.sh` builds a page of each one listed here,
+and fails on a document under `docs/` that is neither listed here
+nor named in `packaging/site/site.py` as left unlisted.
 
 ### Using it
 
@@ -66,7 +66,7 @@ on a document under `docs/` that is not).
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
   chapter the app's login by fingerprint
 - [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the apps for Android and iOS
+- [docs/app.md](docs/app.md): the Android app
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -108,16 +108,6 @@ on a document under `docs/` that is not).
 - [docs/testing.md](docs/testing.md): the front page of the tests:
   every suite and how it runs, the rules of a steady test, the authors' rule,
   the kits' helpers by pattern, then how a Go test waits
-- [docs/reports/stream-of-all-cubes-2026-12-25.md](docs/reports/stream-of-all-cubes-2026-12-25.md):
-  what the event stream of all Cubes costs the server, measured
-- [docs/testing-writes.md](docs/testing-writes.md):
-  the test plan for the configuration writes on real hardware,
-  [docs/reports/write-test-2026-11-05.md](docs/reports/write-test-2026-11-05.md)
-  its results
-- [docs/testing-windows.md](docs/testing-windows.md):
-  the test plan for the Windows service on a real PC,
-  [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md) its
-  results
 - [tools/ui-test/README.md](tools/ui-test/README.md): `make ui-test`,
   the web UI smoke test with Playwright, and its setup
 - [docs/ui-testing.md](docs/ui-testing.md): testing the web UI:
@@ -188,7 +178,8 @@ and the build's whole log;
 GitHub's build provenance says who built each file,
 the record and `SHA256SUMS` included:
 the project's release workflow, at which commit, on a GitHub runner,
-signed through Sigstore rather than with the project's keys:
+signed through Sigstore rather than with the project's keys
+(GitHub CLI `gh` 2.67.0 or newer: an older one can report success without a match):
 
 ```bash
 gh attestation verify massimo-linux-amd64 -R metaworx/massimo
@@ -282,23 +273,34 @@ and 8099/tcp for the page on the LAN (with ufw:
 On a Linux with systemd, as root (`-dry-run` only shows what would be done):
 
 ```bash
-sudo ./massimo-linux-arm64 install -dry-run -settings .env
-sudo ./massimo-linux-arm64 install -settings .env
+sudo ./massimo-linux-arm64 install -dry-run
+sudo ./massimo-linux-arm64 install
 ```
 
 installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`,
-copies the `.env` to `/etc/massimo/env` (without `-settings` the commented template,
-which is all a first start needs),
+writes the commented template as `/etc/massimo/env`,
+which is all a first start needs
+(with `-settings .env` on both lines, it copies your `.env` there instead,
+and stops where that file is missing),
 writes `massimo.service`,
-the update helper `massimo-update.path` and `.service` and the log rotation,
-enables them and starts the service,
-which listens on `:8099` on every interface.
-On the template's settings it only restarts a service that runs:
+the update helper `massimo-update.path` and `.service`,
+and enables them;
+it removes the logrotate file an older install wrote,
+since `serve` rotates its log itself.
+On the template's settings it does not start a new service:
 a server without users answers every device on the local network (see "Server"),
-so the first start is the owner's,
-after `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`
-or followed by the first-owner form of the web UI.
+so the first start is the owner's:
+
+```bash
+sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner
+sudo systemctl start massimo
+```
+
+or start it and create the owner in the web UI.
+With `-settings .env` it starts the service at once;
+a service that runs is restarted in any case.
+It listens on `:8099` on every interface.
 It warns when `MASSIMO_API_TOKEN` is missing,
 and refuses a `.env` that `serve` cannot read before it writes anything
 ([Cube variables](#cube-variables)).
@@ -308,7 +310,7 @@ and removes it where an earlier install put it,
 `-no-start` only enables.
 With several Cubes each needs its own `MASSIMO_CUBE_<SERIAL>_PROXY` address on the box,
 see [Install by hand](packaging/README.md#install-by-hand).
-Afterwards the settings are in `/etc/massimo/env` (readable by `massimo` only),
+Afterwards the settings are in `/etc/massimo/env` (readable by `_massimo` only),
 the state in `/var/lib/massimo`, the log in `/var/log/massimo/serve.log` (JSON,
 rotated by `serve` itself, readable by the group `adm`) and in the journal:
 
@@ -318,8 +320,13 @@ sudo systemctl stop massimo
 sudo systemctl status massimo
 journalctl -u massimo -f                  # or: tail -f /var/log/massimo/serve.log
 sudo massimo update -restart massimo.service -health http://127.0.0.1:8099/healthz
-sudo massimo install -remove              # -purge: the settings, state, logs and user too
+sudo massimo install -remove              # -purge: settings, data, logs and user too
 ```
+
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
+copy those you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 `update` installs the newest signed release the box's update channel takes
 ([Versions](#versions)) and puts the old
@@ -330,7 +337,8 @@ asked with the key of the service's settings file ([docs/store.md](docs/store.md
 "Before an update"):
 without a key for the server's backups it goes on,
 where the backup fails it stops, and `-no-backup` installs without one;
-the button under System settings → Software in the web UI asks the helper to do the same,
+the button under ☰ → Maintenance → Software update in the web UI
+asks the helper to do the same,
 which needs a user created, or `MASSIMO_API_TOKEN` set.
 Running `install` again from a newer binary replaces the binary and the units
 and keeps the settings.
@@ -341,14 +349,26 @@ Details: [Install with
 
 **As a package.**
 On Debian, Ubuntu, Raspberry Pi OS or LoxBerry the release's `.deb` does the
-same install through apt (`sudo apt install ./massimo_<version>_arm64.deb`;
-`_armhf` for a 32-bit Raspberry Pi OS, the Pi 1 included, `_amd64` for a PC),
-creates the user and `/etc/massimo/env` to fill in,
+same install through apt:
+
+```bash
+curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo_<version>_arm64.deb
+sudo apt install ./massimo_<version>_arm64.deb
+```
+
+`<version>` is the tag without its `v`, with a dot for the `-`
+(`0.19.0.alpha.2` for `v0.19.0-alpha.2`);
+take `_armhf` for a 32-bit Raspberry Pi OS, the Pi 1 included,
+and `_amd64` for a PC.
+The package creates the user and `/etc/massimo/env` to fill in,
 and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
-`apt purge massimo` removes everything.
-The project's apt repository, <https://massimo.metaworx.ch/apt/>,
+`apt purge massimo` removes it all,
+`/var/lib/massimo` with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
+The project's apt repository, `https://massimo.metaworx.ch/apt/`,
 makes that an `apt upgrade`:
 one suite per flavour, `devel` and `nightly` signed with a key of their own,
 the snippet in [The apt repository](packaging/README.md#the-apt-repository),
@@ -390,13 +410,16 @@ and the original MAX! software must not be running.
 In PowerShell opened with "Run as administrator", in that folder:
 
 ```powershell
-.\massimo-windows-amd64.exe install -dry-run -settings .env
-.\massimo-windows-amd64.exe install -settings .env
+.\massimo-windows-amd64.exe install -dry-run
+.\massimo-windows-amd64.exe install
 ```
 
 installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (without `-settings` the template,
-and the first start is then the owner's, as on Linux)
+the settings as `C:\ProgramData\Massimo\env` (the commented template,
+and the first start is then the owner's, as on Linux:
+`& "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add <name> -role owner`,
+then `sc.exe start massimo`;
+with `-settings .env` on both lines, a copy of your `.env`)
 with the logs `serve.log` and `service.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 the service `massimo` ("Massimo" in the Services console: automatic start,
@@ -414,8 +437,14 @@ sc.exe start massimo
 sc.exe stop massimo
 sc.exe query massimo
 Get-Content C:\ProgramData\Massimo\serve.log -Tail 20
-.\massimo-windows-amd64.exe install -remove          # -purge: the settings and logs too
+.\massimo-windows-amd64.exe install -remove          # -purge: the whole data folder too
 ```
+
+`-purge` deletes `C:\ProgramData\Massimo` whole:
+the settings, the store, the key file, the logs
+and the server's local backups in it,
+so copy those you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 Details: [Windows](packaging/README.md#windows), and the test on a real
 PC in [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md).
@@ -464,20 +493,21 @@ in
 `Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 10`.
 Running `install` again from a newer downloaded binary also replaces the binary
 and keeps the settings.
-The Update button under System settings → Software works as on Linux (with
+The Update button under ☰ → Maintenance → Software update
+works as on Linux (with
 a user created or `MASSIMO_API_TOKEN` set):
 the server starts the same `update` in the background,
 which stops and starts the service,
 rolls back when the new version does not come up,
-and logs to `C:\ProgramData\Massimo\update.log`
-([docs/update-windows.md](docs/update-windows.md)).
+and logs to `C:\ProgramData\Massimo\update.log`.
 Details: [Windows](packaging/README.md#windows)
 and [Updating](packaging/README.md#updating) in packaging/README.md.
 
 ### macOS
 
 **Try it.**
-In Terminal, with `massimo-darwin-arm64` on Apple silicon
+On macOS 12 Monterey or newer,
+in Terminal, with `massimo-darwin-arm64` on Apple silicon
 or `massimo-darwin-amd64` on an Intel Mac:
 
 ```sh
@@ -490,7 +520,8 @@ chmod +x massimo-darwin-arm64
 
 The two hashes must match.
 With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
-The binaries are ad-hoc signed, not notarized:
+The `arm64` binary is ad-hoc signed, the `amd64` one not signed,
+and neither is notarized:
 a download with `curl` runs as it is,
 one through a browser carries the quarantine attribute and Gatekeeper refuses it
 until `xattr -d com.apple.quarantine massimo-darwin-arm64`.
@@ -502,14 +533,17 @@ and discovery (install does that for the service).
 As root, in that folder:
 
 ```sh
-sudo ./massimo-darwin-arm64 install -dry-run -settings .env
-sudo ./massimo-darwin-arm64 install -settings .env
+sudo ./massimo-darwin-arm64 install -dry-run
+sudo ./massimo-darwin-arm64 install
 ```
 
 installs the Linux layout: the binary `/usr/local/bin/massimo`,
 the hidden user `_massimo`,
-the settings `/etc/massimo/env` (without `-settings` the template,
-and the first start is then the owner's, as on Linux),
+the settings `/etc/massimo/env` (the commented template,
+and the first start is then the owner's, as on Linux:
+`sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
+then `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
+with `-settings .env` on both lines, a copy of your `.env`),
 the state `/var/lib/massimo`,
 the log `/var/log/massimo/serve.log` (JSON, rotated by `serve`,
 readable by the group `admin`),
@@ -527,10 +561,16 @@ launchctl bootout system/ch.metaworx.massimo                                 # s
 launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist  # start again
 tail -f /var/log/massimo/serve.log
 massimo update -restart ch.metaworx.massimo -health http://127.0.0.1:8099/healthz
-massimo install -remove                                                      # -purge: the settings, state, logs and user too
+massimo install -remove                                                      # -purge: settings, data, logs and user too
 ```
 
-The button under System settings → Software in the web UI works as on Linux,
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
+copy those you want to keep off the Mac first.
+A local backup target in another directory is left alone.
+
+The button under ☰ → Maintenance → Software update in the web UI
+works as on Linux,
 through the helper (its log is `/var/log/massimo-update.log`).
 Details: [macOS](packaging/README.md#macos).
 
@@ -611,7 +651,8 @@ as it does the other modules;
 `go build ./cmd/massimo` alone stops at the missing
 `internal/server/ui/parts.js` until `make ui` has made it.
 The binary goes in as a release's does,
-`sudo ./massimo install -dry-run -settings .env`, then without `-dry-run`.
+`sudo ./massimo install -dry-run`, then without `-dry-run`
+(`-settings .env` on both copies your `.env` as the settings).
 It follows the tag's flavour, `alpha` for an `-alpha.N` tag,
 so the web UI and `massimo update` say when a release is out,
 and they install the project's binary, checked against its signed manifest;
@@ -685,14 +726,18 @@ is served at http://127.0.0.1:8099/ :
 one tile per room with the measured and the set temperature with a thermometer
 and a gauge icon, up/down chevrons that send two seconds after the last click,
 AUTO,
-MANU and HOLIDAY plus an info and a cog button for the device list and the configuration,
+MANU and a MORE menu (Eco, Comfort, Holiday…)
+plus an info and a cog button for the device list and the configuration,
 a House tile whose ECO, AUTO,
-COMFORT and MANU open a one-screen panel with mode, duration and room selection,
+COMFORT, MANU and HOLIDAY open a one-screen panel
+with mode, duration and room selection,
 vacation per room inline, the device list with coloured mode badges,
-offsets and locks, live updates plus polling with a refresh button,
+offsets and locks, live updates plus polling with **Refresh now**,
 the Cube clock in the browser's or the Cube's time zone,
-and a settings page with an Expert switch for the technical details, Rooms,
-Log and Settings as icon buttons at the right of the header,
+an Expert mode switch for the technical details in My settings,
+a Rooms button (a house) and ☰ at the right of the header,
+☰ holding the log, Cube settings, System settings, Maintenance,
+System info and Personal settings,
 a per-room configuration area (name, temperatures, boost and descaling,
 device names and offsets, moves,
 the week programme with a day editor that edits the days sharing a programme together,
@@ -809,7 +854,10 @@ or the box's name in a router's own domain,
 is left out of the certificate and named in the log:
 add it to `-local-names` and the next start makes the CA certificate again
 with it, with the same key;
-`massimo tls self-signed` then puts it into the server's certificate.
+`massimo tls self-signed` then puts it into the server's certificate
+(the `massimo tls` commands here run as the service's user,
+`sudo -u _massimo massimo tls …`, on Linux;
+for macOS, Homebrew and Windows see [docs/ca.md](docs/ca.md)).
 A name taken out of the settings leaves the server certificate
 at the next start,
 but a CA certificate made again keeps what the one before permitted,
@@ -836,9 +884,9 @@ which the browser's exception for the one certificate does not allow.
 So install it only where the limit was seen applied:
 Windows, macOS, desktop Linux and Safari on iOS 27 or newer.
 **On Android use the app, and install no CA certificate.**
-System settings → **System info** shows the CA's fingerprint and its limit
+☰ → **System info** shows the CA's fingerprint and its limit
 and offers the certificate for download (`/ca.crt`, without a sign-in),
-and `massimo tls ca massimo-ca.crt` writes it on the box
+and `sudo -u _massimo massimo tls ca > massimo-ca.crt` writes it on the box
 (`massimo tls show` prints its fingerprint, to compare before installing,
 and the names it may sign);
 [docs/ca.md](docs/ca.md) has the steps for each system.
@@ -851,9 +899,9 @@ which later certificates keep until `-names` is given again
 
 **Upgrading** a box that already served `-tls self-signed`:
 its first start with the CA replaces the certificate,
-so every browser warns once more,
-and an app that trusted the old certificate asks once more
-until a later release of the app follows the box's statement by itself
+so every browser warns once more;
+an app that trusted the old certificate follows the box's statement
+to its CA by itself
 ([docs/api-v1.md](docs/api-v1.md), "Key statements").
 The old certificate's key signs that statement and is then deleted.
 **Server backups made before the upgrade still hold that key**
@@ -912,7 +960,7 @@ the UI needs the same token as the API either way.
 so the lockout and the first-owner form see the real client,
 and the page works under a path prefix such as `/massimo/`
 ([docs/reverse-proxy.md](docs/reverse-proxy.md), with nginx and Caddy samples).
-A later release of the Android app asks the server to vouch for such a proxy:
+The Android app asks the server to vouch for such a proxy:
 name the proxy's host name in `MASSIMO_PUBLIC_URL`,
 or better give its certificate files in `MASSIMO_PROXY_CERTS`,
 which a proxy reached by an address by number needs
@@ -991,7 +1039,7 @@ and reads it once a change has held for one more look,
 and on Unix also on SIGHUP (`systemctl reload massimo`),
 which checkpoints the store too;
 `POST /api/v1/reload` does what SIGHUP does, on every system
-(System settings → Maintenance → **Reload now** in the web UI).
+(☰ → Maintenance → **Reload now** in the web UI).
 Both rotate the log file and checkpoint the store whatever the read finds,
 a file that does not parse or cannot be read included.
 `MASSIMO_API_TOKEN` applies at once, as at a start, unless `-token` was given;
@@ -1013,7 +1061,7 @@ A start that finds one says it in the log after its start,
 so that the warning stays until a read finds the file fixed.
 `GET /api/v1/restart` and `POST /api/v1/reload` name what the next start refuses
 until a read finds nothing refused,
-and System settings → Maintenance says it under **Restart**,
+and ☰ → Maintenance says it under **Restart**,
 without blocking the restart.
 A setting a flag fixes is the flag's, now and at the next start,
 and one the process environment sets wins over the file's;
@@ -1127,7 +1175,7 @@ A server that announces itself also looks for Home Assistant on the LAN (`docs/a
 "Integrations").
 It is on by default where `-listen` is reachable from the LAN,
 and off on a loopback address;
-the setting `announce` (System settings → Maintenance,
+the setting `announce` (☰ → Maintenance,
 **Announce on the LAN**) switches it, at the next start,
 and `-announce` (or `MASSIMO_ANNOUNCE`), where given, wins over it,
 taking the same values as `MASSIMO_REBOOT`, and `-addr` announces nothing.
@@ -1153,6 +1201,10 @@ and announces itself on it at once.
 `-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
 turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
+The log then warns at each start,
+and System info says that common passwords are accepted.
+The list is checked under `GODEBUG=fips140=only` too
+(["SHA-1 under `fips140=only`"](#sha-1-under-fips140only)).
 
 The key file, `identity.key` in the data directory, is the one file that opens
 the users' passwords and the sealed secrets of the store,
@@ -1170,10 +1222,6 @@ again (`massimo store restore -identity-key <file>`), and the server warns,
 as a log line and an alert that a holder of `backup.server` settles,
 until a copy is kept elsewhere or the option is on (`docs/store.md`,
 "The key file").
-The log then warns at each start,
-and System info says that common passwords are accepted.
-The list is checked under `GODEBUG=fips140=only` too
-(["SHA-1 under `fips140=only`"](#sha-1-under-fips140only)).
 
 ### SHA-1 under `fips140=only`
 
@@ -1260,7 +1308,8 @@ sign-in, and makes a new CA certificate and push key; API keys stay.
 Then set the owner's password
 (`sudo -u _massimo massimo user passwd <name>`),
 and in every browser that installed the old CA certificate remove it and
-install the new one (`massimo tls ca <file>`).
+install the new one
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt`).
 The app follows by itself on the LAN,
 and a browser with notifications subscribes again when the page is next opened.
 **A copy of the old key file still opens the secrets of every backup and copy
@@ -1598,7 +1647,7 @@ at the latest at a clean stop),
 `store new-key` gives the box a new key file in the place of a stolen one
 (["A stolen key"](#a-stolen-key)),
 and `store info` prints its schema version,
-node and row counts (also in the web UI, System settings → Maintenance → Store,
+node and row counts (also in the web UI, ☰ → System info → Store,
 as `massimo config`'s settings are under Settings in effect,
 secrets and the values of unknown names left out).
 The copy holds the database alone:
@@ -1751,7 +1800,7 @@ the owner adds the provider in System settings → Sign-in providers
 and assigns users their e-mail in System settings → Users;
 what to register at the provider is in docs/oidc.md.
 
-Every variable has a per-Cube form with the serial in it,
+Only the Cube's own settings have a per-Cube form with the serial in it,
 `MASSIMO_CUBE_<SERIAL>_ADDRESS` for `MASSIMO_CUBE_ADDRESS`,
 which wins for that Cube;
 the plain form applies to any Cube unless the table says otherwise.
@@ -1765,6 +1814,10 @@ the plain form applies to any Cube unless the table says otherwise.
 | `MASSIMO_CUBE_<SERIAL>_NAME` | A user-friendly name the API and the UI show next to the serial. For `serve` the plain form only with a single Cube in the file. |
 | `MASSIMO_CUBE_SN` | The Cube to use when no `-sn` is given. |
 | `MASSIMO_DATA` | The data directory, where `serve` keeps `massimo.db` (also `-data <dir>` before the command name); default the current directory, `/var/lib/massimo` for the service user. |
+| `MASSIMO_ACME_EMAIL` | With `-tls acme`: the certificate authority account's contact address (`-acme-email`). |
+| `MASSIMO_ACME_DIRECTORY` | With `-tls acme`: the certificate authority's directory, default Let's Encrypt's (`-acme-directory`). |
+| `MASSIMO_ACME_DNS_HOOK` | With `-tls acme`: the script for the DNS-01 challenge, by its absolute path (`-acme-dns-hook`, "Server"). |
+| `MASSIMO_GITHUB_TOKEN` | Optional GitHub token for `massimo update` and the server's update checks: it raises GitHub's limit of 60 requests an hour per address. |
 
 `-sn <serial>` selects a Cube:
 every command then reads that Cube's variables and, without an address,

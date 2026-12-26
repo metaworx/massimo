@@ -133,7 +133,11 @@ function go(cell: HTMLElement | undefined): void {
   showCard(cell);
 }
 
-/** The keys of the open pile (D104-A): Up and Down by one card, Page Up and Page Down by one page, Home and End to the ends; Escape closes it. */
+/**
+ * The keys of the open pile (UiCleanup.D104-A): Up and Down by one card,
+ * Page Up and Page Down by one page, Home and End to the ends;
+ * Escape closes it.
+ */
 function keys(e: KeyboardEvent): void {
   if (!pileOpen.peek() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape") {
@@ -244,7 +248,8 @@ export function mountGestures(root: HTMLElement): () => void {
     window.addEventListener("wheel", turned, { passive: false });
     return () => window.removeEventListener("wheel", turned);
   }));
-  // the keyboard: a card that Tab or Shift+Tab reaches opens the pile; the focus that a click or the app gives opens nothing (D105-C)
+  // the keyboard: a card that Tab or Shift+Tab reaches opens the pile;
+  // the focus that a click or the app gives opens nothing (UiCleanup.D105-C)
   on<FocusEvent>(window, "focusin", (e) => {
     const t = e.target as Element;
     if (pileOpen.peek() || !byTab() || !t.closest?.(".toast-card")) return;
@@ -270,11 +275,12 @@ export function mountGestures(root: HTMLElement): () => void {
 /**
  * swipeable lets a card be dragged to the right by a finger or a pen (a
  * mouse drag selects text): it follows the finger, the bar and the frames
- * stay, and past SWIPE_COMMIT_FRACTION of its width it closes (D81-A), else
- * it springs back; the page's vertical scroll still works (the style sheet's
- * touch-action), and no other direction does anything. A card that has just
- * moved or came into a cleared card's place does not swipe, nor does a card
- * that is held for PRESS_MS (a selection). It returns what takes it off.
+ * stay, and past SWIPE_COMMIT_FRACTION of its width it closes
+ * (UiCleanup.D81-A), else it springs back; the page's vertical scroll still
+ * works (the style sheet's touch-action), and no other direction does anything.
+ * A card that has just moved or came into a cleared card's place does not
+ * swipe, nor does a card that is held for PRESS_MS (a selection).
+ * It returns what takes it off.
  */
 export function swipeable(el: HTMLElement, entry: ToastEntry): () => void {
   let from: { x: number; y: number; id: number; at: number; moving: boolean } | null = null;

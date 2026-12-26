@@ -342,6 +342,7 @@ server {
     # Under a prefix, set MASSIMO_PUBLIC_URL=https://massimo.example.net/massimo/
     # for the app's link; the proxy's certificate names the host's root alone.
     location /massimo/ {                 # or "location / {" on a name of its own
+        client_max_body_size 8g;         # a backup upload
         proxy_pass http://127.0.0.1:8099/;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
@@ -355,6 +356,11 @@ server {
 ```
 
 The trailing slash of `proxy_pass` strips the prefix.
+`client_max_body_size 8g` is the server's own limit on an uploaded backup, 8 GiB;
+at nginx's default of 1 MB, nginx refuses a larger backup with 413.
+nginx keeps the whole upload in its temporary directory first
+(`client_body_temp_path`), which needs the room;
+`proxy_request_buffering off;` beside it passes the upload straight on.
 On the box: `massimo serve -trusted-proxies 127.0.0.1`.
 
 ### A Raspberry Pi with the Debian package and a DNS-validated certificate
@@ -369,10 +375,12 @@ and the box needs no port open to the internet.
    `sudo apt install massimo nginx acme.sh`.
 2. Massimo on localhost only, trusting nginx's headers:
    `sudo massimo install -listen 127.0.0.1:8099`
-   and `MASSIMO_TRUSTED_PROXIES=127.0.0.1` in `/etc/massimo/env`.
+   and `MASSIMO_TRUSTED_PROXIES=127.0.0.1` in `/etc/massimo/env`,
+   then `sudo systemctl restart massimo`:
+   a changed proxy list takes a restart, not a reload.
    Create the first owner before nginx forwards the LAN to it,
    since an empty store leaves the API open:
-   `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`.
+   `sudo -u _massimo /usr/bin/massimo user add <name> -role owner`.
 3. The certificate, here with Infomaniak (`dns_infomaniak`, token in
    `INFOMANIAK_API_TOKEN`; for Cloudflare `dns_cf` with `CF_Token`).
    acme.sh defaults to ZeroSSL, so name Let's Encrypt;
@@ -426,6 +434,7 @@ and the box needs no port open to the internet.
        ssl_protocols TLSv1.2 TLSv1.3;
        add_header Strict-Transport-Security "max-age=31536000" always;
        location / {
+           client_max_body_size 8g;   # a backup upload, as above
            proxy_pass http://127.0.0.1:8099;
            proxy_http_version 1.1;
            proxy_set_header Connection "";

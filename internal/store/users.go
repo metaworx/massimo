@@ -1049,3 +1049,16 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	out, _, err := s.User(ctx, to)
 	return out, err
 }
+
+// LiveUser returns the user of a row identifier; false for one that is
+// removed.
+func (s *Store) LiveUser(ctx context.Context, id int64) (User, bool, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+userFrom+`WHERE u.id = ? AND u.deleted_at IS NULL`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, false, nil
+	}
+	if err != nil {
+		return User{}, false, fmt.Errorf("store: user %d: %w", id, err)
+	}
+	return u, true, nil
+}

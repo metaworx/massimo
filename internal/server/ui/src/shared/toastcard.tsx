@@ -24,7 +24,7 @@
  * buttons dimmed and doing nothing for a moment; the user's own acts never
  * do that. A card holds no long-press menu where it is touched or pressed by
  * a pen, never where it is clicked or reached by the keyboard, and never on
- * a link (D97-A).
+ * a link (UiCleanup.D97-A).
  *
  * A button does its own thing and takes the message away; a link opens in
  * a tab of its own and leaves it. Once the card is gone the focus it held
@@ -71,7 +71,8 @@ function TimeLine({ entry }: { entry: ToastEntry }) {
   const line = lineOf(entry); // reads ticks: this part alone is drawn again at each tick
   void ticks.value;
   if (!line) return <span class="toast-clock" hidden />;
-  // with less motion asked for, the line goes in quarters (D96-A), followed live
+  // with less motion asked for, the line goes in quarters (UiCleanup.D96-A),
+  // followed live
   const part = lessMotion.value ? Math.ceil(line.part * 4) / 4 : line.part;
   return (
     <span class={"toast-clock" + (line.gone ? "" : " move") + (line.idle ? " idle" : "")} style={{ width: Math.max(0, part) * 100 + "%" }}
