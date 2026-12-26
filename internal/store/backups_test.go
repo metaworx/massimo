@@ -25,8 +25,8 @@ func TestBackupsStored(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	a, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	a, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	t0 := time.Now().UTC().Truncate(time.Second)
 	body := []byte(`{"version": 1, "cube": {"serial": "KEQ0000001"}}`)
 	first, err := s.AddBackup(ctx, Backup{CubeID: a.ID, Reason: ReasonAuto, Format: "json", Tool: "test", TakenAt: t0.Add(-time.Hour)}, body)
@@ -94,13 +94,13 @@ func TestBackupCounts(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	served, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Name: "Hall"})
+	served, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Name: "Hall"}, 0)
 	found, _, err := s.NoteDiscovered(ctx, Discovered{Serial: "KEQ0000002", Address: "192.0.2.2"})
 	if err != nil || found.Configured {
 		t.Fatalf("found: %+v %v", found, err)
 	}
-	s.AddCube(ctx, Cube{Serial: "KEQ0000003", Configured: true})
-	gone, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000004", Configured: true})
+	s.AddCube(ctx, Cube{Serial: "KEQ0000003", Configured: true}, 0)
+	gone, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000004", Configured: true}, 0)
 	body := []byte(`{"version": 1}`)
 	add := func(id int64) Backup {
 		t.Helper()
@@ -143,8 +143,8 @@ func TestBackupsPruned(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	a, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	a, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	for k, v := range map[string]int{BackupsKeepNewestKey: 2, BackupsKeepDaysAutoKey: 30, BackupsKeepDaysManualKey: 100} {
 		if err := s.SetSetting(ctx, k, v); err != nil {
 			t.Fatal(err)
@@ -291,7 +291,7 @@ func TestBackupIDsNotReused(t *testing.T) {
 	}
 	t.Run("pruned", func(t *testing.T) {
 		s := open(t, t.TempDir())
-		c, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+		c, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 		s.SetSetting(ctx, BackupsKeepNewestKey, 0)
 		add(t, s, c.ID, ReasonManual, now.Add(-200*day))         // kept: manual, 365 days
 		newest := add(t, s, c.ID, ReasonAuto, now.Add(-100*day)) // pruned: auto, 90 days
@@ -304,7 +304,7 @@ func TestBackupIDsNotReused(t *testing.T) {
 	})
 	t.Run("tombstone", func(t *testing.T) {
 		s := open(t, t.TempDir())
-		c, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+		c, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 		add(t, s, c.ID, ReasonManual, now.Add(-time.Hour))
 		newest := add(t, s, c.ID, ReasonManual, now)
 		if ok, err := s.DeleteBackup(ctx, c.ID, newest); !ok || err != nil {
@@ -404,8 +404,8 @@ func TestBackupPending(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	a, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	a, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	if _, ok, err := s.BackupPending(ctx, a.ID); ok || err != nil {
 		t.Fatalf("a pending backup before any: %v %v", ok, err)
 	}

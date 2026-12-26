@@ -18,7 +18,7 @@ Block 4).
 import json
 import re
 
-from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until, Device,
+from helpers import (ECO_BUTTON, OPEN, STALE, boxes, ends_by_menu, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until, Device,
                      change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js), which
@@ -566,6 +566,39 @@ def test_virtual_wall_thermostat(page, case):
     assert virtual.locator("input[name=rf_address]").get_attribute("placeholder") == room["vwt"]["rf_address"], "its address as the placeholder"
     named_buttons(page, "the virtual wall thermostat")
     page.evaluate("() => { state.settings.expert = false; applySettings(); }")
+
+
+def test_a_rows_badges_end_under_its_menu(page, case, reads):
+    """AP HomePage v1.0, Block 2, D15-A: a device's row with a long name
+    and badges. On a phone they do not fit beside the name and go under ⋯,
+    ending where ⋯ does; Tab goes from its problems to ⋯."""
+    dev = Device(page, reads)
+    reads.device(dev.rf, name="Radiator thermostat below the large window", stale=True,
+                 state={"error": False, "link_error": True, "battery_low": True, "panel_locked": True})
+    page.evaluate("loadRooms()")
+    dev.open()
+    head = dev.row.locator(".device-head")
+    assert wait_until(page, "!!document.querySelector('.room .device .device-badges .problems-sum')", 5), "the row's problems"
+    ends_by_menu(page, head, "the row's badges", under=True if case.width == 390 else None)
+    icon, name = boxes(page, head.locator(".list-row-icon"), head.locator(".device-name"))
+    assert name["x"] >= icon["x"] + icon["width"] - 0.5 and name["y"] < icon["y"] + icon["height"], f"the name beside its icon: {icon} {name}"
+    mids = head.evaluate("""(h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h.querySelector('.device-name'));
+      const line = range.getClientRects()[0], icon = h.querySelector('.list-row-icon .ni').getBoundingClientRect();
+      return [(line.top + line.bottom) / 2, (icon.top + icon.bottom) / 2];
+    }""")
+    assert abs(mids[0] - mids[1]) <= 1.5, f"the icon on the middle of the name's first line: {mids}"
+    head.locator(".problems-sum").focus()
+    page.keyboard.press("Tab")
+    assert head.locator(":scope > details.dots > summary").evaluate("(s) => s === document.activeElement"), "Tab goes from the problems to ⋯"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    try:
+        for size in (24, 32):
+            page.evaluate("(s) => { document.documentElement.style.fontSize = s + 'px'; }", size)
+            ends_by_menu(page, head, f"the row's badges at {size} px")
+    finally:
+        page.evaluate("document.documentElement.style.fontSize = ''")
 
 
 def test_battery_levels(page, case, reads):

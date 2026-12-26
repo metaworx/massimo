@@ -41,12 +41,12 @@ export type RepairKind = "cube" | "room" | "device";
  * A repair a box offers: key names its texts (repair.<key>,
  * repair.<key>Help), route is the end of its path, needs a capability it
  * needs besides repair, and warn says that Run… warns first and asks
- * twice ("unlink all and re-link", D163-B); confirm is what its questions
- * are (Question's kind), a warning where the run overwrites or takes away
- * something (AP Dropdowns v1.2, Block 4), normal where not given; direct
- * says that it has no preview and no plan, and its button (repair.<key>Run)
- * sends it at once, as a device's wakeup on demand (AP ClockWakeup v1.1,
- * Block 2).
+ * twice ("unlink all and re-link", RadioHealth.D163-B);
+ * confirm is what its questions are (Question's kind),
+ * a warning where the run overwrites or takes away something (AP Dropdowns
+ * v1.2, Block 4), normal where not given; direct says that it has no preview
+ * and no plan, and its button (repair.<key>Run) sends it at once,
+ * as a device's wakeup on demand (AP ClockWakeup v1.1, Block 2).
  */
 interface Repair {
   key: string;
@@ -183,7 +183,8 @@ function loadRepairs(box: Box): void {
 /**
  * repairQuery is the query of a repair's routes: a listing's room name,
  * and the name of a device the list lacks where it fits the Cube's bytes;
- * the name offered may not (D201), and stays until the user shortens it.
+ * the name offered may not (RadioHealth.D201), and stays until the user
+ * shortens it.
  */
 function repairQuery(item: Item): string {
   const q: string[] = [];
@@ -375,7 +376,9 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
       {!r.direct && (item.state === "ready" || item.state === "running") && p && (
         <>
           {naming && <DeviceNameForm box={box} r={r} item={item} />}
-          {/* A name too long for the Cube has no preview of its own: nothing runs until it is shortened, which its field says (D201). */}
+          {/* A name too long for the Cube has no preview of its own:
+              nothing runs until it is shortened, which its field says
+              (RadioHealth.D201). */}
           {(!naming || nameFits(item.devName || "")) && <Preview box={box} r={r} item={item} p={p} />}
         </>
       )}

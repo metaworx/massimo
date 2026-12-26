@@ -47,4 +47,14 @@
 // module, all of whose values do. It does not read whether the reason is true.
 // Its comment has the form of requests_test.go's, and each guard reads it
 // with a parser of its own.
+// goroutines_test.go keeps a request that fails the test on the test's own
+// goroutine (AP TestLeftovers v1.1, Block 1): in the test files under cmd,
+// internal, packaging and tools, a call of testkit.Request, or of a function
+// or method of the same package's test files that reaches it (a local
+// function literal among them), fails where a go statement, a method Go,
+// time.AfterFunc, context.AfterFunc or a function of the package's that runs
+// its parameter so (atOnce) runs it. There is no list and no comment that
+// excuses a place. It does not see a callback that the product, a server or
+// a fake Cube runs, nor a helper reached through a struct field or an
+// interface, and it takes two methods of one name for one.
 package helpers

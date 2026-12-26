@@ -32,14 +32,15 @@ func startSingle(t *testing.T, holdDead time.Duration) (*Server, string) {
 // refused reports whether a client is refused: its dial fails, as on
 // Linux, or the connection ends without a greeting, as elsewhere.
 func refused(addr string) bool {
+	// The dial's timeout is not scaled: on Linux a refused dial waits it
+	// out, and a longer one meets the kernel's next SYN, after about a
+	// second, when a dead session of a short HoldDead has ended.
 	conn, err := net.DialTimeout("tcp", addr, 300*time.Millisecond)
 	if err != nil {
 		return true
 	}
 	defer conn.Close()
-	// Built by hand, not through Never: where the port is refused the read is
-	// waited out in full, so no end exists, and a slow runner only proves less.
-	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	conn.SetReadDeadline(time.Now().Add(testkit.Scale(300 * time.Millisecond)))
 	_, err = cube.NewReader(conn).Read()
 	return err != nil
 }

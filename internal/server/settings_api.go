@@ -494,7 +494,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if alert < warn {
 		return refuse(http.StatusBadRequest, codeSettingAlertUnderWarning, fmtDuration(alert), fmtDuration(warn))
 	}
-	// A device clock's error comes above its warning (D9-A).
+	// A device clock's error comes above its warning (ClockWakeup.D9-A).
 	cwarn, cerr := s.clockLimits()
 	for _, wr := range writes {
 		lim := map[string]*time.Duration{store.ClockWarnKey: &cwarn, store.ClockErrorKey: &cerr}[wr.key]

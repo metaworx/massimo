@@ -98,7 +98,7 @@ func runServe(args []string) error {
 	allowReboot, _ := newSwitchFlag("allow-reboot", rebootVar, os.Getenv(rebootVar))
 	fs.Var(allowReboot, "allow-reboot", "let the owner reboot the computer from the API and the web UI: under systemd or launchd with the root helper of massimo install -reboot-helper, and as the Windows service (default "+rebootVar+", "+switchHelp("allow-reboot")+"; else off)")
 	announceOn, _ := newSwitchFlag("announce", env.Announce, os.Getenv(env.Announce))
-	fs.Var(announceOn, "announce", "announce the server on the LAN by mDNS as "+announce.ServiceType+", with its node, version and certificate, for massimo discover and the apps (default "+env.Announce+", "+switchHelp("announce")+"; else the setting announce of the store, System settings → Maintenance, whose auto is on when -listen is reachable from the LAN, off on a loopback address)")
+	fs.Var(announceOn, "announce", "announce the server on the LAN by mDNS as "+announce.ServiceType+", with its node, version and certificate, for massimo discover and the apps (default "+env.Announce+", "+switchHelp("announce")+"; else the setting announce of the store, ☰ → Maintenance, whose auto is on when -listen is reachable from the LAN, off on a loopback address)")
 	// On unless the flag or the variable says off.
 	commonOn, _ := newSwitchFlag("common-passwords", env.CommonPasswords, os.Getenv(env.CommonPasswords))
 	commonOn.on = commonOn.on || !commonOn.set
@@ -319,8 +319,8 @@ func runServe(args []string) error {
 	// also checkpoints the store.
 	reloader := newSettingsReloader(env.File(), logger, srv, startSettings, fixed, cfg.SettingsNotes)
 	go watchSettings(ctx, env.File(), startStamp, settingsWatchEvery, func() { reloader.reload(ctx, "the settings file changed") })
-	// POST /api/v1/reload: what SIGHUP does, from System settings →
-	// Maintenance; the file counts as read at the start.
+	// POST /api/v1/reload: what SIGHUP does, from ☰ → Maintenance;
+	// the file counts as read at the start.
 	srv.SetReloader(env.File(), reloader.apiReload(func(rctx context.Context) {
 		if logFile != nil {
 			logFile.Rotate("reload")
