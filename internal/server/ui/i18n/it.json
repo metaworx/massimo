@@ -1951,6 +1951,9 @@
   "log.cfg.end_others": "altre sessioni e chiavi chiuse",
 
   "setpoints.title": "Modifiche della temperatura impostata",
+  "setpoints.loading": "Caricamento…",
+  "setpoints.retry": "Riprova",
+  "setpoints.more": "Altro …",
   "setpoints.titleOf": "Modifiche della temperatura impostata: {name}",
   "setpoints.program": "Programma settimanale",
   "setpoints.wholeLog": "Registro completo",

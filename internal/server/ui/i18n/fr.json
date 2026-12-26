@@ -1951,6 +1951,9 @@
   "log.cfg.end_others": "autres sessions et clés fermées",
 
   "setpoints.title": "Changements de consigne",
+  "setpoints.loading": "Chargement…",
+  "setpoints.retry": "Réessayer",
+  "setpoints.more": "Plus …",
   "setpoints.titleOf": "Changements de consigne : {name}",
   "setpoints.program": "Programme hebdomadaire",
   "setpoints.wholeLog": "Journal complet",
