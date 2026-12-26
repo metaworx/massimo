@@ -624,3 +624,49 @@ func TestEmailRemovedIsShownWithItsEnd(t *testing.T) {
 		t.Errorf("after its end: %s", text)
 	}
 }
+
+// mailIdentityOf is the user's identity at the provider "idp", both made where
+// missing: what a provider's address is taken through (store.ProviderEmail).
+func mailIdentityOf(t *testing.T, st *store.Store, userID int64) int64 {
+	t.Helper()
+	ctx := t.Context()
+	all, err := st.Identities(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) > 0 {
+		return all[0].ID
+	}
+	if _, ok, err := st.Provider(ctx, "idp"); err != nil {
+		t.Fatal(err)
+	} else if !ok {
+		if _, err := st.AddProvider(ctx, store.AuthProvider{Key: "idp", Issuer: "https://idp.example.org", ClientID: "massimo", ClientSecret: "s3cret"}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	i, err := st.AddSubjectIdentity(ctx, userID, "idp", "sub-"+strconv.FormatInt(userID, 10), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i.ID
+}
+
+// A sign-in records the identity the address came through, and unlinking it
+// on the API takes the address with it.
+func TestEmailProviderAddressGoesWithTheLink(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(outboxStart)
+	r := limitedRig(t, func(o *Options) { o.AuthFailures, o.mailClock = 100, kitClock{clock} })
+	p := r.withProvider(t, "ben", store.RoleViewer)
+	p.signIn(t, "ben@example.org")
+	e := p.address(t)
+	if e.Identity == 0 || e.ChangedSince().IsZero() {
+		t.Fatalf("filled: %+v", e)
+	}
+	if code, text := callAPI(t, r.ts, "DELETE", "/api/v1/users/ben/identities/"+strconv.FormatInt(e.Identity, 10), "secret", ""); code != 200 && code != 204 {
+		t.Fatalf("unlink: %d %s", code, text)
+	}
+	if e := p.address(t); e.Email != "" || e.Removed {
+		t.Errorf("after the unlink: %+v", e)
+	}
+}

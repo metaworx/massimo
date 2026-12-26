@@ -831,7 +831,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	// the address the provider vouches for is taken once the session is made
 	// (takeVouched), after a second factor where one is asked
-	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, vouched: vouchedBy(p, u, claims), ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
+	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, vouched: vouchedBy(p, u, identity, claims), ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
 	if code == "" {
 		return refuse(oidcFailed, u.Name, store.ErrBusy)
 	}

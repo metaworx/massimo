@@ -808,6 +808,9 @@ Until then the address is **not confirmed** and receives nothing else.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
+  Such an address goes again when that linked account is unlinked,
+  its provider is removed, or the provider's switch is turned off;
+  give it yourself here, with your password, to keep it.
   An address you removed stays removed, also when a manager removed it:
   the provider fills none in until an address is set again here.
   With a second factor, this happens only

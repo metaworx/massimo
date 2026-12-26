@@ -422,7 +422,8 @@ CREATE TABLE users (
     email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
     email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
     email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0310: 1, the address was removed and none set since
-    email_changed_at TEXT                        -- migration 0311: when the address in effect last changed
+    email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
+    email_identity INTEGER                       -- migration 0312: the identity that verified email; NULL for a link
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -1412,6 +1413,10 @@ Notes on the tables:
   The three addresses are content columns: no index, no filter; they are matched in Go.
   A removal that leaves a user no address sets `email_removed`,
   and every `SetEmail` of an address clears it;
+  `ProviderEmail` records the identity in `email_identity`,
+  and `Store.dropUnvouched` takes the address away once that identity
+  is deleted, its provider is, or the provider's `email_counts` is off:
+  in the transaction of each such write, and in a restore's;
   while it stands, `Store.ProviderEmail` writes nothing.
   A removed user's are cleared, the mark with them.
   An older binary that removes a user does not know the columns
@@ -2236,6 +2241,10 @@ Its down part drops the column: a provider may then fill a removed address again
 `0311_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
 and keeps `min_reader` 305: additive, NULL where not written.
 Its down part drops the column.
+
+`0312_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,
+and keeps `min_reader` 305.
+Its down part drops the column: a provider's address then stays when its identity goes.
 
 #### Two lines of releases
 

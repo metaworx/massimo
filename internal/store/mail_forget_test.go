@@ -137,7 +137,7 @@ func TestMailVerifyForgetsEarlierRecipients(t *testing.T) {
 	if _, err := s.SetEmail(ctx, ann.ID, "four@example.org", s.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
-	if took, err := s.ProviderEmail(ctx, ann.ID, "four@example.org", s.Now().Add(emailOldLife+time.Hour)); err != nil || !took {
+	if took, err := s.ProviderEmail(ctx, ann.ID, mailIdentityOf(t, s, ann.ID), "four@example.org", s.Now().Add(emailOldLife+time.Hour)); err != nil || !took {
 		t.Fatal(took, err)
 	}
 	wantRecipient(t, s, "a provider's", first, "one@example.org", false)

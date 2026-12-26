@@ -54,6 +54,10 @@ type UserEmail struct {
 	// ChangedAt is when the address in effect last changed, its first
 	// verification and its removal included; zero where it never did.
 	ChangedAt time.Time
+	// Identity is the user's identity through whose provider Email was
+	// verified, 0 for a mailed link's: the address goes with it
+	// (dropUnvouched).
+	Identity int64
 }
 
 // keepOld keeps was, the verified address in effect that goes at now, as
@@ -131,15 +135,17 @@ func (e UserEmail) Holds(address string, now time.Time) bool {
 // from it (D25-A).
 func (e UserEmail) ChangedSince() time.Time { return e.ChangedAt }
 
-const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed, email_changed_at`
+const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed, email_changed_at, email_identity`
 
 func scanEmail(row scanner, more ...any) (UserEmail, error) {
 	var e UserEmail
 	var verified, until, changed sql.NullString
-	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed, &changed}, more...)...); err != nil {
+	var identity sql.NullInt64
+	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed, &changed, &identity}, more...)...); err != nil {
 		return UserEmail{}, err
 	}
 	e.VerifiedAt, e.OldUntil, e.ChangedAt = parseTime(verified), parseTime(until), parseTime(changed)
+	e.Identity = identity.Int64
 	return e, nil
 }
 
@@ -198,9 +204,9 @@ func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
 
 // writeEmail writes the addresses of a user as a change of its row.
 func (s *Store) writeEmail(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, by int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?, email_changed_at = ?,
+	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?, email_changed_at = ?, email_identity = ?,
 		updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, nullTime(e.ChangedAt), s.nowText(), nullID(by), s.nodeID, userID)
+		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, nullTime(e.ChangedAt), nullID(e.Identity), s.nowText(), nullID(by), s.nodeID, userID)
 	return err
 }
 
@@ -289,7 +295,7 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 	again := address != "" && strings.EqualFold(address, e.Pending)
 	if verified == "" {
 		// never verified: simply replaced, or removed
-		e.Email, e.VerifiedAt = "", time.Time{}
+		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
 	}
 	// A removal that leaves no address is remembered, and any address set
 	// again forgets it. Nothing to remove marks nothing.
@@ -305,13 +311,16 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 		if verified != "" {
 			e.keepOld(verified, now)
 			e.changed(now)
-			e.Email, e.VerifiedAt = "", time.Time{}
+			e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
 			if err := dropMailLinks(ctx, tx, userID); err != nil {
 				return failed(err)
 			}
 		}
 	case strings.EqualFold(address, verified):
 		e.Pending = ""
+		if by == userID {
+			e.Identity = 0 // set again by the user, with the password
+		}
 	default:
 		e.Pending = address
 	}
@@ -338,7 +347,7 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 // takeEffect makes address the verified one in effect at now: the verified
 // one before it moves to the address before, for seven days, unless an
 // older one still lasts (keepOld), and every link of the user goes, in tx.
-func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, address string, now time.Time) error {
+func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, address string, identity int64, now time.Time) error {
 	e.expireOld(now)
 	if was := e.Verified(); was != "" && !strings.EqualFold(was, address) {
 		e.keepOld(was, now)
@@ -346,7 +355,7 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 	if strings.EqualFold(e.Old, address) {
 		e.Old, e.OldUntil = "", time.Time{}
 	}
-	e.Email, e.VerifiedAt, e.Pending = address, now, ""
+	e.Email, e.VerifiedAt, e.Pending, e.Identity = address, now, "", identity
 	e.changed(now)
 	if err := dropMailLinks(ctx, tx, userID); err != nil {
 		return err
@@ -376,20 +385,22 @@ func (s *Store) VerifyEmail(ctx context.Context, tx *sql.Tx, l MailLink, now tim
 	if l.Address == "" || !strings.EqualFold(e.Pending, l.Address) {
 		return ErrEmailChanged
 	}
-	if err := s.takeEffect(ctx, tx, l.UserID, e, e.Pending, now); err != nil {
+	if err := s.takeEffect(ctx, tx, l.UserID, e, e.Pending, 0, now); err != nil {
 		return fmt.Errorf("store: verify address of user %d: %w", l.UserID, err)
 	}
 	return nil
 }
 
 // ProviderEmail takes an address that a sign-in provider vouches for as
-// the user's own, at the user's sign-in through it: it fills an address
+// the user's own, at the user's sign-in through it by identity, which is
+// recorded with it: nothing is taken where that identity vouches no longer
+// (vouches). It fills an address
 // that is empty, and verifies the same address where that waits or is in
 // effect unverified. It never replaces an address the user set, verified
 // or waiting, fills and verifies nothing for a user whose address was
 // removed and not set again, and writes nothing for an integration's user. It reports
 // whether the address took effect.
-func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string, now time.Time) (bool, error) {
+func (s *Store) ProviderEmail(ctx context.Context, userID, identity int64, address string, now time.Time) (bool, error) {
 	if err := s.writable(); err != nil {
 		return false, err
 	}
@@ -412,6 +423,13 @@ func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string,
 	if err != nil {
 		return false, err
 	}
+	ok, err := vouches(ctx, tx, userID, identity)
+	if err != nil {
+		return failed(err)
+	}
+	if !ok {
+		return false, nil
+	}
 	var takes bool
 	switch {
 	case e.Pending != "":
@@ -426,7 +444,7 @@ func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string,
 	if !takes {
 		return false, nil
 	}
-	if err := s.takeEffect(ctx, tx, userID, e, address, now); err != nil {
+	if err := s.takeEffect(ctx, tx, userID, e, address, identity, now); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {

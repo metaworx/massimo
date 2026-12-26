@@ -266,7 +266,7 @@ func TestProviderEmail(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		took, err := s.ProviderEmail(ctx, u.ID, c.provider, now)
+		took, err := s.ProviderEmail(ctx, u.ID, mailIdentityOf(t, s, u.ID), c.provider, now)
 		if err != nil || took != c.takes {
 			t.Errorf("%s: took %v %v, want %v", c.name, took, err, c.takes)
 		}

@@ -1708,6 +1708,10 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 		MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
 		return err
 	}
+	// a provider's address whose identity or provider did not come with it
+	if err := r.s.dropUnvouched(ctx, r.tx, 0); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
 	rows, err := r.tx.QueryContext(ctx, `SELECT DISTINCT user_id FROM main.mail_outbox WHERE user_id IS NOT NULL`)
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)

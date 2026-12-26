@@ -34,7 +34,7 @@ func setTo(t *testing.T, s *Store, userID int64, address string) {
 // effect, days later.
 func vouch(t *testing.T, s *Store, userID int64, address string, days int) bool {
 	t.Helper()
-	took, err := s.ProviderEmail(context.Background(), userID, address, s.Now().Add(time.Duration(days)*24*time.Hour))
+	took, err := s.ProviderEmail(context.Background(), userID, mailIdentityOf(t, s, userID), address, s.Now().Add(time.Duration(days)*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

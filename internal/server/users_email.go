@@ -397,13 +397,14 @@ func verifiedByLink(s *Server, l store.MailLink) {
 // from the provider's callback until the sign-in's session is made in full.
 type vouchedAddress struct {
 	provider string // its key
+	identity int64  // the user's, which the address is recorded with
 	address  string
 }
 
 // vouchedBy is the address of the claims that provider p vouches for and
 // Massimo takes, nil for none: where the provider's switch is on and the
 // claim says the address is verified (D6-A).
-func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress {
+func vouchedBy(p store.AuthProvider, u store.User, identity int64, c oidcClaims) *vouchedAddress {
 	if p.EmailNotCounted || !c.verified() || u.IntegrationID != 0 {
 		return nil
 	}
@@ -411,7 +412,7 @@ func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress
 	if address == "" || mail.CheckUserAddress(address) != nil {
 		return nil
 	}
-	return &vouchedAddress{provider: p.Key, address: address}
+	return &vouchedAddress{provider: p.Key, identity: identity, address: address}
 }
 
 // takeVouched takes the provider's address for u once its sign-in opened the
@@ -434,7 +435,7 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 			return
 		}
 	}
-	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.address, s.mailClock().Now())
+	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.identity, v.address, s.mailClock().Now())
 	if err != nil {
 		s.log.Warn("api: a provider's address not taken", "provider", v.provider, "user", u.Name, "error", err)
 		return

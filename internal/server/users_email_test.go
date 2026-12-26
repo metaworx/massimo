@@ -747,7 +747,7 @@ func TestEmailUnverifiedGetsItsVerificationOnly(t *testing.T) {
 		a.add(t, outgoingMail{Kind: kind, To: "shared@example.org", UserID: a.ann.ID, Subject: "s", Body: "b\n"}, mailUnverified)
 	}
 	// verified, the address takes its user's notices, and no other user's
-	if took, err := a.st.ProviderEmail(t.Context(), a.olga.ID, "olga@example.org", a.clock.Now()); err != nil || !took {
+	if took, err := a.st.ProviderEmail(t.Context(), a.olga.ID, mailIdentityOf(t, a.st, a.olga.ID), "olga@example.org", a.clock.Now()); err != nil || !took {
 		t.Fatal(took, err)
 	}
 	a.add(t, outgoingMail{Kind: "notice", To: "olga@example.org", UserID: a.olga.ID, Subject: "s", Body: "b\n"}, mailQueued)
