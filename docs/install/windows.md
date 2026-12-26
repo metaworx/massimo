@@ -139,8 +139,11 @@ and keeps the data folder `C:\ProgramData\Massimo`.
 the settings, the store, the key file, the logs and the server's local backups in it.
 Before `-purge`, copy the backups you want to keep off the box first,
 **and the key file `identity.key` with them**:
-without it a restore brings back no users and no sign-in
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
 ([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
 A local backup target in another directory is left alone.
 `-dry-run` shows what would be done.
 Where you installed the box's CA in a browser or a system,

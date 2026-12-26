@@ -92,7 +92,8 @@ sudo /usr/local/bin/massimo install -remove   # -purge: all, user included
 unloads its LaunchDaemons and removes them and the binary,
 with the application firewall's entry for it,
 and keeps the settings in `/etc/massimo`, the state in `/var/lib/massimo`,
-the log in `/var/log/massimo`, `/var/log/massimo-update.log`
+the log in `/var/log/massimo`, `/var/log/massimo-update.log`,
+`/var/log/massimo-reboot.log` where the reboot helper was installed,
 and the user `_massimo`;
 `-dry-run` shows what would be done.
 With `-purge` the settings, the logs and the user go too.
@@ -100,8 +101,11 @@ With `-purge` the settings, the logs and the user go too.
 and the server's local backups in `/var/lib/massimo`:
 copy the backups you want to keep off the Mac first,
 **and the key file `identity.key` with them**:
-without it a restore brings back no users and no sign-in
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
 ([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
 A local backup target in another directory is left alone.
 
 With Homebrew, stop its service with `brew services`, then:
@@ -117,7 +121,10 @@ and the logs under `$(brew --prefix)/var/log` are not the formula's to remove:
 delete them yourself where you want them gone.
 Before you delete the store, copy the backups you want to keep off the Mac first,
 **and the key file `identity.key` with them**:
-without it a restore brings back no users and no sign-in
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
 ([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
 Where you installed the box's CA in a browser or a system,
 remove it there too (`Massimo box CA`, [ca.md](../ca.md)).

@@ -1,8 +1,8 @@
 # Massimo
 
 Open-source successor software for eQ-3 MAX! heating systems (MAX!
-Cube LAN gateway, radiator and wall thermostats, window contacts,
-eco switches) after the vendor's end of life.
+Cube LAN gateway, radiator and wall thermostats, window contacts;
+eco switches are shown and kept, not operated) after the vendor's end of life.
 
 One program, `massimo serve`, on a small box on the Cubes' network
 (a Raspberry Pi 1 is enough) gives them a web UI for phone and desktop,
@@ -46,7 +46,8 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
 - **Pairing** a new device from the web UI or the API,
   put into a room with the room's settings as the original software does,
   and a device removed from the Cube again, with care:
-  take a backup first, since removal factory-resets the device
+  removal factory-resets the device,
+  and a backup does not bring its pairing back
   ([docs/ui.md](docs/ui.md)).
 - **Backup and restore** of a Cube's configuration as YAML or JSON,
   from the command line and the API.

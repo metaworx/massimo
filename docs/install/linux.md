@@ -145,8 +145,11 @@ With `-purge` the settings, the logs and the user go too.
 and the server's local backups in `/var/lib/massimo`:
 copy the backups you want to keep off the box first,
 **and the key file `identity.key` with them**:
-without it a restore brings back no users and no sign-in
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
 ([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
 A local backup target in another directory is left alone.
 
 The package is removed by apt:
@@ -156,8 +159,11 @@ and `apt purge massimo` removes it all,
 a local backup target in another directory is left alone.
 Before `apt purge`, copy the backups you want to keep off the box first,
 **and the key file `identity.key` with them**:
-without it a restore brings back no users and no sign-in
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
 ([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
 The apt source and its key stay:
 `sudo rm /etc/apt/sources.list.d/massimo.sources`
 and `sudo apt purge massimo-archive-keyring` remove them.
