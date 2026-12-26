@@ -82,6 +82,9 @@ nor named in `packaging/site/site.py` as left unlisted.
   installing the Android app
 - [docs/install/source.md](docs/install/source.md):
   building from source
+- [docs/troubleshooting.md](docs/troubleshooting.md):
+  symptom, check and fix: the Cube not found, one client at a time,
+  the certificate warning, a public network on Windows, the logs
 - [docs/admin/server.md](docs/admin/server.md): running `massimo serve`:
   the API, the log, restarts, the Cubes, the proxy, the original software
 - [docs/admin/https.md](docs/admin/https.md): HTTPS,
