@@ -12,16 +12,17 @@ package server
 // of it is open (its thermostats then hold their own window-open
 // temperature), while a structure change of Massimo's concerns it
 // (structure.go), while a command to it waits or runs in the queue and
-// while a write to it is pending or its re-send is on its way
-// (roomConfirming: Block 8's re-send, D199-A); a disagreement not yet
+// while a write to it is pending or under way (roomConfirming: Block 8's
+// re-send, D199-A, and a LAN proxy client's setpoint); a disagreement not yet
 // reported starts again after that, and one reported and not yet re-sent
 // waits disagreeAfter again after a write. A write past its deadline
 // leaves no room out. While a setpoint to a thermostat of the room is
 // past its deadline and not shown (setpointUnshown), the checks report
 // the room and send nothing to it: the write may still be on its way and
 // be newer than the state they would send (AP ServerLeftovers v1.2,
-// D7-A, D8-D). A setpoint asked for after a check decided to send drops
-// that command when its turn comes in the queue.
+// D7-A, D8-D). A setpoint asked for, a turn by hand or a switch point
+// after a check decided to send drops that command when its turn comes in
+// the queue (resendRoom).
 //
 // Disagreement: the members differ in mode, setpoint or until, the rule
 // of the virtual wall thermostat's Consistent (view.SameSetting), two
@@ -70,6 +71,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -557,13 +559,15 @@ type resend struct {
 	from         string // one of the from constants: the rule that took it
 	beforeChange bool   // a state held before a structure change (holdReference)
 	// What a check that sends it notes, for a command dropped at its turn
-	// (resendRoom): the check's time, read before its snapshot, on the
-	// clock of confirmations.setAt; the room's day it took and the one
-	// before; the episode it is for, and the held state whose one re-send
-	// it is.
-	decided, day, dayBefore time.Time
-	episode                 *disagreement
-	heldBy                  *heldReference
+	// (resendRoom): what it found of the room, and the time of the room
+	// checks' clock it was decided at; the room's day it took and
+	// the one before; the episode it is for, and the held state whose one
+	// re-send it is.
+	seen           *roomSeen
+	at             time.Time
+	day, dayBefore time.Time
+	episode        *disagreement
+	heldBy         *heldReference
 }
 
 // is reports whether r is the state of a setpoint of mode, temp and
@@ -710,7 +714,7 @@ const (
 	leftOutWindow                         // a window contact of the room is open
 	leftOutWatched                        // a structure change of Massimo's that concerns it is read back (structureRooms)
 	leftOutQueued                         // a command to it waits or runs in the queue (toRoom)
-	leftOutConfirming                     // a write to it is pending, or its re-send runs (roomConfirming)
+	leftOutConfirming                     // a write to it is pending or under way (roomConfirming)
 )
 
 // leftOutNames name the reasons, in the order of their bits.
@@ -818,7 +822,8 @@ func (s *Server) roomChecks(ctx context.Context, rt *runtime) {
 		e, send := d.checkRoom(snap, r.id, r.scan, now, cubeNow, clock, radioHeld, r.unshown)
 		evs = append(evs, e...)
 		if send != nil {
-			send.decided = decided
+			send.at = now
+			send.seen = seenOf(snap, decided, slices.Collect(maps.Keys(r.scan.all)))
 			sends = append(sends, *send)
 		}
 	}
@@ -1071,10 +1076,13 @@ func (rt *runtime) structureRooms(snap *cubelan.Snapshot) map[uint8]bool {
 }
 
 // resendRoom sends a disagreeing room its intended state once more, as
-// a room command at low priority, and logs what became of it. Where a
-// setpoint to the room has been asked for since the check decided, the
-// command is dropped at its turn (superseded): the room's day is free
-// again, and the disagreement asks again disagreeAfter later.
+// a room command at low priority, and logs what became of it. The command
+// is dropped at its turn where a setpoint to the room has been asked for
+// since the check decided (superseded); where it sends a temperature in
+// auto and a switch point has passed since, which the next check judges
+// anew (switched); and where a member has been turned by hand since
+// (changed). The room's day is free again then, and the disagreement asks
+// again disagreeAfter later.
 func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 	snap := rt.client.Snapshot()
 	addr, ok := cubeio.RoomAddressee(snap, r.room, rt.hidden())
@@ -1085,10 +1093,25 @@ func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 	} else {
 		m, err = cube.CmdSetTemperature(cube.Target{RFAddress: addr, RoomID: r.room, Room: true}, r.temp, r.mode, r.until)
 	}
+	why := ""
+	st := cube.SetTemperature{Mode: r.mode, Setpoint: r.temp, Until: r.until}
+	wanted := func() bool {
+		snap := rt.client.Snapshot()
+		why = ""
+		switch {
+		case rt.confirms.askedSince(r.room, r.seen.at):
+			why = whySuperseded
+		case st.Mode == cube.ModeAuto && st.Setpoint != 0 && passedSwitch(rt, snap, r.room, r.at, s.roomNow()):
+			why = whySwitched
+		case r.seen.turned(snap, setpointWant(st)):
+			why = whyChanged
+		}
+		return why == ""
+	}
 	var res engine.Result
 	if err == nil {
 		res = rt.queue.Enqueue(engine.Command{Key: fmt.Sprintf("roomcheck:room:%d", r.room), Priority: engine.PriorityLow, Lines: []cube.Message{m},
-			Wanted: func() bool { return !rt.confirms.askedSince(r.room, r.decided) }}).Wait(ctx)
+			Wanted: wanted}).Wait(ctx)
 		err = res.Err
 	}
 	if ctx.Err() != nil {
@@ -1097,7 +1120,7 @@ func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 	if errors.Is(err, engine.ErrUnwanted) {
 		rt.drift.notSent(r, s.roomNow())
 		rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(),
-			Summary: map[string]any{"room": r.room, "outcome": "not_resent", "why": whySuperseded}})
+			Summary: map[string]any{"room": r.room, "outcome": "not_resent", "why": why}})
 		return
 	}
 	ev := event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), Summary: r.summary("resent")}
