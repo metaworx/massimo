@@ -1,6 +1,6 @@
 # NOTE HeatSource v1.3: decisions after the revision
 
-The owner's decisions of 2026-12-25, taken after v1.3 of
+The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
 [AP HeatSource](2026-12-03_12-10_AP_HeatSource_external_heating_unit.md) was written.
 
 - **D6-C, confirmed.**
@@ -28,6 +28,12 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
 - **Migration blocks** (the release session, 2026-12-25):
   0.21 takes 03xx, Apartments 04xx, this plan's release 05xx.
   On the branch the plan numbers on, and is renumbered at the merge.
+  Since the merge of Apartments, which holds 0400 to 0405
+  (main holds 0300 and 0301),
+  this plan's migrations are `0500_units`, `0501_units_capabilities`
+  and `0502_unit_labels`.
+  The plan's text still names the numbers of its writing.
+  A development store at the old numbers is made anew.
 - **D18-A (Block 3).**
   Turning `units_to_integrations` on asks for the password and needs `units.read`,
   because it gives access, as adding to `max_caps` does.
@@ -103,6 +109,36 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
   so their gaps tell how much those change.
   A scoped caller must get ids as the apartment stream's `scopedIDs` gives them,
   a count of its own.
-- The next free decision number is D29:
-  D25-A, D26-A and D27-A are Block 7's, recorded on its branch,
-  and D28 is open.
+- **D25-A (Block 7)**, taken by the owner on 2026-12-26:
+  two options whose stored items collide, because keys may hold `:`,
+  take no label: `400` `unknown_item`.
+- **D26-A (Block 7)**, taken by the owner on 2026-12-26:
+  `GET` and `DELETE` reach the labels of an item that left the description,
+  `PUT` refuses it.
+- **D27-A (Block 7)**, taken by the owner on 2026-12-26:
+  an action's parameters and their options are not labelled for now,
+  looked at again at Block 6's gate.
+- **D28-A (Block 7)**, taken by the owner on 2026-12-26:
+  an option's value travels in a label's path
+  as base64url without padding of its UTF-8 bytes,
+  so that no proxy on the way finds a `/` or `..` to decode or resolve.
+  It is the one wire form:
+  the plain form, padding and bytes that are no UTF-8 are
+  `400` `unit_item_encoding`.
+  Stored items and answers stay plain.
+- **For Block 5:**
+  the label routes write an audit row and no log line.
+  `unit.label`, `unit.label_remove`, `unit.describe` and `unit.delete`
+  become change lines with `unit_id` under Block 5's filter.
+  Whether label writes become commands is looked at there.
+- **D29, open with the owner:**
+  a role made after the upgrade that holds `guests` without `units.read`
+  cannot invite or manage built-in guests,
+  and the refusal does not name the capability.
+  Options:
+  D, recommended: keep the rule, name the capability in the refusal
+  and add a hint in the role editor;
+  A, keep it as it is;
+  B, leave `units.read` out of the comparison for guest roles;
+  C, `read` includes `units.read`.
+- The next free decision number is D30.
