@@ -1368,7 +1368,7 @@ page_ok() { # <site>: the page, its link, its QR code and the home's link, the l
 	cmp -s "$qr" "$site/fdroid/fdroid-qr.svg" || fail "the page's QR code is not the committed file"
 	grep -qF 'href="https://massimo.metaworx.ch/fdroid/"' "$site/index.html" || fail "the home does not link the page"
 	repo_page_ok "$site"
-	python3 -I "$root/packaging/site/site.py" check --out "$site" >/dev/null || fail "a link of the site's pages is dead"
+	python3 -I "$root/packaging/site/site.py" check --no-docs --out "$site" >/dev/null || fail "a link of the site's pages is dead"
 }
 
 # From the signed repository, as a release's run hands it over.
@@ -1428,6 +1428,20 @@ assert 'href="https://massimo.metaworx.ch/fdroid/"' in with_page["main"], "the h
 assert 'href="https://massimo.metaworx.ch/fdroid/"' not in without["main"] and "BEGIN FDROID" not in without["main"], "the link without the page"
 assert "Windows" in without["main"] and "Homebrew" in without["main"], "the rest of the home"
 PY
+# The sites above are built without the documents, so the home's links to
+# them lead nowhere, and check --no-docs leaves those alone and no other: a
+# check of a site to deploy, without the flag, finds them.
+mkdir -p "$work/site-links"
+printf '<a href="docs/install/linux.html">d</a>\n' >"$work/site-links/index.html"
+check_links() { python3 -I "$root/packaging/site/site.py" check --out "$work/site-links" "$@"; }
+! check_links >/dev/null 2>&1 || fail "site.py check passes a home whose link into docs/ is dead"
+check_links --no-docs >/dev/null || fail "site.py check --no-docs counts a link into docs/ as dead"
+printf '<a href="gone.html">g</a>\n' >>"$work/site-links/index.html"
+! check_links --no-docs >/dev/null 2>&1 || fail "site.py check --no-docs passes another dead link"
+mkdir "$work/site-links/docs"
+rc=0
+check_links --no-docs >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "site.py check --no-docs takes a site that has the documents (exit $rc, not 2)"
 echo "fdroid test: no index yet: ok"
 
 # What the build refuses: nothing is written, and the build says why.
