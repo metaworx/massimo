@@ -929,13 +929,13 @@ func TestResetWrongCodesCount(t *testing.T) {
 		return map[string]any{"token": token, "purpose": store.LinkReset, "password": resetPassword, "code": code}
 	}
 	// an IPv6 client: the gate of the links looks at its /64 alone
-	const from = "[2001:db8:7::1]:4000"
-	for range 3 {
-		if code, text := r.postFrom(from, redeemRoute, body(r.wrongCode())); code != 403 {
+	from := func(i int) string { return fmt.Sprintf("[2001:db8:7::%d]:4000", i) }
+	for i := range 3 {
+		if code, text := r.postFrom(from(i+1), redeemRoute, body(r.wrongCode())); code != 403 {
 			t.Fatalf("a wrong code: %d %s", code, text)
 		}
 	}
-	if code, text := r.postFrom(from, redeemRoute, body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
+	if code, text := r.postFrom(from(9), redeemRoute, body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
 		t.Errorf("the address: %d %s", code, text)
 	}
 	for range 2 {
