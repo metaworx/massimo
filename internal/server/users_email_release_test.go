@@ -209,7 +209,10 @@ func TestEmailReleaseTwoADay(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.clock.Add(time.Minute)
-		a.s.wakeMail()
+		// a mail held back shows nothing: two waits of the worker, so that a
+		// pass begun after the change has ended before the clock moves on
+		a.step(t, "the change", a.s.wakeMail)
+		a.step(t, "a pass after the change", a.s.wakeMail)
 		// past the day's two, the mail stays due
 		testkit.Eventually(t, "the release mail handled", func() bool {
 			due, err := a.st.ReleaseDue(t.Context())
