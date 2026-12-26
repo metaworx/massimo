@@ -814,29 +814,40 @@ Until then the address is **not confirmed** and receives nothing else.
 
 Massimo mails you when something changes how your account is signed in to:
 
-- your password is set, changed or removed;
+- your password is set, changed or removed,
+  an old password's storage brought up to date at a sign-in among them;
 - a one-time code is given for you;
 - your second factor is turned on, turned off or reset,
   its recovery codes are renewed, a recovery code is used,
   the code entry is closed after many wrong codes,
   or a session is unlocked with a one-time code;
 - an API key is made for your account or gets a new secret;
-- a sign-in provider's account is linked to yours or removed from it;
+- a sign-in provider's account is linked to yours or removed from it,
+  also because the provider itself was removed;
 - your e-mail address is changed or removed (to the old address too);
 - a reset of your second factor is asked for with your password.
 
 A notice says what happened, to which account, when,
-from which network address and by whom.
-It holds no password, no code and no link:
-where something was not you, open Massimo as you always do,
-change your password and tell the owner.
+from which network address and by whom:
+a user (or an API key of theirs), or "at a sign-in to this account".
+It names an API key by its number and the time it was made, not by its label.
+It holds no password, no code and no link.
+If that was not you, change your password
+and tell an administrator of the server.
+Massimo never asks you by mail to call a number, open a link or send a password.
 
 - Notices go only to a **confirmed** address.
 - For seven days after your address changes or is removed,
   the old one receives them too.
-- You cannot turn them off.
+- You cannot turn them off, and a disabled account still gets them.
 - One wrong code sends no mail.
-- Of one kind you get at most five a day, so that nobody can flood your mailbox.
+- Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
+  The password, the address, turning off or resetting the second factor,
+  a one-time code in place of the password and a linked account
+  are held by the five alone.
+  When a notice is left out, one mail a day says that more changes followed:
+  check your account then.
+- While sending mail is switched off, notices wait, for a day at most.
 - A change made on the box's command line (`massimo user …`) sends none.
 - After a restore of the users, notices that were still waiting
   in the backup and are less than three days old are sent then.

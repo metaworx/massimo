@@ -9,7 +9,10 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,7 +22,7 @@ import (
 func queueIn(t *testing.T, s *Store, userID int64, to, subject string, change ...func(*OutboxMail)) {
 	t.Helper()
 	now := s.Now()
-	m := OutboxMail{MessageID: "<" + subject + "@example.org>", Kind: "notice_" + subject, Class: MailNotice, Recipient: to, UserID: userID,
+	m := OutboxMail{MessageID: "<" + subject + "@example.org>", Kind: NoticeKeyMade, Class: MailNotice, Recipient: to, UserID: userID,
 		GiveUp: now.Add(MailGiveUp), NextTry: now, Created: now.Add(-time.Hour)}
 	for _, c := range change {
 		c(&m)
@@ -119,7 +122,8 @@ func TestRestoreBringsWaitingNotices(t *testing.T) {
 			if take {
 				dst = reopen(t, dst, dir)
 			}
-			if got := subjectsOf(t, dst); !slices.Equal(got, []string{"young"}) {
+			// a disabled user is told too
+			if got := subjectsOf(t, dst); !slices.Equal(got, []string{"disabled", "young"}) {
 				t.Errorf("brought %v", got)
 			}
 		})
@@ -136,6 +140,7 @@ func TestRestoreNoticesLeaveTheQueue(t *testing.T) {
 	bob := userWithAddress(t, b.s, "bob")
 	queueIn(t, b.s, bob.ID, "bob@example.org", "sent")
 	queueIn(t, b.s, bob.ID, "bob@example.org", "waiting")
+	queueIn(t, b.s, bob.ID, "bob@example.org", "cancelled")
 	dir := backupDir(t, b.s)
 	live, err := b.s.OutboxMails(ctx)
 	if err != nil {
@@ -144,15 +149,19 @@ func TestRestoreNoticesLeaveTheQueue(t *testing.T) {
 	if err := b.s.MailDelivered(ctx, live[0].ID, b.s.Now()); err != nil {
 		t.Fatal(err)
 	}
+	if err := b.s.EndMail(ctx, live[2].ID, MailCancelled, 0, 0, b.s.Now()); err != nil {
+		t.Fatal(err)
+	}
 	for _, scope := range []string{ScopeSettings, ScopeUsers} {
 		if _, err := b.s.Restore(ctx, RestoreSelection{Scopes: []string{scope}, Source: dir}); err != nil {
 			t.Fatal(err)
 		}
-		if n := rows(t, b.s, "mail_outbox"); n != 2 {
+		if n := rows(t, b.s, "mail_outbox"); n != 3 {
 			t.Fatalf("after %s: %d rows", scope, n)
 		}
 	}
-	if got := subjectsOf(t, b.s); !slices.Equal(got, []string{"waiting"}) {
+	// the cancelled one waits again, as the backup has it; the sent one not
+	if got := subjectsOf(t, b.s); !slices.Equal(got, []string{"cancelled", "waiting"}) {
 		t.Errorf("waiting %v", got)
 	}
 
@@ -170,7 +179,52 @@ func TestRestoreNoticesLeaveTheQueue(t *testing.T) {
 	if _, err := dst.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(subjectsOf(t, dst)); n != MailNoticesPerKind+1 { // and "waiting"
+	// "waiting", "cancelled" and the others are of one kind
+	if n := len(subjectsOf(t, dst)); n != MailNoticesPerKind {
 		t.Errorf("%d brought", n)
+	}
+}
+
+// Rows older than a day count against the limits they come over under, a
+// kind the server does not name and a body larger than a notice's do not
+// come over, and one restore brings at most maxBrought.
+func TestRestoreNoticesAreBounded(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	ctx := context.Background()
+	bob := userWithAddress(t, b.s, "bob")
+	aged := func(m *OutboxMail) { m.Created = m.Created.Add(-30 * time.Hour) }
+	for range 12 {
+		queueIn(t, b.s, bob.ID, "bob@example.org", "old", aged)
+	}
+	queueIn(t, b.s, bob.ID, "bob@example.org", "unknown", func(m *OutboxMail) { m.Kind = "anything_at_all" })
+	queueIn(t, b.s, bob.ID, "bob@example.org", strings.Repeat("s", maxBroughtSubject+1), func(m *OutboxMail) { m.Kind = NoticeUnlocked })
+	var logged strings.Builder
+	restored := func() []string {
+		dir := backupDir(t, b.s)
+		dst := open(t, t.TempDir())
+		logged.Reset()
+		dst.log = slog.New(slog.NewTextHandler(&logged, nil))
+		if _, err := dst.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+			t.Fatal(err)
+		}
+		return subjectsOf(t, dst)
+	}
+	if got := restored(); len(got) != MailNoticesPerKind {
+		t.Errorf("brought %d: %v", len(got), got)
+	}
+	// what was left is counted in the log
+	if !strings.Contains(logged.String(), "queued=5 left=9") {
+		t.Errorf("no count: %s", logged.String())
+	}
+	// more users than one restore's bound holds, five each
+	for i := range maxBrought/MailNoticesPerKind + 1 {
+		u := userWithAddress(t, b.s, fmt.Sprintf("u%d", i))
+		for range MailNoticesPerKind {
+			queueIn(t, b.s, u.ID, u.Name+"@example.org", "many")
+		}
+	}
+	if got := restored(); len(got) != maxBrought {
+		t.Errorf("brought %d", len(got))
 	}
 }

@@ -103,7 +103,7 @@ func (s *Server) spendForUnlock(r *http.Request, u store.User, c store.SetupCode
 	}
 	answer := codeAnswer(code, next)
 	answer["ok"] = true
-	s.tellFactor(u.ID, factorUnlocked, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, map[string]any{"address": s.clientIP(r)})
+	s.tellFactor(u.ID, factorUnlocked, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name, viaKey: keyActs(principalOf(r))}, map[string]any{"address": s.clientIP(r)})
 	return answer, nil
 }
 
@@ -172,7 +172,7 @@ func (s *Server) codeOfFactor(w http.ResponseWriter, r *http.Request, u store.Us
 		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
 	if recovery != "" {
-		s.recoveryUsed(ctx, u, ip)
+		s.recoveryUsed(ctx, u, toldBy{cause: causeSession, from: ip, actor: u.Name, viaKey: keyActs(principalOf(r))})
 	}
 	s.codeEntered(r, s.askNow())
 	return nil

@@ -5500,7 +5500,8 @@ A test mail the smarthost took counts into the server's limits below.
 
 Mail that the server itself sends waits in an outbox (docs/store.md,
 `mail_outbox`), sent one at a time, at least once, with one Message-ID.
-Nothing is queued or sent while mail is off or the server has no user.
+Nothing is queued or sent while mail is off or the server has no user,
+but security notices, which are queued while mail is set up and off.
 A temporary failure is tried again after 1, 5 and 30 minutes, 2 hours and
 then every 6 hours, and given up after 24 hours, or at the mail's expiry
 if sooner; a `5xx` to RCPT or DATA gives the mail up at once.
@@ -5524,13 +5525,23 @@ that it goes out again ("The log", below).
 
 The server queues a **security notice** to a user's confirmed address,
 and for 7 days after a change or removal to the old one,
-for each change of how the account is signed in to,
-and for a reset of its second factor asked for
-("Asking a manager to reset the factor";
-docs/user-manual.md, "Security notices").
+when the password, a one-time code, the second factor or its recovery codes,
+an API key, a provider's account or the address changes,
+a session is unlocked, or a reset of the second factor is asked for
+(the events are listed in docs/user-manual.md, "Security notices").
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
-and at most 5 of one kind go to a user and address in a day.
+and a disabled user's go too.
+They are queued while mail is set up and switched off.
+At most 5 of one kind go to a user and address in a day.
+The recipient's 20 a day leave out password set, changed and removed,
+address changed and removed, factor turned off and reset,
+a one-time code in place of the password and a linked account,
+which are also sent first;
+where a notice is dropped for a limit,
+one a day says that more changes followed.
+One user's notices take at most a third of the server's 30 an hour
+and 200 a day.
 A restore of the users brings the backup's waiting notices over
 (docs/store.md, "Restore by scope").
 

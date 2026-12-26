@@ -1436,7 +1436,8 @@ Notes on the tables:
   The hash's key is derived from the key file, apart from the sealing key;
   after a new key file the limits no longer know the older hashes.
   A row sent, failed or cancelled goes after 30 days.
-  A user removed or disabled, by a restore too, has its waiting mails cancelled.
+  A user removed or disabled, by a restore too, has its waiting mails cancelled,
+  but a disabled user's security notices, which still go.
   A restore never replaces or removes a row of the table, and brings over
   from the backup the waiting security notices alone
   ("Restore by scope", section 7): a restore must not send an old link.
@@ -4587,24 +4588,33 @@ A restore of `users` adds the backup's security notices that still wait
 and asks nothing.
 A row of the backup is brought over where all of this holds:
 
-- it is of the class of security notices, waits (`queued` or `sending`),
-  carries no link (no expiry) and was made less than 72 hours ago,
-  the longest a mail waits;
-- the restore brings its user, who is neither removed nor disabled after it;
+- it is of the class of security notices and of a kind the server writes
+  as one, waits (`queued` or `sending`), carries no link (no expiry),
+  was made less than 72 hours ago, the longest a mail waits,
+  and is no larger than a notice is;
+- the restore brings its user, who is not removed after it
+  (a disabled user's notices come over);
 - that user holds the recipient's address after the restore
-  (the one in effect, the waiting one or the old one of the last seven days);
-- the live table has no row of its `uuid`, in any state,
-  so a notice sent or waiting is not queued a second time;
-- the limits of a notice have room:
-  those that wait, the recipient's of a day,
+  (the one in effect or the old one of the last seven days);
+- the live table has no row of its `uuid`, or a cancelled one,
+  which is queued again;
+  a notice sent, failed or still waiting is not queued a second time;
+- the limits of a notice have room, every row that waits counting,
+  however old: those that wait, the recipient's of a day,
   and the kind's of a day for one user and recipient.
 
+One restore brings at most 100.
 It keeps its `uuid`, Message-ID and age, is due at once,
 is given up 24 hours later, and its body is sealed again with the key
 the box has after the restore.
-A notice whose body does not open with the backup's key is left.
+A notice whose body does not open with the backup's key is left;
+the log says how many were queued and how many left.
 The server's limits of an hour and a day hold for it as for any other mail.
 A restricted restore brings none: its backup is not trusted.
+
+A restore that gives the store another key leaves the outbox alone
+until the server's restart: nothing is sent or given up
+while the running server still holds the key of before.
 
 ##### A backup from before the box's key
 

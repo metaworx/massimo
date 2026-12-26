@@ -543,6 +543,11 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if err := commitHeld(ctx, tx); err != nil {
 		return r.rep, fmt.Errorf("store: restore: %w", err)
 	}
+	// set while the restore holds the store's one connection, so that no
+	// read of the restored rows comes before it
+	if sel.TakeKey {
+		s.keyReplaced.Store(!bytes.Equal(r.newKey, r.liveKey))
+	}
 	return r.rep, nil
 }
 
@@ -1708,8 +1713,8 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 		return err
 	}
 	if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
-		WHERE state IN (?, ?) AND user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main.users WHERE deleted_at IS NULL AND disabled = 0)`,
-		MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
+		WHERE state IN (?, ?) AND user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main.users WHERE deleted_at IS NULL AND (disabled = 0 OR mail_outbox.class = ?))`,
+		MailCancelled, r.s.nowText(), MailQueued, MailSending, MailNotice); err != nil {
 		return err
 	}
 	rows, err := r.tx.QueryContext(ctx, `SELECT DISTINCT user_id FROM main.mail_outbox WHERE user_id IS NOT NULL`)

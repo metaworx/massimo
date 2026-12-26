@@ -132,7 +132,7 @@ func TestAskManagerMails(t *testing.T) {
 		t.Errorf("the asking user's notice goes to %q", have)
 	}
 	for _, m := range got {
-		for _, l := range []string{"The account's login name: ann\r\n", "From the address: 127.0.0.1\r\n", "When: 2026-"} {
+		for _, l := range []string{"The account's login name: “ann”\r\n", "From the address: 127.0.0.1\r\n", "When: 2026-"} {
 			if !strings.Contains(m.body, l) {
 				t.Errorf("%q: no %q in %q", m.subject, l, m.body)
 			}

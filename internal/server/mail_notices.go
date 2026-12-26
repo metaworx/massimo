@@ -13,13 +13,19 @@ package server
 // The mail is rendered and queued beside the change, never in its path: a
 // mail that fails, is slow, limited or not set up fails and delays nothing.
 // Each kind has a limit of its own per user, kind and recipient a day, held
-// by the outbox's rows (store.MailNoticesPerKind), so that a session that
-// repeats a change cannot use up the budget of the others. The command line
-// sends none: it calls none of these.
+// by the outbox's rows (store.MailNoticesPerKind). The kinds that tell of a
+// takeover are bound by that alone (store.NoticeReserved); where a notice is
+// dropped for a limit, one a day says that more changes followed. A disabled
+// user is told too. The command line sends none: it calls none of these.
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"runtime/debug"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,51 +34,55 @@ import (
 
 // The kinds of security notice (mailKinds).
 const (
-	noticePasswordSet     = "notice_password_set"
-	noticePasswordChanged = "notice_password_changed"
-	noticePasswordRemoved = "notice_password_removed"
-	noticeCodeGiven       = "notice_code_given"
-	noticeCodePassword    = "notice_code_password"
-	noticeFactorOn        = "notice_factor_on"
-	noticeFactorOff       = "notice_factor_off"
-	noticeFactorReset     = "notice_factor_reset"
-	noticeFactorRenewed   = "notice_factor_renewed"
-	noticeRecoveryUsed    = "notice_recovery_used"
-	noticeCodesClosed     = "notice_codes_closed"
-	noticeUnlocked        = "notice_unlocked"
-	noticeKeyMade         = "notice_key_made"
-	noticeKeyRekeyed      = "notice_key_rekeyed"
-	noticeAccountLinked   = "notice_account_linked"
-	noticeAccountRemoved  = "notice_account_removed"
-	noticeAddressChanged  = "notice_address_changed"
-	noticeAddressRemoved  = "notice_address_removed"
-	noticeFactorAsked     = "notice_factor_asked"
+	noticePasswordSet     = store.NoticePasswordSet
+	noticePasswordChanged = store.NoticePasswordChanged
+	noticePasswordRemoved = store.NoticePasswordRemoved
+	noticeCodeGiven       = store.NoticeCodeGiven
+	noticeCodePassword    = store.NoticeCodePassword
+	noticeFactorOn        = store.NoticeFactorOn
+	noticeFactorOff       = store.NoticeFactorOff
+	noticeFactorReset     = store.NoticeFactorReset
+	noticeFactorRenewed   = store.NoticeFactorRenewed
+	noticeRecoveryUsed    = store.NoticeRecoveryUsed
+	noticeCodesClosed     = store.NoticeCodesClosed
+	noticeUnlocked        = store.NoticeUnlocked
+	noticeKeyMade         = store.NoticeKeyMade
+	noticeKeyRekeyed      = store.NoticeKeyRekeyed
+	noticeAccountLinked   = store.NoticeAccountLinked
+	noticeAccountRemoved  = store.NoticeAccountRemoved
+	noticeAddressChanged  = store.NoticeAddressChanged
+	noticeAddressRemoved  = store.NoticeAddressRemoved
+	noticeMore            = store.NoticeMore
+	noticeFactorAsked     = store.NoticeFactorAsked
 )
 
-// noticeKinds are the notices' entries of mailKinds. Every notice says when
-// and from which address, the login name it is about, and, but for the
-// closing of the code entry, which somebody who is not known brought about,
-// by whom; extra names the name a user set that a kind shows beside them.
+// noticeTimeout bounds the queueing of a notice, which goes on although the
+// server stops.
+const noticeTimeout = 10 * time.Second
+
+// noticeKinds are the notices' entries of mailKinds. Every notice says the
+// login name it is about; all but the one of further changes say when and
+// from which address, and all but that, the closing of the code entry and
+// the request to a manager, which somebody who is not known brought about,
+// by whom.
 func noticeKinds() map[string]mailKind {
 	out := map[string]mailKind{}
-	add := func(kind string, byWhom bool, extra ...string) {
-		k := mailKind{class: store.MailNotice, serverValues: []string{"user", "when", "from"}, names: extra}
-		if byWhom {
-			k.names = append([]string{"by"}, extra...)
+	for _, kind := range store.NoticeKinds() {
+		k := mailKind{class: store.MailNotice, serverValues: []string{"user"}, logins: []string{"user", "by"}}
+		if kind != noticeMore {
+			k.serverValues = append(k.serverValues, "when", "from")
+			if kind != noticeCodesClosed && kind != noticeFactorAsked {
+				k.serverValues = append(k.serverValues, "by")
+			}
+		}
+		switch kind {
+		case noticeKeyMade, noticeKeyRekeyed:
+			k.serverValues = append(k.serverValues, "key", "created")
+		case noticeAccountLinked, noticeAccountRemoved:
+			k.names = []string{"provider"}
 		}
 		out[kind] = k
 	}
-	for _, kind := range []string{noticePasswordSet, noticePasswordChanged, noticePasswordRemoved, noticeCodeGiven, noticeCodePassword,
-		noticeFactorOn, noticeFactorOff, noticeFactorReset, noticeFactorRenewed, noticeRecoveryUsed, noticeUnlocked,
-		noticeAddressChanged, noticeAddressRemoved} {
-		add(kind, true)
-	}
-	add(noticeCodesClosed, false)
-	add(noticeFactorAsked, false) // somebody who passed the password alone (second_ask.go)
-	add(noticeKeyMade, true, "key")
-	add(noticeKeyRekeyed, true, "key")
-	add(noticeAccountLinked, true, "provider")
-	add(noticeAccountRemoved, true, "provider")
 	return out
 }
 
@@ -96,15 +106,33 @@ type toldBy struct {
 	cause toldCause
 	from  string
 	actor string
+	// viaKey says that an API key of the actor's acted.
+	viaKey bool
 }
 
-// actorName is the login name of the principal as a notice names it; the
-// server's own token is no user.
+// actorName is the login name of the principal as a notice names it. A
+// principal that is no user changes nothing a notice is sent for, mail
+// being off without users: "" is for that alone.
 func actorName(p *principal) string {
-	if p.named() && p.user.Name != "" {
+	if p.named() {
 		return p.user.Name
 	}
-	return "API token"
+	return ""
+}
+
+// keyActs reports whether p is an API key.
+func keyActs(p *principal) bool { return p.named() && p.token.Kind == store.TokenAPI }
+
+// byLine is the text of a notice that says by whom: at a sign-in no account
+// is named, since whoever had its password may have been anybody.
+func byLine(by toldBy) string {
+	switch {
+	case by.cause == causeSignIn:
+		return "notice.by_sign_in"
+	case by.viaKey:
+		return "notice.by_key"
+	}
+	return "notice.by"
 }
 
 // tellAccount queues the notice of kind to every address the user of
@@ -139,40 +167,110 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 	go func() {
 		defer s.wg.Done()
 		defer s.notices.Done()
+		defer func() {
+			if p := recover(); p != nil {
+				s.log.Error("mail: queueing a security notice panicked", "mail", kind, "user", userID, "panic", p, "stack", string(debug.Stack()))
+			}
+		}()
+		// Run waits for this before the store closes
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noticeTimeout)
+		defer cancel()
+		if h := s.opts.noticeQueuing; h != nil {
+			h(ctx, kind)
+		}
 		if err := s.queueNotice(ctx, userID, kind, to, now, by, more); err != nil {
 			s.log.Warn("mail: a security notice not queued", "mail", kind, "user", userID, "cause", string(by.cause), "error", err)
 		}
 	}()
 }
 
-// queueNotice writes the notice of kind to each of to.
+// queueNotice writes the notice of kind to each of to; a failure for one
+// does not keep it from the others.
 func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to []string, at time.Time, by toldBy, more map[string]string) error {
-	if _, _, on, err := s.mailSetup(ctx); err != nil || !on {
+	m, _, on, err := s.mailSetup(ctx)
+	if err != nil {
 		return err
+	}
+	if !on && !m.Ready() {
+		s.log.Info("mail: a security notice not queued: mail is not set up", "mail", kind, "user", userID)
+		return nil
 	}
 	u, ok, err := s.opts.Store.UserByID(ctx, userID)
 	if err != nil || !ok {
 		return err
 	}
+	zone, _ := s.opts.Store.ServerZone(ctx)
+	when := func(t time.Time) string { return t.In(zone).Format("2006-01-02 15:04 MST") }
 	k := mailKinds[kind]
-	values := map[string]string{"user": u.Name, "when": at.Local().Format("2006-01-02 15:04 MST"), "from": by.from}
-	for _, name := range k.names {
-		values[name] = more[name]
-		if name == "by" {
+	values := map[string]string{}
+	for _, name := range slices.Concat(k.serverValues, k.names) {
+		switch name {
+		case "user":
+			values[name] = u.Name
+		case "when":
+			values[name] = when(at)
+		case "from":
+			values[name] = by.from
+		case "by":
 			values[name] = by.actor
+		case "created":
+			made, err := time.Parse(time.RFC3339, more[name])
+			if err != nil {
+				return fmt.Errorf("mail: the time of a key: %w", err)
+			}
+			values[name] = when(made)
+		default:
+			values[name] = more[name]
 		}
 	}
-	subject, body, err := s.mailText(ctx, userID, kind, values)
+	subject, body, err := s.noticeText(ctx, userID, kind, byLine(by), values)
 	if err != nil {
 		return err
 	}
+	var failed []error
 	for _, address := range to {
-		if _, err := s.queueMail(ctx, outgoingMail{Kind: kind, To: address, UserID: userID, Subject: subject, Body: body,
-			perKind: store.MailNoticesPerKind}); err != nil {
-			return err
+		res, err := s.queueMail(ctx, outgoingMail{Kind: kind, To: address, UserID: userID, Subject: subject, Body: body,
+			perKind: store.MailNoticesPerKind})
+		if err == nil && res == mailLimited {
+			err = s.queueMore(ctx, userID, u.Name, address)
 		}
+		failed = append(failed, err)
 	}
-	return nil
+	return errors.Join(failed...)
+}
+
+// queueMore tells address, once a day, that a notice to it was dropped.
+func (s *Server) queueMore(ctx context.Context, userID int64, login, address string) error {
+	subject, body, err := s.mailText(ctx, userID, noticeMore, map[string]string{"user": login})
+	if err != nil {
+		return err
+	}
+	_, err = s.queueMail(ctx, outgoingMail{Kind: noticeMore, To: address, UserID: userID, Subject: subject, Body: body})
+	return err
+}
+
+// noticeText is mailText with the line of by whom that the kind's template
+// names as "notice.by" read as the text byKey.
+func (s *Server) noticeText(ctx context.Context, userID int64, kind, byKey string, values map[string]string) (string, string, error) {
+	layout, err := mailTemplates.ReadFile("mail/" + kind + ".tmpl")
+	if err != nil {
+		return "", "", fmt.Errorf("mail: template of %s: %w", kind, err)
+	}
+	texts, err := mailTexts()
+	if err != nil {
+		return "", "", err
+	}
+	return fillMail(s.log, kind, mailKinds[kind], strings.Replace(string(layout), `"notice.by"`, `"`+byKey+`"`, 1),
+		texts, s.mailLanguage(ctx, userID), values)
+}
+
+// tellKey tells the user u that its API key tok was made or given a new
+// secret. The key is named by its id and when it was made: its label is
+// text of anybody's who may make a key.
+func (s *Server) tellKey(r *http.Request, u store.User, kind string, tok store.Token) {
+	p := principalOf(r)
+	s.tellAccount(u.ID, kind, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)},
+		map[string]string{"key": strconv.FormatInt(tok.ID, 10), "created": tok.CreatedAt.Format(time.RFC3339)})
 }
 
 // tellIdentity tells the user u that an account at the provider of the key
@@ -182,7 +280,8 @@ func (s *Server) tellIdentity(r *http.Request, u store.User, kind, provider stri
 	if p, ok, err := s.opts.Store.Provider(r.Context(), provider); err == nil && ok && p.Name != "" {
 		name = p.Name
 	}
-	s.tellAccount(u.ID, kind, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(principalOf(r))}, map[string]string{"provider": name})
+	p := principalOf(r)
+	s.tellAccount(u.ID, kind, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, map[string]string{"provider": name})
 }
 
 // tellPassword tells the user of userID that its password was set, changed
