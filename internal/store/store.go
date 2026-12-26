@@ -131,6 +131,7 @@ type Store struct {
 	// secret.key, read where a sealed secret needs it.
 	secretMu sync.Mutex
 	secret   []byte
+	mark     []byte // of the outbox's forgotten recipients (markKey)
 	legacy   []byte
 
 	// decoy is what a one-time code is judged against where there is none

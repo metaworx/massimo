@@ -867,6 +867,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
+	mailServer := s.mailBlockedOnce(r.Context())
 	for _, u := range users {
 		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
@@ -874,7 +875,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
 			// the address for the user itself and for who may set it alone
 			if a.mayEmail(u, self) {
-				s.showEmail(r.Context(), &v, u, emails[u.ID])
+				s.showEmail(&v, u, emails[u.ID], mailServer)
 			}
 			if m := marks[u.ID]; m != nil {
 				v.Integration = m

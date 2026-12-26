@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/mail"
@@ -82,12 +83,12 @@ func (a access) mayEmail(u store.User, self bool) bool {
 
 // showEmail puts the address of u into its view, and for one that waits why
 // no mail can go to it now, where none can.
-func (s *Server) showEmail(ctx context.Context, v *userView, u store.User, e store.UserEmail) {
+func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
 	v.Email, v.EmailVerified, v.EmailPending = e.Email, e.Verified() != "", e.Pending
 	if e.Pending == "" {
 		return
 	}
-	why, err := s.verifyBlocked(ctx, u)
+	why, err := s.verifyBlocked(u, server)
 	if err != nil {
 		s.log.Warn("api: whether mail can go not read", "user", u.Name, "error", err)
 		return
@@ -102,16 +103,30 @@ func (s *Server) withEmail(ctx context.Context, st *store.Store, v *userView, u 
 		s.log.Warn("api: a user's address not read", "user", u.Name, "error", err)
 		return
 	}
-	s.showEmail(ctx, v, u, e)
+	s.showEmail(v, u, e, s.mailBlockedOnce(ctx))
+}
+
+// mailBlockedOnce is mailBlocked read at most once, when it is first asked.
+func (s *Server) mailBlockedOnce(ctx context.Context) func() (string, error) {
+	return sync.OnceValues(func() (string, error) { return s.mailBlocked(ctx) })
 }
 
 // verifyBlocked says why no verification mail can go to u as things stand,
 // one of emailMailUserOff, emailMailOff and emailMailNoURL, or "" where one
 // can; an error is the store's. It says nothing of a recipient or its
-// limits.
-func (s *Server) verifyBlocked(ctx context.Context, u store.User) (string, error) {
+// limits. server is mailBlocked, which a list of users reads once.
+func (s *Server) verifyBlocked(u store.User, server func() (string, error)) (string, error) {
 	if u.Disabled || u.Expired(s.mailClock().Now()) {
 		return emailMailUserOff, nil
+	}
+	return server()
+}
+
+// mailBlocked says why this server sends no link now: emailMailOff,
+// emailMailNoURL or "".
+func (s *Server) mailBlocked(ctx context.Context) (string, error) {
+	if h := s.opts.mailBlockedRead; h != nil {
+		h()
 	}
 	_, _, on, err := s.mailSetup(ctx)
 	switch {
@@ -224,7 +239,7 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	}
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
-	s.showEmail(ctx, &v, u, e)
+	s.showEmail(&v, u, e, s.mailBlockedOnce(ctx))
 	writeJSON(w, http.StatusOK, userEmailView{userView: v, EmailMail: sent})
 	return nil
 }
@@ -261,7 +276,7 @@ func (s *Server) provesOwn(w http.ResponseWriter, r *http.Request, st *store.Sto
 // answered as sent: the limit of an unverified address is over all accounts,
 // and would tell that another account mailed it.
 func (s *Server) sendVerification(ctx context.Context, u store.User, address string) (said string, retry time.Duration) {
-	why, err := s.verifyBlocked(ctx, u)
+	why, err := s.verifyBlocked(u, s.mailBlockedOnce(ctx))
 	failed := func(what string, err error) (string, time.Duration) {
 		s.log.Warn("mail: the verification mail "+what, "user", u.Name, "error", err)
 		return emailMailFailed, 0
@@ -396,16 +411,23 @@ func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress
 }
 
 // takeVouched takes the provider's address for u once its sign-in opened the
-// session of secret, unless that session is a limited one, which has given
-// no second factor where its user needs it and sets no address. It fills an
-// empty address or verifies the same one (store.ProviderEmail), and never
-// replaces one the user set. A failure is logged and fails no sign-in.
+// session of secret. A limited session, which has given no second factor
+// where its user needs one, takes none, and so does a session without the
+// factor's mark of a user who has a factor: the provider's account alone
+// sets no address of theirs. It fills an empty address or verifies the same
+// one (store.ProviderEmail), and never replaces one the user set. A failure
+// is logged and fails no sign-in.
 func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vouchedAddress) {
 	ctx := context.WithoutCancel(r.Context())
 	proof, _ := readKeyProof(r)
 	p, err := s.resolve(ctx, modeUsers, secret, s.fromOf(r), proof)
 	if err != nil || p == nil || p.limited {
 		return
+	}
+	if !p.token.Factor {
+		if _, has, err := s.opts.Store.Factor(ctx, u.ID); err != nil || has {
+			return
+		}
 	}
 	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.address, s.mailClock().Now())
 	if err != nil {

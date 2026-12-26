@@ -77,11 +77,17 @@ func CheckAddress(v string) error {
 // maxLocalPart is SMTP's limit of an address's local part, in bytes.
 const maxLocalPart = 64
 
-// CheckUserAddress is CheckAddress held to what a person's address on the
-// internet is: a domain of two labels or more, no address literal, a local
-// part of 64 bytes at most with no % and no !, by which an old relay would
-// pass a mail on to another address. The sender and the test mail's
-// recipient, which may be of a smarthost's own network, keep CheckAddress.
+// userLabel is a label of a mail domain: letters, digits and hyphens, no
+// hyphen at an edge, 63 bytes at most.
+var userLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+
+// CheckUserAddress is CheckAddress held to what a person's address is: a
+// domain of two labels or more of a host name's letters, digits and hyphens,
+// the last starting with a letter (so no IP address in any writing and no
+// address literal), and a local part of 64 bytes at most with no % and no !,
+// by which an old relay would pass a mail on to another address. The sender
+// and the test mail's recipient, which may be of a smarthost's own network,
+// keep CheckAddress.
 func CheckUserAddress(v string) error {
 	if err := CheckAddress(v); err != nil {
 		return err
@@ -92,8 +98,10 @@ func CheckUserAddress(v string) error {
 		return fmt.Errorf("%w: its local part", ErrBadAddress)
 	}
 	labels := strings.Split(domain, ".")
-	// a last label of digits alone is an IP address's
-	if len(labels) < 2 || slices.Contains(labels, "") || strings.HasPrefix(domain, "[") || strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+	if len(labels) < 2 || slices.ContainsFunc(labels, func(l string) bool { return !userLabel.MatchString(l) }) {
+		return fmt.Errorf("%w: its domain", ErrBadAddress)
+	}
+	if c := labels[len(labels)-1][0] | 0x20; c < 'a' || c > 'z' {
 		return fmt.Errorf("%w: its domain", ErrBadAddress)
 	}
 	return nil

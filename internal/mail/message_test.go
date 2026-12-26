@@ -176,3 +176,19 @@ func TestMessageID(t *testing.T) {
 		t.Error("an id for no address")
 	}
 }
+
+func TestCheckUserAddress(t *testing.T) {
+	for v, ok := range map[string]bool{
+		"user@example.org": true, "a@sub-1.example.org": true, "a@host.local": true, "a@host.internal": true, "a@example.xn--p1ai": true,
+		strings.Repeat("a", 64) + "@example.org": true, "a@" + strings.Repeat("b", 63) + ".org": true,
+		"a@[127.0.0.1]": false, "a@127.0.0.1": false, "a@0x7f.0x1": false, "root@localhost": false, "a@x": false,
+		"a%b@example.org": false, "a!b@example.org": false, strings.Repeat("a", 65) + "@example.org": false,
+		"a@ex%ample.org": false, "a@ex!ample.org": false, "a@example.org/x": false, "a@exa_mple.org": false,
+		"a@-example.org": false, "a@example-.org": false, "a@example..org": false, "a@example.org.": false,
+		"a@" + strings.Repeat("b", 64) + ".org": false,
+	} {
+		if err := CheckUserAddress(v); (err == nil) != ok {
+			t.Errorf("CheckUserAddress(%q) = %v", v, err)
+		}
+	}
+}

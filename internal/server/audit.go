@@ -356,7 +356,9 @@ func addressWrite(a *auditInfo) bool {
 		return false
 	}
 	var body map[string]any
-	if json.Unmarshal(a.body, &body) != nil {
+	// the first value alone, as the handler reads it: what follows it keeps
+	// no request from setting the address
+	if json.NewDecoder(bytes.NewReader(a.body)).Decode(&body) != nil {
 		return false
 	}
 	for k := range body {

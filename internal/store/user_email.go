@@ -260,6 +260,9 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 	}
 	e.expireOld(now)
 	verified := e.Verified()
+	// the address that waits set again is a mail sent again: its link and
+	// mail stay until another is queued (QueueVerification)
+	again := address != "" && strings.EqualFold(address, e.Pending)
 	if verified == "" {
 		// never verified: simply replaced, or removed
 		e.Email, e.VerifiedAt = "", time.Time{}
@@ -279,11 +282,13 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 	default:
 		e.Pending = address
 	}
-	if err := dropVerifyLinks(ctx, tx, userID); err != nil {
-		return failed(err)
-	}
-	if err := s.cancelVerifyMail(ctx, tx, userID); err != nil {
-		return failed(err)
+	if !again {
+		if err := dropVerifyLinks(ctx, tx, userID); err != nil {
+			return failed(err)
+		}
+		if err := s.cancelVerifyMail(ctx, tx, userID); err != nil {
+			return failed(err)
+		}
 	}
 	if err := s.writeEmail(ctx, tx, userID, e, by); err != nil {
 		return failed(err)

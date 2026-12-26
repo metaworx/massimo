@@ -8,8 +8,10 @@ package server
 // is refused, and what is kept of an address that is gone.
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,6 +52,43 @@ func TestEmailHeldBackResendKeepsLink(t *testing.T) {
 	}
 }
 
+// The same address set again is a mail sent again: one that no mail goes for
+// keeps the link mailed before, held back by the recipient's limit or by the
+// account's, a repeated Idempotency-Key among them.
+func TestEmailSameAddressSetAgainKeepsLink(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	again := func() emailAnswer {
+		t.Helper()
+		resp, text := callWith(t, a.ts, "PUT", ownRoute, a.annSession, `{"email":"ann@example.org","current_password":"`+annPassword+`"}`,
+			map[string]string{"Idempotency-Key": "set-ann"})
+		if resp.StatusCode != 200 {
+			t.Fatalf("set: %d %s", resp.StatusCode, text)
+		}
+		var got emailAnswer
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	a.mailed(t, "ann@example.org", func() { again() })
+	a.outboxStates(t, store.MailSent)
+	second := a.mailed(t, "ann@example.org", func() { again() })
+	a.outboxStates(t, store.MailSent+" "+store.MailSent)
+	// held back by the address's limit, then by the account's
+	for _, want := range []string{emailMailSent, emailMailLimited} {
+		if got := again(); got.EmailMail != want {
+			t.Errorf("again: %s, want %s", got.EmailMail, want)
+		}
+	}
+	if rows := a.rows(t); len(rows) != 2 {
+		t.Errorf("%d rows, want 2", len(rows))
+	}
+	if code, why := a.redeem(t, a.annSession, second); code != 204 {
+		t.Errorf("the second link: %d %s", code, why)
+	}
+}
+
 // A mail sent again cancels the one that waits, in the same write.
 func TestEmailResendCancelsTheMailBefore(t *testing.T) {
 	t.Parallel()
@@ -58,6 +97,21 @@ func TestEmailResendCancelsTheMailBefore(t *testing.T) {
 	a.own(t, "ann@example.org")
 	a.resend(t, emailMailSent)
 	a.outboxStates(t, store.MailCancelled+" "+store.MailQueued)
+}
+
+// A waiting mail that a new one cancels counts for nothing in the address's
+// limit: with one sent already, the mail that waits is replaced, not held.
+func TestEmailResendReplacesTheWaitingMail(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	a.mailed(t, "ann@example.org", func() { a.own(t, "ann@example.org") })
+	a.outboxStates(t, store.MailSent)
+	a.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	a.resend(t, emailMailSent)
+	// the smarthost has refused it and paused the outbox: it waits again
+	testkit.Eventually(t, "the outbox paused", func() bool { return a.mailLines(t) != "" && a.states(t) == store.MailSent+" "+store.MailQueued })
+	a.resend(t, emailMailSent)
+	a.outboxStates(t, store.MailSent+" "+store.MailCancelled+" "+store.MailQueued)
 }
 
 // The limit of an unverified address is an account's own: another account
@@ -232,6 +286,124 @@ func TestEmailWriteKeepsNoCommandRow(t *testing.T) {
 }
 
 // Opening a verification link says which address it confirms.
+func TestEmailWriteWithTrailingBytesKeepsNoCommandRow(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	got := a.call(t, "PUT", ownRoute, a.annSession, `{"email":"ann@example.org","current_password":"`+annPassword+`"} x`, "")
+	if got.status != 200 || got.EmailPending != "ann@example.org" {
+		t.Fatalf("set: %d %s", got.status, got.text)
+	}
+	var n int
+	if err := a.db(t).QueryRow(`SELECT count(*) FROM commands WHERE action = 'user.update'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d command rows of the write: %v", n, err)
+	}
+}
+
+// Listing the users reads whether this server sends a link once, however
+// many addresses wait.
+func TestEmailListReadsTheMailSetupOnce(t *testing.T) {
+	t.Parallel()
+	var reads atomic.Int64
+	a := startAddress(t, func(o *Options) { o.mailBlockedRead = func() { reads.Add(1) } })
+	for _, u := range []store.User{a.ann, a.olga} {
+		if _, err := a.st.SetEmail(t.Context(), u.ID, u.Name+"@example.org", a.clock.Now(), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := reads.Load()
+	if code, text := callAPI(t, a.ts, "GET", "/api/v1/users", "secret", ""); code != 200 || !strings.Contains(text, "ann@example.org") {
+		t.Fatalf("list: %d %s", code, text)
+	}
+	if n := reads.Load() - before; n != 1 {
+		t.Errorf("read %d times", n)
+	}
+}
+
+// A provider's verified address is held to a person's form as one typed.
+func TestEmailProviderAddressRule(t *testing.T) {
+	t.Parallel()
+	r := limitedRig(t, func(o *Options) { o.AuthFailures = 100 })
+	ben := r.withProvider(t, "ben", store.RoleViewer)
+	ben.signIn(t, "a@[127.0.0.1]")
+	if got := ben.address(t); got != (store.UserEmail{}) {
+		t.Errorf("taken: %+v", got)
+	}
+	ben.signIn(t, "ben@example.org")
+	if got := ben.address(t).Verified(); got != "ben@example.org" {
+		t.Errorf("a plain one: %q", got)
+	}
+}
+
+// Neither the provider's account alone, for a user who has a factor, nor a
+// limited session, for one whose role needs a factor it has not given, sets
+// the address the provider vouches for.
+func TestEmailProviderAddressNeedsTheFactor(t *testing.T) {
+	t.Parallel()
+	r := limitedRig(t, func(o *Options) { o.AuthFailures = 100 })
+	for name, c := range map[string]struct {
+		role   string
+		factor bool
+	}{
+		"ben":  {store.RoleViewer, true},    // a factor, not asked at the provider
+		"cora": {store.RoleOperator, false}, // none, and the role needs one
+	} {
+		u := r.withProvider(t, name, c.role)
+		if c.factor {
+			if _, err := r.st.SetFactor(t.Context(), u.user.ID, secondSecret, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		u.signIn(t, name+"@example.org")
+		if got := u.address(t); got != (store.UserEmail{}) {
+			t.Errorf("%s: taken: %+v", name, got)
+		}
+	}
+}
+
+// providerUser is a user with an identity at a fake provider.
+type providerUser struct {
+	r    secondRig
+	f    *fakeIdP
+	user store.User
+}
+
+// withProvider adds the user name with an identity at a provider of its own.
+func (r secondRig) withProvider(t *testing.T, name, role string) providerUser {
+	t.Helper()
+	u, err := r.st.AddUser(t.Context(), store.User{Name: name, Role: role}, secondPassword, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeIdP(t)
+	if _, err := r.st.AddProvider(t.Context(), store.AuthProvider{Key: "idp-" + name, Issuer: f.srv.URL, ClientID: fakeClientID, ClientSecret: f.secret, Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.AddSubjectIdentity(t.Context(), u.ID, "idp-"+name, "sub-"+name, 0); err != nil {
+		t.Fatal(err)
+	}
+	return providerUser{r: r, f: f, user: u}
+}
+
+// signIn signs the user in through its provider, which vouches for address,
+// and wants a session.
+func (p providerUser) signIn(t *testing.T, address string) {
+	t.Helper()
+	run := p.f.signIn(t, p.r.ts, "idp-"+p.user.Name, map[string]any{"sub": "sub-" + p.user.Name, "email": address, "email_verified": true})
+	if status, out := finish(t, p.r.ts, run); status != 200 || out["token"] == nil {
+		t.Fatalf("%s: %d %v", p.user.Name, status, out)
+	}
+}
+
+// address is what the store holds of the user's address.
+func (p providerUser) address(t *testing.T) store.UserEmail {
+	t.Helper()
+	e, ok, err := p.r.st.UserEmail(t.Context(), p.user.ID)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	return e
+}
+
 func TestEmailOpenNamesTheAddress(t *testing.T) {
 	t.Parallel()
 	a := startAddress(t)
@@ -248,7 +420,7 @@ func TestEmailUserAddressRule(t *testing.T) {
 	t.Parallel()
 	a := startAddress(t)
 	for _, address := range []string{"a@[127.0.0.1]", "root@localhost", "a@x", "a@127.0.0.1", "a%b@example.org", "a!b@example.org",
-		strings.Repeat("a", 65) + "@example.org"} {
+		strings.Repeat("a", 65) + "@example.org", "a@0x7f.0x1", "a@ex%ample.org", "a@example.org/x", "a@exa_mple.org", "a@-example.org"} {
 		got := a.call(t, "PUT", ownRoute, a.annSession, `{"email":"`+address+`","current_password":"`+annPassword+`"}`, "")
 		if got.status != 400 || got.code != "mail_address_bad" {
 			t.Errorf("%s: %d %s", address, got.status, got.text)

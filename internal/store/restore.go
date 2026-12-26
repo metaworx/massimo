@@ -1694,7 +1694,8 @@ func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) erro
 // or disabled, their bodies erased. The outbox is never restored, and repair
 // would only clear such a row's user_id, so that the mail still went out.
 // Every link goes too: the accounts it was made for are replaced, and an id
-// may be another user's after the restore.
+// may be another user's after the restore. And a row that no longer waits
+// keeps no recipient that is not an address of its user as restored.
 func (r *restorer) cancelMail(ctx context.Context) error {
 	if !r.scopes[ScopeUsers] && !r.scopes[ScopeIntegrations] {
 		return nil
@@ -1702,10 +1703,33 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 	if _, err := r.exec(ctx, `DELETE FROM main.mail_links`); err != nil {
 		return err
 	}
-	_, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+	if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
 		WHERE state IN (?, ?) AND user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main.users WHERE deleted_at IS NULL AND disabled = 0)`,
-		MailCancelled, r.s.nowText(), MailQueued, MailSending)
-	return err
+		MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
+		return err
+	}
+	rows, err := r.tx.QueryContext(ctx, `SELECT DISTINCT user_id FROM main.mail_outbox WHERE user_id IS NOT NULL`)
+	if err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	defer rows.Close()
+	var users []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("store: restore: %w", err)
+		}
+		users = append(users, id)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	for _, id := range users {
+		if err := r.s.forgetGone(ctx, r.tx, id); err != nil {
+			return fmt.Errorf("store: restore: %w", err)
+		}
+	}
+	return nil
 }
 
 // keepRemoved puts back the removed row a violation names, marked

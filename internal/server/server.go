@@ -512,6 +512,9 @@ type Options struct {
 	// (passwordChecked), and the session of a password sign-in
 	// (signInChecked). nil in production.
 	passwordChecked func(name string)
+	// mailBlockedRead, where not nil, is run each time the server reads
+	// whether it can send a link (mailBlocked): a test's count.
+	mailBlockedRead func()
 	signInChecked   func(name string)
 	// writeJudged, for the tests, is called between what a change of a user,
 	// a role, an integration or a key was judged on and its write. nil in
