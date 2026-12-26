@@ -54,65 +54,118 @@ func providerAddress(t *testing.T, s *Store, name string) (User, int64) {
 	return u, id
 }
 
-func TestMailProviderAddressGoesWithItsIdentity(t *testing.T) {
+// An unlink removes the address its identity vouched for, unless the action
+// keeps it: removed, it is the address before and the provider fills none in;
+// kept, it is the user's own.
+func TestMailUnlinkRemovesOrKeepsTheAddress(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := open(t, t.TempDir())
-	switchProvider := func(counts bool) {
-		t.Helper()
-		if _, err := s.UpdateProvider(ctx, "idp", func(p *AuthProvider) error { p.EmailNotCounted = !counts; return nil }, 0); err != nil {
-			t.Fatal(err)
+	const address = "ann@example.org"
+	for what, c := range map[string]struct {
+		choice []AddressFate
+		kept   bool
+	}{"not said": {nil, false}, "remove": {[]AddressFate{AddressRemove}, false}, "keep": {[]AddressFate{AddressKeep}, true}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := open(t, t.TempDir())
+			ann, id := providerAddress(t, s, "ann")
+			before := addressNow(t, s, ann.ID)
+			waiting := mailTo(t, s, ann.ID, address)
+			if err := s.NewMailLink(ctx, LinkHash("reset"), LinkReset, ann.ID, address, s.Now().Add(time.Hour), s.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DeleteIdentity(ctx, ann.ID, id, c.choice...); err != nil {
+				t.Fatal(err)
+			}
+			e := addressNow(t, s, ann.ID)
+			var state string
+			var links int
+			if err := s.db.QueryRow(`SELECT state, (SELECT count(*) FROM mail_links WHERE user_id = ?) FROM mail_outbox WHERE id = ?`, ann.ID, waiting).
+				Scan(&state, &links); err != nil || state != string(MailQueued) {
+				t.Errorf("the waiting mail %s: %v", state, err)
+			}
+			if c.kept {
+				if e.Verified() != address || e.Identity != 0 || e.Old != "" || e.Removed || e.ReleaseDue || !e.ChangedSince().Equal(before.ChangedSince()) || links != 1 {
+					t.Errorf("kept, with no new wait: %+v, %d links", e, links)
+				}
+				// the user's own: a later sweep leaves it
+				if err := s.DropUnvouched(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if e := addressNow(t, s, ann.ID); e.Verified() != address {
+					t.Errorf("after a sweep: %+v", e)
+				}
+				return
+			}
+			if e.Email != "" || e.Old != address || e.OldIdentity != 0 || e.Identity != 0 || !e.Removed || !e.ReleaseDue || !e.OldUntil.After(s.Now()) ||
+				!slices.Equal(e.Receives(s.Now()), []string{address}) || links != 0 {
+				t.Errorf("removed: %+v, %d links", e, links)
+			}
+			mailIdentityOf(t, s, ann.ID)
+			if vouch(t, s, ann.ID, address, 0) {
+				t.Error("filled again after the removal")
+			}
+		})
+	}
+}
+
+// A provider that stops vouching keeps the addresses as the users' own,
+// unless the action removes them; ProviderAddresses counts them.
+func TestMailProviderActionKeepsOrRemovesAddresses(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	actions := map[string]func(s *Store, choice ...AddressFate) error{
+		"not counting": func(s *Store, choice ...AddressFate) error {
+			_, err := s.UpdateProvider(ctx, "idp", func(p *AuthProvider) error { p.EmailNotCounted = true; return nil }, 0, choice...)
+			return err
+		},
+		"removed": func(s *Store, choice ...AddressFate) error { return s.DeleteProvider(ctx, "idp", 0, choice...) },
+	}
+	for name, act := range actions {
+		for _, remove := range []bool{false, true} {
+			t.Run(fmt.Sprint(name, ", remove ", remove), func(t *testing.T) {
+				t.Parallel()
+				s := open(t, t.TempDir())
+				ann, _ := providerAddress(t, s, "ann")
+				ben, _ := providerAddress(t, s, "ben")
+				// ben's provider address is the one before, beside a new one
+				verifyBy(t, s, ben.ID, "new@example.org", s.Now())
+				p, _, err := s.Provider(ctx, "idp")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n, err := s.ProviderAddresses(ctx); err != nil || n[p.ID] != 2 {
+					t.Fatalf("counted: %v %v", n, err)
+				}
+				var choice []AddressFate
+				if remove {
+					choice = []AddressFate{AddressRemove}
+				}
+				if err := act(s, choice...); err != nil {
+					t.Fatal(err)
+				}
+				a, b := addressNow(t, s, ann.ID), addressNow(t, s, ben.ID)
+				if remove {
+					if a.Email != "" || a.Old != "ann@example.org" || !a.Removed || !a.ReleaseDue || a.OldIdentity != 0 {
+						t.Errorf("the account's removed: %+v", a)
+					}
+					if b.Verified() != "new@example.org" || b.Old != "" {
+						t.Errorf("the one before dropped: %+v", b)
+					}
+				} else {
+					if a.Verified() != "ann@example.org" || a.Identity != 0 {
+						t.Errorf("the account's kept: %+v", a)
+					}
+					if b.Old != "ben@example.org" || b.OldIdentity != 0 {
+						t.Errorf("the one before kept: %+v", b)
+					}
+				}
+				if n, err := s.ProviderAddresses(ctx); err != nil || n[p.ID] != 0 {
+					t.Errorf("counted after: %v %v", n, err)
+				}
+			})
 		}
 	}
-	gone := func(what string, userID int64) {
-		t.Helper()
-		e := addressNow(t, s, userID)
-		if e.Email != "" || e.Old != "" || e.Removed || e.Identity != 0 || e.ChangedSince().IsZero() {
-			t.Errorf("%s: %+v", what, e)
-		}
-	}
-
-	ann, id := providerAddress(t, s, "ann")
-	sent := sentTo(t, s, ann.ID, "ann@example.org")
-	waiting := mailTo(t, s, ann.ID, "ann@example.org")
-	if err := s.NewMailLink(ctx, LinkHash("reset"), LinkReset, ann.ID, "ann@example.org", s.Now().Add(time.Hour), s.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.DeleteIdentity(ctx, ann.ID, id); err != nil {
-		t.Fatal(err)
-	}
-	gone("unlinked", ann.ID)
-	wantRecipient(t, s, "unlinked, sent", sent, "ann@example.org", false)
-	wantRecipient(t, s, "unlinked, waiting", waiting, "ann@example.org", false)
-	var state string
-	var links int
-	if err := s.db.QueryRow(`SELECT state, (SELECT count(*) FROM mail_links WHERE user_id = ?) FROM mail_outbox WHERE id = ?`, ann.ID, waiting).
-		Scan(&state, &links); err != nil || state != string(MailCancelled) || links != 0 {
-		t.Errorf("the waiting mail %s and %d links: %v", state, links, err)
-	}
-	if ok, err := s.ProviderEmail(ctx, ann.ID, id, "ann@example.org", s.Now()); err != nil || ok {
-		t.Errorf("an unlinked identity vouches: %v %v", ok, err)
-	}
-	// no mark: another link fills it again
-	mailIdentityOf(t, s, ann.ID)
-	if !vouch(t, s, ann.ID, "ann@example.org", 0) {
-		t.Error("not filled again after the unlink")
-	}
-
-	ben, _ := providerAddress(t, s, "ben")
-	switchProvider(false)
-	gone("switched off", ben.ID)
-	gone("switched off", ann.ID)
-	if vouch(t, s, ben.ID, "ben@example.org", 0) {
-		t.Error("vouched for with the switch off")
-	}
-	switchProvider(true)
-
-	cora, _ := providerAddress(t, s, "cora")
-	if err := s.DeleteProvider(ctx, "idp", 0); err != nil {
-		t.Fatal(err)
-	}
-	gone("the provider removed", cora.ID)
 }
 
 // A link makes a provider's address the user's, which the user's own set of

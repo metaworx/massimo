@@ -2480,6 +2480,9 @@
   "providers.menuLabel": "Actions de {name}",
 
   "providers.removeConfirm": "Supprimer le fournisseur {name} ? Plus personne ne se connecte par lui, et les identités chez lui disparaissent.",
+  "providers.removeAddresses.one": "Supprimer aussi l’adresse ({n}) que ce fournisseur a confirmée",
+  "providers.removeAddresses.other": "Supprimer aussi les {n} adresses que ce fournisseur a confirmées",
+  "providers.saveAsk": "Enregistrer les changements de {name} ? Il ne répond plus des adresses qu’il a confirmées. Elles restent celles des utilisateurs, sauf si vous les supprimez.",
 
   "providers.removed": "Fournisseur {name} supprimé.",
 
@@ -2916,6 +2919,7 @@
 
   "users.identityRemoveLabel": "Supprimer {email} chez {provider}",
   "users.identityRemoveAsk": "Supprimer {email} chez {provider} ? Plus personne ne pourra se connecter ici avec ce compte.",
+  "users.identityRemoveAddress": "Supprimer aussi l’adresse {address} que ce compte a confirmée",
 
   "users.identityBound": "liée",
 

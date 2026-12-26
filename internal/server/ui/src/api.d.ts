@@ -805,6 +805,11 @@ export interface Provider {
    * replaces none. True by default
    */
   email_counts: boolean;
+  /**
+   * In the list: how many addresses of users stand on an identity at the
+   * provider, the account's and the one before; absent for none
+   */
+  confirmed_addresses?: number;
   /** The redirect URI's path under the page's address */
   callback: string;
   /** @format date-time */
@@ -833,6 +838,12 @@ export interface ProviderWrite {
   groups_claim?: string;
   allowed_groups?: string[];
   enabled?: boolean;
+  /**
+   * In a change after which the provider no longer vouches for addresses
+   * (email_counts off, another issuer or client id): true removes them, false,
+   * the default, keeps them as the users' own
+   */
+  remove_addresses?: boolean;
   /** true where absent in POST */
   email_counts?: boolean;
 }
@@ -995,6 +1006,12 @@ export interface Identity {
   bound_at?: string;
   /** @format date-time */
   last_used_at?: string;
+  /**
+   * The user's e-mail addresses that stand on this identity, in the list and in
+   * a pending link's replaces, to the user and to who may set them; its removal
+   * asks whether they go
+   */
+  addresses?: string[];
 }
 
 export interface PendingLink {

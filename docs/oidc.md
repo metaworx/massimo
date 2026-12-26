@@ -100,11 +100,20 @@ it never replaces an address the user has.
 An address that was removed, by the user or by a manager, stays removed:
 the provider fills in nothing until one is set again in Massimo,
 and then confirms that one where it is the same.
-An address confirmed by a provider goes again, at once,
-when the linked account it came through is unlinked,
-when its provider is removed, or when the switch below is turned off.
-It stays where the user has since confirmed it by a mailed link
-or set it again with the password.
+An address confirmed by a provider stands on the linked account it came through.
+An action after which that account vouches no more asks whether the address goes:
+
+- **Removing the linked account**, or linking another in its place:
+  a switch in the question, on by default.
+- **Changing the provider** (switching the switch below off,
+  another issuer or client id) **or removing it**:
+  a switch for all the addresses it confirmed, off by default.
+
+An address that goes is removed as any: it receives the security mails for 7 days,
+and the account has none.
+An address that stays counts as the user's own from then on.
+It is the user's own already where the user has since confirmed it by a mailed link
+or set it again with the password; nothing is asked then.
 The provider's switch **Its confirmed e-mail address counts as the user's**
 (`email_counts`) turns that off, for a provider whose word on addresses is not trusted.
 It is on for a new provider and, at the upgrade that brings it,

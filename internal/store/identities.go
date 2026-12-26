@@ -230,8 +230,9 @@ func (s *Store) identity(ctx context.Context, q queryer, id int64) (Identity, er
 }
 
 // DeleteIdentity removes one of a user's identities: a tombstone
-// (migration 0024), which no sign-in finds.
-func (s *Store) DeleteIdentity(ctx context.Context, userID, id int64) error {
+// (migration 0024), which no sign-in finds. address says what becomes of an
+// address that stands on it, AddressRemove where not given.
+func (s *Store) DeleteIdentity(ctx context.Context, userID, id int64, address ...AddressFate) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -250,8 +251,7 @@ func (s *Store) DeleteIdentity(ctx context.Context, userID, id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%w: %d", ErrNoIdentity, id)
 	}
-	// the address its provider verified goes with it
-	if err := s.dropUnvouched(ctx, tx, 0); err != nil {
+	if err := s.settleDistrusted(ctx, tx, 0, []int64{id}, askedOf(address, AddressRemove), 0); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -436,9 +436,10 @@ func groupsText(groups []string) string {
 // LinkIdentity links an account at a provider to a user, the user's own
 // doing: the account another user's is ErrIdentityTaken; the user's own
 // already, its details are written; else it replaces the user's other
-// identities at the provider, bound from now on. An integration's user
-// is ErrIntegrationUser.
-func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subject string, d IdentityDetails) (Identity, error) {
+// identities at the provider, bound from now on. address says what becomes
+// of an address that stands on a replaced one, AddressRemove where not
+// given. An integration's user is ErrIntegrationUser.
+func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subject string, d IdentityDetails, address ...AddressFate) (Identity, error) {
 	if err := s.writable(); err != nil {
 		return Identity{}, err
 	}
@@ -463,6 +464,10 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
 	now := s.nowText()
+	gone, err := identitiesReplaced(ctx, tx, userID, providerID, id)
+	if err != nil {
+		return Identity{}, err
+	}
 	replaced, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
 		WHERE effective_user_id = ? AND provider_id = ? AND id != ? AND deleted_at IS NULL`, now, now, s.nodeID, userID, providerID, id)
 	if err != nil {
@@ -485,9 +490,9 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 	if err != nil {
 		return Identity{}, err
 	}
-	// a link in place of another at the provider takes that one's address
+	// a link in place of another at the provider settles that one's address
 	if n, _ := replaced.RowsAffected(); n > 0 {
-		if err := s.dropUnvouched(ctx, tx, userID); err != nil {
+		if err := s.settleDistrusted(ctx, tx, 0, gone, askedOf(address, AddressRemove), userID); err != nil {
 			return Identity{}, err
 		}
 	}
@@ -574,4 +579,23 @@ func (s *Store) Identity(ctx context.Context, userID, id int64) (Identity, error
 		return Identity{}, fmt.Errorf("%w: %d", ErrNoIdentity, id)
 	}
 	return i, err
+}
+
+// identitiesReplaced are the ids of the user's identities at a provider but
+// the one of id keep, in tx.
+func identitiesReplaced(ctx context.Context, tx *sql.Tx, userID, providerID, keep int64) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM user_identities WHERE effective_user_id = ? AND provider_id = ? AND id != ? AND deleted_at IS NULL`, userID, providerID, keep)
+	if err != nil {
+		return nil, fmt.Errorf("store: link: %w", err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: link: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

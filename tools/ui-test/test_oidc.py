@@ -447,9 +447,30 @@ def account_row(box, name):
     return box.locator("li[data-id]").filter(has_text=name)
 
 
-def unlink(row):
-    """The row's Remove, and Yes to its question."""
+def kept_of(user):
+    """The user's removed address that still receives notices, "" for none."""
+    return api_call("GET", "api/v1/users/" + user).get("email_kept", "")
+
+
+def switch_of(box, name):
+    """The switch name of the question or confirmation in box, and its label."""
+    return box.locator(f"input[name={name}]"), box.locator(f"label.switch:has(input[name={name}])")
+
+
+def unlink(row, keep=False, address=None):
+    """The row's Remove, and Yes to its question. Where the account holds
+    address, the question has its switch, on, which keep turns off."""
     choose_dots(row, ".remove-identity")
+    box, label = switch_of(row.locator(".confirm-box"), "remove_address")
+    if address is None:
+        row.locator(".confirm-yes").wait_for(state="visible")
+        assert box.count() == 0, "no switch where no address stands on the account"
+    else:
+        assert box.is_checked(), "the address goes too, unless switched off"
+        assert address in label.inner_text(), f"named: {label.inner_text()}"
+        if keep:
+            label.click()
+            assert not box.is_checked(), "switched off"
     row.locator(".confirm-yes").click()
 
 
@@ -471,7 +492,7 @@ def test_unlinking_where_an_address_goes_asks_the_password(new_context, case, wa
     assert [proof for _, proof in sent] == [False] and page.locator("dialog.password-ask[open]").count() == 0, f"nothing asked: {sent}"
     assert not linked(page, user, keys[1]) and address_of(user) == provider.email, "removed, the address kept"
 
-    unlink(vouching)
+    unlink(vouching, address=provider.email)
     assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
     assert scroll_width(page) <= case.width, "no horizontal scroll with the dialog"
     page.locator("dialog.password-ask .form-cancel").click()
@@ -481,11 +502,26 @@ def test_unlinking_where_an_address_goes_asks_the_password(new_context, case, wa
     assert linked(page, user, keys[0]) and address_of(user) == provider.email, "cancelled: account and address stay"
 
     del sent[:]
-    unlink(vouching)
+    unlink(vouching, address=provider.email)
     answer_ask(page, user, USER_PASSWORD)
     vouching.wait_for(state="detached")
     assert [proof for _, proof in sent] == [False, True], f"sent once more, that one alone with the proof: {sent}"
-    assert not linked(page, user, keys[0]) and address_of(user) == "", "account and address gone"
+    assert not linked(page, user, keys[0]) and address_of(user) == "" and kept_of(user) == provider.email, "account gone, address removed"
+
+
+def test_unlinking_keeps_the_address_when_switched_off(new_context, case, watch, guard, provider, after_pages):
+    """With the question's switch off, the account goes and the address
+    stays the user's own; the password is asked all the same."""
+    user, keys = vouched_user(new_context, case, provider, after_pages, "keep")
+    watch.expected.append((account_path("/api/v1/me/profile", user, keys[0]) + "?remove_address=false", 403))  # the ask is the test's
+    page = own_page(new_context, guard, watch, ready="card")
+    sign_in(page, user, USER_PASSWORD)
+    show_view(page, "profile")
+    row = account_row(page.locator("#profile-identities .user-identities-box"), "Vouch A")
+    unlink(row, keep=True, address=provider.email)
+    answer_ask(page, user, USER_PASSWORD)
+    row.wait_for(state="detached")
+    assert not linked(page, user, keys[0]) and address_of(user) == provider.email and kept_of(user) == "", "the address kept"
 
 
 def test_linking_in_its_place_asks_the_password(new_context, case, watch, guard, provider, after_pages):
@@ -502,6 +538,9 @@ def test_linking_in_its_place_asks_the_password(new_context, case, watch, guard,
         choose_dots(row, ".link-again")
     confirm = page.locator("#profile-identities .link-confirm")
     confirm.wait_for(state="visible", timeout=scaled_ms(10))
+    box, label = switch_of(confirm, "remove_address")
+    assert box.is_checked() and provider.email.removeprefix("new-") in label.inner_text(), "the address before goes too, unless switched off"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
     confirm.locator(".confirm-link").click()
     answer_ask(page, user, USER_PASSWORD)
     assert wait_until(page, "document.getElementById('profile-msg').textContent === t('profile.linkDone', {name: 'Vouch A'})", 10), "linked"
@@ -522,7 +561,7 @@ def test_unlinking_without_a_password_says_why(new_context, case, watch, guard, 
     wait_rooms(page)
     show_view(page, "profile")
     row = account_row(page.locator("#profile-identities .user-identities-box"), "Vouch A")
-    unlink(row)
+    unlink(row, address=provider.email)
     assert wait_until(page, "document.getElementById('profile-msg').textContent.includes(t('err.email_needs_password'))", 5), \
         "the refusal said"
     assert page.locator("dialog.password-ask[open]").count() == 0, "no password to ask"
@@ -536,7 +575,7 @@ def test_a_managers_unlink_asks_the_password(page, new_context, case, watch, pro
     user's address stands on asks the manager's password, and with it both
     go."""
     user, keys = vouched_user(new_context, case, provider, after_pages, "mgr")
-    watch.expected.append((account_path(f"/api/v1/users/{user}", user, keys[0]), 403))  # the ask is the test's
+    watch.expected.append((account_path(f"/api/v1/users/{user}", user, keys[0]) + "?remove_address=true", 403))  # the ask is the test's
     sent = proofs_of(page, f"/api/v1/users/{user}/identities/", "DELETE")
     page.goto(URL)  # the providers and the users read again
     wait_rooms(page)
@@ -544,9 +583,51 @@ def test_a_managers_unlink_asks_the_password(page, new_context, case, watch, pro
     panel = page.locator(f".user-panel[data-name='{user}']")
     panel.locator("> summary").click()
     row = account_row(panel.locator(".user-identities-box"), "Vouch A")
-    unlink(row)
+    unlink(row, address=provider.email)
     answer_ask(page, "owner", OWNER_PASSWORD)
     row.wait_for(state="detached")
     assert [proof for _, proof in sent] == [False, True], f"sent once more, that one alone with the proof: {sent}"
-    assert not linked(page, user, keys[0]) and address_of(user) == "", "account and address gone"
+    assert not linked(page, user, keys[0]) and address_of(user) == "" and kept_of(user) == provider.email, "account gone, address removed"
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+@pytest.mark.parametrize("action,remove", [("save", False), ("delete", True)], ids=["switched-off-kept", "removed-too"])
+def test_a_provider_action_asks_whether_the_addresses_go(page, new_context, case, watch, provider, after_pages, action, remove):
+    """Switching off that a provider's e-mail counts and saving, and
+    removing the provider, ask first, with a switch for the addresses it
+    confirmed, off: kept, they stay the users' own; switched on, they are
+    removed. A provider no address stands on has no switch."""
+    user, keys = vouched_user(new_context, case, provider, after_pages, "pa" + action)
+    page.goto(URL)  # the providers read again
+    wait_rooms(page)
+    show_view(page, "system")
+    other = page.locator(f".provider-panel[data-key='{keys[1]}']")
+    other.locator("> summary").click()
+    choose_dots(other.locator("> summary"), ".remove-provider")
+    other.locator(".confirm-yes").wait_for(state="visible")
+    assert other.locator("input[name=remove_addresses]").count() == 0, "nothing stands on it"
+    other.locator(".confirm-no").click()
+
+    panel = page.locator(f".provider-panel[data-key='{keys[0]}']")
+    panel.locator("> summary").click()
+    if action == "save":
+        panel.locator("label.switch:has(input[name=email_counts])").click()
+        panel.locator(".provider-form button[type=submit]").click()
+    else:
+        choose_dots(panel.locator("> summary"), ".remove-provider")
+    box, label = switch_of(panel.locator(".confirm-box"), "remove_addresses")
+    label.wait_for(state="visible")
+    assert not box.is_checked(), "off: the addresses stay unless asked"
+    assert label.inner_text().strip() == page.evaluate("tn('providers.removeAddresses', 1)"), "one address, counted"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    if remove:
+        label.click()
+        assert box.is_checked(), "switched on"
+    method = "PUT" if action == "save" else "DELETE"
+    with page.expect_response(lambda r: r.request.method == method and f"/api/v1/providers/{keys[0]}" in r.url) as answered:
+        panel.locator(".confirm-yes").click()
+    assert answered.value.ok, answered.value.status
+    wanted = ("", provider.email) if remove else (provider.email, "")
+    assert (address_of(user), kept_of(user)) == wanted, "the address as the switch said"
     show_view(page, "tiles")

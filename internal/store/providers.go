@@ -306,8 +306,9 @@ func (s *Store) AddProvider(ctx context.Context, p AuthProvider, by int64) (Auth
 }
 
 // UpdateProvider changes a provider with change, in one transaction; its
-// key stays.
-func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*AuthProvider) error, by int64) (AuthProvider, error) {
+// key stays. addresses says what becomes of the addresses its identities no
+// longer vouch for after the change, AddressKeep where not given.
+func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*AuthProvider) error, by int64, addresses ...AddressFate) (AuthProvider, error) {
 	if err := s.writable(); err != nil {
 		return AuthProvider{}, err
 	}
@@ -350,13 +351,17 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, !p.EmailNotCounted, s.nowText(), nullID(by), s.nodeID, p.ID); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
-	// an e-mail that no longer counts takes the addresses it verified, and
+	// an e-mail that no longer counts unties the addresses it verified, and
 	// so does another issuer or client: what it verified, the one before did
 	var another int64
 	if p.Issuer != issuer || p.ClientID != client {
 		another = p.ID
 	}
-	if err := s.dropDistrusted(ctx, tx, another, by); err != nil {
+	asked, err := identitiesAt(ctx, tx, p.ID)
+	if err != nil {
+		return AuthProvider{}, err
+	}
+	if err := s.settleDistrusted(ctx, tx, another, asked, askedOf(addresses, AddressKeep), by); err != nil {
 		return AuthProvider{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -368,8 +373,9 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 
 // DeleteProvider removes a provider: a tombstone, whose key is free
 // again, and every identity at it deleted, so that no user signs in
-// through it any more.
-func (s *Store) DeleteProvider(ctx context.Context, key string, by int64) error {
+// through it any more. addresses says what becomes of the addresses they
+// vouched for, AddressKeep where not given.
+func (s *Store) DeleteProvider(ctx context.Context, key string, by int64, addresses ...AddressFate) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -394,7 +400,11 @@ func (s *Store) DeleteProvider(ctx context.Context, key string, by int64) error 
 		now, now, nullID(by), s.nodeID, p.ID); err != nil {
 		return fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
-	if err := s.dropUnvouched(ctx, tx, by); err != nil {
+	asked, err := identitiesAt(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.settleDistrusted(ctx, tx, 0, asked, askedOf(addresses, AddressKeep), by); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

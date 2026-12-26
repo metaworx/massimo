@@ -30,7 +30,7 @@ import { addIdentity, changeIdentity, loadIdentities, removeIdentity, type Run }
 import { Age, StateLine } from "./badge";
 import { hid } from "./cls";
 import { Dots } from "./dots";
-import { FormFooter, Meanwhile, Select, TextField, useDraft } from "./field";
+import { FormFooter, Meanwhile, Select, Switch, TextField, useDraft } from "./field";
 import { Float } from "./float";
 import { focusForm, forgetForms, hasChanges, isSaving, useForm } from "./forms";
 import { GroupTitle } from "./grouptitle";
@@ -167,6 +167,8 @@ function Row({ u, i, name, providers, run, say, changes, link, title }: {
   const dots = useRef<HTMLElement | null>(null);
   const back = useRef(false);
   const remove = useAsk<HTMLElement>();
+  // whether the address that stands on the account goes with it: on each time the question opens
+  const [address, setAddress] = useState(true);
   const relink = useBusy();
   // the row's ⋯, which Change's box and Remove's question float from and give the focus back to
   const dotsAre = useCallback((el: HTMLElement | null) => {
@@ -216,14 +218,21 @@ function Row({ u, i, name, providers, run, say, changes, link, title }: {
                 disabled={remove.sending.busy || saving} onClick={() => void relink.run(() => link(i.provider))} />
             )}
             <MenuItem cls="remove-identity" aria={t("users.identityRemoveLabel", { email: account, provider })} label={t("users.identityRemove")}
-              disabled={remove.sending.busy || saving} onClick={remove.ask} />
+              disabled={remove.sending.busy || saving} onClick={() => {
+                setAddress(true);
+                remove.ask();
+              }} />
           </Dots>
           {remove.asking && (
             <Question ask={remove} kind="warning" text={t("users.identityRemoveAsk", { email: account, provider })} yes={t("users.identityRemove")}
               onYes={async () => {
-                await removeIdentity(run, u.name, i);
+                await removeIdentity(run, u.name, i, address);
                 remove.done();
-              }} />
+              }}>
+              {!!i.addresses?.length && (
+                <Switch name="remove_address" label={t("users.identityRemoveAddress", { address: i.addresses.join(", ") })} checked={address} disabled={remove.sending.busy} onChange={setAddress} />
+              )}
+            </Question>
           )}
         </span>
       </div>

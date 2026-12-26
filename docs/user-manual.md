@@ -823,12 +823,13 @@ then try again the next day or ask an administrator.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
-  Such an address goes again when that linked account is unlinked,
-  its provider is removed, or the provider's switch is turned off;
-  give it yourself here, with your password, to keep it.
-  Removing that linked account, or linking another in its place,
-  asks for your password, as removing the address does;
+  When you remove that linked account, or link another in its place,
+  the question asks whether the address goes too, and it does unless you switch that off.
+  It also asks for your password, as removing the address does;
   without a password it is refused: set one first.
+  An administrator who removes the provider, switches that trust off
+  or changes its issuer or client id is asked the same for all its addresses;
+  they stay unless the switch is turned on.
   An address you removed stays removed, also when a manager removed it:
   the provider fills none in until an address is set again here.
   With a second factor, this happens only

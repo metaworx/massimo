@@ -2330,6 +2330,7 @@ paths:
         identities at the provider; the code is spent.
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -2434,6 +2435,7 @@ paths:
         removal of the address asks (403 password_needed, email_needs_password).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
@@ -3132,6 +3134,7 @@ paths:
         v1.5, Block 10, part 10b).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -3241,6 +3244,7 @@ paths:
         removal of the address asks (403 password_needed, email_needs_password).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
       responses:
@@ -3643,6 +3647,7 @@ paths:
       x-capability: auth
       description: The provider and every identity at it; no user signs in through it any more.
       parameters:
+        - {name: remove_addresses, in: query, required: false, description: "true removes the users' addresses that stand on identities at the provider (Provider confirmed_addresses); false, the default, keeps them as the users' own", schema: {type: boolean, default: false}}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, schema: {type: string}}
       responses:
@@ -8959,6 +8964,12 @@ components:
       name: token
       description: The event stream only, deprecated; the API token itself.
   parameters:
+    removeAddress:
+      name: remove_address
+      in: query
+      required: false
+      description: "Where an address of the user's stands on an identity that goes (Identity addresses): true, the default, removes it, so that the account's receives security notices alone for 7 days and the one before goes at once; false keeps it as the user's own, with no new wait"
+      schema: {type: boolean, default: true}
     secondFactorConfirmed:
       name: second_factor
       in: query
@@ -9850,6 +9861,7 @@ components:
         allowed_groups: {type: array, items: {type: string}, description: "The groups it admits: an account in none of them neither signs in nor links; none for any"}
         enabled: {type: boolean}
         email_counts: {type: boolean, description: "A verified e-mail address of the provider's counts as the user's verified address: at a sign-in it fills an empty one and verifies the same one, and replaces none. True by default"}
+        confirmed_addresses: {type: integer, description: "In the list: how many addresses of users stand on an identity at the provider, the account's and the one before; absent for none"}
         callback: {type: string, description: "The redirect URI's path under the page's address", example: api/v1/login/oidc/callback}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -9869,6 +9881,7 @@ components:
         groups_claim: {type: string, maxLength: 64, description: "groups where empty"}
         allowed_groups: {type: array, maxItems: 100, items: {type: string}}
         enabled: {type: boolean}
+        remove_addresses: {type: boolean, description: "In a change after which the provider no longer vouches for addresses (email_counts off, another issuer or client id): true removes them, false, the default, keeps them as the users' own"}
         email_counts: {type: boolean, description: "true where absent in POST"}
     ApartmentWrite:
       type: object
@@ -9952,6 +9965,7 @@ components:
         created_at: {type: string, format: date-time}
         bound_at: {type: string, format: date-time}
         last_used_at: {type: string, format: date-time}
+        addresses: {type: array, items: {type: string}, description: "The user's e-mail addresses that stand on this identity, in the list and in a pending link's replaces, to the user and to who may set them; its removal asks whether they go"}
     PendingLink:
       type: object
       required: [provider, provider_name, subject, email, name, username, expires_at]

@@ -819,7 +819,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
 | `POST /api/v1/users/{name}/identities` | always | – |
 | `PUT /api/v1/users/{name}/identities/{id}` | always | – |
-| `DELETE /api/v1/users/{name}/identities/{id}` | where an address goes with it, as for a removal of the address | else |
+| `DELETE /api/v1/users/{name}/identities/{id}` | where an address stands on it, as for a removal of the address | else |
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
@@ -838,7 +838,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/me/profile/tokens/{id}` | – | always |
 | `POST /api/v1/me/profile/identities` | always | – |
 | `PUT /api/v1/me/profile/identities/{id}` | always | – |
-| `DELETE /api/v1/me/profile/identities/{id}` | where an address goes with it, as for a removal of the address | else |
+| `DELETE /api/v1/me/profile/identities/{id}` | where an address stands on it, as for a removal of the address | else |
 | `POST /api/v1/me/profile/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/me/profile/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/me/profile/identities/link/pending/{code}` | – | always |
@@ -3662,13 +3662,29 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
-  An address confirmed so is kept only while that linked account vouches for it:
-  unlinking it, removing its provider, giving the provider another issuer or client id
-  or turning its `email_counts` off
-  takes the address away at once, with its links and its waiting mails.
-  It is not kept for 7 days and is no removal of the user's;
-  an older address before that still lasts stays,
-  and so does an address that waits.
+  An address confirmed so stands on that linked account,
+  and an action after which the account vouches no more says whether the address goes:
+
+  | Action | Field | Absent |
+  |---|---|---|
+  | `DELETE …/identities/{id}` | `?remove_address=true` or `false` | true |
+  | `POST …/identities/link/pending/{code}` | `?remove_address=…`, for the identity replaced | true |
+  | `PUT /api/v1/providers/{key}`, `email_counts` false or another issuer or client id | `remove_addresses` in the body | false |
+  | `DELETE /api/v1/providers/{key}` | `?remove_addresses=…` | false |
+
+  Removed, the account's address is the address before,
+  by the rule that the oldest keeps its end,
+  and receives security notices alone for 7 days, with its release mail;
+  the account then has no address, and no provider fills one in
+  (where an address waits, that one stays and no such mark is set);
+  an address before that stands on the identity goes at once.
+  Kept, the address counts as the user's own, with no new wait.
+  An identity's `addresses` in the list name what stands on it,
+  and a provider's `confirmed_addresses` counts them.
+  Where an older binary unlinked an identity or removed a provider,
+  and where a restore brings no identity for an address,
+  the server removes the address at its start or in the restore;
+  an address before keeps its time.
   Confirmed by a mailed link, the address is the user's own and stays.
   The same address set by the user waits for such a link,
   as `email_pending` beside `email`, and is mailed one;

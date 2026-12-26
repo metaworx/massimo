@@ -925,9 +925,16 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	// the link is the user's own to see (pendingLink)
+	stands, err := s.standingAddresses(r.Context(), st, u, access{self: true})
+	if err != nil {
+		return userFail(err)
+	}
 	for _, i := range list {
 		if i.ProviderID == p.providerID && i.Subject != p.subject {
-			v.Replaces = append(v.Replaces, viewIdentity(i))
+			old := viewIdentity(i)
+			old.Addresses = stands[i.ID]
+			v.Replaces = append(v.Replaces, old)
 		}
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -970,11 +977,15 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	fate, err := addressFate(r, "remove_address", store.AddressRemove)
+	if err != nil {
+		return err
+	}
 	u, p, err = s.pendingLink(r, true)
 	if err != nil {
 		return err
 	}
-	i, err := s.opts.Store.LinkIdentity(r.Context(), u.ID, p.providerID, p.subject, p.details)
+	i, err := s.opts.Store.LinkIdentity(r.Context(), u.ID, p.providerID, p.subject, p.details, fate)
 	if errors.Is(err, store.ErrIdentityTaken) {
 		return refuse(http.StatusConflict, codeIdentityTaken)
 	}

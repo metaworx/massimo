@@ -50,10 +50,14 @@ type providerView struct {
 	Enabled     bool     `json:"enabled"`
 	// EmailCounts says that an address the provider vouches for counts as
 	// the user's verified one (AP Mail v1.0, Block 6, D6-A).
-	EmailCounts bool      `json:"email_counts"`
-	Callback    string    `json:"callback"` // the redirect URI's path under the page's address
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	EmailCounts bool `json:"email_counts"`
+	// ConfirmedAddresses counts the users' addresses that stand on an
+	// identity at the provider, in GET /api/v1/providers: what a change that
+	// stops it vouching asks about.
+	ConfirmedAddresses int       `json:"confirmed_addresses,omitempty"`
+	Callback           string    `json:"callback"` // the redirect URI's path under the page's address
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 func viewProvider(p store.AuthProvider) providerView {
@@ -99,6 +103,9 @@ type providerRequest struct {
 	Allowed      *[]string `json:"allowed_groups"`
 	Enabled      *bool     `json:"enabled"`
 	EmailCounts  *bool     `json:"email_counts"`
+	// RemoveAddresses says, of a change after which the provider no longer
+	// vouches for addresses, whether they are removed; absent keeps them.
+	RemoveAddresses *bool `json:"remove_addresses"`
 }
 
 // apply writes the fields given onto p.
@@ -159,9 +166,15 @@ func (s *Server) listProviders(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	confirmed, err := st.ProviderAddresses(r.Context())
+	if err != nil {
+		return userFail(err)
+	}
 	out := []providerView{}
 	for _, p := range list {
-		out = append(out, viewProvider(p))
+		v := viewProvider(p)
+		v.ConfirmedAddresses = confirmed[p.ID]
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -274,11 +287,15 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	fate := store.AddressKeep
+	if req.RemoveAddresses != nil && *req.RemoveAddresses {
+		fate = store.AddressRemove
+	}
 	p, err := st.UpdateProvider(r.Context(), key, func(p *store.AuthProvider) error {
 		req.apply(p)
 		p.Issuer = now.Issuer
 		return nil
-	}, principalOf(r).userID())
+	}, principalOf(r).userID(), fate)
 	if err != nil {
 		return providerFail(err)
 	}
@@ -305,7 +322,11 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
-	if err := st.DeleteProvider(r.Context(), key, principalOf(r).userID()); err != nil {
+	fate, err := addressFate(r, "remove_addresses", store.AddressKeep)
+	if err != nil {
+		return err
+	}
+	if err := st.DeleteProvider(r.Context(), key, principalOf(r).userID(), fate); err != nil {
 		return providerFail(err)
 	}
 	s.wakeMail() // for an address that went with it
@@ -330,6 +351,9 @@ type identityView struct {
 	Groups     []string   `json:"groups"`
 	BoundAt    *time.Time `json:"bound_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// Addresses are the user's addresses that stand on this identity, shown
+	// to the user and to who may set them: what its removal asks about.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 func viewIdentity(i store.Identity) identityView {
@@ -371,7 +395,7 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, true)
+	u, a, err := s.targetUser(r, st, true)
 	if err != nil {
 		return err
 	}
@@ -379,9 +403,15 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	stands, err := s.standingAddresses(r.Context(), st, u, a)
+	if err != nil {
+		return userFail(err)
+	}
 	out := []identityView{}
 	for _, i := range list {
-		out = append(out, viewIdentity(i))
+		v := viewIdentity(i)
+		v.Addresses = stands[i.ID]
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -512,7 +542,11 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if err := st.DeleteIdentity(r.Context(), u.ID, id); err != nil {
+	fate, err := addressFate(r, "remove_address", store.AddressRemove)
+	if err != nil {
+		return err
+	}
+	if err := st.DeleteIdentity(r.Context(), u.ID, id, fate); err != nil {
 		return providerFail(err)
 	}
 	s.wakeMail() // for an address that went with it
@@ -520,6 +554,42 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 	return nil
+}
+
+// addressFate reads the choice name of an action that unties addresses from
+// an identity: "true" removes them, "false" keeps them as the users' own,
+// none is absent.
+func addressFate(r *http.Request, name string, absent store.AddressFate) (store.AddressFate, error) {
+	switch v := r.URL.Query().Get(name); v {
+	case "":
+		return absent, nil
+	case "true":
+		return store.AddressRemove, nil
+	case "false":
+		return store.AddressKeep, nil
+	default:
+		return absent, fail(http.StatusBadRequest, "%s is \"true\" or \"false\"", name)
+	}
+}
+
+// standingAddresses are u's addresses that stand on an identity, by the
+// identity's id, for a caller that is shown them.
+func (s *Server) standingAddresses(ctx context.Context, st *store.Store, u store.User, a access) (map[int64][]string, error) {
+	if !a.self && !a.mayEmail(u, false) {
+		return nil, nil
+	}
+	e, _, err := st.UserEmail(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	if e.Identity != 0 && e.Email != "" {
+		out[e.Identity] = append(out[e.Identity], e.Email)
+	}
+	if old := e.OldAt(s.mailClock().Now()); e.OldIdentity != 0 && old != "" && !strings.EqualFold(old, e.Email) {
+		out[e.OldIdentity] = append(out[e.OldIdentity], old)
+	}
+	return out, nil
 }
 
 // vouchesFor reports whether an address of the user stands on one of the

@@ -1427,16 +1427,21 @@ Notes on the tables:
   A removal that leaves a user no address sets `email_removed`,
   and every `SetEmail` of an address clears it;
   `ProviderEmail` records the identity in `email_identity`,
-  and `Store.dropUnvouched` takes the address away once that identity
-  is deleted, its provider is, or the provider's `email_counts` is off:
-  in the transaction of each such write, and in a restore's,
-  once more at the server's start, for what an older binary unlinked,
-  and for another issuer or client id of the provider;
-  while it stands, `Store.ProviderEmail` writes nothing.
-  An address that becomes the one before keeps its identity in `email_old_identity`,
-  and goes with it the same way:
-  the release link and mail with it;
-  `email_changed_at` stays, as the account's address does not change.
+  and `Store.settleDistrusted` unties the address once that identity
+  is deleted or replaced, its provider is removed, the provider's `email_counts` is off
+  or the provider gets another issuer or client id,
+  in the transaction of each such write, as the action said (`AddressFate`):
+  removed, as a removal of the user's does it (it becomes `email_old`,
+  `email_removed` set where nothing waits), or kept, the column cleared.
+  Nothing vanishes without trace but by the rule that the oldest address keeps its end.
+  Where nobody is asked, in a restore's transaction and at the server's start
+  (`DropUnvouched`, for what an older binary unlinked),
+  the address is removed.
+  While the identity stands, `Store.ProviderEmail` writes nothing.
+  An address that becomes the one before through a change of the user's keeps its identity
+  in `email_old_identity`: an action that removes drops it at once,
+  any other clears the column and leaves it its time.
+  `email_changed_at` stays where the account's address does not change.
   A removed user's are cleared, the mark with them.
   Every change of the account's address that leaves `email_old` sets
   `email_release_due` and voids the user's `release` link and waiting mail;

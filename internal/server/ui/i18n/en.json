@@ -2478,6 +2478,9 @@
   "providers.menuLabel": "Actions of {name}",
 
   "providers.removeConfirm": "Remove the provider {name}? Nobody signs in through it any more, and the identities at it go.",
+  "providers.removeAddresses.one": "Also remove the {n} address this provider confirmed",
+  "providers.removeAddresses.other": "Also remove the {n} addresses this provider confirmed",
+  "providers.saveAsk": "Save the changes to {name}? It no longer vouches for the addresses it confirmed. They stay the users’ own unless you remove them.",
 
   "providers.removed": "Provider {name} removed.",
 
@@ -2914,6 +2917,7 @@
 
   "users.identityRemoveLabel": "Remove {email} at {provider}",
   "users.identityRemoveAsk": "Remove {email} at {provider}? Nobody can sign in here with it any more.",
+  "users.identityRemoveAddress": "Also remove the address {address} that this account confirmed",
 
   "users.identityBound": "bound",
 

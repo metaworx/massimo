@@ -225,6 +225,8 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
     ["profile.confirm.subject", p.subject], ["profile.confirm.groups", (p.groups || []).join(", ")],
   ];
   const replaces = (p.replaces || []).map((i) => i.email || i.username || i.subject).join(", ");
+  const addresses = [...new Set((p.replaces || []).flatMap((i) => i.addresses || []))].join(", ");
+  const [address, setAddress] = useState(true);
   return (
     <div class="link-confirm notice" role="group">
       <p ref={title} class="link-confirm-title" tabIndex={-1}>{t("profile.confirm.title", { name: p.provider_name || "" })}</p>
@@ -232,10 +234,11 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
         {rows.filter(([, v]) => v).map(([k, v]) => [<dt key={k + ":t"}>{t(k)}</dt>, <dd key={k + ":d"}>{v}</dd>])}
       </dl>
       <p class={"link-confirm-replaces small" + hid(!replaces)}>{replaces ? t("profile.confirm.replaces", { accounts: replaces }) : ""}</p>
+      {addresses && <Switch name="remove_address" label={t("users.identityRemoveAddress", { address: addresses })} checked={address} onChange={setAddress} />}
       <div class="actions">
         <span class="actions-right">
           <BusyButton cls="cancel-link" label={t("action.cancel")} run={() => cancelLink(u.name, c)} />
-          <BusyButton cls="primary confirm-link" label={t("profile.confirm.link")} run={() => confirmLink(u.name, c)} />
+          <BusyButton cls="primary confirm-link" label={t("profile.confirm.link")} run={() => confirmLink(u.name, c, addresses ? address : undefined)} />
         </span>
       </div>
     </div>

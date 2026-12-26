@@ -1,2 +1,2 @@
-- An e-mail address a sign-in provider verified also goes with its
-  identity once it is the old address.
+- Removing or replacing a linked account asks whether the e-mail address
+  it confirmed goes too, and it does unless switched off.

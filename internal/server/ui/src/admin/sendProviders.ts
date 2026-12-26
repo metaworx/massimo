@@ -99,8 +99,8 @@ export function addProvider(body: Record<string, unknown> & { key: string }): Pr
   });
 }
 
-/** removeProvider removes a provider (DELETE). */
-export function removeProvider(p: Provider): Promise<boolean> {
+/** removeProvider removes a provider (DELETE); addresses says whether the users' addresses it confirmed go too. */
+export function removeProvider(p: Provider, addresses: boolean): Promise<boolean> {
   const name = p.name || p.key;
-  return run(p.key, () => api("DELETE", providerPath(p.key)), t("providers.removed", { name }));
+  return run(p.key, () => api("DELETE", providerPath(p.key) + (addresses ? "?remove_addresses=true" : "")), t("providers.removed", { name }));
 }

@@ -2559,6 +2559,11 @@
   "providers.menuLabel": "Akcje: {name}",
 
   "providers.removeConfirm": "Usunąć dostawcę {name}? Nikt już się przez niego nie zaloguje, a tożsamości u niego znikną.",
+  "providers.removeAddresses.one": "Usuń także {n} adres potwierdzony przez tego dostawcę",
+  "providers.removeAddresses.few": "Usuń także {n} adresy potwierdzone przez tego dostawcę",
+  "providers.removeAddresses.many": "Usuń także {n} adresów potwierdzonych przez tego dostawcę",
+  "providers.removeAddresses.other": "Usuń także adresy potwierdzone przez tego dostawcę ({n})",
+  "providers.saveAsk": "Zapisać zmiany w {name}? Nie będzie już ręczyć za potwierdzone adresy. Pozostaną adresami użytkowników, chyba że je usuniesz.",
 
   "providers.removed": "Usunięto dostawcę {name}.",
 
@@ -3005,6 +3010,7 @@
 
   "users.identityRemoveLabel": "Usuń {email} u {provider}",
   "users.identityRemoveAsk": "Usunąć {email} u {provider}? Nikt nie będzie już mógł się tym tutaj zalogować.",
+  "users.identityRemoveAddress": "Usuń także adres {address} potwierdzony przez to konto",
 
   "users.identityBound": "powiązana",
 

@@ -2479,6 +2479,9 @@
   "providers.menuLabel": "Acties voor {name}",
 
   "providers.removeConfirm": "De provider {name} verwijderen? Niemand meldt zich er nog via aan, en de identiteiten daar verdwijnen.",
+  "providers.removeAddresses.one": "Ook het {n} adres verwijderen dat deze provider heeft bevestigd",
+  "providers.removeAddresses.other": "Ook de {n} adressen verwijderen die deze provider heeft bevestigd",
+  "providers.saveAsk": "De wijzigingen aan {name} opslaan? Die staat dan niet meer in voor de bevestigde adressen. Ze blijven van de gebruikers, tenzij u ze verwijdert.",
 
   "providers.removed": "Provider {name} verwijderd.",
 
@@ -2915,6 +2918,7 @@
 
   "users.identityRemoveLabel": "{email} bij {provider} verwijderen",
   "users.identityRemoveAsk": "{email} bij {provider} verwijderen? Niemand kan zich er hier nog mee aanmelden.",
+  "users.identityRemoveAddress": "Ook het adres {address} verwijderen dat dit account heeft bevestigd",
 
   "users.identityBound": "gekoppeld",
 

@@ -684,7 +684,7 @@ func mailIdentityOf(t *testing.T, st *store.Store, userID int64) int64 {
 }
 
 // A sign-in records the identity the address came through, and unlinking it
-// on the API takes the address with it.
+// on the API removes the address where the request does not say.
 func TestEmailProviderAddressGoesWithTheLink(t *testing.T) {
 	t.Parallel()
 	clock := testkit.NewClock(outboxStart)
@@ -698,7 +698,7 @@ func TestEmailProviderAddressGoesWithTheLink(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "DELETE", "/api/v1/users/ben/identities/"+strconv.FormatInt(e.Identity, 10), "secret", ""); code != 200 && code != 204 {
 		t.Fatalf("unlink: %d %s", code, text)
 	}
-	if e := p.address(t); e.Email != "" || e.Removed {
+	if e := p.address(t); e.Email != "" || e.Old != "ben@example.org" || !e.Removed {
 		t.Errorf("after the unlink: %+v", e)
 	}
 }

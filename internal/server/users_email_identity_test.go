@@ -8,6 +8,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -29,7 +30,7 @@ func TestEmailUnlinkAsksAsARemoval(t *testing.T) {
 	a.roles(t)
 	clerkKey, _ := keyWithPassword(t, a.st, "clerk", "clerk", "clerk's password 1")
 	clerk := signedIn(t, a.st, "clerk")
-	bob, _ := keyWithPassword(t, a.st, "bob", store.RoleViewer, "bob's password 1")
+	bob, bobs := keyWithPassword(t, a.st, "bob", store.RoleViewer, "bob's password 1")
 	const v = "v@example.org"
 	vouching := mailIdentityOf(t, a.st, a.ann.ID)
 	if ok, err := a.st.ProviderEmail(t.Context(), a.ann.ID, vouching, v, a.clock.Now()); !ok || err != nil {
@@ -64,19 +65,19 @@ func TestEmailUnlinkAsksAsARemoval(t *testing.T) {
 	if got := a.call(t, "DELETE", own+id, a.annSession, "", proofFor(t, a.s, a.ann.ID)); got.status != 200 {
 		t.Fatalf("with the password: %d %s", got.status, got.text)
 	}
-	if e := a.stored(t, a.ann); e.Verified() != "" {
+	if e := a.stored(t, a.ann); e.Verified() != "" || e.Old != v || !e.Removed {
 		t.Errorf("after the unlink: %+v", e)
 	}
 
 	// the identity of the address before, too
-	again := mailIdentityOf(t, a.st, a.ann.ID)
-	if ok, err := a.st.ProviderEmail(t.Context(), a.ann.ID, again, v, a.clock.Now()); !ok || err != nil {
+	again := mailIdentityOf(t, a.st, bobs.ID)
+	if ok, err := a.st.ProviderEmail(t.Context(), bobs.ID, again, v, a.clock.Now()); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if _, err := a.st.SetEmail(t.Context(), a.ann.ID, "", a.clock.Now(), a.ann.ID); err != nil {
+	if _, err := a.st.SetEmail(t.Context(), bobs.ID, "", a.clock.Now(), bobs.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.call(t, "DELETE", own+strconv.FormatInt(again, 10), a.annSession, "", ""); got.code != "password_needed" {
+	if got := a.call(t, "DELETE", own+strconv.FormatInt(again, 10), signedIn(t, a.st, "bob"), "", ""); got.code != "password_needed" {
 		t.Errorf("the address before's: %d %s", got.status, got.text)
 	}
 }
@@ -85,6 +86,18 @@ func TestEmailUnlinkAsksAsARemoval(t *testing.T) {
 // and asks for the password; a session that owes its factor makes neither.
 func TestEmailLinkInItsPlaceAsksThePassword(t *testing.T) {
 	t.Parallel()
+	for what, keep := range map[string]bool{"not said": false, "kept": true} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			linkInPlace(t, keep)
+		})
+	}
+}
+
+// linkInPlace links another account in place of the one ben's address stands
+// on, keeping the address or as the request says nothing.
+func linkInPlace(t *testing.T, keep bool) {
+	t.Helper()
 	r := limitedRig(t, func(o *Options) { o.AuthFailures = 100 })
 	p := r.withProvider(t, "ben", store.RoleViewer)
 	p.signIn(t, "ben@example.org")
@@ -99,6 +112,12 @@ func TestEmailLinkInItsPlaceAsksThePassword(t *testing.T) {
 		t.Fatalf("no confirmation: %+v", run)
 	}
 	path := "/api/v1/users/ben/identities/link/pending/" + pending
+	if code, text := callAPI(t, r.ts, "GET", path, session, ""); code != 200 || !strings.Contains(compact(text), `"addresses":["ben@example.org"]`) {
+		t.Fatalf("what the link replaces: %d %s", code, text)
+	}
+	if keep {
+		path += "?remove_address=false"
+	}
 	if code, text := callAPI(t, r.ts, "POST", path, session, ""); code != 403 || answerCode(text) != "password_needed" {
 		t.Fatalf("a session alone: %d %s", code, text)
 	}
@@ -109,7 +128,8 @@ func TestEmailLinkInItsPlaceAsksThePassword(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("with the password: %d %s", resp.StatusCode, text)
 	}
-	if e := p.address(t); e.Verified() != "" {
+	e := p.address(t)
+	if keep && (e.Verified() != "ben@example.org" || e.Identity != 0 || e.Old != "") || !keep && (e.Verified() != "" || e.Old != "ben@example.org" || !e.Removed) {
 		t.Errorf("after the link: %+v", e)
 	}
 
@@ -201,3 +221,82 @@ func TestEmailStartSweepsUnvouchedAddresses(t *testing.T) {
 		return err == nil && e.Email == ""
 	})
 }
+
+// An unlink and a change of a provider remove the addresses or keep them as
+// the request says: an unlink removes them where it says nothing, a change
+// of a provider keeps them.
+func TestEmailActionsAskWhetherTheAddressGoes(t *testing.T) {
+	t.Parallel()
+	const v = "v@example.org"
+	for name, c := range map[string]struct {
+		method, path, body string
+		removed            bool
+	}{
+		"unlink":                   {"DELETE", "/api/v1/users/ann/identities/%d", "", true},
+		"unlink, removed":          {"DELETE", "/api/v1/users/ann/identities/%d?remove_address=true", "", true},
+		"unlink, kept":             {"DELETE", "/api/v1/users/ann/identities/%d?remove_address=false", "", false},
+		"not counting":             {"PUT", "/api/v1/providers/idp", `{"email_counts":false}`, false},
+		"not counting, removed":    {"PUT", "/api/v1/providers/idp", `{"email_counts":false,"remove_addresses":true}`, true},
+		"another client, removed":  {"PUT", "/api/v1/providers/idp", `{"client_id":"other","remove_addresses":true}`, true},
+		"another client":           {"PUT", "/api/v1/providers/idp", `{"client_id":"other"}`, false},
+		"provider removed":         {"DELETE", "/api/v1/providers/idp", "", false},
+		"provider removed, so too": {"DELETE", "/api/v1/providers/idp?remove_addresses=true", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t)
+			// the store's clock is the machine's: the mail's one set to it, as
+			// the two are one in a server
+			a.clock.Add(time.Since(a.clock.Now()) + time.Minute)
+			identity := mailIdentityOf(t, a.st, a.ann.ID)
+			if ok, err := a.st.ProviderEmail(t.Context(), a.ann.ID, identity, v, a.clock.Now()); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			if got := a.call(t, "GET", "/api/v1/providers", "secret", "", ""); got.status != 200 || !strings.Contains(compact(got.text), `"confirmed_addresses":1`) {
+				t.Errorf("the count: %d %s", got.status, got.text)
+			}
+			if got := a.call(t, "GET", "/api/v1/me/profile/identities", a.annSession, "", ""); got.status != 200 || !strings.Contains(compact(got.text), `"addresses":["`+v+`"]`) {
+				t.Errorf("what stands on the identity: %d %s", got.status, got.text)
+			}
+			path := c.path
+			if strings.Contains(path, "%d") {
+				path = fmt.Sprintf(path, identity)
+			}
+			act := func() {
+				if got := a.call(t, c.method, path, a.olgaSession, c.body, proofFor(t, a.s, a.olga.ID)); got.status != 200 {
+					t.Fatalf("%d %s", got.status, got.text)
+				}
+			}
+			if !c.removed {
+				act()
+				if e := a.stored(t, a.ann); e.Verified() != v || e.Identity != 0 || e.Old != "" || e.Removed {
+					t.Errorf("kept: %+v", e)
+				}
+				return
+			}
+			// removed: its release mail goes, as after any removal
+			a.mailed(t, v, act)
+			if e := a.stored(t, a.ann); e.Verified() != "" || e.Old != v || !e.Removed || !slices.Equal(e.Receives(a.clock.Now()), []string{v}) {
+				t.Errorf("removed: %+v", e)
+			}
+		})
+	}
+}
+
+// A choice that is neither true nor false is refused, and nothing is done.
+func TestEmailChoiceMustBeTrueOrFalse(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	identity := mailIdentityOf(t, a.st, a.ann.ID)
+	for _, path := range []string{"/api/v1/users/ann/identities/" + strconv.FormatInt(identity, 10) + "?remove_address=no", "/api/v1/providers/idp?remove_addresses=1"} {
+		if got := a.call(t, "DELETE", path, a.olgaSession, "", proofFor(t, a.s, a.olga.ID)); got.status != 400 {
+			t.Errorf("%s: %d %s", path, got.status, got.text)
+		}
+	}
+	if list, err := a.st.Identities(t.Context(), a.ann.ID); err != nil || len(list) != 1 {
+		t.Errorf("identities: %v %v", list, err)
+	}
+}
+
+// compact is a JSON answer without its layout.
+func compact(text string) string { return strings.Join(strings.Fields(text), "") }

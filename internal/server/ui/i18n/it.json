@@ -2480,6 +2480,9 @@
   "providers.menuLabel": "Azioni di {name}",
 
   "providers.removeConfirm": "Rimuovere il provider {name}? Nessuno accede più tramite esso, e le identità presso di esso vengono eliminate.",
+  "providers.removeAddresses.one": "Rimuovi anche {n} indirizzo confermato da questo provider",
+  "providers.removeAddresses.other": "Rimuovi anche i {n} indirizzi confermati da questo provider",
+  "providers.saveAsk": "Salvare le modifiche a {name}? Non garantisce più per gli indirizzi che ha confermato. Restano degli utenti, a meno che non li rimuovi.",
 
   "providers.removed": "Provider {name} rimosso.",
 
@@ -2916,6 +2919,7 @@
 
   "users.identityRemoveLabel": "Rimuovi {email} presso {provider}",
   "users.identityRemoveAsk": "Rimuovere {email} presso {provider}? Nessuno potrà più accedere qui con questo account.",
+  "users.identityRemoveAddress": "Rimuovi anche l’indirizzo {address} confermato da questo account",
 
   "users.identityBound": "collegata",
 

@@ -1,2 +1,2 @@
-- Another issuer or client id of a sign-in provider takes away the e-mail
-  addresses it verified.
+- A change of a sign-in provider after which it vouches for addresses no
+  more asks whether they are removed; they stay unless said.

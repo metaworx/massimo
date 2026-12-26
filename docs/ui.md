@@ -3062,7 +3062,9 @@ and a change taken after it takes the message away with the line's failure:
   and is refused for the last way the user signs in (no password and no other
   linked account);
   where the user's e-mail address was confirmed through the account
-  (AP Mail v1.0, Block 6), Yes opens the password's dialog
+  (AP Mail v1.0, Block 6), the question holds a switch,
+  **Also remove the address … that this account confirmed**, on as it opens,
+  and Yes opens the password's dialog
   ("The password asked again", below), one's own at every time,
   the manager's in a user's panel as any change that asks,
   and a user without a password is told in the line under the card
@@ -3081,6 +3083,7 @@ and a change taken after it takes the message away with the line's failure:
   which shows the account before it is linked: its e-mail, name, user name,
   user ID and groups,
   and "This replaces your link to …" where the user has one there,
+  with the same switch, on, where that one holds the address,
   with **Link** and **Cancel**; an account another user has,
   or one in none of the provider's groups, comes back refused, saying so.
   The app shows no **Link** buttons and no **Link again**, as no provider buttons
@@ -4210,6 +4213,12 @@ settings forms and have none of it.
   is wrong where the issuer is not reached or named otherwise, **Reset**,
   and, in the menu **⋯** at the top right of its head (AP Dropdowns v1.3,
   Block 10), **Remove**, which asks first, under ⋯, and opens a closed panel to do so;
+  where the provider confirmed e-mail addresses of users (AP Mail v1.0, Block 6),
+  the question holds a switch, **Also remove the … addresses this provider confirmed**,
+  off as it opens,
+  and **Save** of a change after which the provider vouches for them no more
+  (its e-mail no longer counting, another issuer or client id)
+  asks first, under the button, with the same switch;
   a client secret typed stays in its field alone, in no draft;
   **Add a provider…**, an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18),

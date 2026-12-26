@@ -2478,6 +2478,9 @@
   "providers.menuLabel": "Aktionen für {name}",
 
   "providers.removeConfirm": "Den Anmeldedienst {name} entfernen? Niemand meldet sich mehr darüber an, und die Identitäten dort verschwinden.",
+  "providers.removeAddresses.one": "Auch die {n} Adresse entfernen, die dieser Anbieter bestätigt hat",
+  "providers.removeAddresses.other": "Auch die {n} Adressen entfernen, die dieser Anbieter bestätigt hat",
+  "providers.saveAsk": "Änderungen an {name} speichern? Er bürgt dann nicht mehr für die bestätigten Adressen. Sie bleiben die eigenen der Benutzer, sofern Sie sie nicht entfernen.",
 
   "providers.removed": "Anmeldedienst {name} entfernt.",
 
@@ -2914,6 +2917,7 @@
 
   "users.identityRemoveLabel": "{email} bei {provider} entfernen",
   "users.identityRemoveAsk": "{email} bei {provider} entfernen? Damit kann sich hier niemand mehr anmelden.",
+  "users.identityRemoveAddress": "Auch die Adresse {address} entfernen, die dieses Konto bestätigt hat",
 
   "users.identityBound": "verknüpft",
 

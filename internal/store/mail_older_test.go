@@ -56,13 +56,14 @@ func TestMailSweepDropsAnAddressLeftByAnOlderBinary(t *testing.T) {
 	if err := s.DropUnvouched(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if e := addressNow(t, s, ann.ID); e.Email != "" || e.Identity != 0 {
+	if e := addressNow(t, s, ann.ID); e.Email != "" || e.Identity != 0 || e.Old != "ann@example.org" || e.OldIdentity != 0 || !e.Removed {
 		t.Errorf("after the sweep: %+v", e)
 	}
 }
 
-// A provider given another issuer or client id takes the addresses it
-// verified; any other change of it leaves them.
+// A provider given another issuer or client id stops vouching for the
+// addresses it verified, which the action may remove; any other change of it
+// leaves them tied.
 func TestMailProviderThatBecomesAnotherTakesItsAddresses(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -81,10 +82,10 @@ func TestMailProviderThatBecomesAnotherTakesItsAddresses(t *testing.T) {
 			if !vouch(t, s, ann.ID, "ann@example.org", 0) {
 				t.Fatal("not taken")
 			}
-			if _, err := s.UpdateProvider(ctx, "idp", func(p *AuthProvider) error { c.change(p); return nil }, 0); err != nil {
+			if _, err := s.UpdateProvider(ctx, "idp", func(p *AuthProvider) error { c.change(p); return nil }, 0, AddressRemove); err != nil {
 				t.Fatal(err)
 			}
-			if e := addressNow(t, s, ann.ID); (e.Email == "") != c.gone {
+			if e := addressNow(t, s, ann.ID); (e.Email == "") != c.gone || (e.Old != "") != c.gone {
 				t.Errorf("after the change: %+v", e)
 			}
 		})
