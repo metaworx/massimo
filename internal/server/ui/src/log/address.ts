@@ -22,6 +22,15 @@ import { logState } from "./state";
  */
 export function logHash(): string {
   const q = new URLSearchParams();
+  const v = logState.setpoints;
+  if (v) {
+    // the view of setpoint changes: its own keys alone
+    q.set("setpoints", v.show);
+    if (v.room) q.set("room", v.room);
+    if (v.device) q.set("device", v.device);
+    if (v.range !== LOG_COUNT_RANGE) q.set("range", v.range);
+    return "#log?" + q;
+  }
   if (logState.cubes) q.set("cubes", logState.cubes);
   if (logState.range !== LOG_COUNT_RANGE) q.set("range", logState.range);
   if (logState.kind) q.set("kind", logState.kind);
@@ -31,6 +40,12 @@ export function logHash(): string {
   if (logState.user) q.set("user", logState.user);
   const s = q.toString();
   return "#log" + (s ? "?" + s : "");
+}
+
+/** deviceKey is a device as an address names it: an S/N or a radio address, "" for neither. */
+function deviceKey(device: string): string {
+  if (/^[a-z]{3}[0-9]{7}$/i.test(device)) return device.toUpperCase();
+  return /^[0-9a-f]{6}$/i.test(device) ? device.toLowerCase() : "";
 }
 
 /**
@@ -47,11 +62,23 @@ export function readLogHash(hash: string): void {
   const range = q.get("range") || "";
   const kind = q.get("kind") || "";
   const device = (q.get("device") || "").trim();
+  const show = q.get("setpoints");
+  if (show === "all" || show === "no_program") {
+    // the view of setpoint changes; the log's own choices stay as they were
+    const room = q.get("room") || "";
+    logState.setpoints = {
+      show,
+      room: /^[0-9a-f-]{1,64}$/i.test(room) ? room.toLowerCase() : "",
+      device: deviceKey(device),
+      range: LOG_RANGES.includes(range) ? range : LOG_COUNT_RANGE,
+    };
+    return;
+  }
+  logState.setpoints = null;
   logState.cubes = q.get("cubes") === "all" ? "all" : "";
   logState.range = LOG_RANGES.includes(range) ? range : LOG_COUNT_RANGE;
   logState.kind = LOG_KINDS.includes(kind) ? kind : "";
-  if (/^[a-z]{3}[0-9]{7}$/i.test(device)) logState.device = device.toUpperCase();
-  else logState.device = /^[0-9a-f]{6}$/i.test(device) ? device.toLowerCase() : "";
+  logState.device = deviceKey(device);
   const source = q.get("source") || "";
   logState.source = LOG_SOURCES.includes(source) && !logState.device ? source : "";
   const level = q.get("level") || "";

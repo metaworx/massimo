@@ -2598,6 +2598,55 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### Setpoint changes
+
+The log has a second view, of the setpoint changes of one room
+or one device, the header's Cube's,
+shown in the log's place at its own address:
+`#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
+`setpoints=no_program` without the week programme's changes,
+and `range=` as the log's, so that a reload and back show the same view.
+The title names the room or the device.
+An entry is one line, newest first:
+the time, from → to (the setpoint alone where it did not change),
+the mode where it changed, and who or what changed it:
+
+| Source | Reads |
+|--------|-------|
+| a request of a user | their name; **By Massimo** where it names nobody, as in a house without users |
+| a client of the LAN proxy | **Proxy** and its address |
+| the room check | **Room check** |
+| a boost or holiday that ran out | **Boost or holiday ended** |
+| a window contact | **Window** |
+| the week programme | **Week programme** |
+| nothing above | **At the device** with the device seen first, "(RT Window)", or WT, and a help tip: found by elimination, and often it cannot be told whether it was the RT or the WT |
+| a change nobody watched | **Changed while the server was not watching** |
+
+Where the request went another way than a setpoint, it follows in brackets:
+restore, placed in the room, linked device, week programme edit, preset edit.
+
+Rows are folded into one entry
+where they are of one room, one source, one asker and one new setpoint
+and lie at most five minutes before the newest of them,
+with no other change of the same device in between:
+a command to a room, a switch of the week programme,
+devices that follow a turn at one of them,
+and a device's mode that arrives after its setpoint.
+The head has how far back, as the log's, and the switch **Week programme**,
+on by default; kind, source, level, who, Cubes and the text filter
+are not offered.
+**Last 20 events** shows 20 entries, not rows:
+the page asks on, a page of 200 rows at a time,
+until 20 are complete or the log ends;
+an entry that an older row could still join is neither shown nor counted.
+A time range and all events have **Older events**.
+New changes come in on top as they happen.
+A room or device without a change says **No setpoint changes**,
+and a load that fails says so as the log does.
+**Whole log** goes back to the log with its own choices,
+as does opening the log from another page;
+another Cube in the header ends the view too.
+
 ### A reset of one's second factor
 
 The page tells a signed-in user that their second factor was reset
