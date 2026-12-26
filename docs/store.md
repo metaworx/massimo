@@ -2280,6 +2280,10 @@ Rules:
 `0306_mail_outbox.sql` (AP Mail v1.0, Block 3) adds the table `mail_outbox`
 (section 5), and keeps `min_reader` 305: a binary for 305 does not know it.
 Its down part drops the table, with the mails waiting in it.
+A downgrade runs it last of mail's down parts,
+so that it also deletes what mail wrote into older tables:
+the settings `mail`, `mail.password` and `mail.off_by_restore`,
+and the rows of the capability `mail`.
 
 `0307_users_lang_seen.sql` (AP Mail v1.0, Block 4) adds `users.lang_seen`,
 the first range of a sign-in's `Accept-Language`

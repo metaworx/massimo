@@ -6,4 +6,12 @@
 -- to take a file back to schema 305.
 --
 -- Lost: the mails queued and not sent, and the record of those sent.
+--
+-- The downgrade runs it last of mail's down parts, so that it takes what
+-- mail wrote into tables that were there before besides: the mail settings,
+-- the smarthost's password, the hold a restore set, and the capability mail.
 DROP TABLE mail_outbox;
+DELETE FROM settings WHERE key IN ('mail', 'mail.password', 'mail.off_by_restore');
+DELETE FROM role_capabilities WHERE capability = 'mail';
+DELETE FROM capabilities_disabled WHERE capability = 'mail';
+DELETE FROM capabilities_second_factor WHERE capability = 'mail';
