@@ -9,6 +9,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -318,6 +319,9 @@ func TestProxyResetClaimedUntilAnswered(t *testing.T) {
 	t.Cleanup(func() { rg.fc.SetSilent(false) })
 	sendReset(t, conn)
 	testkit.Eventually(t, "the a: at the Cube", func() bool { return resets(rg) == 1 })
+	if code, body := callAPI(t, rg.ts, "POST", factoryResetPath, "", "{}"); code != 409 || !strings.Contains(body, "cube_reset_running") {
+		t.Errorf("the server's reset beside it: %d %s", code, body)
+	}
 	if _, body := callAPI(t, rg.ts, "DELETE", resetWindowPath, "", ""); !strings.Contains(body, `"sending": true`) {
 		t.Errorf("close does not say that the a: is on its way: %s", body)
 	}
@@ -338,14 +342,17 @@ func TestResetRefusedWhileTheCubeIsRewritten(t *testing.T) {
 			rg, addr := windowRig(t, Options{})
 			conn, r := proxyClient(t, addr)
 			callAPI(t, rg.ts, "POST", resetWindowPath, "", `{"seconds":300}`)
+			code, name := 0, ""
 			switch how {
 			case "restore":
 				rg.rt.startRestore(&restoreRun{ID: restoreID(), State: "running"})
+				code, name = 409, "restore_running"
 			case "settings run":
 				run := &configRun{id: restoreID(), kind: runKindSend, started: time.Now(), state: runRunning}
 				if err := rg.rt.runs.start(run, func(context.Context, context.Context, int) {}); err != nil {
 					t.Fatal(err)
 				}
+				code, name = 409, "config_run_running"
 			case "structure":
 				unlock, err := rg.rt.lockStructure(t.Context())
 				if err != nil {
@@ -363,6 +370,11 @@ func TestResetRefusedWhileTheCubeIsRewritten(t *testing.T) {
 			sendReset(t, conn)
 			answeredList(t, conn, r)
 			logAfter(t, mark, "the client's refused", isRefusedReset("busy"))
+			if code != 0 { // the server's own waits for a lock instead
+				if got, body := callAPI(t, rg.ts, "POST", factoryResetPath, "", "{}"); got != code || !strings.Contains(body, name) {
+					t.Errorf("the server's reset: %d %s", got, body)
+				}
+			}
 			if n := resets(rg); n != 0 {
 				t.Fatalf("the Cube got %d a:", n)
 			}
@@ -370,8 +382,59 @@ func TestResetRefusedWhileTheCubeIsRewritten(t *testing.T) {
 	}
 }
 
+// Where the store holds a run that cannot be read, nothing says that no
+// settings run goes: no reset.
+func TestResetRefusedWhileAStoredRunCannotBeRead(t *testing.T) {
+	t.Parallel()
+	hour := settled(func(o *runTimes) { o.settle = time.Hour })
+	r, st := killedRun(t, "kept", oneEco, `ALTER TABLE config_run_values RENAME TO lost`)
+	from := r.lines.Mark()
+	after := startedAgain(t, r, st, hour)
+	if code, body := callAPI(t, after.ts, "POST", factoryResetPath, "", "{}"); code < 500 {
+		t.Errorf("the server's reset: %d %s", code, body)
+	}
+	after.lines.HasNot(t, from, "a factory reset", cubewatch.Type('a'))
+}
+
+// A change that comes while the reset goes waits until the Cube is read
+// again, and reaches it after that read's new connection.
+func TestChangeWaitsForTheReadAfterAReset(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, stored())
+	var mu sync.Mutex
+	at := map[byte]int{}
+	rg.fc.OnReceive(func(m cube.Message) {
+		mu.Lock()
+		defer mu.Unlock()
+		if m.Type == 'a' || m.Type == 'm' {
+			at[m.Type] = rg.fc.Connections()
+		}
+	})
+	release := holdTurn(t, rg)
+	done := make(chan error, 2)
+	send := func(method, path, body string) {
+		_, _, err := testkit.TryRequest(rg.ts.URL, method, path, "", body)
+		done <- err
+	}
+	go send("POST", factoryResetPath, "{}")
+	waiting(t, rg)
+	go send("PUT", "/api/v1/cubes/KEQ0000100/rooms/1", `{"name":"Afterwards"}`)
+	testkit.Eventually(t, "the change waiting for the lock", func() bool { return rg.rt.queue.Len() == 1 })
+	release()
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if at['a'] == 0 || at['m'] <= at['a'] {
+		t.Errorf("a: on connection %d, m: on %d", at['a'], at['m'])
+	}
+}
+
 // A Cube that is not the one asked for, at its address now, is sent no
-// reset by a client.
+// reset, by the server or by a client.
 func TestResetRefusedForAnotherCubeAtTheAddress(t *testing.T) {
 	t.Parallel()
 	fc, second := cubewatch.Start(t, cubewatch.WithGreeting(recorded(t)))
@@ -381,6 +444,10 @@ func TestResetRefusedForAnotherCubeAtTheAddress(t *testing.T) {
 		alsoCube(CubeConfig{Serial: "KEQ0000200", Addr: second}))
 	conn, r := proxyClient(t, addr)
 	const path = "/api/v1/cubes/KEQ0000200/"
+	code, body := callAPI(t, rg.ts, "POST", path+"factory-reset", "", "{}")
+	if code != 409 || !strings.Contains(body, "cube_reset_wrong_cube") {
+		t.Errorf("the server's reset: %d %s", code, body)
+	}
 	callAPI(t, rg.ts, "POST", path+"proxy/reset-window", "", "")
 	sendReset(t, conn)
 	answeredList(t, conn, r)
@@ -464,4 +531,24 @@ func TestProxyResetWithoutTheCube(t *testing.T) {
 	sendReset(t, conn)
 	answeredList(t, conn, r)
 	logAfter(t, mark, "the refusal", isRefusedReset("offline"))
+}
+
+// A withdrawn a:, answered already, is not marked as on its way by a
+// command's turn that comes late.
+func TestResetGateMarksOnlyAResetUnderWay(t *testing.T) {
+	t.Parallel()
+	g := &resetGate{}
+	g.open(time.Minute, 0, 0)
+	gen, _, _, _, ok := g.claimWindow()
+	if !ok {
+		t.Fatal("not claimed")
+	}
+	g.answered(false)
+	if g.send(gen) {
+		t.Error("an answered a: may still be sent")
+	}
+	g.sendOwn()
+	if _, on := g.state()["sending"]; on {
+		t.Error("an answered a: is said to be on its way")
+	}
 }

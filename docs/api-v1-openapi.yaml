@@ -4577,6 +4577,35 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/factory-reset:
+    post:
+      summary: Factory-reset a Cube
+      x-capability: factory.reset
+      description: |
+        Sends a: to the Cube: its rooms, devices and programmes are lost.
+        It answers accepted only where the Cube answered A:, which is
+        assumed and not observed.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: "The Cube answered A:"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Another reset, a restore, a settings run or a change of the Cube is going, or the Cube connected is another
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
   /api/v1/cubes/{sn}/proxy/reset-window:
     post:
       summary: Allow a proxy client's factory reset for a while

@@ -128,6 +128,26 @@ func (g *resetGate) send(gen uint64) bool {
 	return true
 }
 
+// claim takes the Cube for the server's own a:, which needs no window;
+// false while another a: is under way.
+func (g *resetGate) claim() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.asking {
+		return false
+	}
+	g.asking = true
+	return true
+}
+
+// sendOwn marks the server's own a: as on its way, where it is still
+// under way: one withdrawn and answered meanwhile is not.
+func (g *resetGate) sendOwn() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sending = g.asking
+}
+
 // answered ends an a:; one the Cube answered with A: closes the window.
 func (g *resetGate) answered(accepted bool) {
 	g.mu.Lock()

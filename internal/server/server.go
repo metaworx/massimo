@@ -2079,6 +2079,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
 	api("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
+	api("POST /api/v1/cubes/{sn}/factory-reset", "factory.reset", s.factoryReset)
 	api("POST /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.openResetWindow)
 	api("GET /api/v1/cubes/{sn}/proxy/reset-window", "read", s.getResetWindow)
 	api("DELETE /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.closeResetWindow)

@@ -45,7 +45,11 @@ var (
 
 // A factory reset of a Cube (reset_window.go).
 var (
-	codeResetWindowSeconds = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")
+	codeResetWindowSeconds    = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")
+	codeCubeResetRunning      = errorCode("cube_reset_running", "a factory reset of the cube waits for its answer")
+	codeCubeResetWrongCube    = errorCode("cube_reset_wrong_cube", "the cube connected reports the serial %q, not %q: nothing was sent", "found", "serial")
+	codeCubeResetNotSent      = errorCode("cube_reset_not_sent", "the factory reset was not sent: %s", "reason")
+	codeCubeResetNotConfirmed = errorCode("cube_reset_not_confirmed", "the cube did not confirm the factory reset (%s): it may or may not have been done", "reason")
 )
 
 // A Cube's backups (backups.go, backups_api.go).

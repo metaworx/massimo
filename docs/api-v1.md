@@ -348,7 +348,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
-| `factory.reset` | reset a Cube to its factory state, which loses its rooms, devices and programmes, and allow a client of the LAN proxy to do so; seeded for no role, never an integration's | `POST /api/v1/cubes/{sn}/proxy/reset-window`, `DELETE /api/v1/cubes/{sn}/proxy/reset-window` |
+| `factory.reset` | reset a Cube to its factory state, which loses its rooms, devices and programmes, and allow a client of the LAN proxy to do so; seeded for no role, never an integration's | `POST /api/v1/cubes/{sn}/factory-reset`, `POST /api/v1/cubes/{sn}/proxy/reset-window`, `DELETE /api/v1/cubes/{sn}/proxy/reset-window` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
 | `restart` | restart the server through the service manager that runs it, read its settings file again, and read a Cube again at once | `GET`/`POST /api/v1/restart`, `POST /api/v1/reload`, `POST /api/v1/cubes/{sn}/refresh` |
@@ -1033,6 +1033,10 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
+| `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
+| `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
+| `cube_reset_not_confirmed` | 502 | `reason` | the `a:` was sent and not answered with `A:`, for `reason`: the Cube may or may not have been reset |
 | `discovery_port_taken` | 503 | – | `POST …/discover`: another program holds the discovery port |
 
 **A Cube's backups and restores** (`…/backups`, `…/restore`):
@@ -7341,6 +7345,33 @@ the error says to wait for the device's next report.
 `404` for a device the Cube does not have;
 `400` for another body, a virtual wall thermostat and the Cube itself,
 which have no batteries.
+
+### Factory reset: POST /api/v1/cubes/{sn}/factory-reset
+
+Sets the Cube back to its factory state (`a:`):
+its rooms, devices and programmes are lost,
+so make a backup first. Needs `factory.reset`; no window is needed.
+
+The request answers `{"accepted": true}` only where the Cube answered `A:`;
+that the Cube answers so is assumed, not observed (docs/cube-protocol.md).
+It is refused with `cube_not_connected` while the server is not connected
+to the Cube, with `cube_reset_wrong_cube` where the Cube connected reports
+another serial than this one, asked again when the `a:`'s turn comes,
+with `cube_reset_running` while another `a:`,
+a proxy client's among them, is under way,
+with `restore_running` or `config_run_running`
+while a restore or a settings run is going,
+and as another change does where one holds the Cube's rooms and settings.
+An `a:` that never left the server fails with `cube_reset_not_sent`.
+One sent and not answered with `A:` fails with `cube_reset_not_confirmed`:
+the Cube may or may not have been reset.
+Either way, once it was sent the server reads the Cube again
+ahead of what waits, and takes no other change of its rooms and settings,
+restores and settings runs among them, until it has.
+An accepted one closes an open window of the proxy.
+The log says who did it
+(a `change` with `action` `cube.factory_reset`,
+or `cube.factory_reset.unanswered`).
 
 ### The proxy's factory reset window: POST, GET, DELETE /api/v1/cubes/{sn}/proxy/reset-window
 

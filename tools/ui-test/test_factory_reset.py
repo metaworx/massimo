@@ -2,8 +2,11 @@
 # Copyright (C) 2026 The Massimo Authors
 """A Cube's factory reset (AP ProxyLimits, Block 3): on Cube settings, in
 expert mode, the window in which a client of the LAN proxy may send it
-(ui/src/cubes/ResetWindow.tsx). The window is the server's own; nothing
-is sent to the fake Cube."""
+(ui/src/cubes/ResetWindow.tsx), and on Maintenance the reset itself
+(ui/src/maintenance/FactoryReset.tsx). The window is the server's own,
+and the reset's request is stubbed: nothing is sent to the fake Cube."""
+import json
+
 from conftest import api_call
 from helpers import boxes, choose_cube, expert, hold, safe_route, show_view, stub_me, unhold, wait_held, wait_until
 
@@ -12,6 +15,8 @@ SECOND = "KEQ0000200"
 WINDOW = f"api/v1/cubes/{SERIAL}/proxy/reset-window"
 PANEL = "#cube-page .cube-panel"
 RESET = PANEL + " .cube-reset"
+ROW = "#sys-maint .factory-reset"
+SEND = f"**/api/v1/cubes/{SERIAL}/factory-reset"
 
 
 def test_the_reset_window_is_opened_and_closed(page, case):
@@ -107,6 +112,79 @@ def test_the_reset_window_needs_factory_reset(page):
         page.locator(PANEL).wait_for(state="visible")
         expert(page)
         assert page.locator(RESET).count() == 0
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
+
+
+def test_maintenance_resets_a_cube_after_its_serial_is_typed(page, case, watch):
+    """Maintenance's row asks first: the Cube named, what is lost and that a
+    backup comes first; the button is off until the Cube's serial is typed,
+    Cancel sends nothing; what the server refuses is said as a failure, and
+    only its accepted answer as the Cube's acceptance."""
+    sent = []
+    answer = {"status": 502, "body": {"error": "the cube did not confirm", "code": "cube_reset_not_confirmed", "params": {"reason": "no A:"}}}
+
+    def reset(route):
+        sent.append(route.request.method)
+        route.fulfill(status=answer["status"], content_type="application/json", body=json.dumps(answer["body"]))
+
+    watch.expected.append((SEND.lstrip("*"), 502))  # the browser writes a refused request to the console
+    safe_route(page, SEND, reset)
+    try:
+        show_view(page, "maint")
+        row = page.locator(ROW)
+        row.wait_for(state="visible")
+        name = next(c for c in api_call("GET", "api/v1/cubes") if c["serial"] == SERIAL).get("name")
+        named = f"{name} ({SERIAL})" if name else SERIAL
+        row.locator("#factory-reset-cube").select_option(SERIAL)
+        start = row.locator("#factory-reset-btn")
+        start.click()
+        form = row.locator("form.factory-reset-confirm")
+        form.wait_for(state="visible")
+        assert form.locator(".factory-reset-warning").inner_text() == page.evaluate("(c) => t('maint.factoryReset.warning', {cube: c})", named)
+        assert page.evaluate("t('maint.factoryReset.backup')") in form.inner_text(), "a backup first"
+        confirm = form.locator("button[type=submit]")
+        field = form.locator(".factory-reset-input")
+        assert confirm.is_disabled(), "off before the serial is typed"
+        field.fill(SERIAL[:-1])
+        field.press("Enter")
+        assert confirm.is_disabled(), "off with another text"
+        box = form.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= page.viewport_size["width"] + 1, "within the window's width"
+        form.locator(".factory-reset-cancel").click()
+        assert form.count() == 0 and not sent, "Cancel sends nothing"
+        said = row.locator("#factory-reset-msg")
+        for status, body, key in ((502, answer["body"], "failed"), (200, {"accepted": True}, "accepted")):
+            answer.update(status=status, body=body)
+            start.click()
+            assert field.input_value() == "", "typed anew each time"
+            field.fill(SERIAL)
+            confirm.click()
+            form.wait_for(state="detached")
+            said.wait_for(state="visible")
+            if key == "accepted":
+                want = page.evaluate("(c) => t('maint.factoryReset.accepted', {cube: c})", named)
+                assert wait_until(page, "document.getElementById('factory-reset-msg').textContent.includes(%s)" % json.dumps(want), 5), said.inner_text()
+            else:
+                error = page.evaluate("t('err.cube_reset_not_confirmed', {reason: 'no A:'})")
+                want = page.evaluate("([c, e]) => t('maint.factoryReset.failed', {cube: c, error: e})", [named, error])
+                assert wait_until(page, "document.getElementById('factory-reset-msg').textContent.includes(%s)" % json.dumps(want), 5), said.inner_text()
+        assert sent == ["POST", "POST"], sent
+    finally:
+        page.unroute(SEND)
+
+
+def test_maintenance_offers_the_reset_with_factory_reset_alone(page):
+    """A role with factory.reset has Maintenance in ☰ with the row; one
+    without it sees Maintenance without the row."""
+    try:
+        stub_me(page, ["read", "factory.reset"])
+        show_view(page, "maint")
+        page.locator(ROW).wait_for(state="visible")
+        page.unroute("**/api/v1/me")
+        stub_me(page, ["read", "restart"])
+        assert wait_until(page, "!document.querySelector(%r)" % ROW, 5), "no row without factory.reset"
     finally:
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")

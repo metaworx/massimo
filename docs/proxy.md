@@ -358,6 +358,9 @@ the client has left or the Cube at the address is another.
 A restart of the server closes it.
 The log says who opened the window and what became of the `a:`.
 
+The server's own factory reset, on Maintenance
+(`POST /api/v1/cubes/{sn}/factory-reset`), needs no window.
+
 ## Discovery
 
 The server answers the UDP discovery request (port 23272,

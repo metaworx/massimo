@@ -4599,7 +4599,8 @@ in five cards as wide as the page,
 under the page's row with **Sections** at its right end, as System settings has.
 It is for every role that has System settings,
 Software update being for all of them, and for one with `backup`, `update`,
-`restart`, `reboot`, `settings`, `backup.server` or `backup.retry` alone;
+`restart`, `reboot`, `settings`, `backup.server`, `backup.retry`
+or `factory.reset` alone;
 a viewer has no such entry in ☰.
 The server's sign, when it says an update is out, opens it at Software update.
 
@@ -4871,6 +4872,16 @@ The server's sign, when it says an update is out, opens it at Software update.
   the delay and the button are missing and the server's reason is shown:
   the switch is off, the helper is not installed, a server in a terminal
   (`packaging/README.md`, "Rebooting from the web UI").
+  **Factory reset of a Cube** (with `factory.reset`, the owner's)
+  has the Cube to choose and **Factory reset …**,
+  off for a Cube the server is not connected to.
+  It asks under the row, naming the Cube:
+  its rooms, devices and programmes are lost, make a backup first,
+  and type the Cube's serial, the button off until it is typed;
+  **Cancel** takes the question back.
+  The row says that the Cube answered that it accepts the reset,
+  which it says only where the Cube answered `A:`,
+  or why not (`docs/api-v1.md`, "Factory reset").
   The card is drawn in place each time Maintenance is shown and after each of its changes:
   the delay typed, a question and the focus stay.
   The announcement and the intervals are saved as they are chosen,
