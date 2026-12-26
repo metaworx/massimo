@@ -638,6 +638,10 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	st := s.opts.Store
 	ip := s.clientIP(r)
 	now := time.Now()
+	// Its session would not be the mode's, and would outlive it.
+	if s.fromMaintenance(r) {
+		return refuse(http.StatusForbidden, codeMaintenanceSession)
+	}
 	if err := mayOpen(u, now); err != nil {
 		return err
 	}

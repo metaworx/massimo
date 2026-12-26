@@ -11,6 +11,7 @@ package store
 // (scopeTables).
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -64,11 +65,22 @@ func (s *Store) Maintenance(ctx context.Context) (Maintenance, error) {
 	if !ok {
 		return Maintenance{}, nil
 	}
-	var m Maintenance
-	if err := json.Unmarshal(raw, &m); err != nil {
+	m, err := parseMaintenance(raw)
+	if err != nil {
 		return Maintenance{On: true}, fmt.Errorf("store: setting %s: %w", MaintenanceKey, err)
 	}
 	return m, nil
+}
+
+// parseMaintenance reads the setting's value, which is an object: any
+// other value, null included, is an error.
+func parseMaintenance(raw []byte) (Maintenance, error) {
+	if v := bytes.TrimSpace(raw); len(v) == 0 || v[0] != '{' {
+		return Maintenance{}, errors.New("not an object")
+	}
+	var m Maintenance
+	err := json.Unmarshal(raw, &m)
+	return m, err
 }
 
 // maintenanceIn reads the mode within tx; a value that does not parse is
@@ -82,8 +94,8 @@ func maintenanceIn(ctx context.Context, tx *sql.Tx) (Maintenance, error) {
 	if err != nil {
 		return Maintenance{}, fmt.Errorf("setting %s: %w", MaintenanceKey, err)
 	}
-	var m Maintenance
-	if json.Unmarshal([]byte(raw), &m) != nil {
+	m, err := parseMaintenance([]byte(raw))
+	if err != nil {
 		return Maintenance{On: true}, nil
 	}
 	return m, nil

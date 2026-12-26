@@ -93,6 +93,34 @@ func TestMaintenance(t *testing.T) {
 	}
 }
 
+// Only an object is a mode: {} is off, and any other value, null among
+// them, is on.
+func TestMaintenanceValue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	for _, c := range []struct {
+		value string
+		on    bool
+	}{{`{}`, false}, {`null`, true}, {` null `, true}, {`[]`, true}, {`"on"`, true}, {`false`, true}, {`{`, true}, {`garbage`, true}, {``, true}} {
+		if err := s.SetSetting(ctx, MaintenanceKey, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE settings SET value = ? WHERE key = ?`, c.value, MaintenanceKey); err != nil {
+			t.Fatal(err)
+		}
+		m, err := s.Maintenance(ctx)
+		if m.On != c.on || (err != nil) != c.on {
+			t.Errorf("%q: on %v %v, want %v", c.value, m.On, err, c.on)
+		}
+		// as a transaction reads it
+		was, _, err := s.ClearMaintenance(ctx)
+		if err != nil || was.On != c.on {
+			t.Errorf("%q, off: %v %v, want %v", c.value, was.On, err, c.on)
+		}
+	}
+}
+
 // No restore switches the mode on or off.
 func TestRestoreLeavesMaintenance(t *testing.T) {
 	t.Parallel()

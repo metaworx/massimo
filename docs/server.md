@@ -233,8 +233,12 @@ Two ways in stay:
   and prints it this once; the store keeps only its hash.
   It opens a session by `POST /api/v1/maintenance/enter`,
   and that session may switch the mode off.
-  The key ends with the mode, and so do its sessions;
-  what such a session made, an API key for one, stays.
+  The key ends with the mode, and so do its sessions.
+  The maintenance key alone switches the mode off,
+  with no second factor asked, by design (D7-D),
+  so keep it as you keep a password.
+  A session it opened cannot make API keys or hand its session over;
+  what else it changed, a user or a one-time code for one, stays.
   `on` again while the mode is on makes a new key
   and ends the sessions of the one before.
   A server without any user has no key.

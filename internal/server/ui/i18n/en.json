@@ -281,6 +281,7 @@
   "err.login_wrong": "wrong name or password",
   "err.maintenance": "the server is in maintenance mode",
   "err.maintenance_off_key_only": "only a session of the maintenance key switches the mode off; on the server: massimo maintenance off",
+  "err.maintenance_session": "a session the maintenance key opened makes no session, key or token that would outlive the mode",
   "err.metadata_not_written": "the Cube's list of rooms and devices cannot be written: {reason}",
   "err.name_empty": "the name must not be empty",
   "err.name_too_long": "the name is too long: at most {max} bytes, as the Cube stores it",

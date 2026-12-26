@@ -282,6 +282,7 @@
   "err.login_wrong": "verkeerde naam of wachtwoord",
   "err.maintenance": "de server staat in onderhoudsmodus",
   "err.maintenance_off_key_only": "alleen een sessie van de onderhoudssleutel schakelt de modus uit; op de server: massimo maintenance off",
+  "err.maintenance_session": "een met de onderhoudssleutel geopende sessie maakt geen sessie, sleutel of token die de modus overleeft",
   "err.metadata_not_written": "de lijst van ruimtes en apparaten van de Cube kan niet worden geschreven: {reason}",
   "err.name_empty": "de naam mag niet leeg zijn",
   "err.name_too_long": "de naam is te lang: hoogstens {max} bytes, zoals de Cube hem opslaat",

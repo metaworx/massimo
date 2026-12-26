@@ -9,7 +9,9 @@ package server
 // so that it holds in every mode of authentication. Let in are the routes
 // of maintenanceOpen, a session the maintenance key opened, and the
 // settings file's key from the box itself. Sessions and API keys are
-// refused, not ended. The server's own work does not ask the mode.
+// refused, not ended. The server's own work does not ask the mode. A
+// session the maintenance key opened makes no credential that would
+// outlive the mode (credentialRoutes, openSessionFrom).
 
 import (
 	"encoding/json"
@@ -26,6 +28,7 @@ import (
 var (
 	codeMaintenance           = errorCode("maintenance", "the server is in maintenance mode")
 	codeMaintenanceOffKeyOnly = errorCode("maintenance_off_key_only", "only a session the maintenance key opened switches the mode off; on the box: massimo maintenance off")
+	codeMaintenanceSession    = errorCode("maintenance_session", "a session the maintenance key opened makes no session, key or token that would outlive the mode")
 )
 
 // maintenanceOpen are the routes the mode does not shut: each only closes
@@ -36,6 +39,61 @@ var maintenanceOpen = map[string]bool{
 	"POST /api/v1/server-proof":      true,
 	"POST /api/v1/tokens/revoke":     true,
 	"POST /api/v1/maintenance/enter": true,
+}
+
+// credentialRoutes classifies, for a session the maintenance key opened,
+// every route whose pattern names a token, a key or a handover (a path
+// parameter aside), and the others that make a way in the mode's end would
+// not take back: true refuses it (403 maintenance_session), false leaves
+// it, for what it says beside it. The sign-ins that answer a session are
+// refused in openSessionFrom, since the same routes give the password's
+// proof, which such a session needs. User administration stays open, the
+// one-time codes for other users among it: the incident's work, audited.
+var credentialRoutes = map[string]bool{
+	"POST /api/v1/me/handover":    true,
+	"POST /api/v1/login/handover": true,
+	"POST /api/v1/login/key":      true,
+	// its step ends in a session the store makes before openSessionFrom
+	"POST /api/v1/login/code":                     true,
+	"POST /api/v1/users/{name}/tokens":            true,
+	"POST /api/v1/users/{name}/tokens/{id}/rekey": true,
+	"POST /api/v1/integrations/{uuid}/approve":    true, // makes its key
+
+	// make nothing: they read, check or end
+	"POST /api/v1/login/handover/check":          false,
+	"POST /api/v1/login/handover/discard":        false,
+	"POST /api/v1/tokens/revoke":                 false,
+	"DELETE /api/v1/me/token":                    false,
+	"GET /api/v1/users/{name}/tokens":            false,
+	"DELETE /api/v1/users/{name}/tokens/{id}":    false,
+	"GET /api/v1/key-statements":                 false,
+	"GET /api/v1/server-backup-keys":             false,
+	"DELETE /api/v1/server-backup-keys/{uuid}":   false,
+	"POST /api/v1/server-backups/{id}/check-key": false,
+	// the life of a key that is there; no new secret
+	"PUT /api/v1/users/{name}/tokens/{id}": false,
+	// keys that backups are encrypted for, none that lets anyone in
+	"POST /api/v1/server-backup-keys":                false,
+	"POST /api/v1/server-backup-keys/{uuid}/confirm": false,
+	"PUT /api/v1/server-backup-keys/{uuid}":          false,
+	"POST /api/v1/server-backups/key-file/settle":    false,
+}
+
+// fromMaintenance reports whether the request's bearer is a session the
+// maintenance key opened, while the mode is on. A token that cannot be
+// read counts as one.
+func (s *Server) fromMaintenance(r *http.Request) bool {
+	m := s.maintenance(r)
+	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !m.On || !ok || secret == "" {
+		return false
+	}
+	tok, found, err := s.opts.Store.TokenByHash(r.Context(), store.HashToken(secret))
+	if err != nil {
+		logFailed(r.Context(), s.log, slog.LevelError, "api: token not resolved", err)
+		return true
+	}
+	return found && m.Opened(tok)
 }
 
 // maintenance is the mode as the store has it now; off without a store,
@@ -102,10 +160,11 @@ func (s *Server) maintenanceShut(r *http.Request, pattern string) (shut bool, vi
 
 // onTheBox reports whether a request comes from the box itself: its TCP
 // peer is loopback and it carries no header a proxy would add (forwarded,
-// proxyHeaders), whatever Options.TrustedProxies says.
+// proxyHeaders, and the wider proxyHeader), whatever
+// Options.TrustedProxies says.
 func onTheBox(r *http.Request) bool {
 	ip := net.ParseIP(peerIP(r.RemoteAddr))
-	return ip != nil && ip.IsLoopback() && !forwarded(r) && !proxyHeaders(r.Header)
+	return ip != nil && ip.IsLoopback() && !forwarded(r) && !proxyHeaders(r.Header) && !proxyHeader(r)
 }
 
 // admit is authorize behind the maintenance mode, for the api wrapper and
@@ -121,6 +180,10 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request, pattern, capabili
 	// is all there is
 	if ok && via != 0 && capability != capNone && p.token.ID != via {
 		writeRefusal(w, refuse(http.StatusServiceUnavailable, codeMaintenance))
+		return p, false
+	}
+	if ok && credentialRoutes[pattern] && s.fromMaintenance(r) {
+		writeRefusal(w, refuse(http.StatusForbidden, codeMaintenanceSession))
 		return p, false
 	}
 	return p, ok

@@ -288,6 +288,7 @@
   "err.login_wrong": "nieprawidłowa nazwa lub hasło",
   "err.maintenance": "serwer jest w trybie konserwacji",
   "err.maintenance_off_key_only": "tryb wyłącza tylko sesja otwarta kluczem konserwacyjnym; na serwerze: massimo maintenance off",
+  "err.maintenance_session": "sesja otwarta kluczem konserwacyjnym nie tworzy sesji, klucza ani tokenu, które przetrwałyby ten tryb",
   "err.metadata_not_written": "listy pomieszczeń i urządzeń Cube nie można zapisać: {reason}",
   "err.name_empty": "nazwa nie może być pusta",
   "err.name_too_long": "nazwa jest za długa: najwyżej {max} bajtów, tak jak zapisuje ją Cube",

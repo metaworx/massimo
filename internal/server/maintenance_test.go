@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -161,6 +162,8 @@ func TestMaintenanceKey(t *testing.T) {
 	}
 	status, body = callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", other, "")
 	wantShut(t, "off by another key", status, body)
+	status, body = callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", signedIn(t, st, "anna"), "")
+	wantShut(t, "off by a session of the key's user that the key did not open", status, body)
 	if status, body := callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", "secret", ""); status != 403 {
 		t.Errorf("off by the settings file's key: %d %s", status, body)
 	}
@@ -177,6 +180,83 @@ func TestMaintenanceKey(t *testing.T) {
 	}
 	if status, body := callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", other, ""); status != 403 {
 		t.Errorf("off while off: %d %s", status, body)
+	}
+}
+
+// A session the maintenance key opened makes nothing that outlives the
+// mode: no handover, no API key, no sign-in's session.
+func TestMaintenanceSessionMakesNothing(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	st := r.s.opts.Store
+	_, anna := keyWithPassword(t, st, "anna", store.RoleOwner, "anna-pass-1")
+	signedIn(t, st, "anna")
+	sessions := func() int {
+		t.Helper()
+		toks, err := st.Tokens(t.Context(), anna.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, tok := range toks {
+			if tok.Kind == store.TokenSession && tok.DeletedAt.IsZero() {
+				n++
+			}
+		}
+		return n
+	}
+	before := sessions()
+	maintenanceOn(t, st, "anna")
+	_, session, body := enterMaintenance(t, r.ts, theMaintenanceKey)
+	if session == "" {
+		t.Fatalf("enter: %s", body)
+	}
+	refused := func(method, path, body string) {
+		t.Helper()
+		status, got := callAPI(t, r.ts, method, path, session, body)
+		if status != 403 || maintenanceCodeOf(got) != "maintenance_session" {
+			t.Errorf("%s %s: %d %s, want 403 maintenance_session", method, path, status, got)
+		}
+	}
+	for pattern, shut := range credentialRoutes {
+		if shut {
+			method, path, _ := strings.Cut(pattern, " ")
+			refused(method, fillRoute(path), "")
+		}
+	}
+	refused("POST", "/api/v1/users/anna/tokens", `{"label":"after"}`)
+	refused("POST", "/api/v1/login", `{"user":"anna","password":"anna-pass-1"}`)
+	// the password's proof is not a session: it is given
+	if status, got := callAPI(t, r.ts, "POST", "/api/v1/login", session, `{"user":"anna","password":"anna-pass-1","purpose":"proof"}`); status != 200 {
+		t.Errorf("a proof: %d %s", status, got)
+	}
+	if status, got := callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", session, ""); status != 200 {
+		t.Fatalf("off: %d %s", status, got)
+	}
+	if n := sessions(); n != before {
+		t.Errorf("%d sessions after off, %d before the mode", n, before)
+	}
+}
+
+// Every route whose pattern names a token, a key or a handover says
+// whether a session of the maintenance key is refused it.
+func TestCredentialRoutesAreClassified(t *testing.T) {
+	t.Parallel()
+	param := regexp.MustCompile(`\{[^}]*\}`)
+	registered := map[string]bool{}
+	for _, rt := range registeredRoutes(t) {
+		pattern := rt.method + " " + rt.path
+		registered[pattern] = true
+		path := param.ReplaceAllString(rt.path, "")
+		names := strings.Contains(path, "token") || strings.Contains(path, "key") || strings.Contains(path, "handover")
+		if _, ok := credentialRoutes[pattern]; names && !ok {
+			t.Errorf("%s: not in credentialRoutes (maintenance.go): say whether a maintenance session is refused it", pattern)
+		}
+	}
+	for pattern := range credentialRoutes {
+		if !registered[pattern] {
+			t.Errorf("%s: in credentialRoutes, not registered", pattern)
+		}
 	}
 }
 
@@ -236,7 +316,7 @@ func TestMaintenanceSettingsKey(t *testing.T) {
 	}
 	status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", other, "")
 	wantShut(t, "another key from the box", status, body)
-	for _, header := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Proto"} {
+	for _, header := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Proto", "Via", "CF-Connecting-IP", "True-Client-IP", "X-Forwarded-Server"} {
 		for _, value := range []string{"127.0.0.1", ""} {
 			resp, body := testkit.Request(t, r.ts.URL, "GET", "/api/v1/cubes", "secret", "", testkit.WithHeaders(map[string]string{header: value}))
 			wantShut(t, header+" "+value, resp.StatusCode, body)

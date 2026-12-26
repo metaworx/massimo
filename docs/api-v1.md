@@ -920,6 +920,7 @@ each with the statuses it comes with and its `params`;
 |------|--------|--------|-----------------|
 | `maintenance` | 503 | – | the server is in maintenance mode, and the request is none it lets in |
 | `maintenance_off_key_only` | 403 | – | `POST /api/v1/maintenance/off` without a session the maintenance key opened |
+| `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -2303,6 +2304,17 @@ and ends every session the key opened, the caller's own with them:
 `200` `{"ok": true}`.
 Any other caller the mode lets in is `403` `maintenance_off_key_only`,
 and so is every caller while the mode is off.
+
+A session that `enter` opened makes nothing that outlives the mode:
+it is `403` `maintenance_session` on
+`POST /api/v1/me/handover`, `/api/v1/login/handover`,
+`/api/v1/login/key`, `/api/v1/login/code`,
+`/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
+and `/api/v1/integrations/{uuid}/approve`,
+and on any sign-in that would answer a session.
+A password's proof it gets as any session does.
+User administration stays open to it,
+one-time codes for other users included.
 
 ### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
