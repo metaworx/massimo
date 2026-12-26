@@ -1425,6 +1425,10 @@ until the rooms are loaded, by the name a state line kept,
 else its type or serial number.
 The serial number is the name's tooltip and, with the radio address after it,
 shows in expert mode only; the Cube's own configuration reads "Cube KEQ0000000".
+Expert mode shows each line's id too, such as "#4711",
+once the line was read from the log: a line that just came in has none.
+A line that counts a proxy client's repeated ones reads
+"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
 A removed device reads "Removed radiator thermostat MEQ0000101 (Window)",
 with its name as it was.
 A device's state line says what changed ("window opened", "set 18.0 → 21.0",
