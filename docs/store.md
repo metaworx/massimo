@@ -1432,7 +1432,8 @@ Notes on the tables:
   A row sent, failed or cancelled goes after 30 days.
   A user removed or disabled, by a restore too, has its waiting mails cancelled.
   The table is never restored: a restore must not send old mail.
-  A server backup carries the table as it is (recipients readable, but the forgotten ones, bodies sealed),
+  A server backup carries the table as it is
+  (recipients readable, but the forgotten ones, bodies sealed),
   as it carries other never-restored tables, and a restore never brings it back.
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
   model of section 6;

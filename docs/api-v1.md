@@ -3581,7 +3581,8 @@ an address that waits receives the mail with its link and nothing else.
   The server checks again, in the write that confirms it,
   that the link's address is the one that waits.
   Nothing else confirms an address but a provider's verified one (below).
-  A new address and a removal void the link before it and cancel its mail, in the same write.
+  A new address and a removal void the link before it and cancel its mail,
+  in the same write.
   A mail sent again does the same, in the write that queues the new mail;
   where no mail is queued, the link before stays.
 - **Changing it.**
@@ -3594,7 +3595,8 @@ an address that waits receives the mail with its link and nothing else.
   The answer's `email_mail` says whether the mail was handed to the outbox (`sent`),
   or why not: `off` (the e-mail is off), `no_public_address` (no `https` public address
   for the link), `user_off` (the user is disabled or ended),
-  `limited` (the account's limit), `failed` (it could not be queued, as with too many mails waiting).
+  `limited` (the account's limit),
+  `failed` (it could not be queued, as with too many mails waiting).
   The address is stored either way.
   While an address waits and no mail can go to it, the user's `email_blocked` says why:
   `off`, `no_public_address` or `user_off`.
@@ -3619,7 +3621,8 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
-  It is taken once the sign-in's session is made, after the second factor where one is asked;
+  It is taken once the sign-in's session is made,
+  after the second factor where one is asked;
   a limited session, one that has not given the factor its user needs, takes none.
 - **Backups.**
   The addresses travel with the user. Links are never restored:
