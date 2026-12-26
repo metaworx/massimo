@@ -62,9 +62,13 @@ type configSet struct {
 	Locked  *bool           `json:"locked"`
 }
 
-// configPlanRequest is the body of a plan and of a run.
+// configPlanRequest is the body of a plan and of a run: changes, or a
+// Retry or Undo of the run held (config_run_again.go).
 type configPlanRequest struct {
 	Changes []configChange `json:"changes"`
+	Of      string         `json:"of"`
+	Action  string         `json:"action"`
+	RoomID  int            `json:"room_id"` // Retry of one room, 0 for all
 }
 
 // configFields are the fields of a plan in their order, a week
@@ -680,6 +684,9 @@ type configPlanView struct {
 	Backup       bool           `json:"backup"`
 	Rooms        []planRoomView `json:"rooms"`
 	Equal        []equalField   `json:"equal"`
+	// Changed are the fields a Retry or an Undo leaves alone, something
+	// else having changed them since.
+	Changed []equalField `json:"changed,omitempty"`
 }
 
 type planRoomView struct {
@@ -751,6 +758,20 @@ func (s *Server) readPlanRequest(w http.ResponseWriter, r *http.Request) (config
 	if err := dec.Decode(&req); err != nil {
 		return req, fail(http.StatusBadRequest, "bad body: %v", err)
 	}
+	if req.Of != "" || req.Action != "" {
+		switch {
+		case req.Of == "" || req.Action != actionRetry && req.Action != actionUndo:
+			return req, fail(http.StatusBadRequest, "\"of\" takes \"action\": \"retry\" or \"undo\"")
+		case len(req.Changes) > 0:
+			return req, fail(http.StatusBadRequest, "\"of\" takes no changes")
+		case req.RoomID < 0 || req.RoomID > 255 || req.RoomID != 0 && req.Action != actionRetry:
+			return req, fail(http.StatusBadRequest, "room_id is a room of a retry")
+		}
+		return req, nil
+	}
+	if req.RoomID != 0 {
+		return req, fail(http.StatusBadRequest, "room_id is a room of a retry")
+	}
 	for _, ch := range req.Changes {
 		if ch.Set.Locked != nil {
 			return req, s.require(r, "lock")
@@ -769,14 +790,26 @@ func (s *Server) planConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p, err := s.planChanges(rt, req)
-	if err != nil {
+	var p runPlan
+	var changed []equalField
+	if req.Of != "" {
+		old, err := s.runHeld(r, rt, req.Of)
+		if err != nil {
+			return err
+		}
+		again, err := s.planAgain(rt, old, req.Action, uint8(req.RoomID))
+		if err != nil {
+			return err
+		}
+		p, changed = again.runPlan, again.changed
+	} else if p, err = s.planChanges(rt, req); err != nil {
 		return err
 	}
 	v, err := s.planView(rt, p)
 	if err != nil {
 		return err
 	}
+	v.Changed = changed
 	writeJSON(w, http.StatusOK, v)
 	return nil
 }
