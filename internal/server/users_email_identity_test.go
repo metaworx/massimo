@@ -67,6 +67,18 @@ func TestEmailUnlinkAsksAsARemoval(t *testing.T) {
 	if e := a.stored(t, a.ann); e.Verified() != "" {
 		t.Errorf("after the unlink: %+v", e)
 	}
+
+	// the identity of the address before, too
+	again := mailIdentityOf(t, a.st, a.ann.ID)
+	if ok, err := a.st.ProviderEmail(t.Context(), a.ann.ID, again, v, a.clock.Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if _, err := a.st.SetEmail(t.Context(), a.ann.ID, "", a.clock.Now(), a.ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.call(t, "DELETE", own+strconv.FormatInt(again, 10), a.annSession, "", ""); got.code != "password_needed" {
+		t.Errorf("the address before's: %d %s", got.status, got.text)
+	}
 }
 
 // A link confirmed in place of the identity an address stands on takes it,

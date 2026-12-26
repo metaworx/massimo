@@ -139,6 +139,25 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 	if e := addressNow(t, s, ben.ID); e.Identity != id {
 		t.Errorf("set again by a manager: %+v", e)
 	}
+	// what waits dropped, the address stays the provider's, and the link of
+	// the wait is void
+	if _, err := s.SetEmail(ctx, ben.ID, "ben@example.org", later, ben.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NewMailLink(ctx, LinkHash("ben's"), LinkVerify, ben.ID, "ben@example.org", later.Add(time.Hour), later); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DropPendingEmail(ctx, ben.ID, "ben@example.org", later, ben.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	var links int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM mail_links WHERE user_id = ?`, ben.ID).Scan(&links); err != nil || links != 0 {
+		t.Errorf("links after the drop: %d %v", links, err)
+	}
+	if e := addressNow(t, s, ben.ID); e.Verified() != "ben@example.org" || e.Pending != "" || e.Identity != id || e.Removed {
+		t.Errorf("dropped: %+v", e)
+	}
+
 	// set again by the user: it waits for its link, in effect meanwhile, and
 	// a sign-in at the provider does not take that wait away
 	if _, err := s.SetEmail(ctx, ben.ID, "ben@example.org", later, ben.ID); err != nil {

@@ -275,3 +275,28 @@ func TestEmailReleaseWaitsForMail(t *testing.T) {
 		})
 	}
 }
+
+// A link to the address before lives as long as that address still lasts,
+// not seven days anew, and the profile names no kept address while a
+// verified one stands.
+func TestEmailReleaseLinkLivesAsLongAsTheOldAddress(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	const v = "v@example.org"
+	a.confirmed(t, v, "")
+	a.clock.Add(time.Hour)
+	a.confirmed(t, "b@example.org", v)
+	a.clock.Add(3 * 24 * time.Hour)
+	second, _ := a.confirmed(t, "c@example.org", v)
+	if got := a.call(t, "GET", ownRoute, a.annSession, "", ""); got.status != 200 || strings.Contains(got.text, "email_kept") {
+		t.Errorf("the profile: %d %s", got.status, got.text)
+	}
+	a.clock.Add(4*24*time.Hour - time.Second)
+	if code, body := a.releaseCall(t, openRoute, "", second); code != 200 {
+		t.Errorf("before the old address's end: %d %s", code, body)
+	}
+	a.clock.Add(time.Second)
+	if code, body := a.releaseCall(t, openRoute, "", second); code != 404 {
+		t.Errorf("at its end: %d %s", code, body)
+	}
+}
