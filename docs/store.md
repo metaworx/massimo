@@ -2264,7 +2264,8 @@ Its down part drops the column.
 and keeps `min_reader` 305.
 Its down part drops the column: a provider's address then stays when its identity goes.
 
-`0313_mail_address_resets.sql` (AP Mail v1.0, Block 6) adds the table `mail_address_resets`
+`0313_mail_address_resets.sql` (AP Mail v1.0, Block 6)
+adds the table `mail_address_resets`
 (section 6), and keeps `min_reader` 305.
 Its down part drops the table.
 
