@@ -138,6 +138,9 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ### Contributing
 
+- [CONTRIBUTING.md](CONTRIBUTING.md):
+  where a contributor starts: building, testing, the documents,
+  proposing a change
 - [GUIDELINES/README.md](GUIDELINES/README.md): how the project is worked on:
   the guidelines, the project's contract and its coding standard
 - [docs/releasing.md](docs/releasing.md): versions, releases and channels
