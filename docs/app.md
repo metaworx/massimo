@@ -3052,10 +3052,11 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   and for the three intervals the store's setting,
   but not for `proxy` and `announce`:
   with none given there is no proxy and no announcement, whatever the store holds.
-  The web UI's System settings therefore show the announcement as set by the app
-  and offer no choice (`fixed_by` of the API is `the app`,
+  The web UI's ☰ → Maintenance therefore shows the announcement as set by the app
+  and offers no choice (`fixed_by` of the API is `the app`,
   which the page says in a sentence of its own language),
-  and Integrations, where the server does not look on the LAN,
+  and System settings → Integrations,
+  where the server does not look on the LAN,
   names the switch **Other devices may connect** that the app has off.
   The proxy is always given to the server (`off` where the options give none),
   so the server takes it as fixed by the command line:
@@ -3431,7 +3432,7 @@ and can do nothing more. No extra changes a setting.
   (`MainActivity.setDownloadListener`), so a backup downloaded from the
   server's own pages is not kept.
   What works is a backup target, which the server's own pages set up
-  (System settings → Maintenance → Server backups; the owner sets the keys):
+  (☰ → Maintenance → Server backups; the owner sets the keys):
   a key under **Keys**, since the server makes no backup while none is set,
   and under **Targets** a target of the kind **SMB share** or
   **S3-compatible storage**, to which the server copies its backups.

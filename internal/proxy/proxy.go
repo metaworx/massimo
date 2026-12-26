@@ -89,6 +89,11 @@ type Options struct {
 	Virtual func() []Virtual
 	// ShowHidden shows the hidden devices and room 255 instead.
 	ShowHidden bool
+	// BeforeWrite, when set, is called with the header of each radio
+	// write (s:) of a client before it is queued; the function it returns
+	// is called once the write has ended, however it ends, after OnWrite
+	// where that is called; it may be nil.
+	BeforeWrite func(cube.RadioCommand) (done func())
 	// OnWrite, when set, is called after each radio write (s:) of a
 	// client that the Cube took, not discarded, with the command's
 	// header, so that the server can follow the write up as it does
@@ -576,6 +581,13 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 		// The device the line is for: the step's, and its new state's.
 		if rc, err := cube.ParseRadioCommand(m.Data); err == nil {
 			cmd.Target = rc.Target.RFAddress
+		}
+	}
+	if m.Type == 's' && p.opts.BeforeWrite != nil {
+		if rc, err := cube.ParseRadioCommand(m.Data); err == nil {
+			if done := p.opts.BeforeWrite(rc); done != nil {
+				defer done()
+			}
 		}
 	}
 	var done func(engine.Result)

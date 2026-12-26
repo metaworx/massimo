@@ -189,6 +189,7 @@ func (s *Server) register(rt *runtime) error {
 	}
 	s.cubes[key] = rt
 	s.order = append(s.order, key)
+	s.cubesChanged.nudge()
 	return nil
 }
 
@@ -227,6 +228,7 @@ func (s *Server) unregister(rt *runtime) {
 		}
 	}
 	s.order = kept
+	s.cubesChanged.nudge()
 }
 
 // trackRuntime is track for a runtime: counted while Run's context
@@ -334,7 +336,7 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 		return false
 	}
 	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
-		ShowHidden: rt.showHidden, MaxDutyPct: s.opts.Queue.MaxDutyPct, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
+		ShowHidden: rt.showHidden, MaxDutyPct: s.opts.Queue.MaxDutyPct, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
 		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
 	ctx, cancel := context.WithCancel(parent)
 	pr := &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}

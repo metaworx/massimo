@@ -160,7 +160,9 @@ func TestLogRoomOfAFailedResend(t *testing.T) {
 	cubeID := r.rt.storeID.Load()
 	// Room 3 has no thermostat to address.
 	three := roomRow(t, r.st, cubeID, 3)
-	r.s.resendRoom(t.Context(), r.rt, resend{room: 3})
+	decided := time.Now() // before the snapshot, as the check takes it (roomChecks)
+	seen := seenOf(r.rt.client.Snapshot(), decided, nil)
+	r.s.resendRoom(t.Context(), r.rt, resend{room: 3, at: r.s.roomNow(), seen: seen})
 	waitRoomRow(t, r.st, cubeID, "disagree", "the failed re-send", three, summaryIs("outcome", "resend_failed"))
 
 	gone, cancel := context.WithCancel(t.Context())

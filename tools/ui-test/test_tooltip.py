@@ -20,7 +20,7 @@ The page's clock is the test's: the 0.4 s and the 0.5 s are the page's
 timers, run by page.clock.run_for."""
 import pytest
 
-from helpers import ax_name, close_toasts, lacking_tooltip, pause_clock, page_text, show_view, tip_of, tooltip, tooltip_at, wait_rooms, wait_until
+from helpers import ax_name, boxes, close_toasts, lacking_tooltip, pause_clock, page_text, show_view, tip_of, tooltip, tooltip_at, wait_rooms, wait_until
 
 # The element of the page's start whose tip is looked at: the selector, the
 # key of its tip's text and where it shows, "below" for the header's buttons,
@@ -150,7 +150,8 @@ def test_the_tooltip_shows_on_hover_after_0_4_s_above_or_under_the_button(page, 
     has one, else of its name, above the button and centred on it, inside
     the window, and under the button where there is no room above (the
     header's); it goes with the mouse leaving the button. It is no
-    accessible node: role tooltip, aria-hidden, no pointer event."""
+    accessible node: role tooltip, aria-hidden; a hover's takes the
+    pointer (AP PageLeftovers, D6-D)."""
     wait_rooms(page)
     pause_clock(page)
     for sel, key, where in BUTTONS:
@@ -164,11 +165,99 @@ def test_the_tooltip_shows_on_hover_after_0_4_s_above_or_under_the_button(page, 
         assert shown["text"].startswith(want) and tip_of(page, sel) == shown["text"], f"{sel}: its text is its title {want!r}: {shown['text']!r}"
         assert shown["role"] == "tooltip" and shown["hidden"] == "true", f"{sel}: a tooltip box a screen reader is not told: {shown}"
         assert tooltip_at(page, sel) == where, f"{sel}: {where} the button: {tooltip_at(page, sel)}"
-        assert page.evaluate("getComputedStyle(document.getElementById('tooltip')).pointerEvents") == "none", f"{sel}: no pointer events"
+        assert page.evaluate("getComputedStyle(document.getElementById('tooltip')).pointerEvents") == "auto", f"{sel}: it can be hovered"
         page.mouse.move(case.width // 2, 500)
         assert tooltip(page) is None, f"{sel}: gone with the mouse"
         page.clock.run_for(500)
         assert tooltip(page) is None, f"{sel}: and not back"
+
+
+@pytest.mark.clock
+def test_the_tooltip_stays_while_the_mouse_is_on_it_or_on_its_way(page, case):
+    """A tooltip shown by hover stays while the mouse goes from its button
+    over the gap onto it, under the button and above it, and goes where
+    the mouse leaves both (WCAG 1.4.13; AP PageLeftovers, D6-D). Fails on
+    the page before, where the gap takes the tip away."""
+    wait_rooms(page)
+    pause_clock(page)
+    for sel, where in (("#view-tiles", "below"), ("#rooms .room .tile-info", "above")):
+        hover(page, sel)
+        page.clock.run_for(400)
+        assert tooltip_at(page, sel) == where, f"{sel}: the tooltip {where} it"
+        button, tip = boxes(page, page.locator(sel).first, "#tooltip")
+        upper, lower = (tip, button) if where == "above" else (button, tip)
+        gap = (upper["y"] + upper["height"] + lower["y"]) / 2
+        assert lower["y"] - upper["y"] - upper["height"] > 2, f"{sel}: a gap between the two: {button} {tip}"
+        for at, x, y in (("in the gap", button["x"] + button["width"] / 2, gap),
+                         ("on the tip", tip["x"] + tip["width"] / 2, tip["y"] + tip["height"] / 2)):
+            page.mouse.move(x, y)
+            page.clock.run_for(1000)
+            assert tooltip_at(page, sel) == where, f"{sel}: {at}, the tooltip stays: {tooltip(page)}"
+        page.mouse.move(case.width // 2, 500)
+        assert tooltip(page) is None, f"{sel}: gone where the mouse leaves both"
+
+
+# A button of the test that counts its presses, laid where the tooltip is shown.
+UNDER = """() => {
+  const r = document.getElementById('tooltip').getBoundingClientRect();
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'test-under';
+  b.textContent = 'under';
+  b.style.cssText = `position: fixed; left: ${r.left}px; top: ${r.top}px; width: ${r.width}px; height: ${r.height}px; z-index: 50; padding: 0`;
+  b.dataset.presses = '0';
+  b.addEventListener('click', () => { b.dataset.presses = Number(b.dataset.presses) + 1; });
+  document.body.append(b);
+}"""
+
+
+def press(page, x, y):
+    """A press of the mouse at x, y that lasts as a user's does: the page's
+    time passes between the button's going down and up, in which it draws
+    what the press has changed. The tooltip's text while the button was
+    down, None for no tooltip then."""
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.clock.run_for(100)
+    down = tip_text(page)
+    page.mouse.up()
+    return down
+
+
+@pytest.mark.clock
+def test_a_press_on_the_tooltip_presses_nothing(page, case):
+    """A press on a tooltip shown by hover takes it away and presses
+    nothing: ☰, open beside it, stays open and keeps the focus, and a
+    button that the tip covers counts the second press alone (AP
+    PageLeftovers, D6-D). Fails on the page before, where the press goes
+    through the tip."""
+    wait_rooms(page)
+    pause_clock(page)
+    page.locator("#nav-menu > summary").click()
+    page.locator("#nav-menu .menu-items").wait_for(state="visible")
+    focus = page.evaluate_handle("document.activeElement")
+    hover(page, "#view-tiles")
+    page.clock.run_for(400)
+    tip = boxes(page, "#tooltip")[0]
+    assert press(page, tip["x"] + tip["width"] / 2, tip["y"] + tip["height"] / 2), "the tip stays while the button is down"
+    assert tooltip(page) is None, "the press takes the tip away"
+    assert page.locator("#nav-menu").get_attribute("open") is not None, "☰ stays open"
+    assert page.evaluate("(e) => document.activeElement === e && e !== document.body", focus), "and keeps the focus"
+    page.keyboard.press("Escape")
+    page.evaluate(HIDEABLE)
+    try:
+        hover(page, "#test-hide")
+        page.clock.run_for(400)
+        page.evaluate(UNDER)
+        tip = boxes(page, "#tooltip")[0]
+        x, y = tip["x"] + tip["width"] / 2, tip["y"] + tip["height"] / 2
+        presses = "document.getElementById('test-under').dataset.presses"
+        press(page, x, y)
+        assert page.evaluate(presses) == "0" and tooltip(page) is None, f"the first press presses nothing: {page.evaluate(presses)}"
+        press(page, x, y)
+        assert page.evaluate(presses) == "1", "the second reaches what the tip covered"
+    finally:
+        page.evaluate("() => { for (const id of ['test-under', 'test-hide', 'test-fold']) document.getElementById(id)?.remove(); }")
 
 
 @pytest.mark.clock
@@ -211,6 +300,7 @@ def test_the_tooltip_shows_at_once_on_keyboard_focus_and_goes_with_it(page, case
     pause_clock(page)
     tab_to(page, "#view-tiles")
     assert tooltip_at(page, "#view-tiles") == "below", "at once, under the header's button"
+    assert page.evaluate("getComputedStyle(document.getElementById('tooltip')).pointerEvents") == "none", "the focus's takes no pointer"
     page.keyboard.press("Escape")
     assert tooltip(page) is None, "Escape takes it away"
     tab_to(page, "#view-tiles")

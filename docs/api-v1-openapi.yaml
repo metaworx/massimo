@@ -5029,6 +5029,63 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/events:
+    get:
+      summary: Server-sent events of every Cube on one stream
+      x-capability: read
+      description: |
+        The events of GET /api/v1/cubes/{sn}/events of every Cube, of every
+        kind. Every event of a Cube and every resync names it in "cube_serial"
+        (a Cube whose serial is not learned yet has none, and gets no
+        resync); what
+        every Cube's stream carries a copy of (the server's own events,
+        notifications) comes once, without it. The id is a cursor over all
+        Cubes, which a client passes back as it is; a Cube that cannot be
+        resumed gets a resync of its own, then its devices' state. The
+        stream ends when a Cube is added or removed, or a Cube's serial is
+        learned. 404 cube_none without a Cube.
+      security:
+        - bearer: []
+        - ticket: []
+        - token: []
+        - {}
+      parameters:
+        - {name: ticket, in: query, description: Single-use ticket from POST /api/v1/events/ticket, schema: {type: string}}
+        - {name: last_event_id, in: query, description: "The last event id the client read, to resume after it; Last-Event-ID wins where both are given", schema: {type: string}}
+        - {$ref: "#/components/parameters/devicesView"}
+        - {name: Last-Event-ID, in: header, description: "The last event id the client read, as a browser's retry sends it", schema: {type: string}}
+        - {name: token, in: query, deprecated: true, description: "The API token itself; deprecated, it ends up in URLs and logs. Answered with the header Deprecation: @1793836800 (RFC 9745)", schema: {type: string}}
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/events/ticket:
+    post:
+      summary: A single-use ticket that opens the stream of all Cubes
+      x-capability: read
+      description: |
+        As the ticket of a Cube's stream, for one connection to
+        GET /api/v1/events within a minute; it opens no Cube's stream.
+      responses:
+        "200":
+          description: The ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/settings:
     get:
       summary: The server's settings

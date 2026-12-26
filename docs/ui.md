@@ -699,6 +699,14 @@ nor as the change made it was changed meanwhile, on another device,
 and is superseded: the newer value stays;
 one the server holds already is passed over; the others are sent.
 Of the notification rules only those changed go over the server's.
+A change made while the settings are being read is kept:
+the page sends nothing meanwhile,
+lays the changed setting or colour scheme over what it read,
+and sends it after.
+One that the sign-in card takes while they are read
+stays in this browser,
+and is judged at the sign-in as above;
+where the card is dismissed it goes as any change the card held.
 A notice at the top of every page, edged as the failed sign-ins' is,
 **Some changes from before you signed in were not saved**,
 lists each change dropped or superseded,
@@ -771,8 +779,13 @@ It shows 0.4 s after a real move of the mouse onto the button
 at once on the keyboard's focus (`:focus-visible`),
 and on a touch screen after a hold of 0.5 s,
 whose release is no press of the button.
-It goes with the mouse leaving the button, the focus leaving it, Escape,
-a press, Enter or Space, a scroll that moves the button, a resize
+A tip that the mouse showed can be hovered:
+it stays while the mouse is on the button, on the tip
+or in the gap between them,
+and a press on the tip presses nothing and takes the tip away,
+so that a second press reaches what it covered.
+It goes with the mouse leaving the button and the tip, the focus leaving it, Escape,
+a press elsewhere, Enter or Space, a scroll that moves the button, a resize
 and the button being hidden or in a fold that closes;
 none of these is taken from the page:
 Escape still closes a menu, and the tooltip neither closes a menu
@@ -2842,6 +2855,9 @@ with who is signed in under it (with the role, or the API key and whose it is),
 **Sign out** at its right end, which ends the session,
 and **Sections** (a bulleted list) beside it,
 which lists the page's cards with their icons and brings the one chosen into view.
+Where the row is narrow, the button's words wrap and the title stays whole;
+below 360 px the button shows its words without its icon, so that **Sections**
+stays in the window.
 An API key or the server's token is only forgotten in this browser (**Forget key**,
 with a key, which asks first, under its button, as ☰'s does),
 and an open server says that it is open to everyone and has nothing to sign out of.
@@ -3769,7 +3785,11 @@ A switch or a list saved at once whose stored value is read after it is drawn
 the Cube intervals, the rows of the **Limits** card)
 is disabled until a read has given it,
 so that nothing is changed from a position the server did not give;
-where the read fails it stays disabled until the page is shown again.
+where the read fails it stays disabled until the page is shown again,
+and a line says why, beside the row or, in **Users** and **Integrations**,
+at the card's foot, for every switch and row named here;
+**Users** and **Integrations** read the settings even where their list cannot
+be read, and then the list's line stays.
 A form that adds an item, the switches saved at once and a restore are no
 settings forms and have none of it.
 

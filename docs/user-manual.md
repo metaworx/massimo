@@ -388,7 +388,7 @@ What to know:
   The app cannot save a backup file yet, so a backup works only through
   a backup target, which you set up in the server's own pages:
   open this phone's server, sign in as its owner,
-  and under **System settings** → **Maintenance** → **Server backups**
+  and under **☰** → **Maintenance** → **Server backups**
   add a key (**Keys**) and a target (**Targets**)
   of the kind **SMB share** or **S3-compatible storage**.
   Without a key the server makes no backup.
