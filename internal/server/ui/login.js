@@ -239,6 +239,7 @@ function takeMe(me) {
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
+  sendWaiting(); // a save may have waited for who is in (userRead)
 }
 
 // signInMe is who is in as the card's last sign-in read it before the
@@ -516,8 +517,11 @@ function resumePushes(held) {
 // (the API key's way reads it with the key first, AP LooseEnds, D43), so
 // that it is not read twice; undefined reads it. It answers who is in as
 // known or read here, for finishSignIn to take before the card closes:
-// null where the read failed, undefined where nothing was read.
+// null where the read failed, undefined where nothing was read. The same
+// user is taken here already, so that their saves go even where the card
+// was closed meanwhile (userRead).
 async function settleSignIn(was, held, known) {
+  const token = state.token; // the sign-in's, which who is in is read with
   if (!was) {
     resumePushes(held);
     return known;
@@ -532,6 +536,7 @@ async function settleSignIn(was, held, known) {
   }
   if (whoIs(me) === was) {
     heldNow = joinMarks(heldNow, markOf(was, held)); // judged by the settings' read after the sign-in (loadPreferences)
+    if (state.token === token) takeMe(me); // not where another way has set a token meanwhile
     return me;
   }
   await forgetSession(canSync(), !!whoIs(me));
@@ -557,6 +562,8 @@ async function settleSignIn(was, held, known) {
 async function forgetSession(synced, another = false) {
   state.me = null;
   const unsent = takeScheduled(); // before anything is forgotten: nothing sends them from here on
+  const rule = MassimoParts.notify.takeSave(); // a notification rule's too, which signedOut would drop without a word
+  if (rule && !unsent.length) prefsSync.who = MassimoParts.notify.rulesWhose(); // whose line it is (dropOthers)
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
@@ -572,9 +579,9 @@ async function forgetSession(synced, another = false) {
   clearCubeData(); // app.js: nothing of this session behind the sign-in; the poll stops
   MassimoParts.pages.showView("tiles", "replace");
   await language;
-  if (!unsent.length || another || state.me) return;
+  if ((!unsent.length && !rule) || another || state.me) return;
   const said = showMessage(t("prefs.saveFailed", { error: t("api.notSent") }), false);
-  for (const key of unsent) prefsSync.failed[key] = said;
+  for (const key of unsent.length ? unsent : ["ui"]) prefsSync.failed[key] = said; // taken back for another user (dropOthers)
 }
 
 // --- the login by fingerprint in the app (docs/app.md, "The login by fingerprint")
@@ -976,23 +983,28 @@ function notSentSaid() {
 // logout ends the session (an API key is only forgotten), clears what
 // the page loaded of the Cubes and asks who is there again; where a
 // settings form has changes not saved, which it drops, it asks first.
-// The settings that followed the user go with it: a
-// change still waiting is sent under the user's token first, then the
-// browser forgets the user's values and schemes and keeps what is kept
-// for this device only, so that the next to sign in neither sees them
-// nor hands them to its own account, as loadPreferences would hand over
-// what a server lacks (forgetSession). Neither request asks for a
-// sign-in. In the app (appConnect) the app's list shows once the session
-// is ended and forgotten, in place of this server's sign-in card (AP
-// MobileApp, Block 20), the bridge told first that the page holds no
-// token; where the app does not take the page there, the card shows, as
-// in a browser.
+// The settings that followed the user go with it: a change still waiting
+// is sent under the user's token first (none while userRead says no, and
+// none more once another token is held), then the browser forgets the
+// user's values and schemes and keeps what is kept for this device only, so
+// that the next to sign in neither sees them nor hands them to its own
+// account, as loadPreferences would hand over what a server lacks
+// (forgetSession). Neither request asks for a sign-in. In the app
+// (appConnect) the app's list shows once the session is ended and
+// forgotten, in place of this server's sign-in card (AP MobileApp, Block
+// 20), the bridge told first that the page holds no token; where the app
+// does not take the page there, the card shows, as in a browser.
 async function logout() {
   // a settings form with changes not saved: the page's dialog lists them and asks first (ui/src/leaving/)
   if (!(await MassimoParts.leaving.signOut())) return;
   const me = state.me;
   const synced = canSync();
-  for (const key of takeScheduled()) {
+  const token = state.token;
+  for (const key of userRead() ? takeScheduled() : []) {
+    if (state.token !== token) {
+      prefsSync.keys.add(key); // a sign-in during the save before: not sent under it, and said so (forgetSession)
+      continue;
+    }
     await apiRequest("PUT", "api/v1/me/preferences/" + key, preferenceBody(key)).catch(() => {});
   }
   await MassimoParts.notify.sendNow(); // ui/src/notify/: a notification rule changed in the last second, the same way (D205)
@@ -1126,12 +1138,33 @@ function dropOthers(who) {
   }
 }
 
-// takeScheduledKey takes one preference of those that wait, and reports
-// whether it did. The wait ends with the last one (takeScheduled): what is
-// left stays scheduled. Another user's are dropped instead (dropOthers).
+// userRead reports whether the page knows whose the token it holds is: it
+// holds none, or who is in was read with that one. No preference is saved
+// otherwise (ui and schemes here, the notification rules in
+// ui/src/notify/send.ts): between a sign-in and the read of who it is, the
+// page still knows the user before, or nobody, and the save would go to
+// whoever signed in (AP PageLeftovers, Block 10). What would have been
+// sent stays waiting.
+function userRead() {
+  return !state.token || (!!state.me && meToken === state.token);
+}
+
+// sendWaiting schedules what waits anew once who is in is taken (takeMe),
+// its second having passed while nobody had read them (userRead); another
+// user's is dropped (dropOthers), and their notification rules.
+function sendWaiting() {
+  MassimoParts.notify.dropAnothers(); // ui/src/notify/
+  dropOthers(whoIs(state.me));
+  for (const key of prefsSync.keys) schedulePreferences(key);
+}
+
+// takeScheduledKey takes one preference of those that wait, to send it,
+// and reports whether it did: none while userRead says no. The wait ends
+// with the last one (takeScheduled): what is left stays scheduled. Another
+// user's are dropped instead (dropOthers).
 function takeScheduledKey(key) {
   dropOthers(whoIs(state.me));
-  if (!prefsSync.keys.delete(key)) return false;
+  if (!userRead() || !prefsSync.keys.delete(key)) return false;
   if (!prefsSync.keys.size) takeScheduled();
   return true;
 }
@@ -1222,10 +1255,11 @@ async function pushPreferences() {
 // that lives on, of the same user, is taken up again (sendAgain): the push
 // that follows says a failure. Where the request could not be sent at all (the
 // app with no proof kept, apiRequest), nothing is taken: what waits stays
-// for the push (AP PageLeftovers, Block 9).
+// for the push (AP PageLeftovers, Block 9). Nothing goes either while the
+// page has not read who the token is (userRead).
 function flushPreferences() {
   dropOthers(whoIs(state.me));
-  if (!prefsSync.timer || (keyProofBound() && !keyProofHide())) return; // app.js
+  if (!userRead() || !prefsSync.timer || (keyProofBound() && !keyProofHide())) return; // app.js
   const n = MassimoParts.session();
   const who = prefsSync.who;
   for (const key of takeScheduled()) {

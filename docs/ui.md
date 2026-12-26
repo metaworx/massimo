@@ -716,9 +716,15 @@ the card holds no waiting save:
 the scheme goes at once and is said not saved.
 What still waits is sent only for the user who changed it:
 another user's sign-in drops it.
-Only where the page knew nobody before that sign-in
-can a save that comes due before the page has read who signed in
-go under it.
+No setting, colour scheme or notification rule is saved
+while the page has not read who signed in,
+also where the sign-in card is closed before that
+or the page knew nobody before:
+what waits goes once the page has read that it is the same user,
+and is dropped where it is another,
+whose own notification rules the card then reads anew,
+off until they are read
+(AP PageLeftovers, Block 10).
 A change still waiting when the page forgets who was signed in,
 at a sign-out or where the read of who is in fails,
 is dropped with the browser's settings and said not saved:

@@ -3107,6 +3107,14 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
         wait_rooms(page)
 
 
+# HIDE_PAGE hides the page as a browser does where its tab goes to the
+# background, and takes the pretence back, so that the page lives on: what
+# waits is sent at once (flushPreferences of login.js).
+HIDE_PAGE = """() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete document.visibilityState; }"""
+
+
 def expire(page):
     """The session taken as expired: a token the server does not know, and
     a request that meets its 401, which asks for a sign-in."""
