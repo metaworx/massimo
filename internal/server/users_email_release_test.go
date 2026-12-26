@@ -60,7 +60,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 	}
 	first, text := a.confirmed(t, b, v)
 	until := a.clock.Now().Add(7 * 24 * time.Hour)
-	for _, want := range []string{"was replaced by another one", "ann", until.Format("2006-01-02")} {
+	for _, want := range []string{"was replaced by another one", "may have told you so", "ann", until.Format("2006-01-02")} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in %q", want, text)
 		}
