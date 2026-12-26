@@ -24,8 +24,11 @@ const mount = mounter("sys-integrations-body", () => <IntegrationsCard />);
 export const signedOut = forgetIntegrations;
 
 // System settings shown: everything the section shows read and drawn, and whether integrations may ask, read
-// whether or not the rest was: what could not be read is said on the card's line, the list's own where both could not
+// whether or not the rest was: what could not be read is said on the card's line, the list's own where both could not;
+// only the newest showing speaks, and a change's line stays
+let showing = 0;
 onView("system", () => {
+  const mine = ++showing;
   said.value = null;
   if (!can("integrations")) return;
   mount();
@@ -34,10 +37,10 @@ onView("system", () => {
   refresh()
     .catch((e: Error) => {
       listRead = false;
-      msgIn(n, t("integrations.failed", { name: "", error: e.message }), false);
+      if (mine === showing) msgIn(n, t("integrations.failed", { name: "", error: e.message }), false);
     })
     .then(loadRequestsSwitch)
     .catch((e: Error) => {
-      if (listRead) msgIn(n, t("maint.cannotAsk", { error: e.message }), false);
+      if (listRead && mine === showing && !said.value) msgIn(n, t("maint.cannotAsk", { error: e.message }), false);
     });
 });

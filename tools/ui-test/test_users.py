@@ -13,7 +13,7 @@ from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_on
 from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
-                     sign_out, stub_integration_users, stub_me, Refusal, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     sign_out, stub_integration_users, stub_me, Refusal, released, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
@@ -2344,4 +2344,51 @@ def test_the_settings_are_read_where_the_users_cannot_be(page, case, watch):
     assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "the switch is read and enabled"
     assert switch.is_checked() == stored, "as stored"
     assert page.locator("#users-msg").text_content() == want, "the users' line stands"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_of_an_earlier_showing_says_nothing(page, case, watch):
+    """System settings shown twice, the second showing's read of the settings
+    answered and the first's failing after it: no line, under switches that
+    work (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    show_view(page, "system")
+    assert wait_held(page, held, n=2), "the first showing's reads held: the users' card's and the integrations'"
+    show_view(page, "tiles")
+    show_view(page, "system")
+    assert wait_held(page, held, n=4), "the second showing's reads held"
+    for route in held[2:]:
+        released(page, route)
+    assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "read by the second showing"
+    for route in held[:2]:
+        released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+    frames(page)
+    assert page.locator("#users-msg").text_content() == "", "the first showing's failure says nothing"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_leaves_a_changes_line(page, case, watch):
+    """A change made while the settings are read again, then the read failing:
+    the change's line stays (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "!document.querySelector('#password-reveal')?.disabled", 5), "read at the first showing"
+        show_view(page, "tiles")
+        hold(page, "**/api/v1/settings", "GET", held, [])
+        show_view(page, "system")
+        assert wait_held(page, held, n=2), "the second showing's reads held"
+        page.locator("#password-reveal").uncheck(force=True)
+        want = page.evaluate("t('users.passwordRevealOff')")
+        assert wait_until(page, f"document.querySelector('#users-msg').textContent === {json.dumps(want)}", 5), "the change said"
+        for route in held:
+            released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+        frames(page)
+        assert page.locator("#users-msg").text_content() == want, "the change's line stays"
+    finally:
+        page.unroute("**/api/v1/settings")
+        api_call("PUT", "api/v1/settings", {"auth.password_reveal": None})
     show_view(page, "tiles")
