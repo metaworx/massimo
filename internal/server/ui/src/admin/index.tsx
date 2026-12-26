@@ -50,8 +50,10 @@ export const signedOut = forgetAdmin;
 
 // System settings shown: the users read and drawn, the open panels' sessions, keys and identities with them,
 // and the card's settings read, whether or not the users were: what could not be read is said on the card's
-// line, the users' own where both could not
+// line, the users' own where both could not; only the newest showing speaks, and a change's line stays
+let showing = 0;
 onView("system", () => {
+  const mine = ++showing;
   said.users = null;
   keptOff.showing = false; // a server's keeping open turned off in the last showing: its row goes now
   if (!canManageUsersOf()) return;
@@ -64,11 +66,11 @@ onView("system", () => {
     })
     .catch((e: Error) => {
       listRead = false;
-      if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: e.message }), false);
+      if (stillSession(n) && mine === showing) usersMsg(t("users.failed", { name: "", error: e.message }), false);
     })
     .then(loadPasswordLogin)
     .catch((e: Error) => {
-      if (listRead && stillSession(n)) usersMsg(t("maint.cannotAsk", { error: e.message }), false);
+      if (listRead && stillSession(n) && mine === showing && !said.users) usersMsg(t("maint.cannotAsk", { error: e.message }), false);
     });
 });
 

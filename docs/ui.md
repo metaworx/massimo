@@ -3702,7 +3702,8 @@ the Cube intervals, the rows of the **Limits** card)
 is disabled until a read has given it,
 so that nothing is changed from a position the server did not give;
 where the read fails it stays disabled until the page is shown again,
-and a line beside it says why, for every switch and row named here;
+and a line says why, beside the row or, in **Users** and **Integrations**,
+at the card's foot, for every switch and row named here;
 **Users** and **Integrations** read the settings even where their list cannot
 be read, and then the list's line stays.
 A form that adds an item, the switches saved at once and a restore are no
