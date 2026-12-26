@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
+)
+
+// theMaintenanceKey is the maintenance key of the tests' mode.
+const theMaintenanceKey = "the-maintenance-key-of-a-test"
+
+// maintenanceOn switches the mode on, its key for the user name, "" for a
+// mode without a key.
+func maintenanceOn(t *testing.T, st *store.Store, name string) {
+	t.Helper()
+	m := store.Maintenance{Since: time.Now(), By: store.RemoteCLI}
+	if name != "" {
+		u, ok, err := st.User(t.Context(), name)
+		if err != nil || !ok {
+			t.Fatalf("user %s: %v %v", name, ok, err)
+		}
+		m.User, m.KeyHash = u.UUID, store.HashToken(theMaintenanceKey)
+	}
+	if _, err := st.SetMaintenance(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// maintenanceCodeOf is the code of a JSON error body.
+func maintenanceCodeOf(body string) string {
+	var e struct {
+		Code string `json:"code"`
+	}
+	json.Unmarshal([]byte(body), &e)
+	return e.Code
+}
+
+// wantShut fails the test unless the mode refused the request.
+func wantShut(t *testing.T, what string, status int, body string) {
+	t.Helper()
+	if status != 503 || maintenanceCodeOf(body) != "maintenance" {
+		t.Errorf("%s: %d %s, want 503 maintenance", what, status, body)
+	}
+}
+
+// enterMaintenance sends a key to the entry and returns the status and
+// the session's token.
+func enterMaintenance(t *testing.T, ts *httptest.Server, key string) (int, string, string) {
+	t.Helper()
+	status, body := callAPI(t, ts, "POST", "/api/v1/maintenance/enter", "", `{"key":"`+key+`"}`)
+	var a struct {
+		Token string `json:"token"`
+	}
+	json.Unmarshal([]byte(body), &a)
+	return status, a.Token, body
+}
+
+// Every route of the table answers 503 while the mode is on, whoever
+// asks, but for the ones that only close a door and the entry.
+func TestMaintenanceShutsEveryRoute(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	st := r.s.opts.Store
+	key := userToken(t, st, "anna", store.RoleOwner)
+	session := signedIn(t, st, "anna")
+	maintenanceOn(t, st, "anna")
+	open := 0
+	for _, rt := range registeredRoutes(t) {
+		pattern := rt.method + " " + rt.path
+		for _, bearer := range []string{"", key, session, "no-token-of-anyone"} {
+			status, body := callAPI(t, r.ts, rt.method, fillRoute(rt.path), bearer, "")
+			if maintenanceOpen[pattern] {
+				if status == 503 {
+					t.Errorf("%s: shut: %s", pattern, body)
+				}
+				open++
+				break
+			}
+			wantShut(t, pattern, status, body)
+		}
+	}
+	if open != len(maintenanceOpen) {
+		t.Errorf("%d of the %d open routes are registered", open, len(maintenanceOpen))
+	}
+}
+
+// Sessions and keys are refused, not ended; a ticket taken before opens
+// no stream; off, all of them work again.
+func TestMaintenanceRefusesAndDoesNotEnd(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	st := r.s.opts.Store
+	key := userToken(t, st, "anna", store.RoleOwner)
+	session := signedIn(t, st, "anna")
+	ticket := ticketFor(t, r.ts, session, "KEQ0000100")
+	maintenanceOn(t, st, "anna")
+	for _, bearer := range []string{key, session} {
+		status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", bearer, "")
+		wantShut(t, "while on", status, body)
+	}
+	status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+ticket, "", "")
+	wantShut(t, "a ticket of before", status, body)
+	if _, _, err := st.ClearMaintenance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, bearer := range []string{key, session} {
+		if status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", bearer, ""); status != 200 {
+			t.Errorf("after off: %d %s", status, body)
+		}
+	}
+}
+
+// The maintenance key opens a session each time it is entered; that
+// session is let in and switches the mode off, which ends every session
+// the key opened; nobody else switches it off.
+func TestMaintenanceKey(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	st := r.s.opts.Store
+	other := userToken(t, st, "anna", store.RoleOwner)
+	if status, _, body := enterMaintenance(t, r.ts, theMaintenanceKey); status != 401 {
+		t.Errorf("a key while off: %d %s", status, body)
+	}
+	maintenanceOn(t, st, "anna")
+	status, first, body := enterMaintenance(t, r.ts, theMaintenanceKey)
+	if status != 200 || first == "" {
+		t.Fatalf("enter: %d %s", status, body)
+	}
+	status, second, body := enterMaintenance(t, r.ts, theMaintenanceKey)
+	if status != 200 || second == "" || second == first {
+		t.Fatalf("enter again: %d %s", status, body)
+	}
+	for _, bearer := range []string{first, second} {
+		if status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", bearer, ""); status != 200 {
+			t.Errorf("a session of the key: %d %s", status, body)
+		}
+	}
+	m, err := st.Maintenance(t.Context())
+	if err != nil || len(m.Sessions) != 2 {
+		t.Fatalf("sessions noted: %+v %v", m.Sessions, err)
+	}
+	// the key itself is in no setting and no audit row
+	raw, _, _ := st.Setting(t.Context(), store.MaintenanceKey)
+	if strings.Contains(string(raw), theMaintenanceKey) {
+		t.Error("the setting holds the key")
+	}
+	for _, row := range auditRows(t, r.ts, first, "?limit=1000") {
+		if strings.Contains(string(row.Detail), theMaintenanceKey) {
+			t.Errorf("an audit row holds the key: %s", row.Detail)
+		}
+	}
+	status, body = callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", other, "")
+	wantShut(t, "off by another key", status, body)
+	if status, body := callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", "secret", ""); status != 403 {
+		t.Errorf("off by the settings file's key: %d %s", status, body)
+	}
+	if status, body := callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", second, ""); status != 200 {
+		t.Fatalf("off: %d %s", status, body)
+	}
+	for _, bearer := range []string{first, second} {
+		if status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", bearer, ""); status != 401 {
+			t.Errorf("a session of the key after off: %d %s", status, body)
+		}
+	}
+	if status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", other, ""); status != 200 {
+		t.Errorf("another key after off: %d %s", status, body)
+	}
+	if status, body := callAPI(t, r.ts, "POST", "/api/v1/maintenance/off", other, ""); status != 403 {
+		t.Errorf("off while off: %d %s", status, body)
+	}
+}
+
+// Wrong keys count against the address as wrong passwords do.
+func TestMaintenanceWrongKeyIsCounted(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	o.AuthFailures = 3
+	r := startServer(t, withOptions(o))
+	st := r.s.opts.Store
+	userToken(t, st, "anna", store.RoleOwner)
+	maintenanceOn(t, st, "anna")
+	for range 3 {
+		if status, _, body := enterMaintenance(t, r.ts, "not-the-key"); status != 401 {
+			t.Fatalf("a wrong key: %d %s", status, body)
+		}
+	}
+	if status, _, body := enterMaintenance(t, r.ts, theMaintenanceKey); status != 429 {
+		t.Errorf("the key from a locked address: %d %s", status, body)
+	}
+	// and the locked address is told nothing of the settings file's key
+	status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", "secret", "")
+	wantShut(t, "the settings file's key, locked", status, body)
+}
+
+// Guesses at the settings file's key from the box are counted.
+func TestMaintenanceGuessFromTheBoxIsCounted(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	o.AuthFailures = 3
+	r := startServer(t, withOptions(o))
+	maintenanceOn(t, r.s.opts.Store, "")
+	for range 3 {
+		status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", "a-guess", "")
+		wantShut(t, "a guess", status, body)
+	}
+	status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", "secret", "")
+	wantShut(t, "the key after the guesses", status, body)
+}
+
+// The settings file's key is let in from the box itself alone: a loopback
+// peer and no header of a proxy's.
+func TestMaintenanceSettingsKey(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	proxies, err := ParseTrustedProxies("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.TrustedProxies = proxies
+	r := startServer(t, withOptions(o))
+	st := r.s.opts.Store
+	other := userToken(t, st, "anna", store.RoleOwner)
+	maintenanceOn(t, st, "anna")
+	if status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", "secret", ""); status != 200 {
+		t.Errorf("from the box: %d %s", status, body)
+	}
+	status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", other, "")
+	wantShut(t, "another key from the box", status, body)
+	for _, header := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Proto"} {
+		for _, value := range []string{"127.0.0.1", ""} {
+			resp, body := testkit.Request(t, r.ts.URL, "GET", "/api/v1/cubes", "secret", "", testkit.WithHeaders(map[string]string{header: value}))
+			wantShut(t, header+" "+value, resp.StatusCode, body)
+		}
+	}
+	for _, c := range []struct {
+		peer string
+		want int
+	}{{"127.0.0.1:4000", 200}, {"[::1]:4000", 200}, {"[::ffff:127.0.0.1]:4000", 200}, {"192.0.2.10:4000", 503}, {"192.168.1.20:4000", 503}, {"[2001:db8::1]:4000", 503}, {"@", 503}} {
+		// Built by hand, not through testkit.Request: the peer's address is the test's to set
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/cubes", nil)
+		req.RemoteAddr = c.peer
+		req.Header.Set("Authorization", "Bearer secret")
+		rec := httptest.NewRecorder()
+		r.s.Handler().ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("from %s: %d %s, want %d", c.peer, rec.Code, rec.Body, c.want)
+		}
+	}
+}
+
+// The mode holds on an open server, whose healthz says so while it is on.
+func TestMaintenanceOpenServer(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "")))
+	health := func() bool {
+		t.Helper()
+		_, body := callAPI(t, r.ts, "GET", "/healthz", "", "")
+		var h map[string]any
+		if err := json.Unmarshal([]byte(body), &h); err != nil {
+			t.Fatal(err)
+		}
+		on, there := h["maintenance"]
+		if there && on != true {
+			t.Errorf("healthz: maintenance %v", on)
+		}
+		return there
+	}
+	if r.s.AuthMode() != "open" || health() {
+		t.Fatalf("mode %s before", r.s.AuthMode())
+	}
+	maintenanceOn(t, r.s.opts.Store, "")
+	for _, c := range [][3]string{{"GET", "/api/v1/cubes", ""}, {"POST", "/api/v1/users", `{"name":"anna","role":"owner"}`}, {"POST", "/api/v1/login", `{"user":"a","password":"b"}`}} {
+		status, body := callAPI(t, r.ts, c[0], c[1], "", c[2])
+		wantShut(t, c[1], status, body)
+	}
+	if !health() {
+		t.Error("healthz does not say the mode")
+	}
+	if _, _, err := r.s.opts.Store.ClearMaintenance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := callAPI(t, r.ts, "GET", "/api/v1/cubes", "", ""); status != 200 || health() {
+		t.Errorf("after off: %d %s", status, body)
+	}
+}
+
+// A start with the mode on writes a warning, an alert that the mode going
+// off settles.
+func TestMaintenanceStartAlert(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	maintenanceOn(t, o.Store, "")
+	r := startServer(t, withOptions(o))
+	kinds := func() []string {
+		t.Helper()
+		status, body := callAPI(t, r.ts, "GET", "/api/v1/log/alerts", "secret", "")
+		if status != 200 {
+			t.Fatalf("alerts: %d %s", status, body)
+		}
+		var v logAlertsView
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range v.Alerts {
+			out = append(out, a.Kind)
+		}
+		return out
+	}
+	if got := kinds(); !slices.Contains(got, "maintenance") {
+		t.Fatalf("alerts %v", got)
+	}
+	if _, _, err := r.s.opts.Store.ClearMaintenance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.opts.Store.InsertEvent(t.Context(), CommandLineMaintenanceOff()); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(); slices.Contains(got, "maintenance") {
+		t.Errorf("alerts after off %v", got)
+	}
+}

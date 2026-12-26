@@ -67,6 +67,7 @@
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
 //	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
+//	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
@@ -1823,6 +1824,10 @@ func (s *Server) routes() {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
+			// there while the maintenance mode is on alone
+			if s.maintenance(r).On {
+				h["maintenance"] = true
+			}
 		}
 		// not through a reverse proxy: the certificate shown there is the hop's
 		// from the proxy to the box, and its names are the box's (D36-B)
@@ -1853,7 +1858,7 @@ func (s *Server) routes() {
 				w = sw
 			}
 			r = r.WithContext(context.WithValue(r.Context(), arrivedKey{}, s.proofNow()))
-			p, ok := s.authorize(w, r, capability)
+			p, ok := s.admit(w, r, pattern, capability)
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
 				return
@@ -1880,7 +1885,7 @@ func (s *Server) routes() {
 				if au == nil && !streamedBodies[pattern] {
 					s.readAhead(r)
 				}
-				again, ok := s.authorize(w, r, capability)
+				again, ok := s.admit(w, r, pattern, capability)
 				if again != nil && au != nil {
 					au.p = again // the audit names who was refused
 				}
@@ -1888,6 +1893,14 @@ func (s *Server) routes() {
 					return
 				}
 				p = again
+			}
+			// a sign-in's body may come long after its admission too: the
+			// mode may have been switched on meanwhile
+			if capability == capNone && r.ContentLength != 0 && !strings.HasPrefix(pattern, "GET ") {
+				if shut, _ := s.maintenanceShut(r, pattern); shut {
+					writeRefusal(w, refuse(http.StatusServiceUnavailable, codeMaintenance))
+					return
+				}
 			}
 			if capability != capNone {
 				s.noteProxied(r, p)
@@ -1937,6 +1950,8 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
+	api("POST /api/v1/maintenance/enter", "none", s.maintenanceEnter)
+	api("POST /api/v1/maintenance/off", "any", s.maintenanceOff)
 	api("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	api("GET /api/v1/commands/{id}", "read", s.getCommand)

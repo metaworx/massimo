@@ -52,6 +52,7 @@ var serialTests = map[string]string{
 	"TestTLSShowIsConfigsView":              "sets MASSIMO_DATA and the TLS variables",
 	"TestHelpCreatesNoStore":                "changes the working directory (t.Chdir), swaps stdin and stdout (runUserWith)",
 	"TestUserStoreDir":                      "changes the working directory (t.Chdir), swaps stderr, stdin and stdout",
+	"TestMaintenanceCommands":               "sets MASSIMO_DATA, swaps stdin and stdout (runMaintenanceWith)",
 	"TestUserCommands":                      "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestStoreNewKey":                       "sets MASSIMO_DATA, swaps stdin and geteuid",
 	"TestUserCommandsLog":                   "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",

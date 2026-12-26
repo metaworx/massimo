@@ -206,6 +206,60 @@ each need the command.
 A theft of the running box is more than a theft of the key:
 whoever had root there had the data.
 
+## Maintenance mode
+
+The maintenance mode shuts the server's API and keeps its Cubes,
+for when somebody may hold a way in (AP IncidentTools).
+On the server, as the server's user, beside the running server:
+
+    sudo -u _massimo massimo maintenance on [-user <name>] [-proxies keep]
+    sudo -u _massimo massimo maintenance status
+    sudo -u _massimo massimo maintenance off
+
+It takes `-data` as `massimo user` does,
+and needs serve's store:
+a server without one is shut by stopping its service.
+
+While it is on, every API request is answered `503` `maintenance`
+(docs/api-v1.md, "Maintenance mode", lists what is let in).
+Nobody signs in, and sessions and API keys are refused, not ended.
+The server's own work goes on: it stays connected to its Cubes,
+and whatever it does by itself it does as before.
+
+Two ways in stay:
+
+- **The maintenance key.**
+  `on` makes one for one user (`-user`, else the first enabled owner)
+  and prints it this once; the store keeps only its hash.
+  It opens a session by `POST /api/v1/maintenance/enter`,
+  and that session may switch the mode off.
+  The key ends with the mode, and so do its sessions;
+  what such a session made, an API key for one, stays.
+  `on` again while the mode is on makes a new key
+  and ends the sessions of the one before.
+  A server without any user has no key.
+- **The settings file's `MASSIMO_API_TOKEN`, from the box itself:**
+  for `store backup`, `push`, `pull` and a running restore.
+  The request must come from a loopback address
+  and carry no header a proxy adds.
+  A reverse proxy on the same machine that adds no forwarding header
+  makes every request from outside look local:
+  **such a set-up must not rely on the settings file's key in this mode**,
+  since whoever has that key gets in through the proxy.
+  Have the proxy set `X-Forwarded-For`,
+  or take the token out of the settings file.
+
+A server still running a version before this one does not know the mode
+and stays open:
+after an update, restart the server before you rely on it,
+and check that `GET /healthz` says `maintenance: true`.
+
+This version shuts the API alone:
+event streams that are open already stay open,
+and the proxies and discovery go on answering on the LAN,
+with `-proxies keep` or without it.
+No restore of a backup switches the mode on or off.
+
 ## One name at home and away
 
 A box with a public address, behind a reverse proxy or with a public
