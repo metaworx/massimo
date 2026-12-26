@@ -15,19 +15,19 @@ import type { Device } from "../api";
 import { session, stillSession } from "../shared/session";
 
 /**
- * removeFromCube deletes a device from the Cube (DELETE …/devices/{sn})
+ * removeFromCube deletes a device from its Cube cube (DELETE …/devices/{sn})
  * and reloads the rooms, which the metadata and device_forgotten events
  * do as well; it returns the outcome as a text, or null where a sign-out
  * came meanwhile.
  */
-export async function removeFromCube(d: Device): Promise<{ text: string; ok: boolean } | null> {
+export async function removeFromCube(cube: string, d: Device): Promise<{ text: string; ok: boolean } | null> {
   const label = deviceName(d);
   const n = session();
   try {
-    const res = await api<{ confirmation?: string } | null>("DELETE", devicePath(d));
+    const res = await api<{ confirmation?: string } | null>("DELETE", devicePath(cube, d));
     if (!stillSession(n)) return null; // an answer after a sign-out: no read under the next user's key
-    forgetDetails(d.rf_address);
-    await loadRooms();
+    forgetDetails(devicePath(cube, d));
+    await loadRooms().catch(() => {}); // removed all the same: the read, of the Cube chosen by now, is not the removal's
     let text = t("device.removed", { device: label });
     if (res && res.confirmation === "pending") text += " " + t("result.structurePending");
     return { text, ok: true };
