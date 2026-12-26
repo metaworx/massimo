@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.123.0)
+# Massimo — CI Conventions (v1.124.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2013,7 +2013,7 @@ the vendored files, and the commit messages.
 The job checks out with the submodule and the full history with the tags,
 because the changelog check compares the released sections with the tag messages.
 
-Its step Documents runs two scripts of the project's own,
+Its step Documents runs three scripts of the project's own,
 Python's standard library alone,
 each first with `--self-test`:
 `tools/doccheck/links.py` holds every relative link and anchor
@@ -2028,14 +2028,19 @@ since stores hold its text:
 a heading it names keeps its name,
 or the citation is excused in `headings.py`,
 by citing file, document and heading.
+`tools/doccheck/settings.py` holds every `MASSIMO_*` setting
+the program reads to a row in `docs/admin/configuration.md`,
+and every row to a setting the program reads,
+but for the names it excepts, each with its reason.
 Each script's description says what it does not read.
-Both read tracked files alone and take their anchors from
+All read tracked files alone;
+the first two take their anchors from
 `GUIDELINES/shared`'s `md_html.py`, as the site's pages do.
 They are scripts and not Go tests,
 so that a change of documents alone stays a cheap run
-(AP ReaderDocs, Block 7).
+(AP ReaderDocs, Blocks 7 and 9).
 They are on `main` alone,
-so a wrong link or citation made on a maintenance line
+so a wrong link, citation or missing row made on a maintenance line
 shows only in its upward merge.
 
 Its step Release line runs `packaging/version.sh check` with the branch the run is for:
