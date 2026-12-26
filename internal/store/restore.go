@@ -68,8 +68,8 @@ const (
 	// identities and their keys.
 	ScopeIntegrations = "integrations"
 	// ScopeUnits is the units the integrations provide, each with its
-	// description and state (AP HeatSource, Block 1). Their commands and log
-	// rows are ScopeHistory's.
+	// description and state (AP HeatSource, Block 1), and the owner's labels
+	// of them (Block 7). Their commands and log rows are ScopeHistory's.
 	ScopeUnits = "units"
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
@@ -247,6 +247,7 @@ var scopeTables = []scopeTable{
 	// no match: buildMap joins each match column on its own, so source_key
 	// would match a unit of another integration; units are joined by uuid
 	{table: "units", scope: ScopeUnits},
+	{table: "unit_labels", scope: ScopeUnits},
 
 	{table: "cubes", scope: ScopeCubes, where: cubeSerials, match: []string{"serial"}},
 	{table: "rooms", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},

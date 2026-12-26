@@ -15,7 +15,7 @@ package serverbackup
 //	settings      the settings, the backups' targets and keys       -
 //	users         users, roles, providers, their identities, keys   opaque.key
 //	integrations  the integrations, their users, identities, keys   -
-//	units         the units the integrations provide                -
+//	units         the units the integrations provide, their labels  -
 //	cubes         each Cube by its serial: rooms, backups, commands -
 //	apartments    the apartments, their rooms and their stays        -
 //	history       the audit, the log, the commands of no Cube       -

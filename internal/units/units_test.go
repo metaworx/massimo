@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -246,5 +248,62 @@ func TestRefusedKeysAndCharacters(t *testing.T) {
 	}
 	if _, err := Parse([]byte(`{"kind":"a","lang":"de","labels":{"de":"\ud83d\udc69\u200d\ud83d\udcbb"}}`), []string{"de"}); err != nil {
 		t.Errorf("a joined emoji: %v", err)
+	}
+}
+
+// Every item of a unit is a path segment that nothing can decode or resolve:
+// the keys of groups, fields and actions hold no more than ValidKey allows,
+// and an option's value, any text, travels base64url.
+func TestItemsOnTheWire(t *testing.T) {
+	t.Parallel()
+	safe := regexp.MustCompile(`^[A-Za-z0-9._~:-]+$`)
+	hostile := []string{"Tag/Nacht", "a/../../../OTHER", "..", ".", "%2F", "%", "?", "#", "a b", "x:y", "Économie – 暖房", "\x00", "\\", ";"}
+	for _, value := range hostile {
+		for _, field := range []string{"mode", "a:b", "..a"} {
+			wire := WireOptionItem(field, value)
+			item, ok := ItemOfWire(wire)
+			if !safe.MatchString(wire) || url.PathEscape(wire) != wire || !ok || item != OptionItem(field, value) {
+				t.Errorf("%q of %s: %q, back %q %v", value, field, wire, item, ok)
+			}
+		}
+		if value == ".." || value == "." {
+			continue // no keys either: TestRefusedKeysAndCharacters
+		}
+		key, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range []string{
+			`{"kind":"a","lang":"de","groups":[{"key":` + string(key) + `}]}`,
+			desc(`{"key":`+string(key)+`,"type":"bool"}`, ""),
+			desc("", `{"key":`+string(key)+`}`),
+		} {
+			// "x:y" is a key, and as safe as one
+			if _, err := Parse([]byte(d), languages); (err == nil) != (value == "x:y") {
+				t.Errorf("%s: %v", d, err)
+			}
+		}
+	}
+	// what a key may hold, all of it, is safe after each prefix
+	for _, key := range []string{"abcdefghijklmnopqrstuvwxyz0123456789_.:-", "...", "a..b"} {
+		for _, prefix := range []string{ItemGroup, ItemField, ItemAction} {
+			if item, ok := ItemOfWire(prefix + key); !ValidKey(key) || !safe.MatchString(prefix+key) || !ok || item != prefix+key {
+				t.Errorf("%q: %q %v", prefix+key, item, ok)
+			}
+		}
+	}
+	for _, wire := range []string{"option:mode", "option:mode:Tag/Nacht", "option:mode:YQ==", "option:mode:Yh", "option:mode:YQ\n", "option:mode:_w", "option:mode:x:%"} {
+		if item, ok := ItemOfWire(wire); ok {
+			t.Errorf("%q: taken as %q", wire, item)
+		}
+	}
+}
+
+// Of the wire forms one stored item is read from, that of an option there is.
+func TestHasWireOption(t *testing.T) {
+	t.Parallel()
+	d := Description{Fields: []Field{{Value: Value{Key: "a", Options: []Option{{Value: "b:aa"}}}}}}
+	if !d.HasWireOption(WireOptionItem("a", "b:aa")) || d.HasWireOption(WireOptionItem("a:b", "aa")) {
+		t.Error("the field the form splits to is not asked")
 	}
 }

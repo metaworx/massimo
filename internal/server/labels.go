@@ -55,6 +55,9 @@ type labelSet struct {
 	known  bool   // lang is read
 	lang   string
 	tables map[store.LabelKind]store.LabelTable
+	// unitTable is the owner's labels of the heating units, which are no
+	// LabelTable; nil until read.
+	unitTable store.UnitLabelTable
 }
 
 // labelGen counts the changes to labels and to device lives the server
@@ -97,7 +100,7 @@ func (l *labelSet) reset() {
 		return
 	}
 	l.mu.Lock()
-	l.tables = nil
+	l.tables, l.unitTable = nil, nil
 	l.mu.Unlock()
 }
 
@@ -196,7 +199,7 @@ func (l *labelSet) table(kind store.LabelKind) store.LabelTable {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if g := labelGen.Load(); g != l.seen {
-		l.tables, l.seen = nil, g // a label or a life changed since: read again
+		l.tables, l.unitTable, l.seen = nil, nil, g // a label or a life changed since: read again
 	}
 	if t, ok := l.tables[kind]; ok {
 		return t
@@ -232,9 +235,40 @@ func pick(labels map[string]string, lang, stored string) string {
 // description's language, else raw, the key or value. The description's
 // language is taken by its primary subtag, as the caller's is: a "de-CH"
 // description falls back to the "de" label. The owner's labels go in front
-// of it (the plan's Block 7).
+// of it (unit).
 func (l *labelSet) source(labels units.Labels, own, raw string) string {
 	return pick(labels, l.Language(), pick(labels, primaryLanguage(own), raw))
+}
+
+// unit is the name of an item of the heating unit of the row id ("" the
+// unit itself): the owner's label in the caller's language, else the
+// owner's for no language, else source, the name by the source's labels.
+func (l *labelSet) unit(id int64, item, source string) string {
+	if l == nil {
+		return source
+	}
+	lang := l.Language()
+	return pick(l.units()[id][item], lang, source)
+}
+
+// units is the owner's labels of the heating units, read at the first use;
+// empty where the server has no store or the read failed, which is logged.
+func (l *labelSet) units() store.UnitLabelTable {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if g := labelGen.Load(); g != l.seen {
+		l.tables, l.unitTable, l.seen = nil, nil, g
+	}
+	if l.unitTable != nil || l.st == nil {
+		return l.unitTable
+	}
+	t, err := l.st.UnitLabelTable(l.ctx)
+	if err != nil {
+		l.log.Warn("labels: not read", "kind", "unit", "error", err)
+		t = store.UnitLabelTable{} // read once, as a table of another kind
+	}
+	l.unitTable = t
+	return t
 }
 
 // room is a room's name by its uid (view.Room.UID).

@@ -804,6 +804,22 @@ CREATE UNIQUE INDEX units_source ON units (integration_id, source_key) WHERE del
 -- and commands.unit_id (REFERENCES units ON DELETE SET NULL), migration 0306
 CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
 
+CREATE TABLE unit_labels (                      -- migration 0308: the owner's names of a unit and its parts
+    id         INTEGER PRIMARY KEY,
+    uuid       TEXT    NOT NULL UNIQUE,
+    unit_id    INTEGER NOT NULL REFERENCES units (id) ON DELETE CASCADE,
+    item       TEXT    NOT NULL,   -- '' the unit, group:<key>, field:<key>, option:<field>:<value> or action:<key>
+    language   TEXT    NOT NULL CHECK (language IN ('', 'de', 'en', 'fr', 'it', 'nl', 'pl')),
+    label      TEXT    NOT NULL,   -- trimmed, 1 to 64 bytes, no control or format character but the zero-width joiner
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    updated_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version    INTEGER NOT NULL DEFAULT 1,
+    deleted_at TEXT,
+    origin     TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX unit_labels_target ON unit_labels (unit_id, item, language) WHERE deleted_at IS NULL;
+
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
     id           INTEGER PRIMARY KEY,
     uuid         TEXT    NOT NULL UNIQUE,
@@ -1283,6 +1299,13 @@ Notes on the tables:
   The resolver reads them lazily per request and per stream event, no cache:
   label, else the label for no language, else the stored name, else for a built-in
   role its text in the UI's files (docs/api-v1.md, "Labels").
+- `unit_labels` (migration 0308; AP HeatSource v1.3, Block 7)
+  holds the owner's names of a heating unit
+  and of its groups, fields, options and actions, by language
+  (docs/api-v1.md, "The owner's labels of a unit").
+  It names the unit's row (`ON DELETE CASCADE`), so the labels of a deleted unit stay
+  as long as its row does.
+  An item that leaves the unit's description keeps its labels, for when it comes back.
 - `cubes.proxy_virtual` (docs/proxy.md) was a table of its own,
   `cube_options` (migration 0018), so that a binary built for an earlier version
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
@@ -2041,6 +2064,18 @@ The down part removes both from the roles, the maxima,
 the switch-offs and the second-factor marks;
 it runs in a downgrade below 305 alone,
 since `massimo store downgrade -to 305` finds nothing to do.
+
+`0308_unit_labels.sql` (AP HeatSource v1.3, Block 7)
+adds the table `unit_labels`, additively, keeping `min_reader` 305.
+A rolled-back binary of 305 to 307 reads the file and ignores the table,
+so it shows the source's names alone;
+where it prunes a deleted unit, the unit's labels go with it, by the foreign key.
+Its restore of `units` does not know the table:
+the labels of a unit that stays are kept as they are,
+those of a unit it removes go with the unit,
+and none comes from the backup.
+The down part, `0308_unit_labels.down.sql`, drops the table,
+taking the file back to 307; it loses the labels.
 
 Rules:
 
@@ -4555,7 +4590,7 @@ a table added later is placed there, or a restore would leave it out.
 | `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_bounds`, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
-| `units` | `units`: the units the integrations provide, with their descriptions and states; a unit is taken by its uuid, and needs its integration, restored with it or here already | – |
+| `units` | `units` and `unit_labels`: the units the integrations provide, with their descriptions, states and the owner's labels; a unit is taken by its uuid, and needs its integration, restored with it or here already | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
 | `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
 | `history` | `audit`, `log` (with its `room_id`, `device_id` and `unit_id`, set to NULL where the rooms, devices or units are gone), the commands of no Cube, the units' among them (with their `unit_id`, likewise) | – |
