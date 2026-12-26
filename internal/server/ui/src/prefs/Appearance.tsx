@@ -43,7 +43,7 @@ function schemeOptions() {
  * radio with them; the second factor's whole and as the header warns of
  * it.
  */
-function Preview({ id, kind }: { id?: string; kind: "window" | "radio" | "factor" }) {
+function Preview({ id, kind }: { id: string; kind: "window" | "radio" | "factor" }) {
   useIcons();
   const type = kind === "window" ? iconChoice("window").type : undefined;
   return (
@@ -100,11 +100,11 @@ export function Appearance() {
       </DevRow>
       <DevRow setting="iconWindow">
         <Select label={t("appearance.iconWindow")} id="icon-window-select" help="iconWindow" value={s.iconWindow} onChange={(v) => chooseIcon("iconWindow", v)}
-          options={[["sash", t("appearance.iconWindowSash")], ["paned", t("appearance.iconWindowPaned")]]} before={<Preview kind="window" />} />
+          options={[["sash", t("appearance.iconWindowSash")], ["paned", t("appearance.iconWindowPaned")]]} before={<Preview id="icon-window-preview" kind="window" />} />
       </DevRow>
       <DevRow setting="iconRadio">
         <Select label={t("appearance.iconRadio")} id="icon-radio-select" help="iconRadio" value={s.iconRadio} onChange={(v) => chooseIcon("iconRadio", v)}
-          options={[["wifi", t("appearance.iconRadioWifi")], ["tower", t("appearance.iconRadioTower")]]} before={<Preview kind="radio" />} />
+          options={[["wifi", t("appearance.iconRadioWifi")], ["tower", t("appearance.iconRadioTower")]]} before={<Preview id="icon-radio-preview" kind="radio" />} />
       </DevRow>
       <DevRow setting="iconFactor" last>
         <Select label={t("appearance.iconFactor")} id="icon-factor-select" help="iconFactor" value={s.iconFactor} onChange={(v) => chooseIcon("iconFactor", v)}
