@@ -2023,6 +2023,9 @@
   "log.cfg.end_others": "zakończono inne sesje i klucze",
 
   "setpoints.title": "Zmiany temperatury zadanej",
+  "setpoints.loading": "Wczytywanie…",
+  "setpoints.retry": "Spróbuj ponownie",
+  "setpoints.more": "Więcej …",
   "setpoints.titleOf": "Zmiany temperatury zadanej: {name}",
   "setpoints.program": "Program tygodniowy",
   "setpoints.wholeLog": "Cały dziennik",

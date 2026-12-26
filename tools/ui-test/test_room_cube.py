@@ -11,8 +11,8 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (choose_cube, choose_dots, expert, frames, held_poll, pause_clock, question_box, safe_route, settled,
-                     wait_held, wait_until)
+from helpers import (StubLog, choose_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, pause_clock,
+                     question_box, safe_route, settled, show_view, wait_held, wait_until)
 
 FIRST = "KEQ0000100"
 SECOND = "KEQ0000710"
@@ -822,6 +822,37 @@ def test_the_presets_switch_point_is_read_of_the_tiles_cube(page, case, cubes):
     program = f"/rooms/{room['id']}/program"
     assert wait_held(page, cubes.gets, n=before + 1), "More reads as it opens"
     assert [p for p in cubes.gets[before:] if p.endswith(program)] == [f"cubes/{FIRST}{program}"], cubes.gets[before:]
+
+
+@pytest.mark.parametrize("of", ["room", "device"])
+def test_the_setpoint_changes_are_read_of_the_tiles_cube(page, case, cubes, of):
+    """Setpoint changes in a room's ⋯ and in an RT's reads the log of the
+    Cube the tile is of, whose devices name the source; More … chooses
+    that Cube again and opens its view of the room or RT."""
+    room = cubes.rooms()[0]
+    device = next(d for d in room["devices"] if d["type"].startswith("radiator"))
+    if of == "device":
+        tile(page, room, ".tile-info").click()
+    cubes.choose_second()
+    log = StubLog(page, [log_event(1, "state", time="2026-01-01T10:00:00Z", device=device["rf_address"], serial=device["serial"],
+                                   set_by="device", changes={"setpoint": {"from": 17.0, "to": 21.0}})])
+    menu = tile(page, room, ".tile-head" if of == "room" else f".devices .device[data-rf='{device['rf_address']}']")
+    try:
+        choose_dots(menu, ".menu-setpoints")
+        menu.locator(".sp-list[aria-busy=false] .sp-entry").wait_for()
+        named = "room=" + room["room_uid"] if of == "room" else "device=" + device["serial"]
+        assert log.asked and all(f"/cubes/{FIRST}/log?" in url and named in url for url in log.asked), log.asked
+        assert device["name"] in menu.locator(".sp-source").inner_text(), "the RT by its name"
+        log.asked.clear()
+        menu.locator(".sp-more").click()
+        assert wait_until(page, "location.hash === '#log?setpoints=all&%s'" % named, 5), page.evaluate("location.hash")
+        assert page.evaluate("state.serial") == FIRST, "the tile's Cube is chosen again"
+        page.locator("#logview .sp-entry").first.wait_for()
+        assert has_focus(page, "#logview h2", 5), "the focus on the view's title"
+        assert log.asked and all(f"/cubes/{FIRST}/log?" in url for url in log.asked), log.asked
+    finally:
+        log.off()
+        show_view(page, "tiles")
 
 
 def test_make_them_match_refused_is_said_for_a_cube_not_shown(page, case, cubes, watch):

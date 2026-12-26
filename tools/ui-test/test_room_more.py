@@ -27,8 +27,9 @@ import json
 
 import pytest
 
-from helpers import (ROOMS, answer_all, change_room, click_aside, hold, open_by_key, open_problem_list, pause_clock, settled,
-                     stub_me, tell_next, toast_look, unhold, wait_held, wait_toast, wait_until)
+from helpers import (ROOMS, StubLog, answer_all, change_room, click_aside, has_focus, hold, log_event, open_by_key,
+                     open_problem_list, pause_clock, scroll_width, settled, show_view, stub_me, tell_next, toast_look,
+                     unhold, wait_held, wait_toast, wait_until)
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -791,12 +792,38 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
         tile.locator(".tile-info").click()
 
 
+def test_the_rooms_menu_lists_its_setpoint_changes(page, case):
+    """The tile's ⋯ has Setpoint changes, which lists the room's last changes
+    in a box under it, the menu kept open; More … opens the room's view, the
+    focus on its title."""
+    rid = page.evaluate(SET_MODE, ["auto", None, False])
+    tile, sel = tile_of(page, rid)
+    uid, device = page.evaluate("""(rid) => { const r = state.rooms.find((x) => x.id === rid);
+      const d = r.devices.find(isThermostat); return [r.room_uid, [d.rf_address, d.serial]]; }""", rid)
+    lines = [log_event(n, "state", time="2026-01-0%dT10:00:00Z" % n, device=device[0], serial=device[1], set_by="user",
+                       changes={"setpoint": {"from": 16.0 + n, "to": 17.0 + n}}) for n in range(1, 6)]
+    log = StubLog(page, lines)
+    tile.locator(".tile-head > details.dots > summary").click()
+    tile.locator(".tile-head .menu-setpoints").click()
+    assert wait_until(page, "!!document.querySelector('.sp-box:not(.hidden) .sp-list[aria-busy=false]')", 5), "the list"
+    assert tile.locator(".tile-head .sp-entry").count() == 3, "the last three"
+    assert "room=" + uid in log.asked[0], log.asked
+    assert tile.locator(".tile-head > details.dots").get_attribute("open") is not None, "the menu stays open"
+    assert scroll_width(page) <= case.width, "nothing wider than the window"
+    tile.locator(".sp-box .sp-more").click()
+    assert wait_until(page, "location.hash === '#log?setpoints=all&room=%s'" % uid, 5), page.evaluate("location.hash")
+    assert has_focus(page, "#logview h2", 5), "the focus on the view's title"
+    log.off()
+    show_view(page, "tiles")
+
+
 @pytest.mark.parametrize("role", ["viewer", "guest"])
-def test_a_role_without_the_dots_keeps_more_and_the_pill(page, reads, role):
-    """A role that may not lock, restructure or repair has no ⋯ on a
-    room's tile, but its problems pill, which the not ready line's Show
-    opens; a guest, who may set temperatures, has More with Eco, Comfort
-    and Holiday…; a viewer has neither More nor a button in the pill."""
+def test_a_role_without_the_menus_writes_keeps_more_and_the_pill(page, reads, role):
+    """A role that may not lock, restructure or repair has a room's ⋯ for
+    its Setpoint changes alone (test_setpoints.py), and its problems pill,
+    which the not ready line's Show opens; a guest, who may set
+    temperatures, has More with Eco, Comfort and Holiday…; a viewer has
+    neither More nor a button in the pill."""
     rid = page.evaluate(ROOM)
     reads.room(rid)  # the server's own events of its thermostats say it is ready
 
@@ -806,8 +833,8 @@ def test_a_role_without_the_dots_keeps_more_and_the_pill(page, reads, role):
     assert dots.is_visible(), "the owner has the ⋯"
     stub_me(page, ["read", "preferences"] + (["setpoint", "configure"] if role == "guest" else []))
     page.evaluate("() => { loadRooms(); }")
-    dots.wait_for(state="hidden")
     tile.locator(".tile-notices-show").wait_for(state="visible")
+    assert dots.is_visible(), "the ⋯ stays for Setpoint changes"
     assert tile.locator(".room-problems .problems-sum").is_visible(), "the problems pill"
     tile.locator(".tile-notices-show").click()
     not_ready_text = page.evaluate("t('room.notReady')")

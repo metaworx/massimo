@@ -38,11 +38,12 @@ import { usePopup } from "./popup";
  * text in a small box under it while the tip is open; a click on the
  * button opens and closes it, as Enter and Space do.
  */
-export function Tip({ text, label, labelCls, cls, children }: {
+export function Tip({ text, label, labelCls, cls, keepOpen, children }: {
   text: string;
   label: string;
   labelCls?: string;
   cls?: string;
+  keepOpen?: boolean;
   children?: ComponentChildren;
 }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -55,7 +56,7 @@ export function Tip({ text, label, labelCls, cls, children }: {
   return (
     <span class="tip">
       <button ref={button} type="button" class={cls ? "tip-btn " + cls : "tip-btn"} aria-labelledby={id + "-label " + id} aria-expanded={open ? "true" : "false"}
-        aria-controls={id} onClick={toggle}>{children}<span id={id + "-label"} class={labelCls}>{label}</span></button>
+        aria-controls={id} data-keep-open={keepOpen ? "" : undefined} onClick={toggle}>{children}<span id={id + "-label"} class={labelCls}>{label}</span></button>
       <span ref={box} id={id} class={"tip-text" + hid(!open)}>{text}</span>
     </span>
   );

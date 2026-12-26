@@ -1966,7 +1966,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
    which reaches past the list: it does not scroll, three entries fit any
    window (popup.ts keeps 160 px of a box). */
 .more-menu .menu-items { overflow: visible; }
-.more-menu .menu-items button > .ni.preset-caret { margin-left: auto; width: 14px; height: 14px; }
+.menu-items > button > .ni.preset-caret { margin-left: auto; width: 14px; height: 14px; }
 .more-menu .preset-box { padding: 6px; }
 .preset-box .float-body { display: flex; flex-direction: column; }
 .preset-box .menu-icon-none { width: 18px; } /* as wide as the entries' icons */
@@ -2557,6 +2557,19 @@ massimo-week-program { display: contents; }
 .sp-help { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .sp-help .hi { flex: none; width: 1em; height: 1em; }
 .sp-none { margin: 6px 0; }
+/* the same lines in a box under "Setpoint changes" of a menu ⋯
+   (ui/src/rooms/SetpointList.tsx): the list it lies in does not scroll then,
+   the box does; the help of "At the device" opens in the line's own place */
+.menu-items:has(.sp-box:not(.hidden)) { overflow: visible; }
+.menu-items .float.sp-box { width: min(340px, calc(100vw - 32px)); padding: 6px 10px; gap: 4px; }
+.sp-box .sp-list { font-size: 0.9rem; overflow-wrap: anywhere; }
+.sp-box .sp-failed { margin: 6px 0; color: var(--bad); }
+.sp-box button.sp-help { display: inline-flex; padding: 0; gap: 4px; }
+.sp-box button.sp-help > .hi { color: var(--muted); }
+.sp-box .tip { flex-direction: column; align-items: flex-start; }
+.sp-box .tip-text { position: static; width: auto; max-width: none; max-height: none !important; box-shadow: none; }
+.sp-box .float-foot { border-top: 1px solid var(--line); padding-top: 4px; }
+.sp-box .float-foot button { flex: 1; }
 /* newest first: the log's part (ui/src/log/store.ts) keeps the place of a
    view scrolled down itself,
    so the browser's own scroll anchoring stays out */
@@ -2702,8 +2715,10 @@ massimo-week-program { display: contents; }
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
-/* the room's ⋯ alone: More and the problems pill are menus too */
-.no-lock.no-structure.no-repair .room .menu.dots { display: none; }
+/* the room's or device's ⋯ alone: More and the problems pill are menus too.
+   For such a role (a viewer, a guest) it is shown where it holds "Setpoint
+   changes"; a guest has Boost there too */
+.no-lock.no-structure.no-repair .room .menu.dots:not(:has(.menu-setpoints)) { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */
 #login-error.bad, #login-key-error.bad, #login-providers-error.bad, #login-code-error.bad, #login-keep-failed-text.bad, #keep-open-msg.bad, #new-box-msg.bad { color: var(--bad); }
