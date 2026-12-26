@@ -630,11 +630,14 @@ func TestConfigRunAbortNotStored(t *testing.T) {
 	for name, tick := range map[string]time.Duration{"by itself": 10 * time.Millisecond, "by a second abort": time.Hour} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var rounds atomic.Int32
+			var ended, rounds atomic.Int32
 			r := waitingRun(t, settled(func(o *runTimes) {
 				o.tick = tick
 				o.crash = func(at string) {
-					if at == "over" {
+					switch at {
+					case "ended":
+						ended.Add(1)
+					case "over":
 						rounds.Add(1)
 					}
 				}
@@ -647,6 +650,8 @@ func TestConfigRunAbortNotStored(t *testing.T) {
 				t.Fatalf("an abort not stored: %d %s", code, text)
 			}
 			r.awaitRun(runAborted, "", unitUnsent)
+			// The run stores its end once itself, after it shows it.
+			testkit.Eventually(t, "the run's own try to store its end", func() bool { return ended.Load() > 0 })
 			if tick != time.Hour {
 				testkit.Eventually(t, "the run at its end, still not stored", func() bool { return rounds.Load() >= 3 })
 			}
