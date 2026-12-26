@@ -4512,7 +4512,8 @@ or why the server sends none now
 it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
-After a restore of the users, or of another mail server, a block above the form says that mail is off
+After a restore of the users, or of another mail server,
+a block above the form says that mail is off
 for that reason and how many mails wait, with **Dismiss**
 (mail stays off; it asks for the password);
 the switch **Send mail** reads off, and switching it on
