@@ -8,7 +8,9 @@ package server
 // change nothing.
 
 import (
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -131,8 +133,13 @@ func TestAskManagerMails(t *testing.T) {
 	if have := a.recipients(t, got, noticeFactorAsked); !slices.Equal(have, []string{"ann"}) {
 		t.Errorf("the asking user's notice goes to %q", have)
 	}
+	asked := mailTables(t)["en"]["mail."+noticeFactorAsked+".subject"]
 	for _, m := range got {
-		for _, l := range []string{"The account's login name: “ann”\r\n", "From the address: 127.0.0.1\r\n", "When: 2026-"} {
+		login := "Someone who entered the password of “ann” asked"
+		if m.subject == asked {
+			login = "The account's login name: “ann”\r\n"
+		}
+		for _, l := range []string{login, "From the address: 127.0.0.1\r\n", "When: 2026-", "Massimo never asks you by mail"} {
 			if !strings.Contains(m.body, l) {
 				t.Errorf("%q: no %q in %q", m.subject, l, m.body)
 			}
@@ -242,6 +249,44 @@ func TestAskManagerPerManagerLimit(t *testing.T) {
 	}
 	if mailed != factorAsksPerManager {
 		t.Errorf("olga was mailed %d times, want %d", mailed, factorAsksPerManager)
+	}
+	// the requests spend nothing of what else the manager gets
+	for i := range mailPerRecipient {
+		a.queue(t, outgoingMail{Kind: kindTestMail, To: "olga@example.org", UserID: a.olga.ID, Subject: "Test", Body: fmt.Sprint(i)})
+	}
+}
+
+// Requests to managers go after other mail and before password resets.
+func TestAskManagerSendRank(t *testing.T) {
+	t.Parallel()
+	order := []store.MailClass{store.MailNotice, store.MailNormal, store.MailAsk, store.MailReset}
+	if !slices.IsSortedFunc(order, func(a, b store.MailClass) int { return cmp.Compare(sendRank(a), sendRank(b)) }) {
+		t.Errorf("the classes are not sent in the order %v", order)
+	}
+}
+
+// A request to a manager counts against the budget of requests alone, and
+// no other mail counts against it.
+func TestAskManagerBudget(t *testing.T) {
+	t.Parallel()
+	now := outboxStart
+	full := func(class store.MailClass, n int) (rows []store.OutboxMail) {
+		for range n {
+			rows = append(rows, store.OutboxMail{Class: class, State: store.MailQueued, SentAt: now})
+		}
+		return rows
+	}
+	m := store.Mail{PerHour: 30, PerDay: 200}
+	classes := []store.MailClass{store.MailNotice, store.MailNormal, store.MailAsk}
+	for _, filled := range classes {
+		for _, class := range classes {
+			if free := budgetFree(class, full(filled, mailAsksPerDay), m, now); free.IsZero() != (class != filled) {
+				t.Errorf("sent of class %d, a mail of class %d is free at %v", filled, class, free)
+			}
+			if got := queueFull(full(filled, 2*mailAsksPerDay), class, m.PerDay); got != (class == filled) {
+				t.Errorf("waiting of class %d, a mail of class %d: full %v", filled, class, got)
+			}
+		}
 	}
 }
 

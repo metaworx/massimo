@@ -2626,7 +2626,7 @@
   "mail.notice_more.subject": "Kolejne zmiany na twoim koncie Massimo",
   "mail.notice_more.intro": "Na twoim koncie nastąpiły kolejne zmiany, o których nie wysłano osobnych wiadomości. Sprawdź konto teraz.",
   "mail.factor_ask.subject": "Na twoim serwerze Massimo ktoś prosi o zresetowanie drugiego składnika",
-  "mail.factor_ask.intro": "Ktoś, kto być może stracił drugi składnik, prosi o jego zresetowanie. Prośbę wysłano po podaniu właściwego hasła.",
+  "mail.factor_ask.intro": "Ktoś, kto podał hasło konta „{user}”, prosi o zresetowanie drugiego składnika tego konta.",
   "mail.factor_ask.how": "Aby go zresetować: zaloguj się do Massimo, otwórz Użytkownicy, otwórz tego użytkownika i wybierz „Zresetuj drugi składnik”.",
   "mail.factor_ask.check": "Zanim to zrobisz, upewnij się inną drogą niż ten e-mail, że to naprawdę ta osoba o to prosi.",
   "mail.notice_factor_asked.subject": "Poproszono o zresetowanie twojego drugiego składnika w Massimo",

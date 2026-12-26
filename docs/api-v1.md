@@ -3010,7 +3010,11 @@ and every other step do not (`400`).
   that the request was made.
 - A user asks **once a day**, whatever the number of sign-ins,
   and a manager gets at most 5 such mails a day.
-  The first limit is stored, so a restart keeps it.
+  Both limits are stored, so a restart keeps them.
+  The mail is no security notice: it names the login as the store holds it,
+  says that somebody who entered its password asked,
+  and has limits of its own ("Mail: /api/v1/mail and /api/v1/mail/test").
+  No disabled or ended user is mailed.
 - The answer is the same whether or not anybody is mailed,
   and whether or not the day's request was used;
   the mails are queued beside the request.
@@ -5517,6 +5521,9 @@ A mail is not queued while twice `per_day` mails already wait
 (security notices: twice their 200).
 Security notices are sent first and have limits of their own
 (30 an hour, 200 a day), which no other mail counts against.
+So have the requests to managers ("Asking a manager to reset the factor"):
+30 an hour, 200 a day and 5 a manager a day;
+they count against no other limit and no other mail against theirs.
 A recipient gets at most 10 mails a day (20 security notices),
 3 password resets, and 2 while its address is unverified.
 The log's line of kind `mail` says that mail fails, that three recipients

@@ -2547,7 +2547,7 @@
   "mail.notice_more.subject": "Autres changements sur votre compte Massimo",
   "mail.notice_more.intro": "D'autres changements ont suivi sur votre compte sans être signalés un par un. Vérifiez le compte maintenant.",
   "mail.factor_ask.subject": "Une réinitialisation d'un second facteur est demandée sur votre serveur Massimo",
-  "mail.factor_ask.intro": "Une personne qui a peut-être perdu son second facteur demande qu'il soit réinitialisé. La demande est venue après le bon mot de passe.",
+  "mail.factor_ask.intro": "Une personne qui a saisi le mot de passe de « {user} » demande la réinitialisation du second facteur de ce compte.",
   "mail.factor_ask.how": "Pour le réinitialiser : connectez-vous à Massimo, ouvrez Utilisateurs, ouvrez cet utilisateur et choisissez « Réinitialiser le second facteur ».",
   "mail.factor_ask.check": "Avant cela, assurez-vous par un autre moyen que cet e-mail que la demande vient bien de cette personne.",
   "mail.notice_factor_asked.subject": "La réinitialisation de votre second facteur Massimo a été demandée",

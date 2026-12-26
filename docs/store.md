@@ -894,7 +894,7 @@ CREATE TABLE mail_outbox (                    -- migration 0306: account mail qu
     uuid       TEXT    NOT NULL UNIQUE,
     message_id TEXT    NOT NULL,             -- the Message-ID of every try
     kind       TEXT    NOT NULL,             -- what the mail is
-    class      INTEGER NOT NULL,             -- 0: security notice; 1: any other; 2: password reset
+    class      INTEGER NOT NULL,             -- 0: security notice; 1: any other; 2: password reset; 3: request to a manager
     recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
     user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up

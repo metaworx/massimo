@@ -261,11 +261,14 @@ type MailContent struct {
 // MailClass is a mail's place in the outbox: its limits and its turn.
 type MailClass int
 
-// The classes, in the order they are sent.
+// The classes. The server sends security notices first and resets last.
 const (
 	MailNotice MailClass = iota // a security notice, with a budget of its own
 	MailNormal                  // any other mail
 	MailReset                   // a password reset, sent after the others
+	// MailAsk is a request to a manager (AP Mail v1.0, Block 8): limits of
+	// its own, which no other class counts against, nor it against theirs.
+	MailAsk
 )
 
 // The states of a mail of the outbox.

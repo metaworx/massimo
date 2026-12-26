@@ -2546,7 +2546,7 @@
   "mail.notice_more.subject": "Meer wijzigingen aan je Massimo-account",
   "mail.notice_more.intro": "Er volgden meer wijzigingen aan je account die niet een voor een zijn gemeld. Controleer het account nu.",
   "mail.factor_ask.subject": "Op je Massimo-server wordt om het resetten van een tweede factor gevraagd",
-  "mail.factor_ask.intro": "Iemand die mogelijk de tweede factor kwijt is, vraagt die te resetten. Het verzoek kwam na het juiste wachtwoord.",
+  "mail.factor_ask.intro": "Iemand die het wachtwoord van ‘{user}’ heeft ingevoerd, vraagt de tweede factor van dat account te resetten.",
   "mail.factor_ask.how": "Zo reset je die: meld je aan bij Massimo, open Gebruikers, open deze gebruiker en kies ‘Tweede factor resetten’.",
   "mail.factor_ask.check": "Ga eerst op een andere manier dan via deze e-mail na dat het verzoek echt van die persoon komt.",
   "mail.notice_factor_asked.subject": "Er is gevraagd je tweede factor van Massimo te resetten",

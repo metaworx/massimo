@@ -2545,7 +2545,7 @@
   "mail.notice_more.subject": "More changes to your Massimo account",
   "mail.notice_more.intro": "More changes followed on your account and were not mailed one by one. Check the account now.",
   "mail.factor_ask.subject": "A reset of a second factor is asked for on your Massimo server",
-  "mail.factor_ask.intro": "A user who may have lost the second factor asks for it to be reset. The request came after the right password.",
+  "mail.factor_ask.intro": "Someone who entered the password of “{user}” asked for the second factor of that account to be reset.",
   "mail.factor_ask.how": "To reset it: sign in to Massimo, open Users, open this user and choose “Reset second factor”.",
   "mail.factor_ask.check": "Before you do, make sure by another way than this mail that the request is really theirs.",
   "mail.notice_factor_asked.subject": "A reset of your Massimo second factor was asked for",

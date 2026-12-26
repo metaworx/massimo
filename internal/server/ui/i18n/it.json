@@ -2547,7 +2547,7 @@
   "mail.notice_more.subject": "Altre modifiche al tuo account Massimo",
   "mail.notice_more.intro": "Sul tuo account sono seguite altre modifiche, non segnalate una per una. Controlla subito l'account.",
   "mail.factor_ask.subject": "Sul tuo server Massimo è chiesta la reimpostazione di un secondo fattore",
-  "mail.factor_ask.intro": "Qualcuno che forse ha perso il secondo fattore chiede che venga reimpostato. La richiesta è arrivata dopo la password corretta.",
+  "mail.factor_ask.intro": "Qualcuno che ha inserito la password di «{user}» ha chiesto di reimpostare il secondo fattore di quell'account.",
   "mail.factor_ask.how": "Per reimpostarlo: accedi a Massimo, apri Utenti, apri questo utente e scegli «Reimposta il secondo fattore».",
   "mail.factor_ask.check": "Prima di farlo, accertati in un altro modo, non con questa e-mail, che la richiesta sia davvero sua.",
   "mail.notice_factor_asked.subject": "È stata chiesta la reimpostazione del tuo secondo fattore di Massimo",

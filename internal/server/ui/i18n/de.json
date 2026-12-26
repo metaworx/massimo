@@ -2545,7 +2545,7 @@
   "mail.notice_more.subject": "Weitere Änderungen an deinem Massimo-Konto",
   "mail.notice_more.intro": "An deinem Konto gab es weitere Änderungen, die nicht einzeln gemeldet wurden. Prüfe das Konto jetzt.",
   "mail.factor_ask.subject": "Auf deinem Massimo-Server wird um das Zurücksetzen eines zweiten Faktors gebeten",
-  "mail.factor_ask.intro": "Jemand, dem möglicherweise der zweite Faktor fehlt, bittet darum, ihn zurückzusetzen. Die Bitte kam nach dem richtigen Passwort.",
+  "mail.factor_ask.intro": "Jemand, der das Passwort von „{user}“ eingegeben hat, bittet darum, den zweiten Faktor dieses Kontos zurückzusetzen.",
   "mail.factor_ask.how": "Zum Zurücksetzen: bei Massimo anmelden, Benutzer öffnen, diese Person öffnen und „Zweiten Faktor zurücksetzen“ wählen.",
   "mail.factor_ask.check": "Vergewissere dich vorher auf einem anderen Weg als über diese E-Mail, dass die Bitte wirklich von dieser Person kommt.",
   "mail.notice_factor_asked.subject": "Um das Zurücksetzen deines zweiten Faktors bei Massimo wurde gebeten",

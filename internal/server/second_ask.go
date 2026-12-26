@@ -14,7 +14,9 @@ package server
 // answer is the same whether or not anybody is mailed: all that depends on
 // who may be, the limit among it, happens beside the request (askManagers).
 // A user asks once a day, as the store holds it (ClaimFactorAsk), and one
-// manager gets factorAsksPerManager such mails a day, whoever asks. Where
+// manager gets factorAsksPerManager such mails a day, whoever asks. The mail
+// is no security notice: it has a class of its own (store.MailAsk), whose
+// limits no other mail counts against. Where
 // mail goes, the user's own verified address is told of the request
 // (noticeFactorAsked), so that a request made with a stolen password is
 // seen by whom it names.
@@ -172,13 +174,13 @@ func (s *Server) mailResetters(ctx context.Context, u store.User, from string, a
 	}
 	// the log alone says that nobody is reached; the caller is not told
 	s.log.Info("mail: a reset of a second factor was asked for", "user", u.Name, "remote", from, "mailed", len(to))
-	values := map[string]string{"user": u.Name, "when": at.Local().Format("2006-01-02 15:04 MST"), "from": from}
+	zone, _ := s.opts.Store.ServerZone(ctx) // as the notices say a time
+	values := map[string]string{"user": u.Name, "when": at.In(zone).Format("2006-01-02 15:04 MST"), "from": from}
 	var failed error
 	for _, m := range to {
 		subject, body, err := s.mailText(ctx, m.id, kindFactorAsk, values)
 		if err == nil {
-			_, err = s.queueMail(ctx, outgoingMail{Kind: kindFactorAsk, To: m.address, UserID: m.id, Subject: subject, Body: body,
-				perKind: factorAsksPerManager})
+			_, err = s.queueMail(ctx, outgoingMail{Kind: kindFactorAsk, To: m.address, UserID: m.id, Subject: subject, Body: body})
 		}
 		failed = errors.Join(failed, err)
 	}
