@@ -340,3 +340,20 @@ func TestEmailAddressBeforeGetsNoticesOnly(t *testing.T) {
 		})
 	}
 }
+
+// A clock that reads a little before the time the store wrote, as one set
+// back does, still sends the release mail: the link lives the seven days at
+// most.
+func TestEmailReleaseWithTheClockSetBack(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	const v = "v@example.org"
+	a.confirmed(t, v, "")
+	if _, err := a.st.SetEmail(t.Context(), a.ann.ID, "", a.clock.Now().Add(time.Minute), a.ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	token := a.mailed(t, v, a.s.wakeMail)
+	if code, body := a.releaseCall(t, openRoute, "", token); code != 200 {
+		t.Errorf("the link: %d %s", code, body)
+	}
+}
