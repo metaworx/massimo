@@ -500,6 +500,11 @@ export interface SecondStep {
   expires_at: string;
   /** The recovery codes not used yet */
   recovery_left: number;
+  /**
+   * Present and true where POST /api/v1/login/second/ask is offered: a password
+   * sign-in's code step on a server that sends mail
+   */
+  ask_manager?: boolean;
 }
 
 /**

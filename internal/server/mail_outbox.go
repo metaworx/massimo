@@ -125,6 +125,9 @@ var mailKinds = map[string]mailKind{
 	// the login name is set by whoever made the user, and the mail goes to
 	// an address nobody has verified: it is a name, shown as plain words
 	kindVerifyMail: {class: store.MailNormal, serverValues: []string{"link"}, names: []string{"user"}, link: true, unverified: true},
+	// the request to a manager (second_ask.go): the asking user's login
+	// name is a name, as above
+	kindFactorAsk: {class: store.MailNormal, serverValues: []string{"when", "from"}, names: []string{"user"}},
 }
 
 // kindTestMail is the kind of the test mail.

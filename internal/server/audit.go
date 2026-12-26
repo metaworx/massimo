@@ -54,6 +54,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/start":                                   "login.start",
 	"POST /api/v1/login/finish":                                  "login",
 	"POST /api/v1/login/second":                                  "login",
+	"POST /api/v1/login/second/ask":                              "second_factor.ask",
 	"POST /api/v1/login/code":                                    "login",
 	"POST /api/v1/login/oidc/{key}":                              "login.start",
 	"POST /api/v1/login/oidc/finish":                             "login",
@@ -262,7 +263,9 @@ var changeLines = map[string]string{
 	"mail.update": "change", "mail.test": "",
 	// what a link does is its own change's to say (Blocks 6, 9 and 10)
 	"mail_link.redeem": "",
-	"setpoint":         "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
+	// it changes nothing: the audit row says that it was asked
+	"second_factor.ask": "",
+	"setpoint":          "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
@@ -316,7 +319,9 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	// mail's bodies hold a password or an address, whose hash no row keeps
 	"mail.update": true, "mail.test": true,
 	// a link's redeem holds its token, and its second try is refused
-	"mail_link.redeem": true}
+	"mail_link.redeem": true,
+	// its body is a pending step, whose hash no row keeps
+	"second_factor.ask": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
@@ -329,6 +334,7 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
 var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"},
+	"POST /api/v1/login/second/ask": {"pending"},
 	// the test mail's recipient is in no row (AP Mail v1.0); the CA text
 	// is not kept as sent, which may be a pasted private key: the row has
 	// the stored certificates' fingerprint

@@ -46,6 +46,7 @@ const (
 	noticeAccountRemoved  = "notice_account_removed"
 	noticeAddressChanged  = "notice_address_changed"
 	noticeAddressRemoved  = "notice_address_removed"
+	noticeFactorAsked     = "notice_factor_asked"
 )
 
 // noticeKinds are the notices' entries of mailKinds. Every notice says when
@@ -67,6 +68,7 @@ func noticeKinds() map[string]mailKind {
 		add(kind, true)
 	}
 	add(noticeCodesClosed, false)
+	add(noticeFactorAsked, false) // somebody who passed the password alone (second_ask.go)
 	add(noticeKeyMade, true, "key")
 	add(noticeKeyRekeyed, true, "key")
 	add(noticeAccountLinked, true, "provider")

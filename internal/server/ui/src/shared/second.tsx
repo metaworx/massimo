@@ -382,11 +382,47 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
         autocomplete="one-time-code" autocapitalize="none" spellcheck={false} inputMode={left > 0 ? "text" : "numeric"} value={value}
         onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
       <ResultLine cls="small second-error" role="alert" res={error} kept />
+      {step.ask_manager && wait.host.askManager && <AskManager wait={wait} pending={step.pending} />}
       <div class="actions">
         <button type="button" class="second-cancel" onClick={onCancel}>{cancel}</button>
         <button type="submit" {...busyProps("primary", busy, !value.trim())}>{submit}</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * AskManager is the way for a user who lost the factor: a button that asks who
+ * may reset it, and the line that says the request was taken, the same
+ * whoever is told (AP Mail v1.0, Block 8). Asked once, the button takes no
+ * more clicks; it keeps the focus.
+ */
+function AskManager({ wait, pending }: { wait: CodeWait; pending: string }) {
+  const [asked, setAsked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const [error, say] = useError();
+  const ask = async () => {
+    if (busy || asked) return;
+    setBusy(true);
+    say("", button.current);
+    try {
+      await wait.host.askManager?.(pending);
+      setAsked(true);
+    } catch (e) {
+      const err = e as Refusal;
+      if (err.code === "2fa_not_started") wait.ended(t("second.expired"));
+      else say(err.message, button.current);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="second-other">
+      <button ref={button} type="button" class="second-ask" aria-disabled={busy || asked} onClick={ask}>{t("second.askManager")}</button>
+      <p class="small second-asked" role="status">{asked ? t("second.asked") : ""}</p>
+      <ResultLine cls="small second-ask-error" role="alert" res={error} kept />
+    </div>
   );
 }
 

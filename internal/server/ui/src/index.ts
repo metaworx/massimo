@@ -220,6 +220,7 @@ const takenHere = takenCodes();
 setWebHost({
   prove: (user, password, second) => signIn(user, password, "proof", second),
   send: (body) => apiRequest<Passed | Step>("POST", "api/v1/login/second", body, { auth: false }),
+  askManager: (pending) => apiRequest("POST", "api/v1/login/second/ask", { pending }, { auth: false }),
   oneTimeCode: (code, factorCode) => apiRequest("POST", "api/v1/me/second-factor", { code, proof: true, factor_code: factorCode }),
   factor: () => !!me.peek()?.user?.second_factor,
   skew: () => serverSkew,

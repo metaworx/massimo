@@ -1,0 +1,9 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- The down part of 0310_users_factor_asked.sql (AP Mail v1.0, Block 8;
+-- docs/store.md section 5, "Migrations"): massimo store downgrade runs it
+-- to take a file back to schema 309.
+--
+-- Lost: when each user last asked for a reset of its second factor.
+ALTER TABLE users DROP COLUMN factor_asked_at;

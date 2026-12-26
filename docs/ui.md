@@ -388,6 +388,12 @@ is said used a moment ago, to wait for the next code
 the third wrong code, or a step older than five minutes,
 returns to the form and says to sign in again.
 **Back** returns to the password, which is kept.
+Where the server says it takes the request (`ask_manager`: it sends mail),
+the form has **Ask a manager to reset my factor** under the field
+(AP Mail v1.0, Block 8; docs/api-v1.md, "Asking a manager to reset the
+factor"): pressed, a line says that the request was taken,
+the same whoever is mailed, and the button takes no more clicks.
+The app's connect page and the password dialog do not offer it.
 Where the browser's clock and the server's differ by more than 30 seconds,
 the step says so and to check both.
 A factor the server cannot read any more is not asked for:
@@ -4472,8 +4478,10 @@ the second factor is turned on or off, reset, its recovery codes renewed,
 one of them used, the code entry closed or a session unlocked by a one-time code,
 an API key is made or given a new secret,
 a provider's account linked or removed,
-or the address changed or removed.
-It names the account, the time, the client's address and who acted,
+the address changed or removed,
+or a reset of the second factor asked for at the sign-in (Block 8).
+It names the account, the time, the client's address and who acted
+(but for the closing of the code entry and the request),
 in the recipient's language, and holds no secret and no link.
 One wrong code sends none, and a mail that cannot go changes nothing
 of what it reports.

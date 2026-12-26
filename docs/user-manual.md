@@ -822,7 +822,8 @@ Massimo mails you when something changes how your account is signed in to:
   or a session is unlocked with a one-time code;
 - an API key is made for your account or gets a new secret;
 - a sign-in provider's account is linked to yours or removed from it;
-- your e-mail address is changed or removed (to the old address too).
+- your e-mail address is changed or removed (to the old address too);
+- a reset of your second factor is asked for with your password.
 
 A notice says what happened, to which account, when,
 from which network address and by whom.
@@ -840,6 +841,20 @@ change your password and tell the owner.
 - After a restore of the users, notices that were still waiting
   in the backup and are less than three days old are sent then.
   Mails with a link are not: ask for a new one.
+
+### A lost second factor
+
+Lost the phone with your authenticator app and the recovery codes?
+Sign in with your password, and at the code press
+**Ask a manager to reset my factor**.
+It is there where the server sends e-mail.
+Everyone who may reset your factor and has a confirmed address is mailed
+your login name, the time and the network address you asked from;
+they reset it under **System settings → Users**.
+You can ask once a day, and the page says the same whether anybody was
+reached: if you hear nothing, ask them yourself.
+If you have a confirmed address, you are told of the request too;
+if it was not you, somebody knows your password: change it.
 
 ## At home, in a browser
 

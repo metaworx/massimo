@@ -8,7 +8,8 @@ package server
 // a second factor, by OPAQUE or of version 1, gives neither a session nor
 // a proof of the password but a pending step:
 //
-//	POST /api/v1/login/second   {pending, code}   → the session, or the proof
+//	POST /api/v1/login/second       {pending, code}   → the session, or the proof
+//	POST /api/v1/login/second/ask   {pending}         → ok; who may reset the factor is mailed (second_ask.go)
 //
 // One field takes the app's code, a recovery code and a one-time code,
 // told apart by the step and their form.
@@ -136,9 +137,12 @@ type pendingSecond struct {
 	// passedBy is how the user's factor passed in this sign-in, once it
 	// did: code or recovery; "" before.
 	passedBy string
+	// asked says that this step has asked for a reset of the factor
+	// (second_ask.go).
+	asked bool
 	// tries counts the wrong codes. It, asks, setup, code, password,
-	// keepCodes, factorCode and login.locked change under Server.factorMu
-	// alone.
+	// keepCodes, factorCode, asked and login.locked change under
+	// Server.factorMu alone.
 	tries   int
 	expires time.Time
 }
@@ -185,7 +189,11 @@ func (s *Server) askSecond(w http.ResponseWriter, r *http.Request, u store.User,
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"second": f.Kind, "pending": id, "expires_at": p.expires, "recovery_left": left})
+	answer := map[string]any{"second": f.Kind, "pending": id, "expires_at": p.expires, "recovery_left": left}
+	if s.offersAsk(ctx, p) {
+		answer["ask_manager"] = true
+	}
+	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
 
@@ -377,6 +385,19 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	return refuse(http.StatusInternalServerError, code2FAOnNoSession)
 }
 
+// stepLockedOut answers a locked out address or name as lockedOut does, for
+// the pending step p: the lockout holds the codes as it holds the
+// passwords, but not by what this step's own password counted.
+func (s *Server) stepLockedOut(w http.ResponseWriter, ctx context.Context, p *pendingSecond) error {
+	held := func(key string) string {
+		if slices.Contains(p.login.locked, key) {
+			return ""
+		}
+		return key
+	}
+	return s.lockedOut(w, ctx, held(p.login.addrKey), held(p.login.userKey))
+}
+
 // passSecond judges the answer to a pending step. Where it ends the
 // sign-in, the step is spent. Anything that changed since the password
 // ends the step: the user, its password, the password sign-in, its factor
@@ -393,15 +414,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return none, refuse(http.StatusUnauthorized, code2FANotStarted)
 	}
 	auditTarget(r, "user:"+p.login.name)
-	// The lockout holds the codes as it holds the passwords, but not by
-	// what this step's own password counted.
-	held := func(key string) string {
-		if slices.Contains(p.login.locked, key) {
-			return ""
-		}
-		return key
-	}
-	if err := s.lockedOut(w, ctx, held(p.login.addrKey), held(p.login.userKey)); err != nil {
+	if err := s.stepLockedOut(w, ctx, p); err != nil {
 		return none, err
 	}
 	end := func(err error) (secondPassed, error) {

@@ -59,6 +59,7 @@
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
+//	POST /api/v1/login/second/ask                    ask who may reset the factor, by mail (second_ask.go)
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/mail-links/open|register|redeem     a mailed link (mail_links.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
@@ -2068,6 +2069,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
 	api("POST /api/v1/login/second", "none", s.loginSecond)
+	api("POST /api/v1/login/second/ask", "none", s.loginSecondAsk)
 	api("POST /api/v1/login/code", "none", s.loginCode)
 	api("GET /api/v1/login/providers", "none", s.loginProviders)
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)

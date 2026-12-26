@@ -1077,6 +1077,9 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .second-error.bad { color: var(--bad); }
 .second-other { margin: 0 0 10px; }
 .second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-other button[aria-disabled="true"] { color: var(--muted); text-decoration: none; cursor: default; }
+.second-other .second-asked:not(:empty) { margin: 6px 0 0; }
+.second-other .second-asked:empty { margin: 0; }
 .second-setup .second-reset { margin: 0 0 10px; }
 /* a one-time code shown once (shared/setupcode.tsx): large, taken whole
    by a tap */

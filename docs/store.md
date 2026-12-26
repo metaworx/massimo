@@ -420,7 +420,8 @@ CREATE TABLE users (
     email_verified_at TEXT,                      -- migration 0309: when it was verified
     email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0309: an address set and not yet verified
     email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
-    email_old_until TEXT                         -- migration 0309: until when email_old counts, 7 days
+    email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
+    factor_asked_at TEXT                         -- migration 0310: when a reset of the factor was last asked for
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -2218,6 +2219,13 @@ Its down part drops the table: the links mailed and not used open nothing.
 and `auth_providers.email_counts` (section 5), and keeps `min_reader` 305:
 the columns are additive, empty where not written.
 Its down part drops the six columns: the addresses are lost.
+
+`0310_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `users.factor_asked_at`,
+when the user last asked a manager to reset the second factor
+(docs/api-v1.md, "Asking a manager to reset the factor"),
+and keeps `min_reader` 305: a binary for 305 writes users without it.
+It is written with no new version of the row.
+Its down part drops the column.
 
 #### Two lines of releases
 

@@ -928,6 +928,25 @@ func (s *Store) NoteLanguage(ctx context.Context, id int64, lang string) error {
 	return nil
 }
 
+// ClaimFactorAsk records that the user id asks at now for a reset of its
+// second factor, and answers false, writing nothing, where it asked less
+// than window before now (AP Mail v1.0, Block 8). The row's version stays.
+func (s *Store) ClaimFactorAsk(ctx context.Context, id int64, now time.Time, window time.Duration) (bool, error) {
+	if err := s.writable(); err != nil {
+		return false, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET factor_asked_at = ? WHERE id = ? AND deleted_at IS NULL
+		AND (factor_asked_at IS NULL OR factor_asked_at <= ?)`, formatTime(now), id, formatTime(now.Add(-window)))
+	if err != nil {
+		return false, fmt.Errorf("store: ask of user %d: %w", id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("store: ask of user %d: %w", id, err)
+	}
+	return n == 1, nil
+}
+
 // SeenLanguage is the language NoteLanguage recorded of a user; "" for none.
 func (s *Store) SeenLanguage(ctx context.Context, id int64) (string, error) {
 	var lang string

@@ -1556,6 +1556,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `mail_link_limit` | 429 | – | too many requests of the mailed links (`Retry-After`) |
 | `mail_link_sign_in` | 403 | – | a link that needs its user's own session, without it |
 | `mail_needs_users` | 403 | – | a mail route on a server without users |
+| `mail_off` | 409 | – | a request that mails, while the server sends no mail |
 | `mail_no_public_address` | 409 | – | a link to be mailed while the server has no `https` public address |
 | `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
 | `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
@@ -2928,7 +2929,7 @@ A sign-in through a provider, by an API key, and the command line on the box
 are not asked.
 
 ```json
-{"second": "totp", "pending": "…", "expires_at": "…", "recovery_left": 10}
+{"second": "totp", "pending": "…", "expires_at": "…", "recovery_left": 10, "ask_manager": true}
 {"second": "setup_code", "pending": "…", "expires_at": "…"}
 ```
 
@@ -2985,6 +2986,41 @@ One's own password change by `current_password` takes `code` beside it
 ("The password asked again").
 Its audit action is `login`, or `login.failed` for a wrong code;
 neither the pending step nor a code is kept.
+
+#### Asking a manager to reset the factor
+
+A user who has lost the factor asks those who may reset it
+(AP Mail v1.0, Block 8):
+`POST /api/v1/login/second/ask` with `{"pending": "…"}`, without a token,
+answers `{"ok": true}`.
+The step of a factor's code says with `"ask_manager": true`
+that it takes this request:
+a password sign-in on a server that sends mail.
+The password asked again, a sign-in through a provider,
+one by a one-time code in place of the password
+and every other step do not (`400`).
+
+- Every user who may reset that user's factor
+  (`DELETE /api/v1/users/{name}/second-factor`, signed in with their own
+  factor) and has a **verified** address is mailed:
+  the login name, the time and the address the request came from.
+  The mail holds no secret and no link; the manager resets the factor in
+  **Users**.
+- Where the asking user has a verified address, a security notice says
+  that the request was made.
+- A user asks **once a day**, whatever the number of sign-ins,
+  and a manager gets at most 5 such mails a day.
+  The first limit is stored, so a restart keeps it.
+- The answer is the same whether or not anybody is mailed,
+  and whether or not the day's request was used;
+  the mails are queued beside the request.
+- Nothing on the account changes: no code is counted, the step stays
+  and lasts no longer, and the lockout is as before.
+  A pending step that is unknown, spent, too old or asked for from another
+  address is `401 2fa_not_started`, a locked out one `429`,
+  and on a server that sends no mail `409 mail_off`.
+
+The audit action is `second_factor.ask`; no row keeps the pending step.
 
 **The one-time code.**
 The right one turns the same pending step into one that sets a factor up
@@ -5488,8 +5524,10 @@ that it goes out again ("The log", below).
 
 The server queues a **security notice** to a user's confirmed address,
 and for 7 days after a change or removal to the old one,
-for each change of how the account is signed in to
-(docs/user-manual.md, "Security notices").
+for each change of how the account is signed in to,
+and for a reset of its second factor asked for
+("Asking a manager to reset the factor";
+docs/user-manual.md, "Security notices").
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
 and at most 5 of one kind go to a user and address in a day.
