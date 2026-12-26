@@ -5,7 +5,8 @@ and what they leave open.
 
 ## Decisions the text does not have
 
-D69-A, D70-A and D71-A were taken on 2026-12-25 as recommended, D72-A the same day.
+D69-A, D70-A and D71-A were taken on 2026-12-25 as recommended, D72-A the same day,
+D73-A and D74-A on 2026-12-26.
 
 - **D70-A holds for a link with `invite` alone** (Block 16).
   A link with `user=` and no code is a guest's that has a password:
@@ -16,6 +17,16 @@ D69-A, D70-A and D71-A were taken on 2026-12-25 as recommended, D72-A the same d
   and the way back is `#invite-back=<confirm code>` or `#invite-back-error=<reason>`:
   who follows a leaked address of the provider has no step.
   A guest that closes the tab on the way starts again with the code, which is not spent.
+- **D73-A: items 3 and 4 of Block 19 are not built here.**
+  AP HomePage Block 9 builds the apartments' cards and AP HouseSettings Block 10 the settings of all rooms,
+  each in its own pull request once Apartments is in main.
+  Block 19 ends with item 2.
+  Until then who is limited to apartments keeps the apartment view as it is,
+  and has no page for the settings of all rooms.
+- **D74-A: the lines beside a setpoint change stay in a guest's log,**
+  though they can tell a person from a program ("What main brought", below).
+  They never say who, and a guest still reads that a command in its own room failed.
+  The API document and the manual say so.
 
 ## Deviations
 
@@ -49,18 +60,13 @@ D69-A, D70-A and D71-A were taken on 2026-12-25 as recommended, D72-A the same d
   it stands on AP SetpointHistory Block 7, which is not in main yet.
 - **A settings run stops where its starter is limited to apartments meanwhile,**
   as where it loses the right to configure.
-- The lines of a settings run are not in a scoped log (item 4: a resident sees its rooms' progress).
+- The lines of a settings run are not in a scoped log (AP HouseSettings Block 10: a resident sees its rooms' progress).
 - `room_name`, a new room made by a device's move, answers `404`:
   a new room is in no apartment, and no plan says which it would join.
 - A room the server makes takes over no deleted room's row, and so none of its apartments.
   A number that another program deletes and uses again before the server reads the list
   keeps its row: the list holds the number, the name and the master address alone,
   so that this cannot be told from a rename.
-
-Items 3 and 4 wait for the blocks they stand on, which main does not have yet:
-AP HomePage Block 6 and AP HouseSettings Blocks 5 to 9.
-AP HomePage Block 9 and AP HouseSettings Block 10 describe the same work;
-which plan builds it is with the owner.
 
 ## Open
 
