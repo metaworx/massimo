@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"reflect"
 	"strings"
 	"testing"
@@ -344,6 +345,120 @@ func TestUnitLabelItemEncoding(t *testing.T) {
 	}
 }
 
+// One stored item is read from two wire forms where a field's key holds ":";
+// a write takes the form of the option there is alone.
+func TestUnitLabelItemOfAnotherField(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	writtenUnit(t, r, "PUT", unitPath, key, `{"kind":"heat_source","lang":"de","fields":[{"key":"a","type":"enum","options":[{"value":"b:aa"}]}]}`)
+	other := "/api/v1/units/" + u.ID + "/items/" + units.WireOptionItem("a:b", "aa") + "/labels/de"
+	if code, text := callAPI(t, r.ts, "PUT", other, owner, `{"label":"x"}`); code != 400 || answerCode(text) != "unknown_item" {
+		t.Errorf("the other field's form: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "PUT", itemLabels(u.ID, "option:a:b:aa")+"/de", owner, `{"label":"x"}`); code != 200 {
+		t.Errorf("the option's own form: %d %s", code, text)
+	}
+}
+
+// A segment of dots, however written, is no item: 404 and no redirect.
+func TestUnitLabelItemOfDots(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	for _, dots := range []string{".", "..", "%2e", "%2E", "%2e%2e", "%2E%2e", ".%2e", "%2E."} {
+		for _, rest := range []string{"/labels", "/labels/de"} {
+			method := "GET"
+			if rest != "/labels" {
+				method = "DELETE"
+			}
+			if code := unredirected(t, r, method, "/api/v1/units/"+u.ID+"/items/"+dots+rest, nil); code != 404 {
+				t.Errorf("%s %s%s: %d", method, dots, rest, code)
+			}
+		}
+	}
+}
+
+// unredirected is the status of a request with the server's key, a redirect
+// not followed.
+func unredirected(t *testing.T, r *rig, method, path string, headers map[string]string) int {
+	t.Helper()
+	// Built by hand, not through testkit.Request: a redirect must not be followed.
+	req, err := http.NewRequestWithContext(t.Context(), method, r.ts.URL+path, strings.NewReader(`{"label":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// A write another site's page sends is noted before the mux redirects its
+// path: the row holds the route of the cleaned path and nothing of an
+// option's value. The same paths with a key are redirected and write no row.
+func TestUnitLabelPathsNotCleaned(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	const secret = "U3RhbmRieQ"
+	unit := "/api/v1/units/" + u.ID
+	item := "/items/option:mode:" + secret
+	kept := unit + "/items/option:mode:/labels/de"
+	paths := []struct{ sent, want string }{
+		{unit + "/././items/option:mode:" + secret + "/labels/de", kept},
+		{unit + "///items/option:mode:" + secret + "/labels/de", kept},
+		{"//api/v1/units/" + u.ID + item + "/labels/de", kept},
+		{unit + item + "/x/../labels/de", kept},
+		{unit + item + "/../../labels/de", unit + "/labels/de"},
+		{unit + item + "/labels/de/../../../../labels/de", unit + "/labels/de"},
+		{unit + item + "/../../../../reload", "/api/v1/reload"},
+		{unit + item + "/labels/" + strings.Repeat("z", 3000), unit + "/items/option:mode:/labels/…"},
+		{unit + "/labels/" + secret, unit + "/labels/…"},
+		{unit + "/./labels/DE", unit + "/labels/DE"},
+		{unit + item + "/labels/default", unit + "/items/option:mode:/labels/default"},
+	}
+	rows := len(auditRows(t, r.ts, "secret", "?limit=1000"))
+	for _, p := range paths {
+		method := "PUT"
+		if p.want == "/api/v1/reload" {
+			method = "POST"
+		}
+		if code := unredirected(t, r, method, p.sent, map[string]string{"Sec-Fetch-Site": "cross-site"}); code != 403 {
+			t.Errorf("another site's %.200s: %d", p.sent, code)
+		}
+		var noted []string
+		r.s.refusals.mu.Lock()
+		for addr, f := range r.s.refusals.open {
+			noted = append(noted, f.path)
+			if strings.Contains(f.target+f.sn, secret) {
+				t.Errorf("%.200s: target %q %q", p.sent, f.target, f.sn)
+			}
+			r.s.refusals.takeLocked(addr)
+		}
+		r.s.refusals.mu.Unlock()
+		if len(noted) != 1 || noted[0] != p.want {
+			t.Errorf("%.200s noted as %.300q, want %s", p.sent, noted, p.want)
+		}
+	}
+	for _, p := range paths {
+		// a path that is clean reaches its route
+		if clean := path.Clean(p.sent); clean != p.sent {
+			if code := unredirected(t, r, "PUT", p.sent, nil); code != 307 {
+				t.Errorf("with a key, %.200s: %d", p.sent, code)
+			}
+		}
+	}
+	if got := auditRows(t, r.ts, "secret", "?limit=1000"); len(got) != rows {
+		t.Errorf("%d rows, want %d", len(got), rows)
+	}
+}
+
 // A label written is an audit row without its body, of a refused one with
 // the error's code alone, and neither a command row nor a log line. Its path
 // holds no option's value and no text that is no item, however long.
@@ -434,6 +549,7 @@ func TestRecordedPath(t *testing.T) {
 		"/api/v1/units/x/items/" + units.WireOptionItem("mode", strings.Repeat("ü", units.MaxText/2)) + "/labels/de": "/api/v1/units/x/items/option:mode:/labels/de",
 		"/api/v1/units/x/items/action:dhw_once/labels/de":                                                            "/api/v1/units/x/items/action:dhw_once/labels/de",
 		"/api/v1/units/x/items/Verborgen/labels/de":                                                                  "/api/v1/units/x/items/…/labels/de",
+		"/api/v1/units/x/items/action:dhw_once/labels/Verborgen":                                                     "/api/v1/units/x/items/action:dhw_once/labels/…",
 		"/api/v1/units/" + strings.Repeat("x", units.MaxKey+1) + "/items/group:circuit/labels/de": "/api/v1/units/" +
 			strings.Repeat("x", units.MaxKey) + "…/items/group:circuit/labels/de",
 	} {

@@ -298,3 +298,12 @@ func TestItemsOnTheWire(t *testing.T) {
 		}
 	}
 }
+
+// Of the wire forms one stored item is read from, that of an option there is.
+func TestHasWireOption(t *testing.T) {
+	t.Parallel()
+	d := Description{Fields: []Field{{Value: Value{Key: "a", Options: []Option{{Value: "b:aa"}}}}}}
+	if !d.HasWireOption(WireOptionItem("a", "b:aa")) || d.HasWireOption(WireOptionItem("a:b", "aa")) {
+		t.Error("the field the form splits to is not asked")
+	}
+}

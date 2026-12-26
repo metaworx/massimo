@@ -18,6 +18,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -40,12 +41,19 @@ func (s *Server) unitLabelRoutes(api func(string, string, func(http.ResponseWrit
 func noDotItems(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// /api/v1/units/{id}/items/{item}/…
-		if p := strings.Split(r.URL.EscapedPath(), "/"); len(p) > 6 && p[3] == "units" && p[5] == "items" && (p[6] == "." || p[6] == "..") {
+		if p := strings.Split(r.URL.EscapedPath(), "/"); len(p) > 6 && p[3] == "units" && p[5] == "items" && isDots(p[6]) {
 			notFound(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isDots reports whether an escaped path segment is "." or "..", written
+// with "%2e" or not.
+func isDots(segment string) bool {
+	s, err := url.PathUnescape(segment)
+	return err == nil && (s == "." || s == "..")
 }
 
 // labelledUnit is the store, and the unit and the item a label route names,
@@ -136,6 +144,11 @@ func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.Label == nil {
 		return fail(http.StatusBadRequest, "body must be {\"label\": \"…\"}")
+	}
+	// an option's item in the one wire form of the option it names: a field's
+	// key may hold ":", so that another split could store the same text
+	if wire := r.PathValue("item"); strings.HasPrefix(wire, units.ItemOption) && !u.Description.HasWireOption(wire) {
+		return refuse(http.StatusBadRequest, codeUnitItemUnknown, units.Cut(wire, units.MaxEcho))
 	}
 	stored, before, err := st.SetUnitLabel(r.Context(), u.ID, item, lang, *req.Label, byOf(r))
 	if err != nil {

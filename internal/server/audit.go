@@ -24,6 +24,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -550,29 +551,45 @@ func pathTarget(r *http.Request, pattern string) string {
 }
 
 // recordedPath is the path of r as an audit row keeps it, of a request of
-// the route pattern. A route of an item of a unit ("…/units/{id}/items/…")
-// holds text of the source and of the caller in its path: its row is made
-// from the pattern, the unit's id and the language cut, the item as
-// recordedItem keeps it, and any other part of the path "…". It reads the
-// path itself, since a request refused before the mux has no path values.
-// Any other route's path is kept as sent.
+// the route pattern. The path is cleaned first, as the mux cleans it: a
+// refusal before the mux's redirect (crossOriginRefused) has the pattern of
+// the cleaned path. A route of a unit's labels ("…/units/{id}/labels/…",
+// "…/units/{id}/items/…") holds text of the source and of the caller in its
+// path: its row is made from the pattern, the unit's id cut, the language
+// where it is one a label has, the item as recordedItem keeps it, and any
+// other part of the path "…". It reads the path itself: a refusal noted
+// before the mux ran has no path values.
 func recordedPath(r *http.Request, pattern string) string {
-	if !strings.Contains(pattern, "/units/{id}/items/") {
-		return r.URL.Path
+	escaped := r.URL.EscapedPath()
+	clean := path.Clean("/" + escaped)
+	if strings.HasSuffix(escaped, "/") && clean != "/" {
+		clean += "/"
+	}
+	if !strings.Contains(pattern, "/units/{id}/items/") && !strings.Contains(pattern, "/units/{id}/labels/") {
+		if clean == escaped {
+			return r.URL.Path
+		}
+		if p, err := url.PathUnescape(clean); err == nil {
+			return p
+		}
+		return "…"
 	}
 	_, route, _ := strings.Cut(pattern, " ")
-	parts, sent := strings.Split(route, "/"), strings.Split(r.URL.EscapedPath(), "/")
+	parts, sent := strings.Split(route, "/"), strings.Split(clean, "/")
 	for i, part := range parts {
 		if !strings.HasPrefix(part, "{") || i >= len(sent) {
 			continue
 		}
 		value, err := url.PathUnescape(sent[i])
+		lang := strings.ToLower(value) // as labelLanguage reads it
 		switch {
 		case err != nil:
 		case part == "{item}":
 			parts[i] = recordedItem(value)
-		case part == "{id}", part == "{lang}":
+		case part == "{id}":
 			parts[i] = units.Cut(value, units.MaxKey)
+		case part == "{lang}" && (lang == defaultLabel || lang != "" && store.ValidLabelLanguage(lang)):
+			parts[i] = value
 		default:
 			parts[i] = "…"
 		}

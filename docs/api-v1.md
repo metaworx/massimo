@@ -6135,7 +6135,8 @@ They are for display alone: values and keys stay the source's.
   No other form is taken: a plain or padded value, or bytes that are no UTF-8,
   are `400` `unit_item_encoding`.
   Answers hold values as plain text;
-  an error's `item` repeats the path's segment as it was sent.
+  an error's `item` repeats the path's segment percent-decoded,
+  cut after at most 64 bytes with `…`.
 
 All need `rename` and a unit the caller sees ("Who sees a unit"), not `units.control`;
 any other unit, a deleted one among them, is `404` `unit_unknown`.
@@ -6148,7 +6149,8 @@ a label also holds no format character but the zero-width joiner.
 - An item that leaves the description keeps its labels,
   which show again when it comes back;
   until then `GET` lists them and `DELETE` removes them.
-  A `DELETE` of a label not set answers `{"ok": true}`, whatever the item names.
+  A `DELETE` of a label not set answers `{"ok": true}`,
+  whatever the item of a valid form names.
 - A body over 64 KiB is `413` `unit_body_too_large`.
 
 Each write is an audit row (`unit.label`, `unit.label_remove`)

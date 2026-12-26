@@ -57,6 +57,21 @@ func ItemOfWire(wire string) (string, bool) {
 	return OptionItem(rest[:i], string(value)), true
 }
 
+// HasWireOption reports whether wire is WireOptionItem of a field of d and
+// one of its options. One stored item may be read from two wire forms (the
+// field "a" with "b:c", the field "a:b" with "c"); this holds for that of
+// an option there is.
+func (d Description) HasWireOption(wire string) bool {
+	for _, f := range d.Fields {
+		for _, o := range f.Options {
+			if WireOptionItem(f.Key, o.Value) == wire {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Items are the items of d, each with how many parts of d have it. A key may
 // hold ":", so two options can have one item (field "a:b" with the value
 // "c", field "a" with "b:c"): such an item names neither, and a count above

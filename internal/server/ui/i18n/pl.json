@@ -3110,7 +3110,7 @@
   "cap.setpoint": "ustawiać temperatury i tryby",
   "cap.lock": "blokować i odblokowywać termostaty",
   "cap.configure": "temperatury, ustawienia urządzeń, programy tygodniowe",
-  "cap.rename": "zmieniać nazwy pokoi, urządzeń i urządzeń grzewczych",
+  "cap.rename": "zmieniać nazwy pokoi i urządzeń, także grzewczych",
   "cap.structure": "przenosić i usuwać urządzenia, usuwać pokoje",
   "cap.pair": "parować urządzenia",
   "cap.discover": "szukać Cube w sieci",
