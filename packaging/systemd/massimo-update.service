@@ -11,7 +11,7 @@
 
 [Unit]
 Description=Massimo update helper
-Documentation=https://go.metaworx.ch/massimo
+Documentation=https://massimo.metaworx.ch/
 Wants=network-online.target
 After=network-online.target
 

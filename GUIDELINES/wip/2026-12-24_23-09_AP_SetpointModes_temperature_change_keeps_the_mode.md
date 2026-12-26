@@ -474,6 +474,14 @@ it stands on Block 5, which reaches `main` with `maint/0.20`.
    change by themselves.
 7. Every room's programme is read while ECO or COMFORT is chosen,
    else those of the rooms on holiday, for `auto` and `manual` alone.
+8. All of it goes by the Cube whose rooms are drawn
+   (AP HomePage v1.1, Block 1):
+   programmes and Send's re-read by each room's `roomPath`,
+   what is kept of a room by `roomKey`,
+   each Cube by its own clock.
+   A Send pressed while another Cube is chosen
+   and these rooms are still drawn reads and writes the drawn one;
+   a Cube chosen while its reads are out drops the press.
 
 Docs: `docs/ui.md` (the House tile).
 Fragment: `CHANGELOG.d/0.21/Added/claude-setpointmodes-b6-house-until-auto.md`.
@@ -481,6 +489,7 @@ Fragment: `CHANGELOG.d/0.21/Added/claude-setpointmodes-b6-house-until-auto.md`.
 Tests: `tools/ui-test/test_send.py` (the panel's bodies; a mode changed
 from ECO with "until auto" to MANU sends permanently;
 the line for each choice, the send's re-read, a read that fails),
+`test_room_cube.py` (two Cubes with the same room numbers),
 `test_room_marks.py` and `test_room_updates.py` where they test the tile.
 
 **Verification:** with two rooms of different programmes the panel shows
