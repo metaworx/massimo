@@ -990,6 +990,9 @@ Notes on the tables:
   `config_run_values` one field of one thermostat
   (room, device, field, `old`, `new`, `was` as JSON, state, why, attempts
   when the Cube accepted it, and what a cut-off send left open).
+  A retry writes the run anew under the same uuid;
+  an undo is a new run of the old values, whose `forced` rows are sent
+  although the device shows the value already.
   The rows of a run are committed before its first radiogram,
   a room's as `sending` before its command is queued, the result after.
   Registration and abort commit with `synchronous=FULL`,

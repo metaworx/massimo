@@ -508,7 +508,7 @@ func TestConfigRunDiscardedAndChanged(t *testing.T) {
 	r = startServer(t, rooms(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }), runTimesFor(nil))
 	r.startRun(changes([3]string{"1", "0a0202", `{"eco_temp":17}`}))
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
-	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0202/config", "", `{"eco_temp":18}`); code != 200 {
+	if code, text := r.besideTheLock("PUT", "/devices/0a0202/config", `{"eco_temp":18}`); code != 200 {
 		t.Fatalf("write: %d %s", code, text)
 	}
 	from := r.lines.Mark()

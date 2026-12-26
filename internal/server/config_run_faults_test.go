@@ -216,7 +216,7 @@ func TestConfigRunEnds(t *testing.T) {
 			counts: `"confirmed":1,"failed":1`, sent: 1, failed: 1},
 		"skipped": {opt: waits, then: func(r *rig) {
 			r.awaitRun(runWaiting, whyBudget)
-			if code, text := callAPI(r.t, r.ts, "PUT", confirmBase+"/devices/0a0204/config", "", `{"eco_temp":18}`); code != 200 {
+			if code, text := r.besideTheLock("PUT", "/devices/0a0204/config", `{"eco_temp":18}`); code != 200 {
 				r.t.Fatalf("write: %d %s", code, text)
 			}
 			r.fc.SetDuty(0)
@@ -496,7 +496,7 @@ func TestConfigRunChecksMinAndMaxAtTheTurn(t *testing.T) {
 	r := startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
 	r.startRun(changes([3]string{"1", "0a0202", `{"min_setpoint":18}`}))
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
-	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0202/config", "", `{"max_setpoint":16}`); code != 200 {
+	if code, text := r.besideTheLock("PUT", "/devices/0a0202/config", `{"max_setpoint":16}`); code != 200 {
 		t.Fatalf("write: %d %s", code, text)
 	}
 	from := r.lines.Mark()

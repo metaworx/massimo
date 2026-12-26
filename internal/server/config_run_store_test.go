@@ -367,7 +367,8 @@ func TestConfigRunAbortedStaysAborted(t *testing.T) {
 	r.awaitRun(runAborted, "", unitUnsent)
 	r.stop()
 	after := startedAgain(t, r, r.st, settled(nil))
-	if v := after.ran(); v.State != runNone {
+	// Held again, over, for a retry or an undo.
+	if v := after.ran(); v.State != runAborted {
 		t.Errorf("run after the restart %s", v.State)
 	}
 	after.startRun(body)
@@ -789,7 +790,7 @@ func TestConfigRunNewerDayWhileSettling(t *testing.T) {
 	after.awaitRun(runWaiting, whyRestart)
 	release := r.fc.HoldApply()
 	defer release()
-	if code, text := callAPI(t, after.ts, "PUT", confirmBase+"/devices/0a0204/program", "", `{"monday":`+longDay(10, 3)+`}`); code != 200 {
+	if code, text := after.besideTheLock("PUT", "/devices/0a0204/program", `{"monday":`+longDay(10, 3)+`}`); code != 200 {
 		t.Fatalf("the user's write: %d %s", code, text)
 	}
 	from := r.lines.Mark()
@@ -967,7 +968,7 @@ func TestConfigRunValueAfterRestartNotOverwritten(t *testing.T) {
 	r.fc.SetDuty(69)
 	after := startedAgain(t, r, st, settled(nil))
 	after.awaitRun(runWaiting, whyBudget, unitWaiting)
-	if code, text := callAPI(t, after.ts, "PUT", confirmBase+"/devices/0a0204/config", "", `{"eco_temp":19}`); code != 200 {
+	if code, text := after.besideTheLock("PUT", "/devices/0a0204/config", `{"eco_temp":19}`); code != 200 {
 		t.Fatalf("the user's write: %d %s", code, text)
 	}
 	testkit.Eventually(t, "the user's value shown", func() bool {
