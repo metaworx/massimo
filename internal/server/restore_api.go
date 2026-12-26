@@ -190,7 +190,10 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	}
 	// A settings run holds the structure lock for one command at a time:
 	// the restore may get it between two.
-	if rt.runs.live() != nil {
+	// A run the store alone holds yet counts too.
+	if id, err := s.lockedBy(r.Context(), rt); err != nil {
+		return s.refuseRestore(rt, storeFail(err))
+	} else if id != "" {
 		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
 	}
 	// A Cube with a row in the store keeps its configuration before the

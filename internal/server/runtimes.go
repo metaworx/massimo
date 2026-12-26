@@ -335,7 +335,7 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 	}
 	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
 		ShowHidden: rt.showHidden, MaxDutyPct: s.opts.Queue.MaxDutyPct, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
-		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
+		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
 	ctx, cancel := context.WithCancel(parent)
 	pr := &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}
 	s.proxyMu.Lock()

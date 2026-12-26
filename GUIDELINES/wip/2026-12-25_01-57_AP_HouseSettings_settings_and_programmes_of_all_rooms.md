@@ -1,4 +1,4 @@
-# AP HouseSettings v1.12: Programmes and settings of all rooms
+# AP HouseSettings v1.13: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -64,6 +64,50 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
+
+### Chosen while building Block 4 (the builder's, for the owner to see)
+
+- A virtual wall thermostat's `temp_method` and `rf_address` stay free:
+  the server alone holds them.
+- Where the stored run cannot be read, a settings write answers the store's
+  error, not `config_locked`: there is no run id to name.
+- Retry takes `room_id` or all rooms; Undo takes the whole run.
+- `force` now means: sent although the device shows the value, or the Cube
+  holds it as written, already.
+  It does not pass a later change: a third value is left alone.
+  `partial` ends with `confirmed`; what the device showed before the send
+  counts only for a value never seen to arrive.
+- What the device showed before a send does not count for a value
+  that was skipped or discarded; a Retry of a discarded one keeps it,
+  as the device may still hold it.
+- Limits of the Undo, each shown in its plan before it starts:
+  an `unconfirmed` value whose device shows what it showed before the send
+  is taken for not arrived;
+  a day left in part whose first seven points were kept
+  while a later one was changed is taken for the half;
+  a value a resume finds confirmed before it was sent is covered,
+  also where somebody else set it.
+- A Retry of one room marks the other rooms' open values as sent again
+  already, so that a restart does not send them.
+- A forced value the Cube was not seen to accept is not confirmed by what
+  the device shows already: after a cut and after a restart it is sent
+  once more.
+- A retry sets `restarted`, `resent` and `attempts` back;
+  `sent_at` keeps that the run has sent the value, for its Undo.
+- Undo sets `force` for a field that was `sending`, `sent`, `unconfirmed`,
+  `partial` or `unknown`.
+- A field cut off or not yet seen is `unknown` in the new run until its
+  device has been read; it is counted in the plan's cost.
+- The plan of a Retry or an Undo lists in `changed` what it leaves alone;
+  an Undo keeps those fields in its run as `skipped`, so that it says so.
+- The sends of the last hour carry over to the Cube's next run,
+  a new Send too, for the ceiling.
+- After a split for the ceiling, the rest waits its 10 minutes again,
+  as before.
+- A run that is over is held after a restart, so `GET` shows it.
+- The LAN proxy asks for the lock without holding it: a client's line
+  passed on at the very moment a run registers goes before the run's first
+  command, which then judges by what the device shows.
 
 Settled by default:
 
@@ -516,6 +560,9 @@ a setpoint passing, the proxy, right after a restart),
 abort, then undo, restores the C lines;
 every locked route answers 409 and a setpoint passes.
 
+**Built** (not merged): the lock, Retry and Undo, against the fake Cube.
+The hardware trial below is open.
+
 **Trial on hardware, only on the owner's go,** on the test Cube:
 a room's week, a temperature, a valve value, with readings before and after;
 whether one wakeup serves all members of a room-addressed day;
@@ -809,18 +856,10 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): A restore of users ends a settings run, and half a day is not changed
+    feat(api): A settings run locks its Cube's settings and can be retried and undone
 
-    AP HouseSettings v1.12, Block 3. A third review found a day called changed whose second radiogram was still on its way, and a run that could go on under another user's rights after a restore.
+    AP HouseSettings v1.13, Block 4. While a Cube's run is going, nobody writes settings past it, and a run that is over can be taken up again or taken back, also after a restart.
 
-    Key changes:
-    - A day the device shows the first radiogram of stays sent, and becomes unconfirmed where the rest never comes.
-    - A restore of users or integrations ends the live settings runs as their starter gone, in the store and in the running server.
-    - A key's id that names a session since is not the key.
-
-    Tested against the fake Cube only, not on hardware.
-
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.12::2026-12-25::Block 3, Change History::Block 3 after its third review
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -854,3 +893,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.10** (2026-12-25): Block 3 after its second review.
 - **v1.11** (2026-12-25): a stored run keeps who asked for it.
 - **v1.12** (2026-12-25): Block 3 after its third review.
+- **v1.13** (2026-12-25): Block 4 as built: the lock, Retry and Undo,
+  and the choices made while building it.

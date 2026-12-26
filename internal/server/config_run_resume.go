@@ -22,7 +22,6 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
-	"go.metaworx.ch/massimo/internal/view"
 )
 
 // cubeWall is the Cube's clock at now, read as this host's local time,
@@ -241,12 +240,7 @@ func (u *roomUnit) resume(readAt time.Time) {
 	here := append(radiators, walls...)
 	// Which members were silent when the run began is not stored: those
 	// silent now are not waited for.
-	silent := view.Silent(u.rt.client.Snapshot(), u.room, nil)
-	u.run.mu.Lock()
-	for _, rf := range silent {
-		u.silent[rf] = true
-	}
-	u.run.mu.Unlock()
+	u.noteSilent()
 	type open struct {
 		rf cube.RFAddress
 		f  *runField
@@ -269,14 +263,25 @@ func (u *roomUnit) resume(readAt time.Time) {
 		// is judged half by half too.
 		if isLongDay(f.new) && f.state == unitWaiting && known && !shows && !sameValue(now, f.old) {
 			cut = true
+			// Half of it shows: the run sent it, which its Undo asks for.
+			if !f.partial && f.sentAt.IsZero() && !sameValue(now, f.was) && judgeRestart(f.old, f.was, f.new, now, false) == cutResend {
+				f.sentAt = readAt
+			}
 		}
+		// Of a forced value only one the Cube accepted counts by what is
+		// read now.
+		f.unproven = f.force && f.state != unitSent
 		switch {
 		case (cut || f.state == unitWaiting) && (!holds || !slices.Contains(here, o.rf)):
 			f.state, f.why, f.cutAt = unitSkipped, skipGone, time.Time{}
 		case cut:
 			f.state, f.cutAt, f.askedAt, f.afterRestart = unitUnknown, readAt.Add(-times.answer), time.Time{}, true
-		case f.state == unitWaiting && shows:
+		case f.state == unitWaiting && shows && !f.force:
 			f.state = unitConfirmed
+			// An Undo of the run covers it.
+			if f.sentAt.IsZero() {
+				f.sentAt = readAt
+			}
 		}
 		u.run.mu.Unlock()
 	}
