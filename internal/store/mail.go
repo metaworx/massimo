@@ -224,6 +224,33 @@ func (s *Store) writeSettingIn(ctx context.Context, tx *sql.Tx, key, value strin
 	return nil
 }
 
+// The bounds of the security notices (AP Mail v1.0, Block 7): a day's, of
+// all and of one recipient, and of one kind about one user to one recipient.
+const (
+	MailNoticesPerDay       = 200
+	MailNoticesPerRecipient = 20
+	MailNoticesPerKind      = 5
+)
+
+// How long a mail waits: given up after MailGiveUp, which stands still while
+// it waits for a limit or a paused outbox, and at the latest MailMaxAge after
+// it was queued.
+const (
+	MailGiveUp = 24 * time.Hour
+	MailMaxAge = 72 * time.Hour
+	mailDay    = 24 * time.Hour // the window of a day's bounds
+)
+
+// MailContent is what the sealed body of a row holds: the recipient and the
+// user too, so that a row whose columns were edited is not sent.
+type MailContent struct {
+	To      string `json:"to"`
+	UserID  int64  `json:"user_id,omitempty"`
+	ToName  string `json:"to_name,omitempty"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
 // The outbox of account mail (AP Mail v1.0, Block 3): the rows of
 // mail_outbox. The server's worker decides when a mail is sent or given
 // up; the store keeps the rows, seals each body with the row's uuid as its

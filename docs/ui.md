@@ -4463,6 +4463,21 @@ it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
 
+The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)
+have no part in the page and no switch: a user cannot turn them off.
+The server mails one to a user's confirmed address,
+and for seven days after a change or removal to the old one too,
+when the password is set, changed or removed, a one-time code is given,
+the second factor is turned on or off, reset, its recovery codes renewed,
+one of them used, the code entry closed or a session unlocked by a one-time code,
+an API key is made or given a new secret,
+a provider's account linked or removed,
+or the address changed or removed.
+It names the account, the time, the client's address and who acted,
+in the recipient's language, and holds no secret and no link.
+One wrong code sends none, and a mail that cannot go changes nothing
+of what it reports.
+
 A link from a mail opens the page with `#mail=<token>` (AP Mail, Block 5).
 The page takes the token out of the address at once, in `<head>`
 (`readMailLink`, `boot.js`), asks the server what the link does,

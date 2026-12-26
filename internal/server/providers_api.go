@@ -426,6 +426,7 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity assigned", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
 	writeJSON(w, http.StatusCreated, viewIdentity(i))
 	return nil
 }
@@ -468,6 +469,7 @@ func (s *Server) putIdentity(w http.ResponseWriter, r *http.Request) error {
 	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity changed", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
 	writeJSON(w, http.StatusOK, viewIdentity(i))
 	return nil
 }
@@ -504,6 +506,7 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditSubject(r, identitySubject(gone, u))
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountRemoved, gone.Provider)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 	return nil
 }

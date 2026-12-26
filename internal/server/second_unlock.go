@@ -103,7 +103,7 @@ func (s *Server) spendForUnlock(r *http.Request, u store.User, c store.SetupCode
 	}
 	answer := codeAnswer(code, next)
 	answer["ok"] = true
-	s.tellFactor(u.ID, factorUnlocked, map[string]any{"address": s.clientIP(r)})
+	s.tellFactor(u.ID, factorUnlocked, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, map[string]any{"address": s.clientIP(r)})
 	return answer, nil
 }
 

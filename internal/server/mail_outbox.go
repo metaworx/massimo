@@ -43,22 +43,22 @@ import (
 
 // The limits of the outbox beside the server's two of the settings.
 const (
-	mailNoticesPerHour       = 30  // security notices, a budget of their own
-	mailNoticesPerDay        = 200 // that no other kind counts against
-	mailNoticesPerRecipient  = 20  // a day
-	mailPerRecipient         = 10  // any other mail, a day
-	mailResetsPerRecipient   = 3   // a day
-	mailUnverifiedPerAddress = 2   // a day, of one account
+	mailNoticesPerHour       = 30                            // security notices, a budget of their own
+	mailNoticesPerDay        = store.MailNoticesPerDay       // that no other kind counts against
+	mailNoticesPerRecipient  = store.MailNoticesPerRecipient // a day
+	mailPerRecipient         = 10                            // any other mail, a day
+	mailResetsPerRecipient   = 3                             // a day
+	mailUnverifiedPerAddress = 2                             // a day, of one account
 	// mailUnverifiedPerAddressAll bounds the above over all accounts, a day
 	mailUnverifiedPerAddressAll = 6
 	mailRefusedRecipients       = 3 // in a row, before the warning (refused)
 )
 
 const (
-	mailGiveUp = 24 * time.Hour
+	mailGiveUp = store.MailGiveUp
 	mailKeep   = 30 * 24 * time.Hour // a row sent or given up
 	// mailMaxAge is the longest a mail waits, its 24 hours stopped or not.
-	mailMaxAge = 72 * time.Hour
+	mailMaxAge = store.MailMaxAge
 	// mailIdle is the longest the worker sleeps, so that old rows go.
 	mailIdle = time.Hour
 	// mailTrouble is when the worker tries again after the store failed it.
@@ -88,6 +88,9 @@ type outgoingMail struct {
 	Subject string
 	Body    string
 	Expires time.Time // of its link; zero for none
+	// perKind is the most mails of Kind that one user's recipient gets a
+	// day; 0 for no such limit.
+	perKind int
 	// add, where not nil, stores the row in place of store.NewMail, with what
 	// the same transaction must do (store.QueueVerification).
 	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
@@ -127,6 +130,12 @@ var mailKinds = map[string]mailKind{
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
 
+func init() {
+	for kind, k := range noticeKinds() {
+		mailKinds[kind] = k
+	}
+}
+
 // mailKindOf is the kind named; false for one that is none.
 func (s *Server) mailKindOf(kind string) (mailKind, bool) {
 	if k, ok := mailKinds[kind]; ok {
@@ -150,15 +159,8 @@ const (
 	mailUnverified                 // its kind goes to a verified address alone, and this is none
 )
 
-// sealedMail is what the sealed body of a row holds: the recipient and the
-// user too, so that a row whose columns were edited is not sent.
-type sealedMail struct {
-	To      string `json:"to"`
-	UserID  int64  `json:"user_id,omitempty"`
-	ToName  string `json:"to_name,omitempty"`
-	Subject string `json:"subject"`
-	Body    string `json:"body"`
-}
+// sealedMail is what the sealed body of a row holds.
+type sealedMail = store.MailContent
 
 // mailState is what the server holds of the outbox's worker.
 type mailState struct {
@@ -289,7 +291,7 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		if queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
-		if overRecipient(s.opts.Store, rows, since, q, class, verified) {
+		if overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q) {
 			return errMailLimit
 		}
 		return nil
@@ -356,6 +358,21 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 		return notices >= mailNoticesPerRecipient
 	}
 	return others >= mailPerRecipient || class == store.MailReset && resets >= mailResetsPerRecipient
+}
+
+// overKind reports whether q's recipient has had q.perKind mails of q's kind
+// about q's user since since.
+func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail) bool {
+	if q.perKind == 0 {
+		return false
+	}
+	n := 0
+	for _, m := range rows {
+		if m.Kind == q.Kind && m.UserID == q.UserID && st.SentTo(m, q.To) && m.Created.After(since) && m.State != store.MailCancelled {
+			n++
+		}
+	}
+	return n >= q.perKind
 }
 
 // windowFree is when a window of length d that takes limit mails has room

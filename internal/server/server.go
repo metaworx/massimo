@@ -593,6 +593,7 @@ type Server struct {
 	verifyHour requestLimit
 	verifyDay  requestLimit
 	outbox     mailState         // the outbox's worker (mail_outbox.go)
+	notices    sync.WaitGroup    // the security notices being queued (mail_notices.go)
 	integFound foundIntegrations // integrations_found.go
 	logins     opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
 	factorMu   sync.Mutex        // one code of a second factor judged at a time (second_api.go)

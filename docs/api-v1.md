@@ -5486,6 +5486,14 @@ The log's line of kind `mail` says that mail fails, that three recipients
 in a row were refused for good, or that the outbox is paused, and another
 that it goes out again ("The log", below).
 
+The server queues a **security notice** to a user's confirmed address,
+and for 7 days after a change or removal to the old one,
+for each change of how the account is signed in to
+(docs/user-manual.md, "Security notices").
+No request asks for one or turns them off,
+no answer changes where a notice cannot be queued or sent,
+and at most 5 of one kind go to a user and address in a day.
+
 ### Mailed links: /api/v1/mail-links
 
 A mail that asks for an act holds one link,

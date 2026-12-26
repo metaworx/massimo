@@ -810,6 +810,34 @@ Until then the address is **not confirmed** and receives nothing else.
   a user whose role needs a factor and whose session is limited gets none,
   also after unlocking it, and gives the address here.
 
+### Security notices
+
+Massimo mails you when something changes how your account is signed in to:
+
+- your password is set, changed or removed;
+- a one-time code is given for you;
+- your second factor is turned on, turned off or reset,
+  its recovery codes are renewed, a recovery code is used,
+  the code entry is closed after many wrong codes,
+  or a session is unlocked with a one-time code;
+- an API key is made for your account or gets a new secret;
+- a sign-in provider's account is linked to yours or removed from it;
+- your e-mail address is changed or removed (to the old address too).
+
+A notice says what happened, to which account, when,
+from which network address and by whom.
+It holds no password, no code and no link:
+where something was not you, open Massimo as you always do,
+change your password and tell the owner.
+
+- Notices go only to a **confirmed** address.
+- For seven days after your address changes or is removed,
+  the old one receives them too.
+- You cannot turn them off.
+- One wrong code sends no mail.
+- Of one kind you get at most five a day, so that nobody can flood your mailbox.
+- A change made on the box's command line (`massimo user …`) sends none.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

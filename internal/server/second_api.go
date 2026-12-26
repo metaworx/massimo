@@ -542,7 +542,7 @@ func (s *Server) judgeFactor(ctx context.Context, f store.Factor, code, recovery
 // it; the one that closes the factor to codes is told too. It returns the
 // keys it locked out.
 func (s *Server) wrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
-	s.tellFactor(u.ID, factorWrongCode, map[string]any{"address": ip})
+	s.tellFactor(u.ID, factorWrongCode, toldBy{cause: causeWrongCode, from: ip}, map[string]any{"address": ip})
 	return s.countWrongCode(ctx, u, ip, failures)
 }
 
@@ -553,7 +553,7 @@ func (s *Server) countWrongCode(ctx context.Context, u store.User, ip string, fa
 	s.logWrongCode(u.Name, ip, "code")
 	if failures == store.FactorMaxFailures {
 		s.log.Warn("api: too many wrong codes in a row; the second factor takes recovery codes alone", "user", u.Name, "failures", failures)
-		s.tellFactor(u.ID, factorCodesClosed, nil)
+		s.tellFactor(u.ID, factorCodesClosed, toldBy{cause: causeWrongCode, from: ip}, nil)
 	}
 	return locked
 }
@@ -567,12 +567,33 @@ func (s *Server) recoveryUsed(ctx context.Context, u store.User, ip string) {
 		values["left"] = left
 	}
 	s.log.Info("recovery code used", "user", u.Name, "remote", ip)
-	s.tellFactor(u.ID, factorRecoveryUsed, values)
+	s.tellFactor(u.ID, factorRecoveryUsed, toldBy{cause: causeSignIn, from: ip, actor: u.Name}, values)
+}
+
+// factorNotices are the mails of the events of tellFactor; a wrong code
+// has none, since a stranger could fill a mailbox with it.
+var factorNotices = map[string]string{
+	factorCode:         noticeCodeGiven,
+	factorOn:           noticeFactorOn,
+	factorOff:          noticeFactorOff,
+	factorReset:        noticeFactorReset,
+	factorRenewed:      noticeFactorRenewed,
+	factorRecoveryUsed: noticeRecoveryUsed,
+	factorCodesClosed:  noticeCodesClosed,
+	factorUnlocked:     noticeUnlocked,
 }
 
 // tellFactor tells the user of userID, and nobody else, what happened to
-// its second factor.
-func (s *Server) tellFactor(userID int64, event string, values map[string]any) {
+// its second factor: by push, and by mail (by says how it came about, from
+// which address and by whom).
+func (s *Server) tellFactor(userID int64, event string, by toldBy, values map[string]any) {
+	kind := factorNotices[event]
+	if event == factorCode && by.cause == causeReplacesPass {
+		kind = noticeCodePassword
+	}
+	if kind != "" {
+		s.tellAccount(userID, kind, by, nil)
+	}
 	if values == nil {
 		values = map[string]any{}
 	}
@@ -952,7 +973,7 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	answer["recovery_codes"] = codes
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned on", "user", u.Name, "others_ended", req.EndOthers, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorOn, nil)
+	s.tellFactor(u.ID, factorOn, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, nil)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
@@ -1055,7 +1076,7 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 	s.streamNudge.nudge() // every session of the user lost its mark
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned off", "user", u.Name, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorOff, nil)
+	s.tellFactor(u.ID, factorOff, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
 }
@@ -1107,7 +1128,7 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	auditSubject(r, userSubject(u))
 	s.logFactorReset(u.Name, p.user, s.clientIP(r))
 	tellSessions()
-	s.tellFactor(u.ID, factorReset, values)
+	s.tellFactor(u.ID, factorReset, toldBy{cause: causeAdminReset, from: s.clientIP(r), actor: actorName(p)}, values)
 	answer := codeAnswer(code, c)
 	answer["ok"] = true
 	if revoke {
@@ -1156,7 +1177,7 @@ func (s *Server) renewRecovery(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditSubject(r, userSubject(u))
 	s.log.Info("recovery codes renewed", "user", u.Name, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorRenewed, nil)
+	s.tellFactor(u.ID, factorRenewed, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
 	return nil
 }

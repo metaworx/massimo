@@ -962,6 +962,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
+	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
 	writeJSON(w, http.StatusOK, viewIdentity(i))
 	return nil
 }

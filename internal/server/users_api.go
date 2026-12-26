@@ -1438,6 +1438,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		case err != nil:
 			return passwordFail(err)
 		}
+		if !upgrading {
+			// the same password stored anew is no change to tell
+			has := req.Record != nil || *req.Password != ""
+			s.tellPassword(u.ID, u.HasPassword, has, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p)})
+		}
 		switch {
 		case upgrading:
 			// The same password stored anew: what was asked with it stands.
@@ -1719,10 +1724,11 @@ func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by i
 	delete(s.enrolments, u.ID)
 	s.logins.dropProofs(u.ID) // of the password that went
 	s.streamNudge.nudge()
+	s.tellPassword(u.ID, u.HasPassword, false, toldBy{cause: causePasswordRemoved, from: s.clientIP(r), actor: actorName(principalOf(r))})
 	if took.Factor {
 		s.logFactorReset(u.Name, principalOf(r).user, s.clientIP(r))
 		tellSessions()
-		s.tellFactor(u.ID, factorReset, values)
+		s.tellFactor(u.ID, factorReset, toldBy{cause: causePasswordRemoved, from: s.clientIP(r), actor: actorName(principalOf(r))}, values)
 	}
 	return took, nil
 }
@@ -2027,6 +2033,7 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		line = append(line, "bound", true)
 	}
 	s.log.Info("api key created", line...)
+	s.tellAccount(u.ID, noticeKeyMade, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p)}, map[string]string{"key": req.Label})
 	writeJSON(w, http.StatusCreated, newKeyAnswer(secret, viewToken(tok)))
 	return nil
 }
@@ -2377,6 +2384,7 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("api key given a new secret", "user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r))
+	s.tellAccount(u.ID, noticeKeyRekeyed, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p)}, map[string]string{"key": tok.Label})
 	writeJSON(w, http.StatusOK, newKeyAnswer(secret, viewToken(got)))
 	return nil
 }

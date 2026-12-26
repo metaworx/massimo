@@ -73,7 +73,7 @@ type linkKind struct {
 	// serve the kind, or the block that does is not built yet.
 	act func(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) error
 	// done, where not nil, is run once act's transaction is committed.
-	done func(s *Server, l store.MailLink)
+	done func(s *Server, r *http.Request, l store.MailLink)
 }
 
 // linkKinds are the kinds of link and their longest lives. A verification
@@ -412,7 +412,7 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if k.done != nil {
-		k.done(s, l)
+		k.done(s, r, l)
 	}
 	auditTarget(r, "user:"+l.UserName)
 	w.WriteHeader(http.StatusNoContent)
