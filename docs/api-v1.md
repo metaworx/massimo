@@ -6688,7 +6688,7 @@ as in a move.
 
 **A new room.**
 `{"room_name": "Bad"}` makes a room and moves or adds the device into it
-in one request (AP NewRoom, Block 1); no room is made empty.
+in one request; no room is made empty.
 The name is taken trimmed, not empty and of at most 32 bytes,
 as a room's rename takes it (`name_empty`, `name_too_long`).
 The server picks the id:
@@ -7308,6 +7308,24 @@ a written one counted as written, under the same tag;
 `GET …/devices/{rf}/program` gives one thermostat's own the same way,
 under its room's tag;
 a virtual wall thermostat's is its room's.
+
+A room's programme, a virtual wall thermostat's among them,
+carries two read-only fields of the Cube's clock,
+its local time without a time zone.
+`cube_now` is that clock as the answer was made, `"2026-12-24 16:12:40"`:
+a client tells `next_switch`, or a holiday's end, against it,
+whatever its own clock and time zone are.
+It is taken from the Cube's greeting, which gives the time to the minute,
+so it runs up to a minute behind the Cube's own,
+and is omitted where the Cube's time is unknown.
+`next_switch` is
+when the room's temperature next changes, `"2026-12-24 17:00"`,
+looking a week ahead;
+a switch point between two equal temperatures is no change,
+and midnight is one where the next day starts at another temperature.
+It is omitted where the Cube's time is unknown
+or the programme never changes.
+Neither is part of the tag.
 
 **The programme's tag.**
 An editor that read a programme sends its tag back with its write,
@@ -8630,6 +8648,23 @@ with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
 `pairing_not_stopped`, `metadata_multipart`,
 `metadata_not_understood` or `metadata_not_encoded`).
+Equal lines of the proxy's clients are not written one each:
+two lines are equal where their `kind`, `error`, details
+and client address without the port are.
+The first is written at once;
+the equal ones of the next five minutes are counted
+and then written as one line of the same kind and level,
+whose `summary` has the details, the `remote` without its port,
+`more` (how many) and `like` (the `id` of the line written).
+Of differing lines, ten a kind are written in those five minutes;
+the further ones are counted in one line with `more` and `like`,
+the `id` of the kind's first line of the five minutes, and no details.
+`like` is absent where that line never reached the log,
+and on the stream where the line had no `id` yet.
+A count is written before the five minutes end
+where a line settles it or is settled by it (see "Alerts"),
+at the server's stop and at the Cube's removal.
+A count line is a line of its kind: it settles and is settled as one.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`

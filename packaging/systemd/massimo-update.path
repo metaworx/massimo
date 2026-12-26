@@ -5,7 +5,7 @@
 
 [Unit]
 Description=Update requests from the Massimo server
-Documentation=https://go.metaworx.ch/massimo
+Documentation=https://massimo.metaworx.ch/
 
 [Path]
 PathExists=/var/lib/massimo/update-request

@@ -14,7 +14,7 @@ section: misc
 priority: optional
 maintainer: ${MAINTAINER}
 vendor: metaworx
-homepage: https://go.metaworx.ch/massimo
+homepage: https://massimo.metaworx.ch/
 license: AGPL-3.0-or-later
 description: |
   OpenPGP keys of the Massimo apt repository
