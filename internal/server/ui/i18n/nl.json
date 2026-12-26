@@ -1744,7 +1744,7 @@
   "log.disagree.before.radiator_thermostat": "wat de eerste radiatorthermostaat met een stand toonde",
   "log.disagree.why.today": "hoogstens eens per dag, en vandaag al gebeurd",
   "log.disagree.why.superseded": "sindsdien kwam een nieuwere insteltemperatuur voor de ruimte of een van de thermostaten",
-  "log.disagree.why.changed": "sinds de controle is een thermostaat van de ruimte versteld",
+  "log.disagree.why.changed": "een thermostaat van de ruimte toont iets anders dan bij de controle",
   "log.disagree.why.switched": "vóór het verzenden kwam een schakelpunt van het weekprogramma",
   "log.disagree.why.no_state": "geen recente instelling van Massimo, geen stand die de meeste thermostaten tonen en geen wandthermostaat om die van te nemen",
   "log.disagree.program": "volgens het weekprogramma",

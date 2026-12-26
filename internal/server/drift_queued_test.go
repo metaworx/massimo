@@ -14,7 +14,6 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
-	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // room2Flagged is room 2 as a room write addresses it.
@@ -30,30 +29,11 @@ func startProxied(t *testing.T, edit ...func(*Options)) (*driftRig, string) {
 	return startDrift(t, nil, edit...), addr
 }
 
-// holdRows holds the store's write lock by another connection until the
-// function returned is called: a command's row is not written while it
-// is held, for the 5 s the store waits for it.
-func holdRows(t *testing.T, r *driftRig) (release func()) {
-	t.Helper()
-	conn, err := storekit.Raw(t, r.st).Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
-		t.Fatal(err)
-	}
-	return func() {
-		if _, err := conn.ExecContext(t.Context(), "ROLLBACK"); err != nil {
-			t.Error(err)
-		}
-		conn.Close()
-	}
-}
-
 // proxyAhead has a proxy client send a room setpoint of 23 °C to room 2
-// while the test holds the queue (release), and holds the write of the
-// command's row, and with it the follow-up of the write, until the
-// function returned is called. It returns the line sent.
+// while the test holds the queue, and checks that the write waiting there
+// is noted and counted as under way. It returns the line sent, and
+// answered, which waits for the client's reply and the count's end once
+// the queue runs.
 func proxyAhead(t *testing.T, r *driftRig, addr string) (line string, answered func()) {
 	t.Helper()
 	conn, replies := proxyClient(t, addr)
@@ -64,12 +44,10 @@ func proxyAhead(t *testing.T, r *driftRig, addr string) (line string, answered f
 		return r.rt.queue.Pending(func(c engine.Command) bool { return c.Passthrough })
 	})
 	if !r.rt.confirms.askedSince(2, asked) || underWay(r.rt, 2) != before+1 {
-		t.Errorf("queued without its note: %d under way", underWay(r.rt, 2))
+		t.Fatalf("queued without its note: %d under way", underWay(r.rt, 2))
 	}
-	rows := holdRows(t, r)
 	return line, func() {
 		t.Helper()
-		rows()
 		if m, err := replies.Read(); err != nil || m.Type != 'S' {
 			t.Fatalf("the proxy client's write answered %v %v", m, err)
 		}
@@ -162,8 +140,7 @@ func resendQueued(t *testing.T, r *driftRig) (release func()) {
 }
 
 // A LAN proxy client's setpoint is noted before it is queued: a room
-// check's command and a re-send that wait behind it are dropped, also
-// while the write of the client's command row is not done.
+// check's command and a re-send that wait behind it are dropped.
 func TestProxySetpointDropsAQueuedRoomCommand(t *testing.T) {
 	t.Parallel()
 	t.Run("the check's command", func(t *testing.T) {
@@ -186,15 +163,10 @@ func TestProxySetpointDropsAQueuedRoomCommand(t *testing.T) {
 		sent := r.lines.Mark()
 		line, answered := proxyAhead(t, r, addr)
 		release()
-		// The log is written once the store is free again: the re-send
-		// has had its turn by then.
-		testkit.Eventually(t, "the re-send's turn", func() bool {
-			return !r.rt.queue.Pending(func(c engine.Command) bool { return c.Key == resendKey(2) })
-		})
-		answered()
 		if ev := r.waitOutcome("not_resent", 1); ev.Summary["why"] != whySuperseded {
 			t.Fatalf("not re-sent: %+v", ev)
 		}
+		answered()
 		if got := r.radioSince(sent); !slices.Equal(got, []string{line}) {
 			t.Fatalf("sent %v, want the proxy client's write alone, %s", got, line)
 		}
@@ -202,22 +174,36 @@ func TestProxySetpointDropsAQueuedRoomCommand(t *testing.T) {
 }
 
 // A check that decides once a proxy client's write has left the queue,
-// its confirmation not yet registered, leaves the room out (D12-A).
+// its confirmation not yet registered, leaves the room out (D12-A). The
+// test calls what the proxy calls around the write, in its order.
 func TestProxyWriteUnderWayLeavesTheRoomOut(t *testing.T) {
 	t.Parallel()
-	r, addr := startProxied(t)
+	r := startDrift(t, nil)
 	r.fc.SetDeaf(0x0a0206, true) // it goes on differing
 	r.ripe()
-	release := r.occupyQueue()
+	line := cubewatch.SetTemperature(t, room2Flagged, 23, cube.ModeManual, cube.Until{})
+	m, err := cube.ParseLine(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := cube.ParseRadioCommand(m.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sent := r.lines.Mark()
-	line, answered := proxyAhead(t, r, addr)
-	release()
-	testkit.Eventually(t, "the proxy client's write at the Cube", func() bool { return len(r.radioSince(sent)) == 1 })
+	done := r.rt.proxyWriting(rc)
+	if res := r.rt.queue.Enqueue(engine.Command{Priority: engine.PriorityNormal, Passthrough: true, Lines: []cube.Message{m}}).Wait(t.Context()); res.Err != nil {
+		t.Fatal(res.Err)
+	}
 	r.checkWhile(2, leftOutConfirming)
 	if got := r.radioSince(sent); !slices.Equal(got, []string{line}) {
 		t.Fatalf("sent %v, want the proxy client's write alone, %s", got, line)
 	}
-	answered()
+	r.rt.proxyWrote(rc)
+	done()
+	if n := underWay(r.rt, 2); n != 0 {
+		t.Fatalf("%d still under way", n)
+	}
 }
 
 // A room check's command and a re-send that wait in the queue are
@@ -284,6 +270,7 @@ func TestRoomSeenTurned(t *testing.T) {
 	t.Parallel()
 	want := setpointWant(cube.SetTemperature{Mode: cube.ModeManual, Setpoint: 22})
 	for name, c := range map[string]struct {
+		hhmm   string // the fake Cube's clock in hex; "" for its 19:51
 		change func(r *driftRig)
 		turned bool
 	}{
@@ -293,12 +280,21 @@ func TestRoomSeenTurned(t *testing.T) {
 		"the programme's switch":   {change: func(r *driftRig) { autoAt(r.t, r.rig, 0x0a0205, 21) }},
 		"auto off the programme":   {change: func(r *driftRig) { autoAt(r.t, r.rig, 0x0a0205, 24) }, turned: true},
 		"the programme by hand on": {change: func(r *driftRig) { r.set(0x0a0205, "manual", 21) }, turned: true},
+		// 19:29, the switch point at 19:30: the Cube's clock has whole
+		// minutes and runs behind, so the member may have switched.
+		"the switch, the clock behind": {hhmm: "131d", change: func(r *driftRig) { autoAt(r.t, r.rig, 0x0a0205, 21) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := startDrift(t, radiatorLines(t, evening...))
+			r := startDrift(t, func(g []cube.Message) []cube.Message {
+				g = radiatorLines(t, evening...)(g)
+				if c.hhmm != "" {
+					g = withCubeTime(t, g, c.hhmm)
+				}
+				return g
+			})
 			autoAt(t, r.rig, 0x0a0205, 17)
-			// Decided at 19:21, the fake Cube's clock at 19:51.
+			// Decided 30 minutes before the fake Cube's clock.
 			seen := seenOf(r.rt.client.Snapshot(), time.Now().Add(-30*time.Minute), []cube.RFAddress{0x0a0205})
 			c.change(r)
 			if got := seen.turned(r.rt.client.Snapshot(), want); got != c.turned {

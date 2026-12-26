@@ -1743,7 +1743,7 @@
   "log.disagree.before.radiator_thermostat": "was sein erster Heizkörperthermostat mit einem Zustand zeigte",
   "log.disagree.why.today": "höchstens einmal am Tag, und heute schon geschehen",
   "log.disagree.why.superseded": "seither kam eine neuere Solltemperatur für den Raum oder eines seiner Thermostate",
-  "log.disagree.why.changed": "seit der Prüfung wurde ein Thermostat des Raums verstellt",
+  "log.disagree.why.changed": "ein Thermostat des Raums zeigt etwas anderes als bei der Prüfung",
   "log.disagree.why.switched": "vor dem Senden kam ein Schaltpunkt des Wochenprogramms",
   "log.disagree.why.no_state": "keine neue Einstellung von Massimo, keine, die die meisten seiner Thermostate zeigen, und kein Wandthermostat, von dem sie käme",
   "log.disagree.program": "nach Wochenprogramm",

@@ -18,7 +18,7 @@ package server
 // It is not sent where a newer setpoint to the room or to one of its
 // devices has been asked for since (superseded); where a member shows
 // something else when the queue's turn comes than at the deadline, and
-// than the write (turned); where a member that
+// than the write (changed); where a member that
 // showed it shows something else now, a person's change passed on in
 // the room or its window open, which D203-A leaves alone (changed; a
 // temperature in auto that a switch point has ended is no one's change);
@@ -147,8 +147,11 @@ func (seen *roomSeen) turned(snap *cubelan.Snapshot, want map[string]any) bool {
 		if !ok || !st.Valid || was.Mode == st.Mode && samePtr(was.Setpoint, st.Setpoint) && samePtr(was.Until, st.Until) {
 			continue
 		}
+		// The Cube's clock has whole minutes and runs up to 59 s behind:
+		// a member may have switched a minute before the clock says so.
 		temp, has := programTemp(snap, rf, at.now)
-		onProgram := at.known && has && st.Mode == cube.ModeAuto && st.Setpoint != nil && *st.Setpoint == temp
+		soon, hasSoon := programTemp(snap, rf, at.now.Add(time.Minute))
+		onProgram := at.known && st.Mode == cube.ModeAuto && st.Setpoint != nil && (has && *st.Setpoint == temp || hasSoon && *st.Setpoint == soon)
 		switch {
 		case onProgram && was.Mode == cube.ModeAuto &&
 			switchedSince([]roomMember{{program: roomorder.Program(snap.Config(rf))}}, at.then, at.now.Add(time.Minute)):

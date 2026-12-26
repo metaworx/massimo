@@ -1049,6 +1049,11 @@ An independent review of its own (D10-A).
   and nothing a person asked for is lost by waiting.
   The change the switch point itself brings is no turn by hand.
   A dropped command gives the room's day back, as `notSent` does.
+  The checks' own command leaves the next decision 10 minutes later.
+  A dropped re-send leaves its late write open:
+  the room is then reported and not sent to
+  until that write is shown, replaced by a newer setpoint
+  or, for a temperature sent in auto, ended by a switch point.
 - `docs/api-v1.md`: the sentences of "The room checks" and the log's
   `not_resent` reasons say what holds after this block,
   the proxy clients' writes counting from before they are sent.
@@ -1067,18 +1072,27 @@ An independent review of its own (D10-A).
   so a later room's command is queued when the one before it has run,
   its decision that much older.
   Its `Wanted` bounds what it can send; the loop stays.
+- A proxy client's write that the Cube refused or never got
+  still drops a waiting re-send for good. Open.
+- A vacation or a boost ending, or an older write taking late,
+  at the silent member while the re-send waits behind a hold
+  drops the re-send.
+- An API setpoint sent while a proxy client's command row is written
+  loses its confirmation to the proxy client's, registered after it.
+- A proxy client's setpoint to room 0 is neither noted nor counted.
 
 **Tests** (the fake Cube's command log;
 each shown failing without its part):
 
-- A proxy client's room setpoint through the proxy listener,
-  with a store whose row write the test holds,
-  while the checks' command waits:
-  the client's command alone reaches the fake, `superseded`,
-  and a check run during the held write leaves the room out.
+- A proxy client's room setpoint through the proxy listener
+  while the checks' command waits: noted and counted while it waits,
+  and the client's command alone reaches the fake, `superseded`.
+- A check run between a proxy client's write and its follow-up
+  leaves the room out.
 - The same while the re-send waits.
 - The count of writes under way is empty after a write taken,
-  refused, failed, and dropped with its client or its context.
+  refused, failed, and ended with its context;
+  a client gone mid-write changes nothing: taken and followed up.
 - A turn by hand while the checks' command waits: nothing sent, `changed`.
 - A turn by hand at a member that had not shown the write,
   while the re-send waits: nothing sent, `changed`.
@@ -1128,6 +1142,8 @@ One summary per block:
 - v1.4 (2026-12-25): D12-A taken by the owner;
   Block 7 counts a proxy client's write under way,
   and states its rules for a turn by hand and a switch point.
+  Corrected after the block's review: what it does not close,
+  and what follows a dropped re-send.
 - v1.3 (2026-12-25): D10-A and D11-A taken by the owner; Block 7 added;
   Block 6 corrected for the old setpoint after a late one,
   found by the review of #967.

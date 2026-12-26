@@ -712,7 +712,8 @@ func (rt *runtime) roomConfirmation(room uint8) *view.Confirmation {
 
 // roomConfirming reports whether a write keeps the room checks off the
 // room: one to a visible thermostat of it still pending, or one to it
-// under way, a re-send or a LAN proxy client's setpoint (underWay). A write past its deadline does not
+// under way, a re-send or a LAN proxy client's setpoint (underWay). A
+// write past its deadline does not
 // (setpointUnshown says what a late setpoint still stops).
 func (rt *runtime) roomConfirming(room uint8) bool {
 	radiators, walls := roomThermostats(rt, room)

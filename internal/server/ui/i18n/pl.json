@@ -1804,7 +1804,7 @@
   "log.disagree.before.radiator_thermostat": "to, co pokazywał pierwszy termostat grzejnikowy ze stanem",
   "log.disagree.why.today": "najwyżej raz dziennie, a dziś już to zrobiono",
   "log.disagree.why.superseded": "od tego czasu przyszła nowsza temperatura zadana dla pomieszczenia lub jednego z jego termostatów",
-  "log.disagree.why.changed": "od sprawdzenia przestawiono termostat w pomieszczeniu",
+  "log.disagree.why.changed": "termostat w pomieszczeniu pokazuje coś innego niż przy sprawdzeniu",
   "log.disagree.why.switched": "przed wysłaniem minął punkt przełączania programu tygodniowego",
   "log.disagree.why.no_state": "brak niedawnego ustawienia Massimo, stanu, który pokazuje większość termostatów, i termostatu ściennego, z którego można je wziąć",
   "log.disagree.program": "według programu tygodniowego",

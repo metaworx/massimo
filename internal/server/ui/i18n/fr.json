@@ -1745,7 +1745,7 @@
   "log.disagree.before.radiator_thermostat": "ce que montrait son premier thermostat de radiateur ayant un état",
   "log.disagree.why.today": "une fois par jour au plus, et c’était aujourd’hui",
   "log.disagree.why.superseded": "une consigne plus récente pour la pièce ou l’un de ses thermostats est arrivée depuis",
-  "log.disagree.why.changed": "un thermostat de la pièce a été modifié depuis la vérification",
+  "log.disagree.why.changed": "un thermostat de la pièce affiche autre chose qu’à la vérification",
   "log.disagree.why.switched": "un point de commutation du programme hebdomadaire est passé avant son envoi",
   "log.disagree.why.no_state": "aucune consigne récente de Massimo, aucun état que la plupart de ses thermostats montrent, ni thermostat mural d’où la prendre",
   "log.disagree.program": "selon le programme hebdomadaire",

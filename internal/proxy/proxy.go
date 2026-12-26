@@ -85,7 +85,7 @@ type Options struct {
 	// BeforeWrite, when set, is called with the header of each radio
 	// write (s:) of a client before it is queued; the function it returns
 	// is called once the write has ended, however it ends, after OnWrite
-	// where that is called.
+	// where that is called; it may be nil.
 	BeforeWrite func(cube.RadioCommand) (done func())
 	// OnWrite, when set, is called after each radio write (s:) of a
 	// client that the Cube took, not discarded, with the command's
@@ -571,7 +571,9 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 	}
 	if m.Type == 's' && p.opts.BeforeWrite != nil {
 		if rc, err := cube.ParseRadioCommand(m.Data); err == nil {
-			defer p.opts.BeforeWrite(rc)()
+			if done := p.opts.BeforeWrite(rc); done != nil {
+				defer done()
+			}
 		}
 	}
 	var done func(engine.Result)

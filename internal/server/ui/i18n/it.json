@@ -1745,7 +1745,7 @@
   "log.disagree.before.radiator_thermostat": "ciò che mostrava il suo primo termostato per radiatori con uno stato",
   "log.disagree.why.today": "al massimo una volta al giorno, ed è già successo oggi",
   "log.disagree.why.superseded": "nel frattempo è arrivata una temperatura impostata più recente per la stanza o uno dei suoi termostati",
-  "log.disagree.why.changed": "un termostato della stanza è stato modificato dopo il controllo",
+  "log.disagree.why.changed": "un termostato della stanza mostra qualcosa di diverso rispetto al controllo",
   "log.disagree.why.switched": "prima dell’invio è passato un punto di commutazione del programma settimanale",
   "log.disagree.why.no_state": "nessuna impostazione recente di Massimo, nessuno stato mostrato dalla maggior parte dei suoi termostati né termostato a parete da cui prenderla",
   "log.disagree.program": "secondo il programma settimanale",

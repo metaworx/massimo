@@ -6102,7 +6102,8 @@ a re-send
 (see "Writes confirmed by the devices":
 a room setpoint not confirmed is sent once more there),
 or a LAN proxy client's setpoint,
-from before it is sent until its confirmation starts;
+from before it is sent until its confirmation starts
+or the write has failed;
 a difference not yet reported then starts again,
 and one reported and not yet sent for waits its 10 minutes again after a write.
 A write that is not confirmed does not leave the room out,
@@ -6476,6 +6477,11 @@ by this or by the room checks (`today`, see "The room checks").
 `superseded` and `changed` are asked again when the queue's turn comes,
 and `switched` is asked then:
 dropped then, nothing is sent and the room's day stays free.
+A re-send dropped as `superseded` or `changed` leaves the late write open:
+the room is then reported and not sent to
+until that write is shown, replaced by a newer setpoint
+or, for a temperature sent in auto, ended by a switch point
+(see "The room checks").
 A device's setpoint and a LAN proxy client's write are only reported,
 as the proxy's clients' writes are left to them.
 It costs one room command, about 3 % of the duty cycle and a memory slot
@@ -8001,7 +8007,8 @@ with the `room` and the `outcome` in its `summary`:
 `setpoint` and `until`, the budget's `duty_pct` and `free_slots`),
 `resend_failed` at `warn` with its `error`, `not_resent` (`why`: `today`,
 once a day at most, `superseded`, a setpoint asked for before the command
-was sent, `changed`, a thermostat changed by hand meanwhile, `switched`,
+was sent, `changed`, a thermostat of the room shows something else than
+at the check, `switched`,
 a switch point passed meanwhile,
 or `no_state`, only in lines written before RoomMajority),
 and `agree` once they agree again (`minutes`); `drift`, source `device`,
