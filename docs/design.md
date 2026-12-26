@@ -2,7 +2,7 @@
 
 The design proposal the project started from,
 kept here as the frame for docs/roadmap.md.
-Written before phase 0; the "Status" section says what has happened since.
+Written before phase 0; the "Status" section says what had happened by its date.
 Names: the product is Massimo; "the bridge" below means the same thing.
 The evaluation that preceded it,
 the licence reasoning and the two routes to a public server are in docs/background.md,
@@ -19,6 +19,9 @@ inputs/outputs](https://www.loxone.com/enen/kb/virtual-inputs/) (integration tar
 [dktzde/maxcube](https://github.com/dktzde/maxcube) (Cube reflashed as a radio stick).
 
 ### Status (2026-11-05)
+
+As it stood on that day, not kept up to date:
+what has been done since is in CHANGELOG.md, what is left in docs/roadmap.md.
 
 - Language: Go, as recommended below.
   Module `go.metaworx.ch/massimo`, licence AGPL-3.0-or-later.

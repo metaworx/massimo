@@ -254,7 +254,7 @@ func TestApartmentCubeIsTheLowestSerial(t *testing.T) {
 	if _, err := b.s.NoteCubeZone(ctx, "KEQ0000000", rules); err != nil {
 		t.Fatal(err)
 	}
-	second, err := b.s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	second, err := b.s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestApartmentCubeIsTheLowestSerial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := b.s.AddCube(ctx, Cube{Serial: "AEQ0000000", Configured: true})
+	first, err := b.s.AddCube(ctx, Cube{Serial: "AEQ0000000", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

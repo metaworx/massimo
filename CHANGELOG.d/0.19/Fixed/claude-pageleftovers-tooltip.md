@@ -1,0 +1,1 @@
+- A tooltip can be hovered: it stays while the mouse moves onto it.

@@ -64,20 +64,21 @@ type subscriber struct {
 	// IntegrationLeftovers, D9-A).
 	told map[string]bool
 	gone chan struct{}
-	// goneOnce, where the subscribers of an apartment's stream share one
-	// gone, makes the close happen once whichever Cube's subscriber falls
-	// behind first; nil for a subscriber of its own.
+	// goneOnce, where the subscribers of a merged stream share one gone,
+	// makes the close happen once whichever Cube's subscriber falls behind
+	// first; nil for a subscriber of its own.
 	goneOnce *sync.Once
-	// rooms, uids and part are those of a subscriber of an apartment's
+	// part names the Cube of a merged stream's subscriber, which each event
+	// it gets is stamped with (stamp); "" for a Cube's own stream.
+	part string
+	// rooms and uids are those of a subscriber of an apartment's
 	// stream, for one Cube of it (apartment_events.go): rooms the numbers
 	// of the held rooms, which sees keeps events of and no others (nil for
 	// a Cube's own stream, which sees all), uids the rooms' uuids, which
-	// give the numbers anew where the Cube renumbers (refreshRooms), and
-	// part the Cube's keyed part, which each event it gets is stamped with.
-	// All three are under the runtime's subsMu.
+	// give the numbers anew where the Cube renumbers (refreshRooms). Both
+	// are under the runtime's subsMu.
 	rooms map[uint8]bool
 	uids  []string
-	part  string
 	// notices says that the apartment's stream of a scoped caller carries
 	// the caller's own notifications of the held rooms (AP Apartments v1.5,
 	// Block 11, item 5); until is the scope's until, at and after which
@@ -89,24 +90,6 @@ type subscriber struct {
 	// which every runtime publishes
 	first bool
 	until time.Time
-}
-
-// end tells the stream to end, once however often it is called.
-func (sub *subscriber) end() {
-	if sub.goneOnce == nil {
-		close(sub.gone)
-		return
-	}
-	sub.goneOnce.Do(func() { close(sub.gone) })
-}
-
-// stamp is the event as the subscriber is handed it: with the Cube's
-// keyed part where the stream is an apartment's.
-func (sub *subscriber) stamp(ev event) event {
-	if sub.part != "" {
-		ev.part = sub.part
-	}
-	return ev
 }
 
 // refreshRooms gives the subscriber of an apartment's stream the numbers

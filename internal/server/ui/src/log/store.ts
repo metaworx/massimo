@@ -38,6 +38,7 @@ import { logDeviceName, logDeviceSerial, logKind, logLineCube, logRangeStart, lo
 import { logHash } from "./address";
 import { keepLevelsOf, logAlerts, markLogSeen, onAlertLines, readLogAlerts, settleLogAlert } from "./alerts";
 import { cubesHidden, cubesKey, settleChoices } from "./choices";
+import { forgetSetpoints, leaveSetpoints, liveSetpoint, loadSetpoints, resyncSetpoints, setpointsCubeChanged, setpointsOffered } from "./setpointsStore";
 
 /** view is the lines drawn, newest first: those of logState.lines that match the filter and the choices. */
 export const view = signal<LogLine[]>([]);
@@ -269,6 +270,7 @@ function logQuery(before?: string | null, after?: number): string {
  * answers bring their lines.
  */
 export function appendLogEvent(ev: LogEvent): void {
+  liveSetpoint(ev);
   if (logAll() || logState.level === LOG_OPEN) return;
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
@@ -338,7 +340,9 @@ let alertLinesHeld = false;
  * their lines go at once where another level's load begins.
  */
 export async function loadLog(): Promise<void> {
+  if (logState.setpoints && !setpointsOffered()) fallBack(); // an address of the view opened where an apartment is
   if (!state.serial && !logAll()) return; // no Cube to follow, but the log of every Cube a Cube-less user reads (logAll)
+  if (logState.setpoints) return loadSetpoints();
   logLoadCubeRooms();
   if (logState.level === LOG_OPEN) return loadOpenAlerts();
   if (alertLinesHeld) {
@@ -453,7 +457,6 @@ export async function loadOlder(): Promise<void> {
     return;
   }
   if (gone) return loadLog();
-  const top = box ? box.scrollTop : 0;
   let evs: LogEvent[] | null = null;
   let failed: Error | null = null;
   try {
@@ -476,6 +479,8 @@ export async function loadOlder(): Promise<void> {
   }
   const stick = logState.stick;
   logState.stick = false;
+  // the view's place as it is now, not as it was when Older asked: a read on may have added lines on top meanwhile
+  const top = box ? box.scrollTop : 0;
   draw();
   logState.stick = stick;
   afterDraw((b) => {
@@ -583,7 +588,7 @@ async function readOn(all: boolean): Promise<void> {
  * way, nor under Open alerts, whose lines the alerts' answers bring.
  */
 export async function pollLog(): Promise<void> {
-  if (!logState.open || !logAll() || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
+  if (!logState.open || logState.setpoints || !logAll() || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
   return readOn(true);
 }
 
@@ -733,6 +738,22 @@ export function filterTyped(text: string): void {
   draw();
 }
 
+/**
+ * fallBack ends the view of setpoint changes where it is not offered: the
+ * log is the plain one again, with its address (AP Apartments v1.6).
+ */
+function fallBack(): void {
+  leaveSetpoints();
+  setAddress(logHash(), "replace");
+}
+
+/** logApartmentChosen ends the view of setpoint changes as an apartment is chosen, and loads the plain log where it is shown. */
+export function logApartmentChosen(): void {
+  if (!logState.setpoints) return;
+  fallBack();
+  if (logState.open) void loadLog();
+}
+
 /** chooseCubes takes the Cubes choice, all for All Cubes, and loads the log again: the devices of every Cube's, or the header's alone. */
 export function chooseCubes(v: string): void {
   logState.cubes = v === "all" ? "all" : "";
@@ -804,8 +825,12 @@ export function clearLogFilter(): void {
  * Cube's, and only names its lines again.
  */
 export function logCubeChanged(): void {
-  if (logAll()) {
-    if (logState.open) renderLog();
+  const left = setpointsCubeChanged();
+  if (logAll() && !logState.setpoints) {
+    if (!logState.open) return;
+    if (!left) return renderLog();
+    setAddress(logHash(), "replace"); // the view ended: the plain log's address, and its lines
+    void loadLog();
     return;
   }
   logState.gen++;
@@ -921,6 +946,7 @@ export async function settle(id: number): Promise<void> {
  * session's number). The choices stay: they are the log's address.
  */
 export function forgetLog(): void {
+  forgetSetpoints();
   logState.gen++;
   logState.lines = [];
   alertLinesHeld = false;
@@ -952,6 +978,10 @@ let resyncFor: { gen: number; n: number } | null = null;
  * after it (flowEnded).
  */
 export function serverEvent(ev: { kind: string }): void {
+  if (ev.kind === "resync" && logState.open && logState.setpoints) {
+    void resyncSetpoints();
+    return;
+  }
   if (ev.kind !== "resync" || !logState.open || logAll() || logState.level === LOG_OPEN) return;
   if (logState.loading || logState.polling) {
     resyncFor = { gen: logState.gen, n: session() };

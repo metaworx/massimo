@@ -125,8 +125,10 @@ func validCapability(c string) bool {
 // changes, and a capability disabled for every role is not included. One
 // step: what an included capability includes is not taken. An update and
 // a reboot each restart the server; a reboot does not include an update,
-// which may bring new or incompatible features (D40-A).
+// which may bring new or incompatible features (D40-A). Who adds and
+// configures Cubes searches for them too (AP HomePage v1.0, D11-F).
 var includes = map[string][]string{
+	"cubes":  {"discover"},
 	"update": {"restart"},
 	"reboot": {"restart"},
 	// who makes, pushes and pulls the server's backups sees their state
@@ -308,6 +310,22 @@ func logFailed(ctx context.Context, log *slog.Logger, level slog.Level, msg stri
 		level = slog.LevelDebug
 	}
 	log.Log(ctx, level, msg, append(attrs, "error", err)...)
+}
+
+// msgCallerNotRead is the line of a caller of a stream or a push who is
+// refused because the store could not be read (admittedNow,
+// stillActsFor).
+const msgCallerNotRead = "api: the caller of a stream or a push not read; it is refused"
+
+// logUnread logs at Error, as logFailed does, that a caller is refused
+// for what could not be read from the store; err is the read's, nil where
+// the row is only missing, and then the line names none.
+func (s *Server) logUnread(ctx context.Context, msg string, err error, attrs ...any) {
+	if err == nil {
+		s.log.Log(ctx, slog.LevelError, msg, attrs...)
+		return
+	}
+	logFailed(ctx, s.log, slog.LevelError, msg, err, attrs...)
 }
 
 // authMode says how the server authenticates now: the store's count of
@@ -1161,7 +1179,7 @@ type ticketStore struct {
 }
 
 type ticket struct {
-	target  string // "cube:" and the lower-case key of the Cube, or "apt:" and the apartment's uuid
+	target  string // "cube:" and the lower-case key of the Cube, "apt:" and the apartment's uuid, or allCubesTicket
 	expires time.Time
 	p       *principal
 }
@@ -1174,7 +1192,7 @@ func newTicketStore(now func() time.Time) *ticketStore {
 }
 
 // issue creates a ticket for the event stream of the target (cubeTarget,
-// aptTarget), on behalf of p.
+// aptTarget, allCubesTicket), on behalf of p.
 func (s *ticketStore) issue(target string, p *principal) (string, time.Time, error) {
 	var b [24]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -1451,11 +1469,19 @@ func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, boo
 		return nil, false
 	}
 	tok, ok, err := s.opts.Store.TokenAliveAs(ctx, p.token)
+	if err != nil {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !ok {
 		return nil, false
 	}
 	now := s.now()
 	np, err := s.principalFor(ctx, tok, now)
+	// A refusal of the caller's own is no error of ours, and no line.
+	var refused *forbiddenError
+	if err != nil && !errors.Is(err, errBadToken) && !errors.As(err, &refused) {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !np.has("read") {
 		return nil, false
 	}
@@ -1780,10 +1806,13 @@ func cubeTarget(sn string) string { return "cube:" + strings.ToLower(sn) }
 func aptTarget(uuid string) string { return "apt:" + uuid }
 
 // streamTarget is the ticket target of the event stream the request opens,
-// by its route: the Cube's of {sn}, or the apartment's of {id}, a key or a
-// uid, which is bound by its uuid. "" for an apartment the store does not
-// know, which no ticket is for.
+// by its route: the stream of all Cubes, the Cube's of {sn}, or the
+// apartment's of {id}, a key or a uid, which is bound by its uuid. "" for
+// an apartment the store does not know, which no ticket is for.
 func (s *Server) streamTarget(ctx context.Context, r *http.Request) string {
+	if r.Pattern == "GET /api/v1/events" {
+		return allCubesTicket
+	}
 	if sn := r.PathValue("sn"); sn != "" {
 		return cubeTarget(sn)
 	}

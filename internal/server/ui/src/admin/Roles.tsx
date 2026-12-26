@@ -67,10 +67,10 @@ function openRole(key: string): void {
  * capChoices are the capabilities as a choice of switches, each named by
  * its key in its tooltip, one disabled for every role marked, one that a
  * capability of chosen includes held on with why (restart with update or
- * reboot) and never added to chosen; lock keeps every one as it is (the
- * owner's set). A guest role (guest) cannot hold a capability outside the
- * server's guest set (D59-A, D60-B): its switch shows off and cannot be
- * changed, with why in its tooltip.
+ * reboot, discover with cubes) and never added to chosen; lock keeps every
+ * one as it is (the owner's set). A guest role (guest) cannot hold a
+ * capability outside the server's guest set (D59-A, D60-B): its switch
+ * shows off and cannot be changed, with why in its tooltip.
  */
 function capChoices(chosen: string[], lock = false, guest = false): Choice[] {
   return roles.caps.map((c) => [c.key, capLabel(c.key), guest && !roles.guestCaps.includes(c.key), {
@@ -89,8 +89,9 @@ function capChoices(chosen: string[], lock = false, guest = false): Choice[] {
 /**
  * capCount is how many switches of the grid show on for chosen: the
  * capabilities chosen and those a chosen one includes (restart with update
- * or reboot, capChoices' held), so that the fold's summary counts what the
- * grid shows, following the draft (AP Dropdowns v1.3, Block 9).
+ * or reboot, discover with cubes; capChoices' held), so that the fold's
+ * summary counts what the grid shows, following the draft (AP Dropdowns
+ * v1.3, Block 9).
  */
 function capCount(chosen: string[], guest = false): number {
   return roles.caps.filter((c) => !(guest && !roles.guestCaps.includes(c.key)) && (chosen.includes(c.key) || includedHint(c.key, chosen))).length;

@@ -15,6 +15,7 @@
 
 import { hostOf, isPrivateHost, plainHTTP } from "./addresses";
 import { saveNew, takes } from "./add";
+import { openOwn } from "./core";
 import { savedAt, shownName } from "./list";
 import { probed } from "./login";
 import { askSheet } from "./move";
@@ -62,7 +63,10 @@ function linkSheet(link: LinkData): Promise<boolean> {
 // turn, where given, is called as the link's turn comes: at its sheet's turn
 // in the queue, or at once where no sheet is asked (takeLinks shows the first
 // page then, AP AppPages v2.2, Block 33). A link that waited behind another
-// asks again whether its node is in the list now.
+// asks again whether its node is in the list now. A link of the phone's own
+// server adds nothing from it: it asks to open that server (openOwn), judged
+// by the link first and again by what its addresses answer, before any
+// password.
 //
 // An invitation is proven the same way. One with a code, empty or not (D70-A:
 // the guest has no password yet), is then asked the last question alone, "only
@@ -85,6 +89,9 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
     return refused(link.error === "newer" ? "connect.link.newer" : "connect.link.none");
   }
   const invited = !!link.user;
+  const followed = !!turn; // takeLinks alone gives a turn
+  const opened = await openOwn([link], { turn, followed });
+  if (opened !== null) return opened;
   const known = () => conn.servers.find((s) => s.node === link.node);
   // a saved server changes nothing: an invitation opens it, any other link says that it is there
   const saved = async () => {
@@ -128,6 +135,9 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
   } catch (e) {
     return refused("connect.noAnswer", link.addresses[0]);
   }
+  // again, now that the addresses were asked: the phone's own server may have started while the question was open
+  const own = await openOwn([link, ...results], { followed });
+  if (own !== null) return own;
   const proven = await provenAt(link, results);
   if (!proven.at.length) {
     if (proven.other) return refused("connect.link.caOther", proven.other);

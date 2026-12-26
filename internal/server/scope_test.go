@@ -57,7 +57,7 @@ func startScope(t *testing.T) *scopeRig {
 	opts.scopeRead = sr.read
 	sr.rig = startServer(t, withOptions(opts))
 	st, ctx := sr.s.opts.Store, t.Context()
-	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"})
+	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

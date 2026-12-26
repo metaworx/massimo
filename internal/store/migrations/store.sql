@@ -199,6 +199,52 @@ CREATE INDEX commands_parent ON commands (parent_id);
 
 CREATE INDEX commands_pending ON commands (state, created_at) WHERE state IN ('queued', 'sent');
 
+CREATE TABLE config_run_values (
+    run_id    INTEGER NOT NULL REFERENCES config_runs (id) ON DELETE CASCADE,
+    pos       INTEGER NOT NULL,
+    room      INTEGER NOT NULL,
+    device    TEXT    NOT NULL,
+    field     TEXT    NOT NULL,
+    old       TEXT    NOT NULL,
+    new       TEXT    NOT NULL,
+    was       TEXT    NOT NULL DEFAULT 'null',
+    state     TEXT    NOT NULL,
+    why       TEXT    NOT NULL DEFAULT '',
+    attempts  INTEGER NOT NULL DEFAULT 0,
+    partial   INTEGER NOT NULL DEFAULT 0,
+    resent    INTEGER NOT NULL DEFAULT 0,
+    restarted INTEGER NOT NULL DEFAULT 0,
+    cut_at    TEXT,
+    sent_at   TEXT,
+    stale     INTEGER NOT NULL DEFAULT 0,
+    forced    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, pos)
+);
+
+CREATE TABLE config_runs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT, -- never given out twice
+    uuid       TEXT    NOT NULL UNIQUE,
+    cube_id    INTEGER NOT NULL REFERENCES cubes (id) ON DELETE CASCADE,
+    kind       TEXT    NOT NULL,
+    state      TEXT    NOT NULL,
+    why        TEXT    NOT NULL DEFAULT '',
+    command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,
+    user_id    INTEGER,
+    token_id    INTEGER,
+    identity_id INTEGER,
+    real_user_id INTEGER,
+    level       TEXT    NOT NULL DEFAULT '',
+    instance    TEXT    NOT NULL DEFAULT '',
+    started    TEXT    NOT NULL,
+    ended      TEXT,
+    alive      TEXT    NOT NULL,
+    idle       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX config_runs_command ON config_runs (command_id) WHERE command_id IS NOT NULL;
+
+CREATE UNIQUE INDEX config_runs_cube ON config_runs (cube_id);
+
 CREATE TABLE "cubes" (
     id                 INTEGER PRIMARY KEY,
     uuid               TEXT    NOT NULL UNIQUE,

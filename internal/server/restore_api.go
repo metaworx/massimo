@@ -44,9 +44,6 @@ const (
 	// radio commands is refused; the write test on hardware ran up to
 	// there (docs/reports/write-test-2026-11-05.md).
 	maxRestoreDutyPct = 80
-	// radioCostPct is about what one radio configuration write costs
-	// in duty cycle, measured on hardware (docs/cube-protocol.md).
-	radioCostPct = 1.25
 	// ntpReadTimeout bounds the read of the Cube's NTP servers for the
 	// clock group of a plan.
 	ntpReadTimeout = 30 * time.Second
@@ -83,8 +80,8 @@ type restorePlan struct {
 	Steps         []restoreStep `json:"steps"`
 	Notes         []string      `json:"notes"`
 	RadioCommands int           `json:"radio_commands"`
-	// DutyCostPct is about what the radio commands will cost in duty
-	// cycle, radioCostPct each.
+	// DutyCostPct is about what the radio commands and their wakeups
+	// will cost in duty cycle, a high estimate (radioCostEstimate).
 	DutyCostPct float64        `json:"duty_cost_pct"`
 	Budget      cubelan.Budget `json:"budget"`
 }
@@ -193,7 +190,10 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	}
 	// A settings run holds the structure lock for one command at a time:
 	// the restore may get it between two.
-	if rt.runs.live() != nil {
+	// A run the store alone holds yet counts too.
+	if id, err := s.lockedBy(r.Context(), rt); err != nil {
+		return s.refuseRestore(rt, storeFail(err))
+	} else if id != "" {
 		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
 	}
 	// A Cube with a row in the store keeps its configuration before the
@@ -440,9 +440,11 @@ func planView(p *backup.Plan, b cubelan.Budget) restorePlan {
 	if v.Notes == nil {
 		v.Notes = []string{}
 	}
+	wakeups := 0
 	for _, st := range p.Steps {
 		n := radioLines(st.Command)
 		v.RadioCommands += n
+		wakeups += wakeupsOf(st.Command)
 		s := restoreStep{What: st.What, Radio: n > 0}
 		if st.Command.Target != 0 {
 			s.Device = st.Command.Target.String()
@@ -452,7 +454,7 @@ func planView(p *backup.Plan, b cubelan.Budget) restorePlan {
 		}
 		v.Steps = append(v.Steps, s)
 	}
-	v.DutyCostPct = float64(v.RadioCommands) * radioCostPct
+	v.DutyCostPct = radioCostEstimate(wakeups, v.RadioCommands)
 	return v
 }
 

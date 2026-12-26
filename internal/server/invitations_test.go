@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -117,6 +118,19 @@ func (r inviteRig) invite(t *testing.T, bearer, body string) invited {
 	t.Helper()
 	status, text := callAPI(t, r.ts, "POST", "/api/v1/invitations", bearer, body)
 	a := invited{status: status, text: text}
+	json.Unmarshal([]byte(text), &a)
+	return a
+}
+
+// tryInvite is invite for a goroutine other than the test's: an error of the
+// request is reported and leaves the answer without a status.
+func (r inviteRig) tryInvite(t *testing.T, bearer, body string) invited {
+	resp, text, err := testkit.TryRequest(r.ts.URL, "POST", "/api/v1/invitations", bearer, body)
+	if err != nil {
+		t.Error(err)
+		return invited{}
+	}
+	a := invited{status: resp.StatusCode, text: text}
 	json.Unmarshal([]byte(text), &a)
 	return a
 }
@@ -542,7 +556,17 @@ func TestInvitationSignIn(t *testing.T) {
 	var wg sync.WaitGroup
 	answers := make([]secondAnswer, len(steps))
 	for i := range steps {
-		wg.Go(func() { answers[i] = r.choose(t, steps[i], typed) })
+		body := map[string]any{"pending": steps[i].Pending}
+		maps.Copy(body, typed)
+		text, _ := json.Marshal(body)
+		wg.Go(func() {
+			resp, out, err := testkit.TryRequest(r.ts.URL, "POST", "/api/v1/login/second", "", string(text))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			answers[i] = readSecond(resp.StatusCode, out)
+		})
 	}
 	wg.Wait()
 	sessions := 0
@@ -714,7 +738,7 @@ func TestInvitationWaitsForFactorMu(t *testing.T) {
 		}
 	}()
 	done := make(chan invited, 1)
-	go func() { done <- r.invite(t, r.owner, body) }()
+	go func() { done <- r.tryInvite(t, r.owner, body) }()
 	// a pace, not a wait for something: without the lock the answer is here
 	// long before
 	if testkit.Within(2*time.Second, func() bool { return len(done) == 1 }) {
@@ -839,10 +863,11 @@ func TestInvitationTwiceAtOnce(t *testing.T) {
 	t.Parallel()
 	r := newInviteRig(t)
 	answers := make([]invited, 4)
+	body := inviting("anna", []map[string]any{entry("a1", 1, 4)}, nil)
 	var wg sync.WaitGroup
 	for i := range answers {
 		wg.Go(func() {
-			answers[i] = r.invite(t, r.owner, inviting("anna", []map[string]any{entry("a1", 1, 4)}, nil))
+			answers[i] = r.tryInvite(t, r.owner, body)
 		})
 	}
 	wg.Wait()
@@ -924,7 +949,7 @@ func TestInvitationAtTheEndOfAChain(t *testing.T) {
 	r := newInviteRig(t)
 	// a room of a1: a user bound by its maker keeps an apartment by its
 	// rooms alone
-	cube, err := r.st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"})
+	cube, err := r.st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

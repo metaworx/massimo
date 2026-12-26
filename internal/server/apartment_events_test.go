@@ -143,28 +143,6 @@ func aptBurst(t *testing.T, w aptStream, from testkit.Cursor, parts ...string) (
 	return out, e.ID, after
 }
 
-// The cursor is a list of "<part>:<id>" read and written by the Cubes'
-// parts; an item that is not of that form is no part's.
-func TestApartmentCursor(t *testing.T) {
-	t.Parallel()
-	c := parseAptCursor("0123456789ab:xyz-4,ba9876543210:q-12")
-	if len(c) != 2 || c["0123456789ab"] != "xyz-4" || c["ba9876543210"] != "q-12" {
-		t.Fatalf("parsed: %v", c)
-	}
-	if got := c.format([]string{"ba9876543210", "ffffffffffff", "0123456789ab"}); got != "ba9876543210:q-12,0123456789ab:xyz-4" {
-		t.Fatalf("formatted: %q", got)
-	}
-	for _, bad := range []string{"", "garbage", "xyz-4", ":xyz-4", "0123456789ab:", "short:xyz-4", "0123456789ab-xyz-4,,"} {
-		if c := parseAptCursor(bad); len(c) != 0 {
-			t.Errorf("%q parsed as %v", bad, c)
-		}
-	}
-	// an item in a list of good ones does not spoil them
-	if c := parseAptCursor("junk,0123456789ab:xyz-4"); len(c) != 1 || c["0123456789ab"] != "xyz-4" {
-		t.Errorf("a list with junk: %v", c)
-	}
-}
-
 // A ticket of the apartment opens the apartment's stream, by its key or its
 // uid, and a Cube's ticket never opens it, nor the apartment's a Cube's;
 // the apartment's ticket needs apartments, and an apartment that is known.
@@ -703,7 +681,7 @@ func TestApartmentStreamFallsBehindAndNewCube(t *testing.T) {
 	// a Cube of the apartment that gets served while the stream runs is a
 	// membership change, which ends it (one served and not yet connected has
 	// its subscriber from the start, and its connecting changes nothing)
-	row, err := v.st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000500", Configured: true})
+	row, err := v.st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000500", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

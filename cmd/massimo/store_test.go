@@ -131,7 +131,7 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	st := storekit.Open(t, dir)
-	if _, err := st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000000", Configured: true}); err != nil {
+	if _, err := st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000000", Configured: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keyFile := filepath.Join(t.TempDir(), "key.txt")

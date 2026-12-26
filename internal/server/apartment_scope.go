@@ -330,7 +330,7 @@ func withoutRoomChanges(ch map[string]view.Change) map[string]view.Change {
 // sign-in), told as it is but for the Cube and the names not allowed.
 func (r nameRule) own(ev event) event {
 	by, eff, real := r.users(ev)
-	ev.CubeSerial = ""
+	ev.CubeSerial, ev.SetBy = "", ""
 	ev.By, ev.EffectiveUser, ev.RealUser = by, eff, real
 	ev.UserLost = false // nor of a removed user (AP Apartments v1.5, D68-B)
 	return ev

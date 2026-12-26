@@ -15,7 +15,7 @@ import urllib.parse
 import pytest
 
 from conftest import URL, api_call, fresh_session, token_user
-from helpers import (LEAVING_DIALOG, OPEN_SERVER, OWNER_PASSWORD, bridge_calls, choose_dots, code_user, expert, make_apartment, named_buttons, open_vwt,
+from helpers import (LEAVING_DIALOG, OPEN_SERVER, OWNER_PASSWORD, boxes, bridge_calls, choose_dots, code_user, expert, make_apartment, named_buttons, open_vwt,
                      own_page, remove_user, safe_route, scroll_width, settled, show_view, undo, vwt_room, wait_until)
 
 CODE_FORM = "#login-code-form"
@@ -165,9 +165,8 @@ def test_the_step_fits_a_phone(new_context, case, watch, guard, after_pages, tmp
         page.locator("#login-code-again").wait_for()
         assert page.locator(INVITED + " li").count() == len(many)
         assert scroll_width(page) <= 390, "no horizontal scroll"
-        box = page.locator("#login-dialog").bounding_box()
         for li in page.locator(INVITED + " li").all():
-            at = li.bounding_box()
+            box, at = boxes(page, "#login-dialog", li)
             assert at["x"] >= box["x"] and at["x"] + at["width"] <= box["x"] + box["width"] + 1, "inside the card"
         button = page.locator("#login-second button[type=submit]")
         button.scroll_into_view_if_needed()

@@ -349,7 +349,8 @@ func (s *Store) Pending(ctx context.Context) ([]Command, error) {
 
 // DropUnfinished moves every queued or sent row to dropped with the
 // reason as its error, and code as its code where it is not empty, at
-// a start: the queue they were in is gone. The result is an error
+// a start: the queue they were in is gone. The command a live settings
+// run names is left out, the run going on. The result is an error
 // answer, which a replay of the row answers.
 func (s *Store) DropUnfinished(ctx context.Context, reason, code string) (int, error) {
 	if err := s.writable(); err != nil {
@@ -361,7 +362,9 @@ func (s *Store) DropUnfinished(ctx context.Context, reason, code string) (int, e
 	}
 	result, _ := json.Marshal(answer)
 	now := s.nowText()
-	res, err := s.db.ExecContext(ctx, `UPDATE commands SET state = ?, result = ?, updated_at = ?, finished_at = ?, origin = ?, version = version + 1 WHERE `+pendingWhere,
+	res, err := s.db.ExecContext(ctx, `UPDATE commands SET state = ?, result = ?, updated_at = ?, finished_at = ?, origin = ?, version = version + 1 WHERE `+pendingWhere+
+		` AND id NOT IN (SELECT command_id FROM config_runs r JOIN cubes q ON q.id = r.cube_id
+			WHERE r.command_id IS NOT NULL AND q.deleted_at IS NULL AND r.`+configRunLive+`)`,
 		StateDropped, string(result), now, now, s.nodeID)
 	if err != nil {
 		return 0, fmt.Errorf("store: commands: %w", err)

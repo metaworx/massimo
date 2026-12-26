@@ -429,7 +429,12 @@ func TestUserNamesLookupPlaces(t *testing.T) {
 	var wg sync.WaitGroup
 	for i, key := range keys[:4] {
 		wg.Go(func() {
-			if status, code := post(key, "a@deaf"+strconv.Itoa(i)+".invalid"); status != 503 || code != "user_name_lookup_unanswered" {
+			resp, text, err := testkit.TryRequest(r.ts.URL, "POST", "/api/v1/users", key, `{"name":"a@deaf`+strconv.Itoa(i)+`.invalid"}`)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if status, code := statusAndCode(resp.StatusCode, text); status != 503 || code != "user_name_lookup_unanswered" {
 				t.Errorf("a resolver that ignores its context: %d %s", status, code)
 			}
 		})

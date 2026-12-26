@@ -49,6 +49,7 @@ const (
 
 // runField is a field of a thermostat that the run sends.
 type runField struct {
+	pos      int // its place among the run's, for the store
 	name     string
 	old, new any
 	// was is what the device showed right before the last send, nil where
@@ -56,8 +57,16 @@ type runField struct {
 	// device may never have shown.
 	was        any
 	state, why string
-	// force sends it although it has no longer the old value.
+	// force sends it although the device shows the new value, or the Cube
+	// holds it as written, already.
 	force bool
+	// afresh says that a Retry or an Undo decides about it only once its
+	// device has been read (cutAt).
+	afresh bool
+	// unproven says of a forced value that the Cube has not been seen to
+	// accept it, cut off as it was: the new value read back does not tell
+	// that it went, and it is sent once more.
+	unproven bool
 	// partial says that some of its radiograms reached the Cube and not
 	// all were accepted: it is sent again whole. resent says that it was
 	// sent again after a command cut off.
@@ -71,6 +80,11 @@ type runField struct {
 	sentAt  time.Time
 	stale   bool
 	askedAt time.Time
+	// attempts counts the commands queued with it; restarted says that it
+	// was sent again after a restart, afterRestart that what it was cut off
+	// by was one.
+	attempts                int
+	restarted, afterRestart bool
 }
 
 type runDevice struct {
@@ -106,7 +120,9 @@ func (s *Server) newRoomUnit(rt *runtime, run *configRun, p plannedRoom) *roomUn
 	for _, d := range p.devices {
 		rd := &runDevice{rf: d.rf}
 		for _, f := range d.fields {
-			rd.fields = append(rd.fields, &runField{name: f.name, old: f.old, new: f.new, state: unitWaiting})
+			rd.fields = append(rd.fields, &runField{pos: run.nextPos, name: f.name, old: f.old, new: f.new, state: unitWaiting})
+			run.nextPos++
+			run.locks = run.locks || f.name == fieldLocked
 		}
 		u.devices = append(u.devices, rd)
 	}
@@ -168,6 +184,30 @@ func (u *roomUnit) splitSlots() bool {
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
 	return !u.tight.IsZero() && u.run.lastRead.After(u.tight)
+}
+
+// settle gives the fields of a run that is over, as read from the store,
+// an end: what was being sent is cut off, what waited is not sent.
+func (u *roomUnit) settle() {
+	u.stop()
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for _, f := range u.fields {
+		if f.state == unitSending {
+			f.state = unitUnknown
+		}
+	}
+}
+
+// noteSilent notes the members the Cube holds no state for now, which the
+// room does not wait for.
+func (u *roomUnit) noteSilent() {
+	silent := view.Silent(u.rt.client.Snapshot(), u.room, nil)
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for _, rf := range silent {
+		u.silent[rf] = true
+	}
 }
 
 func (u *roomUnit) stop() {
@@ -281,17 +321,69 @@ func (u *roomUnit) resolve(now time.Time) {
 			continue
 		}
 		u.run.mu.Lock()
-		switch judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent) {
+		if f.afresh {
+			u.decideAfresh(f, shown)
+			u.run.mu.Unlock()
+			continue
+		}
+		var verdict cutVerdict
+		if f.afterRestart {
+			verdict = judgeRestart(f.old, f.was, f.new, shown, f.partial)
+		} else {
+			verdict = judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent)
+		}
+		// A forced value that may not have gone is not confirmed by what
+		// the device showed already: it is sent once more, and where no
+		// resend is left it stays unknown.
+		if verdict == cutConfirmed && f.unproven {
+			verdict = cutResend
+			if f.afterRestart && f.restarted || !f.afterRestart && f.resent {
+				verdict = cutUnknown
+			}
+		}
+		switch verdict {
 		case cutConfirmed:
 			f.state = unitConfirmed
 		case cutResend:
-			f.state, f.resent = unitWaiting, true
+			switch {
+			case !f.afterRestart:
+				f.state, f.resent = unitWaiting, true
+			case f.restarted: // once after a restart at most
+				f.state, f.sentAt, f.stale = unitUnconfirmed, now, false
+			default:
+				// Where nothing of the run has gone out, this is no
+				// resend.
+				f.state, f.restarted = unitWaiting, f.attempts > 0
+				// Half a day is sent again whole.
+				f.partial = f.partial || isLongDay(f.new) && !sameValue(shown, f.old)
+			}
 		case cutChanged:
 			f.state, f.why = unitSkipped, skipChanged
 		}
-		f.cutAt, f.askedAt = time.Time{}, time.Time{}
+		f.cutAt, f.askedAt, f.afterRestart = time.Time{}, time.Time{}, false
 		u.run.mu.Unlock()
 	}
+}
+
+// decideAfresh decides, under run.mu, about a field of a Retry or an Undo
+// whose device has been read now and shows shown. It is no resend after a
+// cut: nothing of this run has gone out.
+func (u *roomUnit) decideAfresh(f *runField, shown any) {
+	switch judgeHalves(f.old, f.was, f.new, shown, f.partial) {
+	case cutConfirmed:
+		f.state = unitConfirmed
+		if f.force {
+			f.state = unitWaiting
+		}
+	case cutChanged:
+		f.state, f.why = unitSkipped, skipChanged
+	default:
+		// Sent although the Cube may hold it as written: the C line says the
+		// device has it not. Half a day is sent again whole.
+		f.partial = f.partial || isLongDay(f.new) && !sameValue(shown, f.old) && !sameValue(shown, f.was)
+		f.state, f.force = unitWaiting, true
+	}
+	f.cutAt, f.askedAt, f.afresh = time.Time{}, time.Time{}, false
 }
 
 // cut are the fields whose device is still to be read after a cut.
@@ -330,10 +422,21 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 	want := map[cube.RFAddress]map[string]any{}
 	for _, o := range all {
 		cur, holds := u.rt.currentValue(o.rf, o.f.name)
+		coming, onWay := u.rt.valueOnWay(o.rf, o.f.name)
 		switch {
 		case !holds || !slices.Contains(here, o.rf):
 			o.state, o.why = unitSkipped, skipGone
-		case sameValue(cur, o.f.new):
+		// A forced value is sent where the device shows the new one already,
+		// not where something else changed it since.
+		case o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && !sameValue(coming, o.f.old) ||
+			!o.partial && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was) ||
+			o.partial && cur != nil && judgeHalves(o.f.old, o.f.was, o.f.new, cur, true) == cutChanged):
+			o.state, o.why = unitSkipped, skipChanged
+		// A field sent in part may show neither value, but not another's.
+		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && judgeHalves(o.f.old, o.f.was, o.f.new, coming, true) == cutChanged ||
+			cur != nil && judgeHalves(o.f.old, o.f.was, o.f.new, cur, true) == cutChanged):
+			o.state, o.why = unitSkipped, skipChanged
+		case sameValue(cur, o.f.new) && !o.force:
 			o.state = unitSent // on its way by another write
 			if u.rt.shownByDevice(o.rf, o.f.name, o.f.new) {
 				o.state = unitConfirmed
@@ -518,11 +621,25 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 			}
 		}
 	}
+	// What the devices showed is kept with the rows: after a restart it is
+	// what tells a value nobody changed.
+	u.run.mu.Lock()
+	for rf, f := range u.fields {
+		if v, ok := was[fieldRef{rf, f.name}]; ok {
+			f.was = v
+		}
+	}
+	u.run.mu.Unlock()
 	u.mark(c.refs, unitSending)
-	hooks.sending()
+	u.count(c.refs, 1)
+	if err := hooks.sending(); err != nil {
+		u.mark(c.refs, unitWaiting)
+		u.count(c.refs, -1)
+		return runSent{held: whyStore}
+	}
 	withdraw, cancel := context.WithTimeout(ctx, next.held)
 	defer cancel()
-	res := u.rt.sendWrite(withdraw, engine.Command{Asked: u.run.starter(), Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted})
+	res := u.rt.sendWrite(withdraw, engine.Command{Asked: u.run.starter(), Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted, Quiet: hooks.quiet})
 	hooks.replied()
 
 	if res.Sent == 0 {
@@ -535,9 +652,11 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 			return runSent{cost: wakeupCostPct}
 		case errors.Is(res.Err, engine.ErrUnwanted), errors.Is(res.Err, context.Canceled):
 			u.mark(c.refs, unitWaiting)
+			u.count(c.refs, -1)
 			return held()
 		case errors.Is(res.Err, context.DeadlineExceeded) && withdraw.Err() != nil:
 			u.mark(c.refs, unitWaiting)
+			u.count(c.refs, -1)
 			return runSent{held: whyQueue}
 		}
 		u.mark(c.refs, unitWaiting)
@@ -606,9 +725,9 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		case unitFailed:
 			f.why = asFailure(res.Err).Code
 		case unitUnknown:
-			f.cutAt, f.askedAt = now, time.Time{}
+			f.cutAt, f.askedAt, f.unproven = now, time.Time{}, f.force
 		case unitSent:
-			f.sentAt, f.stale, f.askedAt = now, stale[ref], time.Time{}
+			f.sentAt, f.stale, f.askedAt, f.unproven = now, stale[ref], time.Time{}, false
 		}
 	}
 	u.run.mu.Unlock()
@@ -733,6 +852,17 @@ func (u *roomUnit) mark(refs [][]fieldRef, state string) {
 	}
 }
 
+// count adds n to the attempts of the fields of refs.
+func (u *roomUnit) count(refs [][]fieldRef, n int) {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for rf, f := range u.fields {
+		if slices.ContainsFunc(refs, func(line []fieldRef) bool { return slices.Contains(line, fieldRef{rf, f.name}) }) {
+			f.attempts += n
+		}
+	}
+}
+
 // why gives the fields of refs a reason.
 func (u *roomUnit) why(refs [][]fieldRef, why string) {
 	u.run.mu.Lock()
@@ -776,6 +906,9 @@ func (u *roomUnit) judge() {
 	}
 	u.run.mu.Unlock()
 	times := u.s.opts.run.withDefaults()
+	if u.rt.client.Snapshot().Hello() == nil {
+		return // a run held again after a restart, before the Cube is read
+	}
 	for _, o := range fields {
 		u.run.mu.Lock()
 		sentAt, stale, askedAt := o.f.sentAt, o.f.stale, o.f.askedAt
@@ -796,7 +929,9 @@ func (u *roomUnit) judge() {
 		// Only proof of a later write: another value on its way, or one the
 		// device showed neither before the send nor at the plan.
 		replaced := coming != nil && !sameValue(coming, o.f.new) ||
-			known && !shown && !partial && was != nil && !sameValue(now, o.f.old) && !sameValue(now, was)
+			known && !shown && !partial && was != nil && !sameValue(now, o.f.old) && !sameValue(now, was) &&
+				// A day the device shows the first half of is on its way.
+				(!isLongDay(o.f.new) || judgeRestart(o.f.old, was, o.f.new, now, false) == cutChanged)
 		u.run.mu.Lock()
 		switch {
 		case replaced:

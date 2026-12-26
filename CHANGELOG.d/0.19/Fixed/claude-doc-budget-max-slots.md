@@ -1,0 +1,1 @@
+- The API description names the budget's `max_memory_slots`.

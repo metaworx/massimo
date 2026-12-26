@@ -39,7 +39,7 @@
 -- other side.
 --
 -- Additive: it adds a table and a nullable column, and drops nothing. A
--- binary for 202 to 300 reads the file and ignores the table and the
+-- binary for 202 to 301 reads the file and ignores the table and the
 -- column it does not know, which none of its routes asks. A raise of
 -- min_reader would make every rollback to an earlier release or to 202 a
 -- downgrade and keep nothing out: the down part drops the table and the

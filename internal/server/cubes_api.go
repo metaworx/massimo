@@ -49,7 +49,8 @@ type cubeRequest struct {
 	// ProxyEnabled is the Cube's own proxy switch (proxy_switch.go).
 	ProxyEnabled *bool     `json:"proxy_enabled"`
 	Hidden       *[]string `json:"hidden"`
-	// ProxyVirtual is kept apart from the Cube's row (proxy_virtual.go).
+	// ProxyVirtual is the Cube's option proxy_virtual, a column of its row
+	// (proxy_virtual.go).
 	ProxyVirtual *bool `json:"proxy_virtual"`
 }
 
@@ -208,7 +209,7 @@ func (s *Server) postCube(w http.ResponseWriter, r *http.Request) error {
 		row, err = s.restoreRow(r, st, serial, req.Restore)
 		if err == nil {
 			if err = change(&row); err == nil {
-				row, err = st.AddCube(r.Context(), row)
+				row, err = st.AddCube(r.Context(), row, principalOf(r).userID())
 			}
 		}
 		if err == nil {
@@ -219,7 +220,7 @@ func (s *Server) postCube(w http.ResponseWriter, r *http.Request) error {
 	default:
 		row = s.foundRow(serial)
 		if err = change(&row); err == nil {
-			row, err = st.AddCube(r.Context(), row)
+			row, err = st.AddCube(r.Context(), row, principalOf(r).userID())
 		}
 	}
 	if err != nil {

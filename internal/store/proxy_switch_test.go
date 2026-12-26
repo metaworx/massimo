@@ -33,7 +33,7 @@ func TestCubeProxyEnabled(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil || c.ProxyOff {
 		t.Fatalf("a new Cube's switch: %+v %v", c, err)
 	}
@@ -54,7 +54,7 @@ func TestCubeProxyEnabled(t *testing.T) {
 	if _, err := s.RemoveCube(ctx, "KEQ0000001", 0); err != nil {
 		t.Fatal(err)
 	}
-	back, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, ProxyOff: true, UUID: off.UUID})
+	back, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, ProxyOff: true, UUID: off.UUID}, 0)
 	if err != nil || !back.ProxyOff {
 		t.Fatalf("a restored row: %+v %v", back, err)
 	}

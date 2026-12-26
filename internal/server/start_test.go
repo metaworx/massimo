@@ -452,7 +452,7 @@ func storedCube(t *testing.T, st *store.Store, cfg CubeConfig, seed func(*store.
 	}
 	switch {
 	case !ok:
-		if row, err = st.AddCube(ctx, store.Cube{Serial: cfg.Serial, Configured: true, Address: cfg.Addr, Source: store.SourceEnv}); err != nil {
+		if row, err = st.AddCube(ctx, store.Cube{Serial: cfg.Serial, Configured: true, Address: cfg.Addr, Source: store.SourceEnv}, 0); err != nil {
 			t.Fatal(err)
 		}
 	case row.Address != cfg.Addr:

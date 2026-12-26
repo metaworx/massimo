@@ -3,7 +3,7 @@
 
 package server
 
-// GET /api/v1/system: what System settings → System Info shows about the
+// GET /api/v1/system: what ☰ → System info shows about the
 // server and the computer it runs on, beside what /healthz tells anyone
 // (the version, the start, the certificate): the box's CA, how it was installed, the
 // operating system, the server's clock, whether it is synchronised, and

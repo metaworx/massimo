@@ -751,6 +751,53 @@ nor as the change made it was changed meanwhile, on another device,
 and is superseded: the newer value stays;
 one the server holds already is passed over; the others are sent.
 Of the notification rules only those changed go over the server's.
+The settings and the colour schemes are saved one after the other,
+the settings first, also where the scheme editor's **Save**, **Import**
+or **Delete** changed a scheme first;
+between the two saves another device may read a chosen scheme
+that is not there yet, and shows the default colours until its next read.
+Each is taken only just before its own save:
+a colour scheme whose save waits behind that of the settings is still waiting,
+so that where the settings' save meets the 401 the card holds the scheme,
+which is neither said not saved nor taken back
+(AP PageLeftovers v1.4, Block 9);
+its choice, a setting, goes back with the refused save.
+Where the page knows nobody any more
+(the read of who is in failed, its card dismissed),
+the card holds no waiting save:
+the scheme goes at once and is said not saved.
+What still waits is sent only for the user who changed it:
+another user's sign-in drops it.
+Only where the page knew nobody before that sign-in
+can a save that comes due before the page has read who signed in
+go under it.
+A change still waiting when the page forgets who was signed in,
+at a sign-out or where the read of who is in fails,
+is dropped with the browser's settings and said not saved:
+it is never sent later,
+which would send what the browser holds by then.
+The line saying a save failed goes once another user is known to be signed in,
+so that they do not read of another's change;
+the same user signing in again still sees it.
+A save sent as the page was hidden that fails,
+on a page that lives on and still knows the same user,
+is sent again, and a failure of that is said;
+while the sign-in card is open, the card holds it.
+One that fails while the page knows nobody is not tried again,
+and nothing is said.
+Where the app has no proof to send a save with as the page is hidden,
+that save stays waiting.
+A change made while the settings are being read is kept:
+the page sends nothing meanwhile,
+lays the changed setting or colour scheme over what it read,
+and sends it after.
+A colour scheme waiting behind the settings' save waits like any other:
+a read of the settings begun then keeps it,
+and a page left or hidden, or a sign-out, sends it at once.
+One that the sign-in card takes while they are read
+stays in this browser,
+and is judged at the sign-in as above;
+where the card is dismissed it goes as any change the card held.
 A notice at the top of every page, edged as the failed sign-ins' is,
 **Some changes from before you signed in were not saved**,
 lists each change dropped or superseded,
@@ -823,8 +870,13 @@ It shows 0.4 s after a real move of the mouse onto the button
 at once on the keyboard's focus (`:focus-visible`),
 and on a touch screen after a hold of 0.5 s,
 whose release is no press of the button.
-It goes with the mouse leaving the button, the focus leaving it, Escape,
-a press, Enter or Space, a scroll that moves the button, a resize
+A tip that the mouse showed can be hovered:
+it stays while the mouse is on the button, on the tip
+or in the gap between them,
+and a press on the tip presses nothing and takes the tip away,
+so that a second press reaches what it covered.
+It goes with the mouse leaving the button and the tip, the focus leaving it, Escape,
+a press elsewhere, Enter or Space, a scroll that moves the button, a resize
 and the button being hidden or in a fold that closes;
 none of these is taken from the page:
 Escape still closes a menu, and the tooltip neither closes a menu
@@ -965,13 +1017,13 @@ time, an error or a question its turn of 15 s, after which it goes to the back
 of the pile where others lie behind it. A hidden card and a card waiting to
 arrive count nothing, and **no time runs while a card moves**, while the page's
 window is hidden, while the column steps aside or **while the help is open**
-(D90-A, `setHelp` of `toaststore.ts`: every time stands, none runs on in the
-background; `plan` is the one place that says which time runs).
-A line along each card's foot shows the time it has left: solid where the card
-is gone at its end, dashed where it moves on (into the pile or to the back),
-blue while it runs and gray while it stands, none for the preview that waits
-for the counting front card; with less motion asked for it goes in quarters,
-followed live.
+(UiCleanup.D90-A, `setHelp` of `toaststore.ts`: every time stands,
+none runs on in the background; `plan` is the one place that says which time
+runs). A line along each card's foot shows the time it has left:
+solid where the card is gone at its end, dashed where it moves on (into the pile
+or to the back), blue while it runs and gray while it stands,
+none for the preview that waits for the counting front card;
+with less motion asked for it goes in quarters, followed live.
 
 **Holding.** The mouse resting on a card (at most 30 s since it last moved),
 the keyboard's focus in it, a finger or a pen pressing it and a text selected in
@@ -1048,7 +1100,7 @@ within a third of a second of the user closing a card with its ×,
 or on a button, a link or a field (the bar's buttons do only their own job).
 
 **The keyboard**
-(D105-C, D104-A).
+(UiCleanup.D105-C, UiCleanup.D104-A).
 **Hide previews** comes first in the page's order, then the front card's bar,
 so its buttons (send to the back,
 the toggle) and **Hide previews** can be reached and pressed without reaching a
@@ -1109,7 +1161,7 @@ A tap where an arrow has just gone does nothing for a second (`GONE_MS`),
 as it would hit the card under it.
 
 **Swipe**
-(D81-A).
+(UiCleanup.D81-A).
 A finger or a pen (a mouse drag selects text) drags a card to the right:
 the card's box follows, the bar and the frames stay,
 and past a third of its width (`FRACTIONS.SWIPE_COMMIT_FRACTION`) it closes,
@@ -1119,7 +1171,7 @@ and no other direction does anything.
 A hold of half a second is a selection, not a swipe.
 
 **Clear all**
-(D86-A).
+(UiCleanup.D86-A).
 While the pile is open the bar's second button,
 the basket with a cross (`icon-basket-clear`), opens a `Float` box above it,
 right-aligned, **Clear messages?**, with a checkbox for each kind present,
@@ -1144,7 +1196,7 @@ The wheel turned over the box's parts scrolls neither the column nor the page.
 and `Choices` rows in the check look carry a sign (`ChoiceMore.sign`).
 
 **The help**
-(D94-A, D90-A).
+(UiCleanup.D94-A, UiCleanup.D90-A).
 The bar's first button, at its left end, is the **?**
 (`HelpButton` of `help.tsx` with a `box`, named after "the messages",
 its tooltip **About these messages**).
@@ -1297,10 +1349,9 @@ which takes it away (in the open pile it leaves the card marked "Resolved" until
 the pile closes), `done`, which resolves with why it went (closed, timed out,
 answered, cancelled or cleared), and `replace()`, declared and not built:
 it throws.
-`hideToast()` takes away the messages that have a time;
-`clearToasts()`, at a sign-out, every one.
+`clearToasts()`, at a sign-out, takes away every message.
 A question box takes none away: the column steps aside for it and drops
-nothing, on the app's connect page as on the server's (D107-A).
+nothing, on the app's connect page as on the server's (UiCleanup.D107-A).
 
 ## Header
 
@@ -1612,7 +1663,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   it comes over the very connection in question,
   and a man in the middle would pass the server's along, or rewrite it.
   In the apps neither line asks for the comparison:
-  the app pinned the fingerprint when the server was added (`docs/app.md`).
+  the app pinned the certificate or the box's CA when the server was added
+  (`docs/app.md`).
   Through a reverse proxy neither line shows:
   `/healthz` says nothing of the box's certificate there
   (`docs/api-v1.md`, "GET /healthz"; a proxy that adds no forwarding header
@@ -2344,13 +2396,13 @@ every box is closed and forgotten with what it held.
   which can be changed before Run…: the room's name,
   the device's type in the page's language,
   and the lowest number from 1 that no device of the room takes in a name of
-  that form ("Bath radiator thermostat 2") (D185).
+  that form ("Bath radiator thermostat 2") (RadioHealth.D185).
   One longer than the 32 bytes the Cube keeps
   ("Wohnzimmer Heizkörperthermostat 1" is 34) stays in its field as it is,
   outlined in red with the limit in amber above it, as it is typed too,
-  and the listing shows no cost and no **Run…** until it is shortened (D201).
-  **Show what it sends** reads the preview again with a name changed;
-  **Wake up**, sent at once, as above.
+  and the listing shows no cost and no **Run…** until it is shortened
+  (RadioHealth.D201). **Show what it sends** reads the preview again with a name
+  changed; **Wake up**, sent at once, as above.
 - In a Cube's panel: **Reset the communication errors** of every device.
 
 ## Log
@@ -2669,6 +2721,70 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### Setpoint changes
+
+The log has a second view, of the setpoint changes of one room
+or one device, the header's Cube's,
+shown in the log's place at its own address:
+`#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
+`setpoints=no_program` without the week programme's changes,
+and `range=` as the log's, so that a reload and back show the same view.
+It is not offered where an apartment is shown:
+its address opened there, and the apartment chosen over it, show the plain log.
+The title names the room or the device.
+An entry is one line, newest first:
+the time, from → to (the setpoint alone where it did not change),
+the mode where it changed, and who or what changed it:
+
+| Source | Reads |
+|--------|-------|
+| a request of a user | their name; **By Massimo** where it names nobody, as in a house without users |
+| a client of the LAN proxy | **Proxy** and its address |
+| the room check | **Room check** |
+| a boost or holiday that ran out | **Boost or holiday ended** |
+| a window contact | **Window** |
+| the week programme | **Week programme** |
+| nothing above | **At the device** with the device seen first, "(RT Window)", or WT, and a help tip: found by elimination, and often it cannot be told whether it was the RT or the WT |
+| a change nobody watched | **Changed while the server was not watching** |
+
+Where the request went another way than a setpoint, it follows in brackets:
+restore, placed in the room, linked device, week programme edit, preset edit.
+
+Rows are folded into one entry
+where they are of one room, one source, one asker and one new setpoint
+and lie at most five minutes before the newest of them,
+where none of their devices changed to another setpoint in between.
+A second change of a device's mode or holiday's end,
+or another one than the entry's, starts an entry of its own,
+and a boost, which asks for no setpoint, is never one with a setpoint change.
+An accepted limit: a setpoint,
+then **Auto** at the same setpoint by the same person within five minutes,
+is one entry.
+So it is one entry for
+a command to a room, a switch of the week programme,
+devices that follow a turn at one of them,
+and a device's mode that arrives after its setpoint.
+The head has how far back, as the log's, and the switch **Week programme**,
+on by default; kind, source, level, who, Cubes and the text filter
+are not offered.
+**Last 20 events** shows 20 entries, not rows:
+the page asks on, a page of 200 rows at a time,
+until 20 are complete or the log ends;
+an entry that an older row could still join is neither shown nor counted.
+A time range and all events have **Older events**.
+New changes come in on top as they happen.
+A holiday's end set says **holiday until** and the time.
+A live line folds with the room its device was in as it came.
+A room or device without a change says **No setpoint changes**,
+one that is not on the header's Cube, or is no uid or serial number at all,
+says that it is not there; a deleted room's lines still show.
+A load that fails says so as the log does, live lines still coming in,
+and at the stream's resync the view reads on from its newest line,
+as the log does, what Older fetched kept.
+**Whole log** goes back to the log with its own choices,
+as does opening the log from another page;
+another Cube in the header ends the view too.
+
 ### A reset of one's second factor
 
 The page tells a signed-in user that their second factor was reset
@@ -2777,7 +2893,8 @@ an attempt made while the page runs shows at the next.
   No attempt is shown before this has been read,
   so that a hidden one does not flash.
   A save the server does not take is said on the message line,
-  and the page keeps the attempts hidden.
+  and a later one that works takes the line back;
+  the page keeps the attempts hidden.
 - **Change password** (**Set a password** for a user with keys only), a link,
   opens Personal settings at My profile with that form open (`#profile?password`).
 
@@ -2883,6 +3000,9 @@ with who is signed in under it (with the role, or the API key and whose it is),
 **Sign out** at its right end, which ends the session,
 and **Sections** (a bulleted list) beside it,
 which lists the page's cards with their icons and brings the one chosen into view.
+Where the row is narrow, the button's words wrap and the title stays whole;
+below 360 px the button shows its words without its icon, so that **Sections**
+stays in the window.
 An API key or the server's token is only forgotten in this browser (**Forget key**,
 with a key, which asks first, under its button, as ☰'s does),
 and an open server says that it is open to everyone and has nothing to sign out of.
@@ -3811,12 +3931,20 @@ A switch or a list saved at once whose stored value is read after it is drawn
 the Cube intervals, the rows of the **Limits** card)
 is disabled until a read has given it,
 so that nothing is changed from a position the server did not give;
-where the read fails it stays disabled until the page is shown again.
+where the read fails it stays disabled until the page is shown again,
+and a line says why, beside the row or, in **Users** and **Integrations**,
+at the card's foot, for every switch and row named here;
+**Users** and **Integrations** read the settings even where their list cannot
+be read, and then the list's line stays.
 A form that adds an item, the switches saved at once and a restore are no
 settings forms and have none of it.
 
 - **Cubes**:
   the Cubes the server serves, kept in its store;
+  above them, for a role with `cubes`,
+  the button **Search for new Cubes…**, which searches the LAN
+  as the Cube choice's entry does and says what it found
+  in the same message (AP HomePage, D4-B);
   the card's head counts them, at every poll whether a panel is open or not:
   how many are served, those not connected as their signs show them
   (red "not connected" for a cross, amber "connection held" or "rebooting"
@@ -3938,7 +4066,8 @@ settings forms and have none of it.
   "The head row"),
   on Cube settings and in this list alike,
   so that it is there with the list's fold closed too:
-  **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
+  **Pair a device**, **Set the clocks**, **Refresh the Cube**,
+  **Search again**, **Repair…**,
   a separator, **Reboot the Cube** and **Remove**,
   each for the roles that hold what it needs,
   the separator only between two groups that both show,
@@ -3955,6 +4084,21 @@ settings forms and have none of it.
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
   it turns, ⋯ with it, until the answer,
   and the message line says the Cube was read again, or the error.
+  **Search again**, for a role with `discover` (which `cubes` includes),
+  shows while the Cube is not connected:
+  it searches the LAN (`POST /api/v1/cubes/discover`),
+  after which the server dials the Cube,
+  at once or after the dial already in flight;
+  it turns, ⋯ with it, until the Cube is connected
+  or about 12 seconds are over,
+  and the message line says so:
+  the Cube is connected;
+  or it is still not found (it did not answer the search),
+  answered it but is not connected,
+  is found at another address than its fixed one,
+  or its connection is held open and no new one is made,
+  each with the server's reason where it has one.
+  It says nothing where the Cube was removed meanwhile.
   **Set the clocks**, for a role with `cubes`,
   gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
   which the Cube sends on to its devices by radio:
@@ -4041,16 +4185,16 @@ settings forms and have none of it.
   **Name**, **Room** (one of the Cube's rooms,
   or **New room…** with a field for its name,
   shown at once where the Cube has no room),
-  the name offered as a repair's listing offers one (Rooms, Repairs; D200-A),
-  the room's name, the device's type in the page's language and the lowest
-  free number ("Bath radiator thermostat 2"), following the room chosen until
-  a name is typed;
+  the name offered as a repair's listing offers one (Rooms, Repairs;
+  RadioHealth.D200-A), the room's name, the device's type in the page's language
+  and the lowest free number ("Bath radiator thermostat 2"),
+  following the room chosen until a name is typed;
   a name longer than the 32 bytes the Cube keeps, the one offered included,
   stays as it is, outlined in red with the limit in amber above it,
-  and **Put into a room** goes back to the field until it is shortened (D201);
-  a new room's name is offered to the device as a chosen room's is,
-  **Put into a room** is held until the new room has a name that fits,
-  and there is nothing to copy into it;
+  and **Put into a room** goes back to the field until it is shortened
+  (RadioHealth.D201); a new room's name is offered to the device as a chosen
+  room's is, **Put into a room** is held until the new room has a name that
+  fits, and there is nothing to copy into it;
   and for a thermostat **Copy the room's settings**, on by default,
   shown where the role has `configure`, which the copy needs.
   **Put into a room** links the device with the room's other devices and lists it there;
@@ -4330,7 +4474,7 @@ settings forms and have none of it.
   **disabled** and **creates users** as badges, with its name on the button,
   issuer, client ID, client secret (written only:
   the line under it says whether one is set, or that it no longer opens,
-  `opaque.key` lost, and is to be entered again), scopes,
+  `identity.key` lost, and is to be entered again), scopes,
   **Allowed groups** (comma-separated,
   any where empty) and the **Groups claim** they are read from (`groups` where empty),
   **Enabled**, and **Create users who sign in** with their role,
@@ -5390,7 +5534,7 @@ hides nothing.
 
 ## In the apps
 
-The apps for Android and iOS (docs/app.md) open on a page of their own,
+The Android app (docs/app.md) opens on a page of its own,
 `ui/connect.html`, or on the server marked **Open at start**,
 its cards at the page's full width, up to 1100 px: the servers the app keeps,
 sorted by the name shown, case and accents ignored and numbers by their value,
@@ -5410,24 +5554,26 @@ Sign out, Forget login…, the settings at a tab and Remove server…, and, for
 a server whose session is held and checked, under a rule the pages of the
 server's ☰ that the session may open ("A server's pages in the row's ⋯",
 below);
+the page links **Servers**, **Add server** and **Settings** above the list;
 the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
-a tap copying it whole and closing ☰, then **Add server…**, **Sign out of all**,
+a tap copying it whole and closing ☰, then **Sign out of all**,
 **Forget all stored credentials** where a login is kept, asked first
 in the shared box, a warning under the ☰ (**Sign out of all** asks so too),
 which revokes each login's key at its server and signs out there,
 as **Forget login…** does, its message naming the servers that keep a key,
-**App settings** and **Exit**,
+and **Exit**,
 which ends the app as a swipe from the recent apps does,
 the sessions it held ended by their codes at the next start;
 the Servers card keeps ↻,
 and pulling the list down in the app does what it does;
-the card that adds a server, shown while the list is empty or from the ☰,
-with × and closed once a server is added: the servers on the network,
+the page of the **Add server** link, shown first while the list is empty,
+until a server is added or another link is chosen: the servers on the network,
 searched for as it opens, and an address typed;
-and the fingerprint of a self-signed certificate,
-compared with the server's log or `massimo tls show` before it is trusted.
+and, for a new server whose certificate the phone does not trust,
+the sheet where the password confirms it, or else its link or fingerprint
+(docs/app.md, "The sign-in at a new server").
 A server's settings take the focus themselves, not a field,
 so that a phone's keyboard stays closed:
 a head with the server's name and ✕, and three sections switched by tabs,
@@ -5472,7 +5618,8 @@ the toasts of Sign out, Forget login and Remove that left a code say so.
 names, validity, fingerprint and since when it is trusted,
 the fingerprint pinned while the server does not answer,
 and over plain HTTP that there is none.
-**App settings** hold the **Appearance**, as the phone, light or dark,
+The **Settings** link's page, the app's settings,
+holds the **Appearance**, as the phone, light or dark,
 for that page and for every server's page set to "as the system";
 it is disabled until the app has answered what it keeps.
 A server's page that fails to load gives way to the list,
@@ -6002,7 +6149,7 @@ in the order the page loads them:
   and what the parts call of the page's: the menus' arrow keys,
   a copy, a bubble, an icon-only button's tooltip text (`iconButton`,
   `button`'s `icon` option, `tipped`: `data-tip`, which `shared/tooltip.tsx` shows),
-  the messages at the foot (`showToast`, `hideToast` and
+  the messages at the foot (`showToast` and
   `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
   parts have run), a sign's blinking and a plain result line (`showResult`,
   which hands its element to `MassimoParts.result`: "Signs, texts and buttons");
@@ -6514,7 +6661,7 @@ caption inside takes the caption's look.
 | `outcomeOf` | `action.ts` | the outcome of a line drawn from a state object, a plan, a result or a stored failure, made again at each drawing: one `Outcome` for as long as the object stands, its text taken anew in the page's language, so that the × and the time kept with an outcome (`Result`) stay with the line drawn again, and a new object is a new line, which a closed one does not hold shut; one line to an object (the restore's refusal and its error, the start from a backup's refusal, a preview refused for now, the update question's refused answer, a restore's end on a Cube's backups) | the object, the `Outcome` made now |
 | `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
 | `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
-| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
+| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
 | `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `openPile`, `closePile`, `togglePile`, `clearKinds`, `pileOpen`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `setHelp` holds them while the help is open, `messagesStay` and `shownPercent` read the two settings the help names; `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
 | `arrange`, `arrangeOpen`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), and in the open pile its rank, the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
 | `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput`, `byTab`, `inColumn`, `enteredFrom`, `holdFocus`, `drawing` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen; whether Tab is down, whether a node is in the column, and the element outside that had the focus before it entered; what settles the focus once the column is drawn again (a cell that moved gets it back, what is gone or hidden hands it to that element, else lets it go, "hide previews" pressed by the keyboard to the front card's bar first); `drawing` says the column is being drawn, which the keyboard's `focusout` listener leaves alone | `ev` |
@@ -6630,11 +6777,11 @@ caption inside takes the caption's look.
 | `presetOf`, `presetMarkLabel`, `PresetMark` | `setpoint.tsx` | a setpoint at a thermostat's presets (a device's `eco_temp` and `comfort_temp`): eco, comfort, or both where the two are the same, null otherwise; its name, in the configuration's words; its mark, the moon, the sun or the two (`icon-eco`, `icon-comfort`, `icon-eco-comfort`), an image named by its label and with it as its tooltip (a tile's SET and its members' line, a device row's Set) | `setpoint`, `eco`, `comfort`; `preset`; `preset`, `cls` (its icon's class: `ti`, `di`) |
 | `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
-| `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room or a new one by its name (`RoomChoice`), offered at once where there is no room and, while the rooms are not read, a line saying so, for a thermostat put into a room that is there the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room, the new room's name and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
+| `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (RadioHealth.D200-A) and marked where it is too long for the Cube (RadioHealth.D201), the room or a new one by its name (`RoomChoice`), offered at once where there is no room and, while the rooms are not read, a line saying so, for a thermostat put into a room that is there the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room, the new room's name and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
 | `RepairBox`, `toggleRepair`, `repairOpen`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the box of a scope while it is open, opened and closed by `toggleRepair` from an item of a menu ⋯ (a Cube's, a room tile's, a device row's: Repair…, marked current by `repairOpen(scope)`), each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from an item of ⋯ (a tile's, a Cube's, a device row's, whose item reads `repairOpen(scope)` to mark itself current); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`; `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `{ skip (the repairs it leaves out), names(room) (the names of a room's devices, for the name a listing offers) }`; `scope` (whether its box is open); `serial`, `kind`, `id`; – |
 | `PlanPreview`, `repairCost`, `repairOutcome` | `preview.tsx` | what a radio write shows before it is sent, a part of its own since AP Apartments v1.4, Block 3 (D32-A): a preview's cost, its notes, the lines of its steps in expert mode, a refusal for now and Run…, which asks first (`Question`, normal or a warning by its `kind`, the question's text and Yes its own where the run says more than "Run it now?", "unlink all and re-link" asking twice in one box with `warn`); the question is gone wherever the caller sets `st.ask` to "" (its preview read again), so that a changed choice asks again; the repair box (`repair.tsx`) and the device lives' boxes (`lives.tsx`) draw it, each from its route's preview and under its own capability | `p` (the preview), `st` (its `ask` and `lines`, live), `what`, `kind`, `warn`, `question` (`{text, yes}`), `refused`, `busy`, `run`; `p`; `res` |
 | `LifeBox`, `toggleLife`, `lifeOpen`, `lifeScope`, `useCandidates`, `forgetLives`, `LifePrompts` | `lives.tsx` | a device's lives (AP Apartments v1.4, Block 3, D48-A): the box of **Replaces…** (with `structure`), of **Restore settings** (with `configure`) and of **Life history** (every role), items of a device's menu ⋯ in a row of Rooms and Devices without a room, all three greyed with their reason in a tip (`useTipOn`) where they need what is not there (the server offers no life of the device's type family, on any Cube the store keeps, to replace, `GET …/predecessors`; no settings to restore, `restorable` false; no life of the device in the store), read only as the row's ⋯ opens (`onMenu` of `ListRow`), and none needing `repair`; the replacement lists the candidates the server offers, each with its state (active, hidden and still in its room, no longer paired, hidden, ended) and, where its Cube is not the device's own, with its Cube (its name as the page knows it, its serial else) in the choice and in the question; a pick the server no longer offers after a read of the candidates is cleared, with its preview, and removes the page's own same-type picker; for an active candidate, or a hidden one still in its room (`hidden_in_room`, D50-D, which is asked just so), it asks what happens to it, "out of its room" or "off the Cube", none preselected (an unpaired one, whose removal stopped halfway, "off the Cube" alone), reads the preview (`GET …/life/replace`) once both are chosen, says what the new device takes, and asks a warning for both choices (D33-A) before it runs (`POST` with the preview's plan); for an ended or a hidden candidate it has nothing to choose: its preview is read at once from the same route, without a choice, and says the name and room the new device takes and the cost, then asks a question: normal for an ended one, a warning for a hidden one, whose life ends with the link; a restore reads `GET …/life/restore` and asks as a repair does; the history lists `GET …/lives`, oldest first, in a box under the row (its Cube, start, end, room, replaced or replaced by); a changed choice reads the preview again and asks again; and the two questions a newly paired device is asked in the pairing's card, "This device was here before" (continue its life or keep it new, with `pair`) and "Does this device replace one?" (the replacement's box, with `structure`, where the server offers a candidate); a box's state kept by its scope, live; every box forgotten at a sign-out | `scope`; `scope`, `kind` (`replace`, `restore`, `history`), `serial`, `dev`, `at`; `scope`; `serial`, `rf`, `kind`; `serial`, `dev`, `wanted`, `stamp` (what changes the answer: the Cube's devices); –; `serial`, `dev`, `placed` |
-| `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (D185, D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
+| `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (RadioHealth.D185, RadioHealth.D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
 
 What the table cannot say:
 
@@ -6738,17 +6885,13 @@ a Cube's rooms read by a part of their own beside the page's,
 the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
 which could be one store of them beside `state.rooms`;
-the stepped setpoint's end, `apiUntil` of `rooms.js`,
-which stays with its users beside `time.ts`; a room's write's outcome in words,
+a room's write's outcome in words,
 built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
 `configuration.ts` `sendCopy`);
 a failed save's error with its unsaved form's item (its tooltip),
 which `actionRunner`'s `run` does not hand back:
 it says only whether the request was taken,
-and the error is in the message line; the page's modal dialog:
-`FormsDialog` is the list of forms with a title,
-and a later modal takes its shell out of it (its opening by a property,
-the focus, its closing);
+and the error is in the message line;
 a sign-in through a provider after a 401 leaves the page while drafts are kept,
 so the browser's prompt asks there too,
 and staying shows the dialog above the sign-in,

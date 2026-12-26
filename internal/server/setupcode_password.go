@@ -83,7 +83,7 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) error {
 			return fail(http.StatusInternalServerError, "the second factor of %s: %v", name, err)
 		}
 		if f.SecretLost {
-			s.log.Warn("api: a second factor does not open with this opaque.key; reset it", "user", u.Name)
+			s.log.Warn("api: a second factor does not open with this identity.key; reset it", "user", u.Name)
 			return refuse(http.StatusForbidden, code2FAFactorLost)
 		}
 		p.asks = asksFactor

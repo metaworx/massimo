@@ -685,3 +685,17 @@ def test_the_home_notice_of_the_cube_is_not_shown_above_an_apartment(page, case,
     finally:
         page.unroute("**/api/v1/cubes")
         page.evaluate("() => { loadCubes(); }")
+
+
+def test_the_setpoint_view_is_a_cubes_alone(page, case, after_pages):
+    """The log's view of setpoint changes is not offered where an apartment is
+    shown: its address opened there, at once or after a reload, shows the
+    plain log."""
+    view = View(page, case, after_pages)
+    plain = "location.hash.startsWith('#log') && !location.hash.includes('setpoints') && !MassimoParts.log.state.setpoints && !document.querySelector('#sp-lines[aria-busy]')"
+    choose_apartment(page, view.uid)
+    page.evaluate("() => { location.hash = '#log?setpoints=all'; }")
+    assert wait_until(page, plain, 10), "the plain log, the apartment chosen"
+    page.evaluate("() => { location.hash = '#log?setpoints=all'; }")
+    page.reload()
+    assert wait_until(page, "typeof state !== 'undefined' && !!state.apt && state.apt.uid === %s && %s" % (json.dumps(view.uid), plain), 15), "and after a reload"

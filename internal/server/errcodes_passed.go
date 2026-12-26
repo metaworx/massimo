@@ -100,7 +100,7 @@ var (
 	codeRoleKeyBad             = errorCode("role_key_bad", "bad role key")
 	codeRoleImmutable          = errorCode("role_immutable", "the role cannot be changed")
 	codeUserIntegrationAlone   = errorCode("user_integration_alone", "an integration's user acts through its integration alone")
-	codeOpaqueNoKeys           = errorCode("opaque_no_keys", "no OPAQUE keys: opaque.key is not readable in a store opened read-only")
+	codeOpaqueNoKeys           = errorCode("opaque_no_keys", "no OPAQUE keys: identity.key is not readable in a store opened read-only")
 	codeUserExpiresAtBad       = errorCode("user_expires_at_bad", "expires_at: want a time such as 2026-12-24T18:00:00Z, or null")
 	codePasswordTooShort       = errorCode("password_too_short", "password: at least %d characters", "min")
 	codePasswordTooLong        = errorCode("password_too_long", "password: at most %d characters", "max")

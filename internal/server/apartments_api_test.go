@@ -36,7 +36,7 @@ func startApartments(t *testing.T) apartmentRig {
 	st := r.s.opts.Store
 	ctx := t.Context()
 	a := apartmentRig{rig: r, clock: clock}
-	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"})
+	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

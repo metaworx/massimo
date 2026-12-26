@@ -233,7 +233,8 @@ func TestConfigRunWaitsAtTheCeiling(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "POST", runPath+"?plan="+r.planned(other).Plan, "", other); code != 409 || !strings.Contains(text, "config_run_running") {
 		t.Errorf("second run: %d %s", code, text)
 	}
-	if why := r.s.radioBusy(); !strings.Contains(why, "settings run") {
+	// A waiting run holds no update.
+	if why := r.s.radioBusy(); why != "" {
 		t.Errorf("radio busy %q", why)
 	}
 
@@ -391,7 +392,7 @@ func TestConfigRunHeldCommandIsWithdrawn(t *testing.T) {
 			}))
 			// The Cube answers nothing: a command before the run's holds
 			// the queue.
-			r.fc.SetSilent(true)
+			speak := r.muteAt('s')
 			first := r.lines.Mark()
 			r.rt.queue.Enqueue(engine.Command{Priority: engine.PriorityHigh, Lines: []cube.Message{cube.CmdLockControls(cube.Target{RFAddress: 0x0a0203}, true)}})
 			r.lines.Await(t, first, "the command in front", cubewatch.Type('s'))
@@ -402,7 +403,7 @@ func TestConfigRunHeldCommandIsWithdrawn(t *testing.T) {
 				// comes to the command: its Wanted refuses it.
 				testkit.Eventually(t, "the run's command queued", func() bool { return r.rt.queue.Pending(func(c engine.Command) bool { return c.Wakeup }) })
 				r.fc.SetDuty(80)
-				r.fc.SetSilent(false)
+				speak()
 				r.awaitRun(runWaiting, whyBudget, unitWaiting)
 				r.lines.HasNot(t, from, "the refused command's wakeup", cubewatch.Type('z'))
 				return
@@ -413,12 +414,12 @@ func TestConfigRunHeldCommandIsWithdrawn(t *testing.T) {
 					t.Fatalf("abort: %d", code)
 				}
 				r.awaitRun(runAborted, "", unitUnsent)
-				r.fc.SetSilent(false)
+				speak()
 				testkit.Eventually(t, "the queue drained", func() bool { return !r.rt.queue.Pending(func(engine.Command) bool { return true }) })
 				r.lines.HasNot(t, from, "the aborted run's wakeup", cubewatch.Type('z'))
 				return
 			}
-			r.fc.SetSilent(false)
+			speak()
 			r.lines.Await(t, from, "the run's wakeup", cubewatch.Type('z'))
 			testkit.Eventually(t, "the run done", func() bool { return r.ran().State == runDone })
 		})
@@ -507,7 +508,7 @@ func TestConfigRunDiscardedAndChanged(t *testing.T) {
 	r = startServer(t, rooms(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }), runTimesFor(nil))
 	r.startRun(changes([3]string{"1", "0a0202", `{"eco_temp":17}`}))
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
-	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0202/config", "", `{"eco_temp":18}`); code != 200 {
+	if code, text := r.besideTheLock("PUT", "/devices/0a0202/config", `{"eco_temp":18}`); code != 200 {
 		t.Fatalf("write: %d %s", code, text)
 	}
 	from := r.lines.Mark()
@@ -525,14 +526,14 @@ func TestConfigRunDiscardedAndChanged(t *testing.T) {
 func TestConfigRunAbortedWhileSending(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), runTimesFor(nil))
-	r.fc.SetSilent(true)
+	speak := r.muteAt('z')
 	from := r.lines.Mark()
 	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}, [3]string{"1", "0a0202", `{"eco_temp":17}`}))
 	r.lines.Await(t, from, "the first room's wakeup", cubewatch.Type('z'))
 	if code, _ := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
 		t.Fatalf("abort: %d", code)
 	}
-	r.fc.SetSilent(false)
+	speak()
 	r.awaitRun(runAborted, "", unitConfirmed, unitUnsent)
 	if got := r.sentTo(from); !slices.Equal(got, []string{"z", "11 0a0204"}) {
 		t.Errorf("sent %v", got)

@@ -635,7 +635,7 @@ func TestRaiseDownLosses(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE cubes SET deleted_at = ? WHERE id = ?`, s.nowText(), old.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -763,7 +763,7 @@ func TestRaiseDownKeepsBothRowsOfASerial(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true})
+	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -771,7 +771,7 @@ func TestRaiseDownKeepsBothRowsOfASerial(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE cubes SET deleted_at = ? WHERE id = ?`, s.nowText(), old.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

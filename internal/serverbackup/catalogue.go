@@ -215,7 +215,7 @@ func (c *Catalogue) Open(t store.ServerBackupTarget) (Target, error) {
 	}
 	if t.SecretLost {
 		return nil, fault(ErrSecretLost, map[string]any{"target": t.Name},
-			"serverbackup: target %s: its secret does not open (opaque.key changed); enter it again", t.Name)
+			"serverbackup: target %s: its secret does not open (identity.key changed); enter it again", t.Name)
 	}
 	badSettings := func(err error) error {
 		return fault(ErrTargetSettings, map[string]any{"target": t.Name, "reason": err.Error()}, "serverbackup: target %s: %w", t.Name, err)

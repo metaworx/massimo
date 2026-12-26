@@ -839,8 +839,8 @@ export interface Provider {
   /** The client secret is set; it is never answered */
   has_secret: boolean;
   /**
-   * The client secret is set and sealed, and the key of opaque.key does not
-   * open it: it is to be entered again
+   * The client secret is set and sealed, and the key derived from identity.key
+   * does not open it: it is to be entered again
    */
   secret_lost: boolean;
   scopes: string;
@@ -1836,7 +1836,10 @@ export interface RepairPlan {
   }[];
   /** The s: lines */
   radiograms: number;
-  /** About what they cost of the hourly radio budget, 1.25 % each */
+  /**
+   * About what they and the wakeups cost of the hourly radio budget, 1.25 % a
+   * radiogram and 3 % a wakeup: an estimate that errs high
+   */
   duty_cost_pct: number;
   /**
    * The memory slots they take, one each and a room radiogram one per member of
@@ -2003,8 +2006,9 @@ export interface RestorePlan {
   /** Radiograms of all steps */
   radio_commands: number;
   /**
-   * About what the radio commands will cost of the hourly radio budget, 1.25 %
-   * each
+   * About what the radio commands and their wakeups will cost of the hourly
+   * radio budget, 1.25 % a radiogram and 3 % a wakeup: an estimate that errs
+   * high
    */
   duty_cost_pct: number;
   budget: Budget;
@@ -2764,6 +2768,11 @@ export interface Budget {
   duty_cycle_pct?: number;
   /** Free slots for unacknowledged radiograms (about 50) */
   free_memory_slots?: number;
+  /**
+   * The most free memory slots this Cube has reported, at least 50: its
+   * capacity as far as it is known; absent until it has reported
+   */
+  max_memory_slots?: number;
   /** @format date-time */
   updated_at: string;
 }
@@ -3735,13 +3744,18 @@ export interface ConfigPlan {
     rf_address: string;
     field: string;
   }[];
+  /** What a retry or an undo leaves alone, something else having changed it */
+  changed?: {
+    rf_address: string;
+    field: string;
+  }[];
 }
 
 export interface ConfigRun {
   id?: string;
-  kind?: "send";
+  kind?: "send" | "undo";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
-  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "idle" | "stopped";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
   by?: string;
   /** @format date-time */
   started?: string;
