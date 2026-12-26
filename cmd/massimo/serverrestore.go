@@ -636,7 +636,7 @@ func (c *backupCLI) printInvalidated(inv *store.RestoreInvalidated) {
 	}
 	day := func(t time.Time) string { return t.Local().Format("2006-01-02") }
 	if inv.Passwords != nil {
-		fmt.Fprintf(c.out, "passwords from this backup are not restored: they were removed for everybody on %s; users get in by a one-time code (massimo user passwd <name> -code)\n", day(*inv.Passwords))
+		fmt.Fprintf(c.out, "passwords from this backup are not restored: they were removed for everybody on %s; a password set here since stays. A user without a linked provider and without a password gets in by a one-time code (massimo user passwd <name> -code); an owner in that state needs the command line on the box.\n", day(*inv.Passwords))
 	}
 	if inv.Keys != nil {
 		fmt.Fprintf(c.out, "API keys from this backup are not restored: they were removed for everybody on %s\n", day(*inv.Keys))

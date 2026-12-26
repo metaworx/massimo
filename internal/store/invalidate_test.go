@@ -371,8 +371,8 @@ func TestStepLeavesUsersUnchanged(t *testing.T) {
 	}
 }
 
-// No restore, of any scope, takes the times of the steps away or brings
-// another box's.
+// No restore, of any scope, takes the times of the steps away or replaces
+// them; a store that holds none takes the backup's.
 func TestRestoreLeavesInvalidation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -406,9 +406,13 @@ func TestRestoreLeavesInvalidation(t *testing.T) {
 		for _, c := range []struct {
 			from string
 			mine bool
-		}{{with, false}, {with, true}, {without, true}} {
+		}{{with, false}, {with, true}, {without, true}, {without, false}} {
 			s := open(t, t.TempDir())
+			// a store that holds no time takes the backup's
 			want := ""
+			if c.from == with {
+				want = time.Unix(1000, 0).UTC().Format(time.RFC3339)
+			}
 			if c.mine {
 				for _, key := range []string{AuthInvalidatedKey, KeysInvalidatedKey} {
 					if err := s.SetSetting(ctx, key, own); err != nil {

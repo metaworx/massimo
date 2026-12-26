@@ -7,17 +7,22 @@ package store
 // docs/store.md, "A backup older than an invalidation"): what was removed
 // for everybody (invalidate.go) does not come back with a restore. A
 // backup is of after a step only where its own store holds the very time
-// this store holds for it: a restore never brings these settings, so only
-// a store that went through that step has that time. A backup with an
-// earlier one, another one, none or one that does not read is older. No
-// clock of the backup's is asked.
+// this store holds for it: a restore never replaces these settings, and
+// only hands a store that holds none the backup's (adoptLatches), so only
+// a store that went through that step, or was restored from one that had,
+// holds that time. A backup with an earlier one, another one, none or one
+// that does not read is older. No clock of the backup's is asked. A
+// password set on this server since the step stays (withhold).
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -34,11 +39,18 @@ type RestoreInvalidated struct {
 // then (the settings file's).
 const keysSince = "restore_keys_since"
 
+// livePasswords is the temporary table of the password records of the
+// users live as the restore began, where the passwords stay out.
+const livePasswords = "restore_passwords"
+
+// passwordColumns are a user's password record.
+const passwordColumns = `password_hash, opaque_record, opaque_ksf, auth_version, password_changed_at`
+
 // latches sets r.rep.Invalidated for the scopes restored.
 func (r *restorer) latches(ctx context.Context) error {
 	var out RestoreInvalidated
 	var err error
-	if r.scopes[ScopeUsers] {
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
 		if out.Passwords, err = r.olderThan(ctx, AuthInvalidatedKey); err != nil {
 			return err
 		}
@@ -106,23 +118,107 @@ func (r *restorer) latch(e scopeTable) scopeTable {
 	return e
 }
 
+// passwordsLatched says whether the backup's passwords stay out.
+func (r *restorer) passwordsLatched() bool {
+	return r.rep.Invalidated != nil && r.rep.Invalidated.Passwords != nil
+}
+
+// wouldTake says whether the scopes restored take the backup's key id,
+// were the latches not: such a reference is let go, any other to a key
+// this store lacks refuses the restore as it did.
+func (r *restorer) wouldTake(ctx context.Context, id int64) (bool, error) {
+	var parts []string
+	for _, e := range scopeTables {
+		if e.table == "tokens" && e.scope != "" && r.scopes[e.scope] {
+			parts = append(parts, where(e, "bk"))
+		}
+	}
+	if len(parts) == 0 {
+		return false, nil
+	}
+	n, err := r.count(ctx, `SELECT count(*) FROM bk.tokens WHERE id = ? AND (`+strings.Join(parts, " OR ")+`)`, id)
+	return n > 0, err
+}
+
 // withhold takes from the rows restored what the latches keep out: the
-// password records, as the invalidation empties them (the one-time codes
-// of every restore are expired, expireCodes), and the integrations' open
-// requests, which could still fetch a key.
+// backup's password records, a user live before the restore keeping its
+// own (the one-time codes of every restore are expired, expireCodes, a
+// live one among them), and the integrations' open requests, which could
+// still fetch a key.
 func (r *restorer) withhold(ctx context.Context) error {
 	if r.rep.Invalidated == nil {
 		return nil
 	}
 	now := r.s.nowText()
-	if r.rep.Invalidated.Passwords != nil {
-		if _, err := r.exec(ctx, `UPDATE main.users SET `+noPasswordSet+` WHERE `+r.fromBackup("users"), r.s.nodeID); err != nil {
+	if r.passwordsLatched() && slices.Contains(r.order, "users") {
+		if err := r.withholdPasswords(ctx); err != nil {
 			return err
 		}
 	}
 	if r.keysLatched() {
 		if _, err := r.exec(ctx, `UPDATE main.integrations SET request_expires_at = ? WHERE request_expires_at > ? AND `+r.fromBackup("integrations"), now, now); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// withholdPasswords empties the password records of the users taken from
+// the backup, and gives each that was live before the restore its live
+// one again. An OPAQUE record is bound to the user's name and to the
+// store's key: where the restore changes either, it cannot sign in, and
+// the user comes without one. A backup that had a password latches that
+// the server has had a way in (WayInKey), so that none is set unasked.
+func (r *restorer) withholdPasswords(ctx context.Context) error {
+	had, err := r.count(ctx, `SELECT count(*) FROM bk.users WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND `+r.selOf("users", "bk"))
+	if err != nil {
+		return err
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET `+noPasswordSet+` WHERE `+r.fromBackup("users"), r.s.nodeID); err != nil {
+		return err
+	}
+	sameKey := bytes.Equal(r.liveKey, r.newKey)
+	if _, err := r.exec(ctx, `UPDATE main.users SET (`+passwordColumns+`) = (SELECT `+passwordColumns+` FROM temp.`+livePasswords+` k WHERE k.uuid = users.uuid)
+		WHERE `+r.fromBackup("users")+` AND EXISTS (SELECT 1 FROM temp.`+livePasswords+` k WHERE k.uuid = users.uuid
+			AND (k.opaque_record IS NULL OR ? AND k.name = users.name))`, sameKey); err != nil {
+		return err
+	}
+	if had == 0 {
+		return nil
+	}
+	if err := r.s.putSetting(ctx, r.tx, WayInKey, true); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	return nil
+}
+
+// adoptLatches gives a store that holds no time of a step the backup's: a
+// new box, or one that never removed anything, then tells a backup of
+// before that step from then on. A time this store holds stays as it is,
+// and one of the backup's that does not read is none.
+func (r *restorer) adoptLatches(ctx context.Context) error {
+	for _, key := range []string{AuthInvalidatedKey, KeysInvalidatedKey} {
+		n, err := r.count(ctx, `SELECT count(*) FROM main.settings WHERE key = ? AND deleted_at IS NULL`, key)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		var raw string
+		err = r.tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, key).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("store: restore: the backup's setting %s: %w", key, err)
+		}
+		var at time.Time
+		if json.Unmarshal([]byte(raw), &at) != nil {
+			continue
+		}
+		if err := r.s.putSetting(ctx, r.tx, key, at); err != nil {
+			return fmt.Errorf("store: restore: %w", err)
 		}
 	}
 	return nil

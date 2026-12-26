@@ -339,11 +339,15 @@ that is.
 
 A restore from a backup made before these steps
 does not bring the removed passwords and keys back:
-the users come back without a password and get in by a one-time code,
+no password of the backup is taken, one set here since the step stays,
+a user without one and without a linked provider gets in by a one-time code
+(an owner in that state needs the command line on the box),
 and no API key of the backup is taken
 but one that is live here now, the settings file's among them.
 The restore's plan and outcome say so.
-A box set up anew does not know of the steps
+Second factors and recovery codes do come back from an older backup.
+A box set up anew takes the steps' times from a backup that holds them,
+and restores one made before in full
 (docs/store.md, "A backup older than an invalidation").
 
 ## One name at home and away

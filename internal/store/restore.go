@@ -261,7 +261,8 @@ var scopeTables = []scopeTable{
 	// hands the box another's key (maintenance.go)
 	{table: "settings", where: `key = '` + MaintenanceKey + `'`},
 	// when everybody's passwords and keys were last removed: no restore
-	// takes that away, nor brings another box's (invalidate.go)
+	// takes that away or replaces it; a store that holds none takes the
+	// backup's (adoptLatches, restore_invalidated.go)
 	{table: "settings", where: `key IN ('` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `')`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
@@ -531,6 +532,13 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if way {
 		if err := s.keepWayIn(ctx, tx, had); err != nil {
 			return r.rep, fmt.Errorf("store: restore: %w", err)
+		}
+	}
+	// Not from a restricted backup: nothing that could be anyone's writes a
+	// setting of the box's own.
+	if !sel.Restricted {
+		if err := r.adoptLatches(ctx); err != nil {
+			return r.rep, err
 		}
 	}
 	if sel.DryRun {
@@ -850,6 +858,11 @@ func (r *restorer) run(ctx context.Context) error {
 	}
 	if r.keysLatched() {
 		if err := r.temp(ctx, keysSince, `AS SELECT hash FROM main.tokens WHERE kind = 'api' AND deleted_at IS NULL`); err != nil {
+			return err
+		}
+	}
+	if r.passwordsLatched() {
+		if err := r.temp(ctx, livePasswords, `AS SELECT uuid, name, `+passwordColumns+` FROM main.users WHERE deleted_at IS NULL`); err != nil {
 			return err
 		}
 	}
@@ -1258,7 +1271,12 @@ func (r *restorer) missing(ctx context.Context) error {
 					return err
 				}
 				// a key that stays out is let go as a session is
-				gone := never > 0 || fk.parent == "tokens" && r.keysLatched()
+				gone := never > 0
+				if !gone && fk.parent == "tokens" && r.keysLatched() {
+					if gone, err = r.wouldTake(ctx, f.id); err != nil {
+						return err
+					}
+				}
 				if fk.onDelete == "SET NULL" || gone && !ti.col(fk.from).notNull {
 					cleared[[2]string{e.table, fk.from}] += f.n
 					continue

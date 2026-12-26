@@ -3722,7 +3722,7 @@
   "serverbackup.restore.accountsConfirm": "Diese hinzufügen",
   "serverbackup.restore.restrictedReplaces": "Benutzer und Anmeldung sowie Integrationen ergänzen nur Fehlendes, Einstellungen ändern nur Aufbewahrungsdauer und Sicherungszeiten; Cubes und Verlauf werden ersetzt:",
   "serverbackup.restore.restrictedDone": "Die hinzugefügten Konten haben kein Passwort: Geben Sie jedem unter Benutzer ein neues.",
-  "serverbackup.restore.oldPasswords": "Passwörter aus dieser Sicherung werden nicht wiederhergestellt: Am {day} wurden sie für alle entfernt. Die Benutzer kommen mit einem Einmalcode herein.",
+  "serverbackup.restore.oldPasswords": "Passwörter aus dieser Sicherung werden nicht wiederhergestellt: Am {day} wurden sie für alle entfernt. Ein seither auf diesem Server gesetztes Passwort bleibt. Wer weder ein verknüpftes Anbieterkonto noch ein Passwort hat, kommt mit einem Einmalcode herein; ein Eigentümer in dieser Lage braucht die Befehlszeile auf dem Gerät selbst.",
   "serverbackup.restore.oldKeys": "API-Schlüssel aus dieser Sicherung werden nicht wiederhergestellt: Am {day} wurden sie für alle entfernt.",
   "serverbackup.restore.restartByHand": "Den Server danach neu starten: Er kann sich nicht selbst neu starten ({blocked}).",
   "serverbackup.restore.run": "Wiederherstellen",

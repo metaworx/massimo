@@ -9641,7 +9641,7 @@ components:
           type: object
           description: 'What of the backup stays out since it was removed for everybody after the backup was made (docs/store.md, "A backup older than an invalidation"); absent for nothing'
           properties:
-            passwords: {type: string, format: date-time, description: 'When every password was removed: none comes back from this backup'}
+            passwords: {type: string, format: date-time, description: 'When every password was removed: none comes back from this backup, a password set here since stays'}
             keys: {type: string, format: date-time, description: 'When every API key was ended: none comes back from this backup'}
         cubes:
           type: array

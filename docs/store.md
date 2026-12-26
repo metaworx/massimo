@@ -3985,32 +3985,53 @@ a restore does not bring them back
 A backup is of after a step only where its own store holds
 the very time this store holds in `auth.invalidated_at`,
 or `auth.keys_invalidated_at` for the keys:
-no restore brings these settings,
-so only a store that went through the step holds it.
+no restore replaces these settings,
+so only a store that went through the step,
+or was restored from one that had, holds it.
 A backup with an earlier time, another box's, none, or one that does not read
 is older; no clock of the backup's is asked.
 A store that holds no such time restores as ever.
 
-- **Older than the passwords' step:**
-  the users come back without a password record
-  and, as after every restore, without a usable one-time code;
-  second factors, recovery codes, linked accounts and preferences come as ever.
-  Users get in by a one-time code
-  (`massimo user passwd <name> -code`, or a manager's from the page).
+- **Older than the passwords' step**
+  (users and sign-in, and the integrations):
+  no password of the backup comes back.
+  A user who is live here when the restore begins,
+  the same by its uuid, keeps the password it has here,
+  set since the step or empty;
+  a user only the backup has, or one removed here, comes without one.
+  An OPAQUE password is bound to the login name and to the key file:
+  a user whose name the restore changes,
+  or every such user where it takes another key,
+  comes without a password too.
+  As after every restore, no one-time code works, a live one included.
+  Second factors, recovery codes, linked accounts and preferences come back
+  as the backup holds them.
+  A user without a linked provider and without a password gets in by a
+  one-time code (`massimo user passwd <name> -code`, or a manager's from the
+  page); an owner in that state needs the command line on the box.
+  The server stays one that has had a way in (`auth.way_in`),
+  so that no first password is set unasked.
 - **Older than the keys' step:**
   no API key is taken from the backup, a user's or an integration's,
   but one that is live here now, the settings file's among them,
   and the integrations' open requests are closed.
   A key made since the step that the backup lacks is removed,
   as by any restore.
+  An audit or log row that names a key left out keeps no key,
+  and the plan counts it among the references let go (`report.cleared`).
 
 The plan and the answer say so (`report.invalidated`),
 and so do the page's confirmation and `massimo store restore`,
 through the server or on the store.
 A restricted restore (below) brings no credential anyway.
-The restore never changes the two times.
-A new box does not know them:
-it restores an old backup in full,
+
+**A store that holds no such time**, a new box's among them,
+takes the backup's where the backup has one,
+so that it tells a backup of before the step from then on.
+A restricted restore gives none.
+A time the store holds is never replaced.
+A new box started from a backup made before a step knows nothing of it:
+it restores that backup in full,
 and so does a box's files put back by hand (`massimo store decrypt`).
 
 ##### A backup from before the box's key

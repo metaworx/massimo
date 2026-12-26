@@ -10007,6 +10007,8 @@ with the time of each step whose credentials stay out:
 {"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z"}
 ```
 
+A password set on this server since the step stays
+(docs/store.md, "A backup older than an invalidation").
 Each member is absent where the backup's come back as ever,
 and `invalidated` where both do.
 
