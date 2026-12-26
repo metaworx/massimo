@@ -100,11 +100,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     published on F-Droid and on Google Play.
 17. **An iOS app**:
     the same as the Android app; published on the App Store.
-19. **A check of the browser at the page's load**:
-    test for what the page needs, not for a list of versions, and warn,
-    without blocking, where it lacks some of it;
-    a plain script of old JavaScript, since a browser too old cannot load the
-    parts (the owner, 2026-12-09).
 20. **Long files split, at the end of v0.20** (the owner, 2026-12-10):
     once Apartments and HeatSource have landed, one general cleanup splits
     the source files that have grown long,
