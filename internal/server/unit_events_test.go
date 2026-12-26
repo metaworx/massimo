@@ -102,8 +102,8 @@ func TestUnitStreamEvents(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "DELETE", unitPath, key, ""); code != 200 {
 		t.Fatalf("delete: %d %s", code, text)
 	}
-	if _, data, _ := unitEventOf(t, de, next, "unit_gone", u.ID); data["reason"] != "removed" {
-		t.Errorf("the deleted unit: %v", data)
+	if _, data, _ := unitEventOf(t, de, next, "unit_gone", u.ID); len(data) != 1 {
+		t.Errorf("the deleted unit, its uuid alone: %v", data)
 	}
 }
 
@@ -221,7 +221,7 @@ func TestUnitStreamVisibility(t *testing.T) {
 		n++
 		writtenUnit(t, r, "PATCH", unitPath+"/state", barrier, `{"available":`+[]string{"true", "false"}[n%2]+`}`)
 		for i, w := range streams {
-			unitEventOf(t, w, marks[i], []string{"unit_state", "unit_gone"}[n%2], mark.ID)
+			unitEventOf(t, w, marks[i], "unit_state", mark.ID)
 		}
 	}
 	// A keep-alive takes the caller anew, which keeps the same rules.
@@ -244,8 +244,8 @@ func TestUnitStreamVisibility(t *testing.T) {
 		t.Errorf("the unit shown: %v", data)
 	}
 	flag(i, "false")
-	if _, data, _ := unitEventOf(t, hidden, from, "unit_gone", u.ID); data["reason"] != "removed" {
-		t.Errorf("the unit hidden: %v", data)
+	if _, data, _ := unitEventOf(t, hidden, from, "unit_gone", u.ID); len(data) != 1 {
+		t.Errorf("the unit hidden, its uuid alone: %v", data)
 	}
 	passed(own...)
 	for _, w := range own {
@@ -273,8 +273,8 @@ func epochOf(t *testing.T, r *rig, key string) string {
 	return epoch
 }
 
-// A disabled or revoked integration's units are told unavailable; enabled
-// again they stay so until their source says otherwise (D21-A).
+// A disabled or revoked integration's units are told as state, unavailable
+// and not gone (D23-A); enabled again they stay so until their source says otherwise (D21-A).
 func TestUnitStreamOfAnEndedIntegration(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, method, body string }{
@@ -291,10 +291,12 @@ func TestUnitStreamOfAnEndedIntegration(t *testing.T) {
 			if code, text := callAPI(t, r.ts, c.method, "/api/v1/integrations/"+i.UUID, "secret", c.body); code != 200 {
 				t.Fatalf("%s: %d %s", c.name, code, text)
 			}
-			_, data, at := unitEventOf(t, w, at, "unit_gone", u.ID)
-			if data["reason"] != "unavailable" {
-				t.Errorf("the reason: %v", data)
+			_, data, next := unitEventOf(t, w, at, "unit_state", u.ID)
+			if data["available"] != false {
+				t.Errorf("%s: %v", c.name, data)
 			}
+			w.HasNot(t, at, "a unit_gone of a unit still visible", func(e testkit.Event) bool { return e.Kind == "unit_gone" })
+			at = next
 			if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"state":"active"}`); code != 200 {
 				t.Fatalf("enabled again: %d %s", code, text)
 			}
@@ -572,4 +574,138 @@ func TestUnitStreamEndsAtARestore(t *testing.T) {
 		t.Fatalf("the restore: %d %s", code, text)
 	}
 	testkit.Eventually(t, "the end of the stream", w.Ended)
+}
+
+// A unit that becomes unavailable is told whole, with the values of that
+// write, and again when it returns (D23-A). A client that was away for a
+// new label and the loss reads one unit with both.
+func TestUnitStreamUnavailable(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	r.keepAliveByTest()
+	w := openUnits(t, r, "", owner, nil)
+	ev, _, at := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+	patch := func(body string) {
+		t.Helper()
+		writtenUnit(t, r, "PATCH", unitPath+"/state", key, body)
+	}
+	mode := func(data map[string]any) any { return data["values"].(map[string]any)["mode"] }
+
+	patch(`{"values":{"mode":"Heizbetrieb"},"available":false}`)
+	_, data, at := unitEventOf(t, w, at, "unit_state", u.ID)
+	if data["available"] != false || mode(data) != "Heizbetrieb" || data["label"] != "Pelletsheizung" {
+		t.Errorf("unavailable with values: %v", data)
+	}
+	patch(`{"available":true}`)
+	last, data, _ := unitEventOf(t, w, at, "unit_state", u.ID)
+	if data["available"] != true {
+		t.Errorf("available again: %v", data)
+	}
+	w.HasNot(t, testkit.Cursor(0), "a unit_gone", func(e testkit.Event) bool { return e.Kind == "unit_gone" })
+	if ev.ID == last.ID {
+		t.Fatalf("no newer id: %q", last.ID)
+	}
+
+	writtenUnit(t, r, "PUT", unitPath, key, strings.Replace(unitDesc, "Pelletsheizung", "Pellets", 1))
+	patch(`{"values":{"mode":"Standby"},"available":false}`)
+	_, got := replayed(t, r, last.ID, owner, nil)
+	if len(got) != 1 || got[0].Kind != "unit" {
+		t.Fatalf("the replay: %+v", got)
+	}
+	var d map[string]any
+	if err := json.Unmarshal([]byte(got[0].Data), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d["label"] != "Pellets" || d["available"] != false || mode(d) != "Standby" {
+		t.Errorf("the replayed unit: %v", d)
+	}
+}
+
+// controlMarks is the control of the first field and action of a unit event.
+func controlMarks(data map[string]any) [2]any {
+	first := func(list string) any { return data[list].([]any)[0].(map[string]any)["control"] }
+	return [2]any{first("fields"), first("actions")}
+}
+
+// A caller that loses or gains units.control while its stream is open is
+// told its units again at the keep-alive that notices it, with no id; one
+// whose units.control stays is told nothing (D24-B). A user by its role,
+// an integration by its maximum.
+func TestUnitStreamControlChanged(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"a user", "an integration"} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			r, i, _, u := unitRig(t)
+			r.keepAliveByTest()
+			userToken(t, r.st, "boss", store.RoleOwner)
+			var token string
+			var set func(caps ...string)
+			if who == "a user" {
+				if _, err := r.st.AddRole(t.Context(), store.Role{Key: "heating", Name: "Heating", Capabilities: []string{"units.read", "units.control"}}, 0); err != nil {
+					t.Fatal(err)
+				}
+				token = userToken(t, r.st, "hans", "heating")
+				set = func(caps ...string) {
+					t.Helper()
+					if _, err := r.st.UpdateRole(t.Context(), "heating", func(x *store.Role) error { x.Capabilities = caps; return nil }, 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				other, key := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+				token = key
+				if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
+					t.Fatalf("the flag: %d %s", code, text)
+				}
+				set = func(caps ...string) {
+					t.Helper()
+					if _, err := r.st.SetIntegration(t.Context(), other.UUID, func(x *store.Integration) error { x.MaxCaps = caps; return nil }, 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			w := openUnits(t, r, "", token, nil)
+			_, data, _ := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+			if controlMarks(data) != [2]any{true, true} {
+				t.Fatalf("the marks at first: %v", data)
+			}
+			isUnit := func(e testkit.Event) bool { return e.Kind != "" && !isKeepAlive(e) }
+			// quiet is a keep-alive that tells no unit.
+			quiet := func(what string) {
+				t.Helper()
+				at := w.Mark()
+				r.keepAlive(what, []eventStream{w}, nil)
+				w.HasNot(t, at, "a unit told "+what, isUnit)
+			}
+			quiet("with nothing changed")
+			set("read", "units.read", "units.control")
+			quiet("with units.control kept")
+			for _, c := range []struct {
+				what    string
+				caps    []string
+				control bool
+			}{
+				{"without units.control", []string{"read", "units.read"}, false},
+				{"with units.control again", []string{"read", "units.read", "units.control"}, true},
+			} {
+				at := w.Mark()
+				set(c.caps...)
+				r.keepAlive(c.what, []eventStream{w}, nil)
+				got := w.Since(at, isUnit)
+				if len(got) != 1 || got[0].Kind != "unit" || got[0].ID != "" {
+					t.Fatalf("%s: %+v", c.what, got)
+				}
+				var d map[string]any
+				if err := json.Unmarshal([]byte(got[0].Data), &d); err != nil {
+					t.Fatal(err)
+				}
+				if d["id"] != u.ID || controlMarks(d) != [2]any{c.control, c.control} {
+					t.Errorf("%s: %v", c.what, d)
+				}
+				quiet("again " + c.what)
+			}
+		})
+	}
 }

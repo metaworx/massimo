@@ -15,7 +15,11 @@ package server
 // and is to this caller, so that one who loses sight of a unit is told
 // unit_gone and one who gains it unit, live and in a replay alike, and
 // nothing a caller may no longer see is replayed. A replay tells each unit
-// once, however often it changed (collapseUnitChanges).
+// once, however often it changed (collapseUnitChanges). unit_gone says
+// that the caller is to take the unit away: one that only became
+// unavailable is told whole, with available false (D23-A). A keep-alive
+// that finds units.control gained or lost tells the units again, so that
+// their control marks are right (D24-B).
 //
 // An id is a number a client can make up, so the stream keeps for each
 // key, and each user a key acts for, the number it first subscribed at and
@@ -47,24 +51,17 @@ const (
 
 // The events of the units' stream: a unit whose description or labels
 // changed, or that the caller sees from now on; one whose values or
-// availability changed; and one that the caller is to take away, or to
-// show as unavailable.
+// availability changed; and one that the caller is to take away.
 const (
 	unitEvent      = "unit"
 	unitStateEvent = "unit_state"
 	unitGoneEvent  = "unit_gone"
 )
 
-// The reasons of unit_gone.
-const (
-	unitGoneRemoved     = "removed"     // deleted, or the caller sees it no more
-	unitGoneUnavailable = "unavailable" // still there, but not reachable
-)
-
-// unitGone is the data of a unit_gone event.
+// unitGone is the data of a unit_gone event: the unit was deleted, or the
+// caller sees it no more.
 type unitGone struct {
-	ID     string `json:"id"`
-	Reason string `json:"reason"`
+	ID string `json:"id"`
 }
 
 // unitSubscriberBuffer is how many changes a subscriber may be behind
@@ -89,7 +86,7 @@ func (a *unitSnap) sameAs(b *unitSnap) bool {
 // judged is what of a snapshot unitVisible asks, which the ring keeps.
 func (a *unitSnap) judged() *unitSnap {
 	u := a.unit
-	return &unitSnap{unit: store.Unit{ID: u.ID, UUID: u.UUID, IntegrationID: u.IntegrationID, Available: u.Available}, source: a.source}
+	return &unitSnap{unit: store.Unit{ID: u.ID, UUID: u.UUID, IntegrationID: u.IntegrationID}, source: a.source}
 }
 
 // unitChange is one change in the ring: the unit's uuid, the event it is
@@ -374,13 +371,29 @@ func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) 
 	if kept, ok := h.after(last); ok && !first && h.seq-uint64(len(kept)) >= told.first {
 		sub.replay, sub.resumed = slices.Clone(kept), true
 	} else {
-		sub.units = slices.SortedFunc(maps.Values(h.known), func(a, b *unitSnap) int { return cmp.Compare(a.unit.ID, b.unit.ID) })
+		sub.units = oldestUnits(h.known)
 	}
 	if h.subs == nil {
 		h.subs = map[chan unitChange]chan struct{}{}
 	}
 	h.subs[sub.ch] = sub.gone
 	return sub, nil
+}
+
+// oldestUnits is the snapshots, the oldest unit first.
+func oldestUnits(known map[string]*unitSnap) []*unitSnap {
+	return slices.SortedFunc(maps.Values(known), func(a, b *unitSnap) int { return cmp.Compare(a.unit.ID, b.unit.ID) })
+}
+
+// currentUnits is the units as last announced, the oldest first; false
+// where the ring of epoch is no more.
+func (s *Server) currentUnits(epoch string) ([]*unitSnap, bool) {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	if s.unitStream.epoch != epoch {
+		return nil, false
+	}
+	return oldestUnits(s.unitStream.known), true
 }
 
 // unsubscribeUnits ends a subscription.
@@ -441,11 +454,9 @@ func (s *Server) renderUnit(ctx context.Context, p *principal, c unitChange, now
 	}
 	switch {
 	case !is && was:
-		return unitGoneEvent, unitGone{ID: c.id, Reason: unitGoneRemoved}, nil
+		return unitGoneEvent, unitGone{ID: c.id}, nil
 	case !is:
 		return "", nil, nil
-	case was && c.was.unit.Available && !now.unit.Available:
-		return unitGoneEvent, unitGone{ID: c.id, Reason: unitGoneUnavailable}, nil
 	}
 	view, err := s.viewUnit(ctx, viewer, now.unit)
 	if err != nil {
@@ -455,6 +466,29 @@ func (s *Server) renderUnit(ctx context.Context, p *principal, c unitChange, now
 		return unitEvent, view, nil
 	}
 	return c.kind, view, nil
+}
+
+// seenUnits is the views of those of snaps that p sees; false, which is
+// logged, ends the stream where one is not judged or shown.
+func (s *Server) seenUnits(ctx context.Context, p *principal, snaps []*unitSnap) ([]unitView, bool) {
+	var views []unitView
+	for _, snap := range snaps {
+		visible, viewer, err := s.unitSeen(ctx, p, snap)
+		if err != nil {
+			logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not judged", err, "unit", snap.unit.UUID)
+			return nil, false
+		}
+		if !visible {
+			continue
+		}
+		view, err := s.viewUnit(ctx, viewer, snap.unit)
+		if err != nil {
+			logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not shown", err, "unit", snap.unit.UUID)
+			return nil, false
+		}
+		views = append(views, view)
+	}
+	return views, true
 }
 
 // writeUnitEvent writes an event of the units' stream.
@@ -549,22 +583,9 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		if last != "" {
 			writeEvent(w, event{Kind: "resync", Source: "system", Level: "info", Time: time.Now()}, "")
 		}
-		var views []unitView
-		for _, snap := range sub.units {
-			visible, viewer, err := s.unitSeen(ctx, who, snap)
-			if err != nil {
-				logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not judged", err, "unit", snap.unit.UUID)
-				return nil
-			}
-			if !visible {
-				continue
-			}
-			view, err := s.viewUnit(ctx, viewer, snap.unit)
-			if err != nil {
-				logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not shown", err, "unit", snap.unit.UUID)
-				return nil
-			}
-			views = append(views, view)
+		views, ok := s.seenUnits(ctx, who, sub.units)
+		if !ok {
+			return nil
 		}
 		// the last carries the newest id, where a reconnection resumes
 		for i, view := range views {
@@ -585,9 +606,25 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			s.log.Info("units stream ended: its caller is not let in any more", "remote", s.clientIP(r))
 			return false
 		}
+		controlled := who.has("units.control")
 		who = q
 		ls.refreshLanguage(q.userID())
 		ls.reset()
+		// Told again with no id: these are no changes of the ring, and a
+		// resume is to skip none for them (D24-B). Where the ring is no
+		// more, the stream ends by sub.gone.
+		if q.has("units.control") != controlled {
+			if snaps, live := s.currentUnits(sub.epoch); live {
+				views, ok := s.seenUnits(ctx, q, snaps)
+				if !ok {
+					return false
+				}
+				for _, view := range views {
+					s.tellUnit(sub, unitEvent, view.ID)
+					writeUnitEvent(w, unitEvent, view, "")
+				}
+			}
+		}
 		fmt.Fprint(w, ": keep-alive\n\n")
 		fl.Flush()
 		return true

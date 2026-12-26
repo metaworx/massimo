@@ -80,9 +80,22 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
   - An id is resumed only from a key's first stream on,
     and `unit_gone` goes only for a unit sent to that key,
     so that a made-up id gives away no unit's uuid.
+- **D23-A**, taken by the owner on 2026-12-26:
+  a unit that becomes unavailable is sent on the units' stream
+  as `unit_state`, or as `unit` where its description changed too,
+  whole, with `available` false.
+  `unit_gone` is only for a unit that was removed
+  or that the caller sees no more, and carries no reason.
+  This supersedes the Design's "`unit_gone`: unavailable".
+- **D24-B**, taken by the owner on 2026-12-26:
+  a caller that gains or loses `units.control` while its stream is open
+  is sent its visible units again, as `unit` with no id,
+  at the keep-alive that notices it.
 - **A condition for Block 9:**
   event ids count the changes of hidden units too,
   so their gaps tell how much those change.
   A scoped caller must get ids as the apartment stream's `scopedIDs` gives them,
   a count of its own.
-- The next free decision number is D23.
+- The next free decision number is D29:
+  D25-A, D26-A and D27-A are Block 7's, recorded on its branch,
+  and D28 is open.

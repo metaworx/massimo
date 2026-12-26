@@ -6118,14 +6118,20 @@ event: unit_state
 data: {"id":"<uuid>","label":"Pelletsheizung","available":true,…}
 
 event: unit_gone
-data: {"id":"<uuid>","reason":"removed"}
+data: {"id":"<uuid>"}
 ```
 
 | Event | Data | When |
 |-------|------|------|
 | `unit` | the unit, as `GET /api/v1/units/{id}` answers it | on connect; its description or labels changed; the caller sees it from now on |
 | `unit_state` | the unit, likewise | its values or availability changed |
-| `unit_gone` | `{"id", "reason"}` | `removed`: the source deleted it, or the caller sees it no more; `unavailable`: it is still there, but cannot be reached (the integration was disabled or revoked, or the source says so) |
+| `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
+
+A unit that becomes unavailable
+(its integration was disabled or revoked, or its source says so)
+is not gone:
+it comes as `unit_state`, or as `unit` where its description changed too,
+with `available` false.
 
 A unit is filtered for each subscriber by the rules above, "Who sees a unit",
 and named in that caller's language:
@@ -6154,6 +6160,10 @@ and its client gets `resync`.
 A comment line every 30 seconds keeps the stream alive,
 and at each the caller is asked again whether it is let in,
 for `units.read`, not `read`.
+A caller that has gained or lost `units.control` since the line before
+is sent the units it sees again there, as `unit`,
+so that their `control` marks are right;
+these events carry no id.
 A client that falls behind is sent what is queued, then the stream ends.
 
 ### GET /api/v1/cubes

@@ -3290,7 +3290,6 @@ export interface UnitAction {
 export interface UnitGone {
   /** The unit's uuid */
   id: string;
-  reason: "removed" | "unavailable";
 }
 
 /**
