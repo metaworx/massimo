@@ -220,6 +220,18 @@ It takes `-data` as `massimo user` does,
 and needs serve's store:
 a server without one is shut by stopping its service.
 
+An owner signed in on the page switches the mode on too,
+under **☰** → **Maintenance**, or by `POST /api/v1/maintenance/on`
+(docs/api-v1.md):
+with the password entered in the last 5 minutes,
+and with no API key, the settings file's among them.
+The maintenance key is then the owner's own, shown once on that page;
+the owner's session is shut out like every other.
+**keep the Cube proxies open** does what `-proxies keep` does.
+The page's switch changes nothing while the mode is on
+and switches nothing off.
+The server an app carries on a phone has no switch.
+
 While it is on, every API request is answered `503` `maintenance`
 (docs/api-v1.md, "Maintenance mode", lists what is let in).
 Nobody signs in, and sessions and API keys are refused, not ended.
@@ -363,6 +375,12 @@ beside the running server unless a step says otherwise.
 
     sudo -u _massimo massimo maintenance on
 
+Without a shell on the box, an owner does it on the page
+(**☰** → **Maintenance** → **Switch on**, the password asked),
+and gets the maintenance key there; step 3 needs the box all the same.
+Where the owner's password may be known to someone else,
+use the command: the page's switch gives its key to whoever has that password.
+
 - **Closes:** the API and with it the page, the apps and integrations,
   the event streams, the Cube proxies with their clients, and discovery.
   `-proxies keep` leaves the proxies and discovery open.
@@ -463,7 +481,8 @@ The proxies and discovery open again.
 - A restore onto a box that never knew of the invalidation,
   and files put back by hand after `massimo store decrypt`,
   bring old passwords back.
-- The phone's own server has no maintenance mode.
+- The phone's own server has no maintenance mode:
+  neither the command nor the page's switch is there.
 
 ## One name at home and away
 

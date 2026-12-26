@@ -660,6 +660,19 @@ With it you are in as the user it was made for,
 under a banner **Maintenance mode.**;
 **Switch off** on the banner ends the mode.
 
+An owner can switch the mode on under **☰** → **Maintenance**,
+in the card **Maintenance**, with **Switch on**.
+The page asks first, then for your password.
+Tick **keep the Cube proxies open** where programs on your network that reach a
+Cube through the server are to go on; else they are cut off with the rest.
+The page then shows the maintenance key **once**:
+copy it and keep it as you keep a password,
+since without it the mode ends only on the server.
+**Enter with the key** takes you in with it.
+Do not close or reload the page before you have the key.
+Your sign-in, like everybody's, waits until the mode has ended.
+An app on a phone that runs its own server has no such switch.
+
 ## When all passwords were removed
 
 After an incident whoever runs the server can remove every password.

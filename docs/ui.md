@@ -4827,6 +4827,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   An event's read of the settings or of the reboot waits
   while this page's own request of them is under way and is made once when it has ended,
   and its answer shows nothing where one was made meanwhile.
+  Last, for an owner, **Maintenance mode** with its **Switch on**
+  ("Maintenance mode").
 - **Limits** (with `settings`, AP ServerLimits), after Maintenance:
   how long a thing may last before the page warns of it,
   and how long the log, the audit and the finished commands are kept,
@@ -5315,6 +5317,22 @@ and is used again once the mode has ended or the session is refused.
 A banner above the page says **Maintenance mode.**,
 with **Switch off**, which asks first;
 it ends the mode and the key's sessions.
+
+**The owner's switch** (AP IncidentTools v1.1, Block 10;
+`ui/src/maintenance/Switch.tsx`)
+is the last row of the Maintenance card,
+there where `GET /api/v1/me` says `maintenance_switch`:
+**Maintenance mode**, a tick box **keep the Cube proxies open**, unticked,
+and **Switch on**, which asks what the mode shuts and how it ends;
+the server then asks for the password where none was entered in the last
+5 minutes.
+The answered maintenance key takes the row's place, shown once,
+with its copy and **Enter with the key**, which enters as the card does.
+The page keeps the key in no storage.
+From before the request until a load of the page or a sign-out,
+`app.js` holds the maintenance card back (`holdMaintenance`):
+the first refusal stops the poll and the stream, and the key stays;
+where the switch fails, the card comes then.
 
 The apps' connect page lists a server whose probe says `maintenance` as
 **in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
