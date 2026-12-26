@@ -769,6 +769,11 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   font-weight: 600;
 }
 .logout-btn > .ni { flex: none; }
+/* the narrowest phones: the button's words alone, so that the sections menu stays in the window */
+@media (max-width: 359px) {
+  .logout-btn { padding: 0 5px; }
+  .logout-btn > .ni { display: none; }
+}
 .logout-btn:hover { background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .logout-btn:not(.hidden) + .menu.sec-menu { margin-left: 0; }
 .toc-link { padding: 3px 12px; border-radius: 999px; font-size: 0.9rem; }

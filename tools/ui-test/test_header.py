@@ -6,7 +6,7 @@ page 👤 opens, the page shown in the address, each page's own scroll
 position, and expert mode's line of the chosen Cube's radio budget."""
 import json
 
-from helpers import (safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
+from helpers import (ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
                      settled, show_view, wait_held, wait_rooms, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
@@ -81,7 +81,9 @@ def test_the_personal_pages_title_is_whole_beside_the_button(page, case, new_con
     longer button) and as a user (Sign out): the title is whole, not cut with
     an ellipsis where the row is narrow, the button's words wrapping instead,
     and the title, the button and ☰ follow one another within the window
-    (AP PageLeftovers, Block 8)."""
+    (AP PageLeftovers, Block 8). In the 390 px cases the key's page once more
+    at 320 px, where the button drops its icon: the title whole, ☰ in the
+    window."""
     user = own_page(new_context, guard, watch, ready="card")
     sign_in(user, "operator", OPERATOR_PASSWORD)
     for shown_page, who in ((page, "the API key"), (user, "a user")):
@@ -92,6 +94,18 @@ def test_the_personal_pages_title_is_whole_beside_the_button(page, case, new_con
         title, out, menu = boxes(shown_page, "#me-title", "#logout-btn", "#me .sec-menu > summary")
         assert title["x"] + title["width"] <= out["x"] and out["x"] + out["width"] <= menu["x"] \
             and menu["x"] + menu["width"] <= case.width, f"{who}: the title, the button and ☰ in one row: {title} {out} {menu}"
+    if case.width == 390:
+        size = page.viewport_size
+        try:
+            page.set_viewport_size({"width": 320, "height": size["height"]})
+            cut = page.locator("#me-title").evaluate("(e) => e.scrollWidth - e.clientWidth")
+            assert cut <= 0, f"at 320 px the title is cut by {cut} px"
+            menu, = boxes(page, "#me .sec-menu > summary")
+            assert menu["x"] + menu["width"] <= 320, f"at 320 px ☰ stays in the window: {menu}"
+            assert ax_name(page, "#logout-btn") == page.evaluate("document.getElementById('logout-label').textContent"), \
+                "the button is named by its words without its icon"
+        finally:
+            page.set_viewport_size(size)
     show_view(page, "tiles")
 
 
