@@ -307,6 +307,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			return restoreFail(err)
 		}
 	}
+	s.wakeMail() // a restore of users may have queued the backup's notices
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),

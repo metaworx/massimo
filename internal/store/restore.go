@@ -279,7 +279,8 @@ var scopeTables = []scopeTable{
 	{table: "backup_pending"},
 	{table: "server_backups"},
 	{table: "server_backup_copies"},
-	// the mail queued and sent: a restore must not send old mail
+	// the mail queued and sent: a restore must not send old mail; the
+	// backup's waiting security notices alone come over (restore_notices.go)
 	{table: "mail_outbox"},
 	// the links mailed: a restore must not make one valid again
 	{table: "mail_links"},
@@ -906,6 +907,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.cancelMail(ctx); err != nil {
+		return err
+	}
+	if err := r.bringNotices(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {

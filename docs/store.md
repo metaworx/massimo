@@ -1436,10 +1436,11 @@ Notes on the tables:
   after a new key file the limits no longer know the older hashes.
   A row sent, failed or cancelled goes after 30 days.
   A user removed or disabled, by a restore too, has its waiting mails cancelled.
-  The table is never restored: a restore must not send old mail.
+  A restore never replaces or removes a row of the table, and brings over
+  from the backup the waiting security notices alone
+  ("Restore by scope", section 7): a restore must not send an old link.
   A server backup carries the table as it is
-  (recipients readable, but the forgotten ones, bodies sealed),
-  as it carries other never-restored tables, and a restore never brings it back.
+  (recipients readable, but the forgotten ones, bodies sealed).
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
   model of section 6;
   the first migration seeds the six default roles with their sets.
@@ -4569,6 +4570,33 @@ a table added later is placed there, or a restore would leave it out.
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+##### Waiting security notices
+
+`mail_outbox` belongs to no scope's replacement: the live queue stays as it is.
+A restore of `users` adds the backup's security notices that still wait
+(the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
+and asks nothing.
+A row of the backup is brought over where all of this holds:
+
+- it is of the class of security notices, waits (`queued` or `sending`),
+  carries no link (no expiry) and was made less than 72 hours ago,
+  the longest a mail waits;
+- the restore brings its user, who is neither removed nor disabled after it;
+- that user holds the recipient's address after the restore
+  (the one in effect, the waiting one or the old one of the last seven days);
+- the live table has no row of its `uuid`, in any state,
+  so a notice sent or waiting is not queued a second time;
+- the limits of a notice have room:
+  those that wait, the recipient's of a day,
+  and the kind's of a day for one user and recipient.
+
+It keeps its `uuid`, Message-ID and age, is due at once,
+is given up 24 hours later, and its body is sealed again with the key
+the box has after the restore.
+A notice whose body does not open with the backup's key is left.
+The server's limits of an hour and a day hold for it as for any other mail.
+A restricted restore brings none: its backup is not trusted.
 
 ##### A backup from before the box's key
 

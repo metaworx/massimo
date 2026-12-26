@@ -5493,6 +5493,8 @@ for each change of how the account is signed in to
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
 and at most 5 of one kind go to a user and address in a day.
+A restore of the users brings the backup's waiting notices over
+(docs/store.md, "Restore by scope").
 
 ### Mailed links: /api/v1/mail-links
 

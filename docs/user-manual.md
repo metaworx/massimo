@@ -837,6 +837,9 @@ change your password and tell the owner.
 - One wrong code sends no mail.
 - Of one kind you get at most five a day, so that nobody can flood your mailbox.
 - A change made on the box's command line (`massimo user …`) sends none.
+- After a restore of the users, notices that were still waiting
+  in the backup and are less than three days old are sent then.
+  Mails with a link are not: ask for a new one.
 
 ## At home, in a browser
 
