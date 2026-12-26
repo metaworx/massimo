@@ -12,7 +12,9 @@ package server
 // refused, not ended. The server's own work does not ask the mode. A
 // session the maintenance key opened makes no credential that would
 // outlive the mode (credentialRoutes, openSessionFrom). Event streams
-// end (streamShut), and the proxies close (maintenance_follow.go).
+// end (streamShut), and the proxies close (maintenance_follow.go). An
+// owner's session switches it on from the page, the password entered just
+// before (maintenanceOn; AP IncidentTools v1.1, Block 10).
 
 import (
 	"encoding/json"
@@ -30,6 +32,9 @@ var (
 	codeMaintenance           = errorCode("maintenance", "the server is in maintenance mode")
 	codeMaintenanceOffKeyOnly = errorCode("maintenance_off_key_only", "only a session the maintenance key opened switches the mode off; on the box: massimo maintenance off")
 	codeMaintenanceSession    = errorCode("maintenance_session", "a session the maintenance key opened makes no session, key or token that would outlive the mode")
+
+	codeMaintenanceOnSessionOnly = errorCode("maintenance_on_session_only", "only an owner's sign-in switches the maintenance mode on, no API key and no token; on the box: massimo maintenance on")
+	codeMaintenanceNotHere       = errorCode("maintenance_not_here", "this server has no maintenance mode: nothing on it would switch the mode off again")
 )
 
 // maintenanceOpen are the routes the mode does not shut: each only closes
@@ -59,6 +64,8 @@ var credentialRoutes = map[string]bool{
 	"POST /api/v1/users/{name}/tokens":            true,
 	"POST /api/v1/users/{name}/tokens/{id}/rekey": true,
 	"POST /api/v1/integrations/{uuid}/approve":    true, // makes its key
+	// a new mode, with a new key, is the command's on the box
+	"POST /api/v1/maintenance/on": true,
 
 	// make nothing: they read, check or end
 	"POST /api/v1/login/handover/check":          false,
@@ -299,6 +306,75 @@ func (s *Server) maintenanceEnter(w http.ResponseWriter, r *http.Request) error 
 	return nil
 }
 
+// maintenanceOnRequest is the body of POST /api/v1/maintenance/on, which
+// may be left out.
+type maintenanceOnRequest struct {
+	// KeepProxies leaves the Cube proxies and discovery open, as
+	// maintenance on -proxies keep does (D6-B).
+	KeepProxies bool `json:"keep_proxies"`
+}
+
+// maintenanceOnAnswer is the answer of POST /api/v1/maintenance/on: the
+// maintenance key, which nothing else ever gives or keeps, and since when
+// the mode is on.
+type maintenanceOnAnswer struct {
+	Key   string    `json:"key"`
+	Since time.Time `json:"since"`
+}
+
+// maintenanceOn handles POST /api/v1/maintenance/on (AP IncidentTools
+// v1.1, Block 10; D7-D, D21-A, D22-A): an owner's own session, with the
+// password entered on it in the last 5 minutes or a proof of it, switches
+// the mode on and is answered the maintenance key of its own user, once.
+// The mode shuts that session out from then on, as every other. A mode
+// that is on is left as it is, its key with it. The key goes into the
+// answer alone: no line, row, alert or error holds it, and the route keeps
+// no command to replay (noCommand).
+func (s *Server) maintenanceOn(w http.ResponseWriter, r *http.Request) error {
+	p := principalOf(r)
+	st := s.opts.Store
+	if st == nil || !p.named() {
+		return refuse(http.StatusForbidden, codeCapabilityOwnerOnly)
+	}
+	auditTarget(r, "server")
+	// an API key, the settings file's among them, proves no person is there
+	if p.token.Kind != store.TokenSession {
+		return refuse(http.StatusForbidden, codeMaintenanceOnSessionOnly)
+	}
+	if s.opts.NoMaintenanceSwitch {
+		return refuse(http.StatusForbidden, codeMaintenanceNotHere)
+	}
+	var req maintenanceOnRequest
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
+	key, err := store.NewSecret()
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	m := store.Maintenance{Since: time.Now().UTC().Truncate(time.Second), By: p.user.Name, KeepProxies: req.KeepProxies,
+		KeyHash: store.HashToken(key), User: p.user.UUID}
+	err = st.SwitchMaintenanceOn(r.Context(), m)
+	if errors.Is(err, store.ErrMaintenanceOn) {
+		return refuse(http.StatusServiceUnavailable, codeMaintenance)
+	}
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	s.streamNudge.nudge()
+	remote := s.clientIP(r)
+	s.log.Warn("api: maintenance mode on", "user", p.user.Name, "remote", remote, "proxies_kept", m.KeepProxies)
+	ev := maintenanceEvent(true, map[string]any{"by": p.user.Name, "remote": remote, "proxies_kept": m.KeepProxies, "since": m.Since})
+	ev.userID = p.user.ID
+	s.logServer(ev)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, maintenanceOnAnswer{Key: key, Since: m.Since})
+	return nil
+}
+
 // maintenanceOff handles POST /api/v1/maintenance/off, for a session the
 // maintenance key opened alone: the mode goes off, and every session the
 // key opened ends, this one with them.
@@ -327,8 +403,8 @@ func (s *Server) maintenanceOff(w http.ResponseWriter, r *http.Request) error {
 }
 
 // maintenanceEvent is the log's line of the mode: at warn while it is on,
-// written at each start, an alert for who holds audit (logalerts.go), and
-// at info when it goes off, which settles the alert.
+// written at the page's switch and at each start, an alert for who holds
+// audit (logalerts.go), and at info when it goes off, which settles the alert.
 func maintenanceEvent(on bool, summary map[string]any) event {
 	level := "info"
 	if on {

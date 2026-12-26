@@ -168,6 +168,9 @@ type Config struct {
 	// KeyInBackups puts the key file, identity.key, into the server's
 	// backups (serve -key-in-backups; server.Options.KeyInBackups).
 	KeyInBackups bool
+	// NoMaintenanceSwitch takes the maintenance mode's switch off the page
+	// (server.Options.NoMaintenanceSwitch): the server on a phone.
+	NoMaintenanceSwitch bool
 	// AppContractMin is server.Options.AppContractMin: a test server's
 	// hidden override of the app contract version /healthz names.
 	AppContractMin int
@@ -400,7 +403,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src *certs.ByName,
 	}
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
 		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, ProxyCerts: cfg.ProxyCerts, PublicURL: cfg.Announce.PublicURL, AllowedHosts: allowedHosts(cfg), LAN: cfg.LAN, ProxyLAN: cfg.ProxyLAN,
-		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, AppContractMin: cfg.AppContractMin, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
+		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, NoMaintenanceSwitch: cfg.NoMaintenanceSwitch, AppContractMin: cfg.AppContractMin, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
 		CheckBoxCert:          func() { src.CheckBox(time.Now()) },

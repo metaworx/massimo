@@ -284,6 +284,8 @@
   "err.maintenance": "il server è in modalità manutenzione",
   "err.maintenance_off_key_only": "solo una sessione aperta con la chiave di manutenzione disattiva la modalità; sul server: massimo maintenance off",
   "err.maintenance_session": "una sessione aperta con la chiave di manutenzione non crea sessioni, chiavi né token che sopravvivano alla modalità",
+  "err.maintenance_on_session_only": "solo l'accesso di un proprietario attiva la modalità manutenzione, non una chiave API né un token; sul server: massimo maintenance on",
+  "err.maintenance_not_here": "questo server non ha la modalità manutenzione: niente su di esso potrebbe disattivarla",
   "err.metadata_not_written": "l'elenco di stanze e dispositivi del Cube non può essere scritto: {reason}",
   "err.name_empty": "il nome non può essere vuoto",
   "err.name_too_long": "il nome è troppo lungo: al massimo {max} byte, come lo memorizza il Cube",

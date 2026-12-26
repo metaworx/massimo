@@ -284,6 +284,8 @@
   "err.maintenance": "le serveur est en mode maintenance",
   "err.maintenance_off_key_only": "seule une session ouverte avec la clé de maintenance désactive le mode ; sur le serveur : massimo maintenance off",
   "err.maintenance_session": "une session ouverte avec la clé de maintenance ne crée ni session, ni clé, ni jeton qui survivrait au mode",
+  "err.maintenance_on_session_only": "seule la connexion d'un propriétaire active le mode maintenance, ni une clé d'API ni un jeton ; sur le serveur : massimo maintenance on",
+  "err.maintenance_not_here": "ce serveur n'a pas de mode maintenance : rien sur lui ne pourrait désactiver le mode",
   "err.metadata_not_written": "la liste des pièces et des appareils du Cube ne peut pas être écrite : {reason}",
   "err.name_empty": "le nom ne doit pas être vide",
   "err.name_too_long": "le nom est trop long : au plus {max} octets, tel que le Cube l'enregistre",

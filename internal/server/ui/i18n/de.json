@@ -282,6 +282,8 @@
   "err.maintenance": "der Server ist im Wartungsmodus",
   "err.maintenance_off_key_only": "nur eine mit dem Wartungsschlüssel geöffnete Sitzung schaltet den Modus aus; auf dem Server: massimo maintenance off",
   "err.maintenance_session": "eine mit dem Wartungsschlüssel geöffnete Sitzung erstellt keine Sitzung, keinen Schlüssel und kein Token, die den Modus überdauern würden",
+  "err.maintenance_on_session_only": "nur die Anmeldung eines Eigentümers schaltet den Wartungsmodus ein, kein API-Schlüssel und kein Token; auf dem Server: massimo maintenance on",
+  "err.maintenance_not_here": "dieser Server hat keinen Wartungsmodus: nichts auf ihm könnte den Modus wieder ausschalten",
   "err.metadata_not_written": "die Raum- und Geräteliste des Cubes lässt sich nicht schreiben: {reason}",
   "err.name_empty": "der Name darf nicht leer sein",
   "err.name_too_long": "der Name ist zu lang: höchstens {max} Bytes, wie der Cube ihn speichert",

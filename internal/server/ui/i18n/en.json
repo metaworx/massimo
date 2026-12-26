@@ -282,6 +282,8 @@
   "err.maintenance": "the server is in maintenance mode",
   "err.maintenance_off_key_only": "only a session of the maintenance key switches the mode off; on the server: massimo maintenance off",
   "err.maintenance_session": "a session the maintenance key opened makes no session, key or token that would outlive the mode",
+  "err.maintenance_on_session_only": "only an owner's sign-in switches the maintenance mode on, not an API key or a token; on the server: massimo maintenance on",
+  "err.maintenance_not_here": "this server has no maintenance mode: nothing on it would switch the mode off again",
   "err.metadata_not_written": "the Cube's list of rooms and devices cannot be written: {reason}",
   "err.name_empty": "the name must not be empty",
   "err.name_too_long": "the name is too long: at most {max} bytes, as the Cube stores it",
