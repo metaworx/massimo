@@ -195,7 +195,7 @@ func (s *Store) ProviderAddresses(ctx context.Context) (map[int64]int, error) {
 	failed := func(err error) (map[int64]int, error) {
 		return nil, fmt.Errorf("store: provider addresses: %w", err)
 	}
-	identities, err := s.db.QueryContext(ctx, `SELECT id, provider_id FROM user_identities WHERE deleted_at IS NULL`)
+	identities, err := s.db.QueryContext(ctx, `SELECT id, provider_id FROM user_identities WHERE provider_id IS NOT NULL AND deleted_at IS NULL`)
 	if err != nil {
 		return failed(err)
 	}
