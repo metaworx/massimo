@@ -744,3 +744,55 @@ def test_the_line_under_the_devices_without_a_room_goes_with_its_cube(page, case
     cubes.choose_second(held=False)
     assert page.locator("#unlisted").is_visible(), "the second Cube has such devices too"
     assert page.locator("#unlisted-msg").is_hidden(), page.locator("#unlisted-msg").text_content()
+
+
+# --- a write that went through, its reload refused ------------------------
+
+
+def reload_refused(page, cubes, watch):
+    """The write held, the second Cube chosen, the write then answered ok
+    and both reads after it refused: the choice's, and the one the write's
+    own reload waits for. Returns once the write is over."""
+    watch.expected.append(("devices=all", 503))
+    cubes.wrote(1)
+    with held_poll(page):  # the poll reads the rooms too
+        cubes.choose_second()
+        cubes.release()
+        cubes.holding = False
+        cubes.refuse_route(cubes.reads.pop(0), 503)
+        assert wait_held(page, cubes.reads), "the write reads the chosen Cube"
+        cubes.refuse_route(cubes.reads.pop(0), 503)
+        assert wait_until(page, "!document.querySelector('#rooms [aria-busy=true]')", 5), "the write is over"
+
+
+@pytest.mark.parametrize("form", ["room", "device"])
+def test_a_rename_is_not_refused_by_another_cubes_failed_read(page, case, cubes, watch, form):
+    """A room's and a device's Send of a new name, gone through, say so
+    though the chosen Cube's rooms fail to load after it."""
+    room = cubes.rooms()[0]
+    open_tab(page, room, "room" if form == "room" else "devices")
+    sel = ".config-body form" + (".cfg-device" if form == "device" else "")
+    field = tile(page, room, f"{sel} input[type=text]").first
+    label = field.input_value()
+    field.fill("Renamed")
+    leave_field(page)
+    cubes.holding = True
+    tile(page, room, f"{sel} button[type=submit]").first.click()
+    reload_refused(page, cubes, watch)
+    said = page.evaluate("([key, name]) => t(key, {name})", ["cfg.renamed", "Renamed"] if form == "room" else ["cfg.devRenamed", label])
+    result = tile(page, room, ".config-body .tile-result").first
+    assert said in result.text_content() and "bad" not in result.get_attribute("class").split(), result.text_content()
+    assert tile(page, room, f"{sel} button[type=submit] .mark-sign.tone-bad").count() == 0, "no failed save"
+
+
+def test_a_deletions_question_closes_though_the_read_after_it_fails(page, case, cubes, watch):
+    """Delete room, gone through, closes its question and says so though
+    the chosen Cube's rooms fail to load after it."""
+    name = cubes.name()
+    menu_item(page, EMPTY, "menu-delete")
+    cubes.holding = True
+    tile(page, EMPTY, ".room-confirm .confirm-yes").click()
+    reload_refused(page, cubes, watch)
+    assert tile(page, EMPTY, ".room-confirm .confirm-yes").count() == 0, "the question is closed"
+    deleted = page.evaluate("t('room.deleted', {name: 'Empty'})")
+    assert message_is(page, f"(t) => t.includes({json.dumps(name + ': ' + deleted)})"), page.locator("#message").text_content()

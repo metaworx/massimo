@@ -292,7 +292,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     await api("PUT", roomPath(room.cubeSerial, room.id), { name });
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     say(cs, t("cfg.renamed", { name }), true);
-    await loadRooms();
+    await loadRooms().catch(() => {}); // renamed all the same: the read, of the Cube chosen by now, is not the rename's
     return true;
   } catch (e) {
     if (!stillSession(n)) return false;
@@ -388,7 +388,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   if (!stillSession(n)) return false; // an answer after a sign-out says nothing and reloads nothing
   say(cs, lines.join("\n"), ok);
   if (Object.keys(meta).length) {
-    await loadRooms();
+    await loadRooms().catch(() => {}); // written all the same: the read is not the Send's
     if (!stillSession(n)) return false;
     const again = roomOf(room.id);
     if (again?.cubeSerial === room.cubeSerial && roomUI(again).config) cs.tab = "devices";

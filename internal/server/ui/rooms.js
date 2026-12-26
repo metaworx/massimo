@@ -559,7 +559,7 @@ async function deleteRoom(room) {
     if (!MassimoParts.stillSession(n)) return;
     say(t("room.deleteFailed", { name: room.name, error: e.message }), false);
   }
-  await loadRooms();
+  await loadRooms().catch(() => {}); // what was said stands: the read, of the Cube chosen by now, is not the deletion's
 }
 
 // closePanels closes every inline panel (vacation, delete confirm,
