@@ -69,6 +69,9 @@ def test_token_out_before_the_apps_scripts(new_context, case, watch, guard):
     page.goto(URL + "#mail=" + TOKEN, wait_until="commit")
     try:
         assert wait_held(page, held), "the first script of the page is held"
+        # the browser asks for the held script ahead, while boot.js may not
+        # have run yet: what boot.js declares says that it has
+        assert wait_until(page, "typeof bootError === 'function'", 5), "boot.js ran"
         assert page.evaluate("typeof t") == "undefined", "the page's scripts have not run"
         assert page.evaluate("location.href").endswith("/"), "the token left the address"
         assert page.evaluate("location.hash") == ""
