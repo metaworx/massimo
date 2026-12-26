@@ -21,6 +21,7 @@ package server
 // issuer's discovery document is reached and names it (checkIssuer).
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -279,6 +280,14 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 	}, principalOf(r).userID())
 	if err != nil {
 		return providerFail(err)
+	}
+	// who signs in by it is another's word now: each user linked is told
+	if p.Issuer != before.Issuer || p.ClientID != before.ClientID {
+		linked, err := st.ProviderUsers(context.WithoutCancel(r.Context()), p.Key)
+		if err != nil {
+			s.log.Warn("mail: security notices not queued: the accounts at a provider not read", "provider", p.Key, "error", err)
+		}
+		s.tellUsers(linked, noticeProviderChanged, s.requestBy(r), map[string]string{"provider": p.Key}, 0)
 	}
 	auditSubject(r, providerSubject(p))
 	s.log.Info("sign-in provider changed", "provider", p.Key, "remote", s.clientIP(r))

@@ -4472,7 +4472,11 @@ the second factor is turned on or off, reset, its recovery codes renewed,
 one of them used, the code entry closed or a session unlocked by a one-time code,
 an API key is made or given a new secret,
 a provider's account linked or removed (by removing the provider too),
-or the address changed or removed.
+the address changed or removed,
+the user disabled or enabled, its role or its role's rights changed,
+the second factor after a provider sign-in switched, a key widened,
+a provider's issuer or client changed, sessions ended by another or all by the user,
+or the users restored from a backup.
 It names the account, the time in the server's zone, the client's address
 and who acted (a login name, an API key of one, or a sign-in to the account),
 in the recipient's language, and holds no secret, no link

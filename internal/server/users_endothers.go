@@ -52,7 +52,7 @@ func endedWith(v userView, ending map[string]any) userEnded {
 // what the ended ones had entered (asks.go). It answers "ended", the ids, or
 // "end_failed" where the store could not; what the caller already stored is
 // not undone by that.
-func (s *Server) endOthers(ctx context.Context, u store.User, keep int64) map[string]any {
+func (s *Server) endOthers(ctx context.Context, u store.User, keep int64, by toldBy) map[string]any {
 	answer := map[string]any{}
 	ended, err := s.opts.Store.RevokeOtherTokens(ctx, u.ID, keep)
 	if err != nil {
@@ -65,6 +65,9 @@ func (s *Server) endOthers(ctx context.Context, u store.User, keep int64) map[st
 	}
 	// the open event streams of the ended sessions look again at once
 	s.streamNudge.nudge()
+	if len(ended) > 0 {
+		s.tellAccount(u.ID, noticeSessionsEnded, by, nil)
+	}
 	answer["ended"] = append([]int64{}, ended...)
 	return answer
 }
@@ -80,7 +83,7 @@ func (s *Server) endOthersOfOwnPassword(r *http.Request, u store.User) map[strin
 	if h := s.opts.ownPasswordStored; h != nil {
 		h(u.Name)
 	}
-	ending := s.endOthers(ctx, u, principalOf(r).token.ID)
+	ending := s.endOthers(ctx, u, principalOf(r).token.ID, s.requestBy(r))
 	if ended, ok := ending["ended"].([]int64); ok {
 		s.log.Info("own password set, other sessions and keys ended", "user", u.Name, "ended", len(ended), "remote", s.clientIP(r))
 	}

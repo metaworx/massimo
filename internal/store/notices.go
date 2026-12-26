@@ -15,24 +15,34 @@ import (
 
 // The kinds of security notice.
 const (
-	NoticePasswordSet     = "notice_password_set"
-	NoticePasswordChanged = "notice_password_changed"
-	NoticePasswordRemoved = "notice_password_removed"
-	NoticeCodeGiven       = "notice_code_given"
-	NoticeCodePassword    = "notice_code_password"
-	NoticeFactorOn        = "notice_factor_on"
-	NoticeFactorOff       = "notice_factor_off"
-	NoticeFactorReset     = "notice_factor_reset"
-	NoticeFactorRenewed   = "notice_factor_renewed"
-	NoticeRecoveryUsed    = "notice_recovery_used"
-	NoticeCodesClosed     = "notice_codes_closed"
-	NoticeUnlocked        = "notice_unlocked"
-	NoticeKeyMade         = "notice_key_made"
-	NoticeKeyRekeyed      = "notice_key_rekeyed"
-	NoticeAccountLinked   = "notice_account_linked"
-	NoticeAccountRemoved  = "notice_account_removed"
-	NoticeAddressChanged  = "notice_address_changed"
-	NoticeAddressRemoved  = "notice_address_removed"
+	NoticePasswordSet       = "notice_password_set"
+	NoticePasswordChanged   = "notice_password_changed"
+	NoticePasswordRemoved   = "notice_password_removed"
+	NoticeCodeGiven         = "notice_code_given"
+	NoticeCodePassword      = "notice_code_password"
+	NoticeFactorOn          = "notice_factor_on"
+	NoticeFactorOff         = "notice_factor_off"
+	NoticeFactorReset       = "notice_factor_reset"
+	NoticeFactorRenewed     = "notice_factor_renewed"
+	NoticeRecoveryUsed      = "notice_recovery_used"
+	NoticeCodesClosed       = "notice_codes_closed"
+	NoticeUnlocked          = "notice_unlocked"
+	NoticeKeyMade           = "notice_key_made"
+	NoticeKeyRekeyed        = "notice_key_rekeyed"
+	NoticeAccountLinked     = "notice_account_linked"
+	NoticeAccountRemoved    = "notice_account_removed"
+	NoticeAddressChanged    = "notice_address_changed"
+	NoticeAddressRemoved    = "notice_address_removed"
+	NoticeUserDisabled      = "notice_user_disabled"
+	NoticeUserEnabled       = "notice_user_enabled"
+	NoticeRoleRaised        = "notice_role_raised"
+	NoticeRoleLowered       = "notice_role_lowered"
+	NoticeProviderFactorOff = "notice_provider_factor_off"
+	NoticeProviderFactorOn  = "notice_provider_factor_on"
+	NoticeKeyWidened        = "notice_key_widened"
+	NoticeProviderChanged   = "notice_provider_changed"
+	NoticeSessionsEnded     = "notice_sessions_ended"
+	NoticeRestored          = "notice_restored"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -42,7 +52,8 @@ func NoticeKinds() []string {
 	return []string{NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeCodeGiven, NoticeCodePassword,
 		NoticeFactorOn, NoticeFactorOff, NoticeFactorReset, NoticeFactorRenewed, NoticeRecoveryUsed, NoticeCodesClosed,
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
-		NoticeAddressRemoved, NoticeMore}
+		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
+		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeMore}
 }
 
 // NoticeReserved reports whether a kind of notice tells of a takeover: it
@@ -51,7 +62,8 @@ func NoticeKinds() []string {
 func NoticeReserved(kind string) bool {
 	switch kind {
 	case NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeAddressChanged, NoticeAddressRemoved,
-		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked:
+		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
+		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged:
 		return true
 	}
 	return false

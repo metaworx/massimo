@@ -571,11 +571,23 @@ func TestMailNoticeDisabledUser(t *testing.T) {
 		n.clock.Add(time.Minute)
 		n.s.wakeMail()
 		subject := mailTables(t)["en"]["mail."+noticePasswordChanged+".subject"]
-		testkit.Eventually(t, name+": the notice", func() bool { return len(n.fake.Messages()) >= 1 })
-		testkit.Eventually(t, name+": the outbox", func() bool { return n.states(t) == store.MailSent })
-		got := n.fake.Messages()
-		if msg, err := netmail.ReadMessage(strings.NewReader(got[len(got)-1].Data)); err != nil || msg.Header.Get("Subject") != subject || len(got) != 1 {
-			t.Errorf("%s: %d mails, %v", name, len(got), err)
+		// the disabling and the enabling are told beside it
+		n.s.notices.Wait()
+		testkit.Eventually(t, name+": the outbox", func() bool {
+			return !slices.ContainsFunc(n.rows(t), func(m store.OutboxMail) bool { return m.State != store.MailSent && m.State != store.MailCancelled })
+		})
+		count := 0
+		for _, m := range n.fake.Messages() {
+			msg, err := netmail.ReadMessage(strings.NewReader(m.Data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if msg.Header.Get("Subject") == subject {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("%s: the notice sent %d times", name, count)
 		}
 	}
 }
@@ -614,7 +626,8 @@ func TestMailNoticeShareOfTheBudget(t *testing.T) {
 	n := startNotices(t)
 	n.confirmed(t, n.olga, "olga@example.org")
 	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
-	for _, kind := range slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) }) {
+	reserved := slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) })
+	for _, kind := range reserved {
 		for range store.MailNoticesPerKind {
 			n.add(t, outgoingMail{Kind: kind, To: "ann@example.org", UserID: n.ann.ID, Subject: "s", Body: "b\n"}, mailQueued)
 		}
@@ -630,7 +643,9 @@ func TestMailNoticeShareOfTheBudget(t *testing.T) {
 		}
 		return false
 	})
-	testkit.Eventually(t, "a third of the hour, and the first of each of nine kinds", func() bool { return len(n.fake.Messages()) == mailNoticesPerHour/3+9+1 })
+	testkit.Eventually(t, "a third of the hour, and the first of each reserved kind", func() bool {
+		return len(n.fake.Messages()) == mailNoticesPerHour/3+len(reserved)+1
+	})
 }
 
 // A key that acts is said to be one.

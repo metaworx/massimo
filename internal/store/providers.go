@@ -356,6 +356,39 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 	return out, err
 }
 
+// ProviderUsers returns the ids of the users with an account linked at the
+// provider of the key, ascending; none for a key that is no provider's.
+func (s *Store) ProviderUsers(ctx context.Context, key string) ([]int64, error) {
+	p, ok, err := s.provider(ctx, s.db, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	users, err := linkedUsers(ctx, s.db, p.ID)
+	if err != nil {
+		return nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	return users, nil
+}
+
+// linkedUsers are the users with an identity at the provider id, read in q.
+func linkedUsers(ctx context.Context, q querier, id int64) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT u.id FROM user_identities i JOIN users u ON u.id = i.effective_user_id
+		WHERE i.provider_id = ? AND i.deleted_at IS NULL AND u.deleted_at IS NULL ORDER BY u.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []int64
+	for rows.Next() {
+		var user int64
+		if err := rows.Scan(&user); err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	return users, errors.Join(rows.Err(), rows.Close())
+}
+
 // DeleteProvider removes a provider: a tombstone, whose key is free
 // again, and every identity at it deleted, so that no user signs in
 // through it any more.
@@ -382,21 +415,8 @@ func (s *Store) RemoveProvider(ctx context.Context, key string, by int64) (strin
 	if !ok {
 		return "", nil, fmt.Errorf("%w: %s", ErrNoProvider, key)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.id FROM user_identities i JOIN users u ON u.id = i.effective_user_id
-		WHERE i.provider_id = ? AND i.deleted_at IS NULL AND u.deleted_at IS NULL ORDER BY u.id`, p.ID)
+	users, err := linkedUsers(ctx, tx, p.ID)
 	if err != nil {
-		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
-	}
-	defer rows.Close()
-	var users []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
-		}
-		users = append(users, id)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	now := s.nowText()

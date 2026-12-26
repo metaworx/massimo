@@ -314,6 +314,13 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.tookOwnCode(r, own)
+	if found && req.Capabilities != nil {
+		gains := slices.ContainsFunc(changed.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) })
+		loses := slices.ContainsFunc(was.Capabilities, func(c string) bool { return !slices.Contains(changed.Capabilities, c) })
+		if gains || loses {
+			s.tellRole(r, changed.Key, gains)
+		}
+	}
 	s.log.Info("role changed", "role", changed.Key, "remote", s.clientIP(r))
 	auditSubject(r, map[string]any{"id": changed.ID, "key": changed.Key, "name": changed.Name})
 	s.streamNudge.nudge()
@@ -378,6 +385,10 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	was, known, err := st.Role(r.Context(), key)
+	if err != nil {
+		return userFail(err)
+	}
 	if err := st.SetRoleDisabledIf(r.Context(), key, disabled, may, byOf(r), own); err != nil {
 		return userFail(err)
 	}
@@ -385,6 +396,10 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 	ro, _, err := st.Role(r.Context(), key)
 	if err != nil {
 		return userFail(err)
+	}
+	// a role that holds nothing gives and takes nothing
+	if known && was.Disabled != ro.Disabled && len(ro.Capabilities) > 0 {
+		s.tellRole(r, ro.Key, !ro.Disabled)
 	}
 	s.log.Info("role disabled set", "role", key, "disabled", disabled, "remote", s.clientIP(r))
 	s.streamNudge.nudge()

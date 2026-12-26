@@ -1545,6 +1545,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// A role given may need a second factor: the user's running streams
 		// look again at once.
 		s.streamNudge.nudge()
+		s.tellUserChanged(r, roles, judged, written)
 		u = written
 	}
 	if clears {
@@ -2095,6 +2096,10 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.forgetMarks(id) // a session's mark goes with it (asks.go)
+	// ending one's own is a sign-out
+	if tok.Kind == store.TokenSession && principalOf(r).userID() != u.ID {
+		s.tellAccount(u.ID, noticeSessionsEnded, s.requestBy(r), nil)
+	}
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }
@@ -2275,6 +2280,9 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		line = append(line, "manages_users", got.ManagesUsers)
 	}
 	s.log.Info("token changed", line...)
+	if widerKey(tok, got) {
+		s.tellKey(r, u, noticeKeyWidened, got)
+	}
 	writeJSON(w, http.StatusOK, viewToken(got))
 	return nil
 }

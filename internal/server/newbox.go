@@ -682,6 +682,7 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusConflict, body)
 		return nil
 	}
+	s.tellRestored(r, res)
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.log.Info("a new box started from a backup", "scopes", strings.Join(res.Selection.Scopes, ","), "files", len(res.Files), "remote", s.clientIP(r))
 	ans := serverRestoreAnswer{At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes), Serials: orEmpty(res.Selection.Serials), Report: res.Report,

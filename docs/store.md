@@ -4598,6 +4598,12 @@ A row of the backup is brought over where all of this holds:
   and the kind's of a day for one user and recipient.
 
 One restore brings at most 100.
+
+Beside those, the server tells each user a restore of `users` brought,
+at the address it then holds, that the users come from a backup of its time
+(`notice_restored`, at most 200 users a restore, not from a restricted backup
+nor in a plan; queued by the server after the restore, sealed with the
+restore's key as any mail queued then).
 It keeps its `uuid`, Message-ID and age, is due at once,
 is given up 24 hours later, and its body is sealed again with the key
 the box has after the restore.

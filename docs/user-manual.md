@@ -812,7 +812,8 @@ Until then the address is **not confirmed** and receives nothing else.
 
 ### Security notices
 
-Massimo mails you when something changes how your account is signed in to:
+Massimo mails you when something changes how your account is signed in to,
+or what it may do:
 
 - your password is set, changed or removed,
   an old password's storage brought up to date at a sign-in among them;
@@ -824,7 +825,18 @@ Massimo mails you when something changes how your account is signed in to:
 - an API key is made for your account or gets a new secret;
 - a sign-in provider's account is linked to yours or removed from it,
   also because the provider itself was removed;
-- your e-mail address is changed or removed (to the old address too).
+- your e-mail address is changed or removed (to the old address too);
+- your account is disabled or enabled again;
+- your role is changed, or what your role may do, also when the role is switched off or on;
+- the second factor after a provider sign-in is turned on or off for you;
+- an API key of yours is changed so that it can do more:
+  usable from more addresses, allowed to manage users, or ending later;
+- a sign-in provider you have an account at is changed to another issuer or client;
+- a session of yours is ended by another,
+  or you end all your other sessions and keys
+  (not at an ordinary sign-out);
+- the server's users are restored from a backup:
+  passwords, second factors, keys and addresses are then those of the backup's time.
 
 A notice says what happened, to which account, when,
 from which network address and by whom:
@@ -845,14 +857,17 @@ Massimo never asks you by mail to call a number, open a link or send a password.
 - One wrong code sends no mail.
 - Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
   The password, the address, turning off or resetting the second factor,
-  a one-time code in place of the password and a linked account
-  are held by the five alone.
+  a one-time code in place of the password, a linked account
+  and what widens a way into your account (enabled again, more rights,
+  no second factor after a provider sign-in, a key that can do more,
+  a changed provider) are held by the five alone.
   When a notice is left out, a mail says that more changes followed:
   check your account then.
   It comes once a day,
   and again, at most once an hour, when a notice of the urgent kinds is left out.
 - While sending mail is switched off, notices wait, for a day at most.
-- A change made on the box's command line (`massimo user …`) sends none.
+- A change made on the box's command line (`massimo user …`) sends none;
+  a login name is changed there alone.
 - After a restore of the users, notices that were still waiting
   in the backup and are less than three days old are sent then.
   Mails with a link are not: ask for a new one.

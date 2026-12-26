@@ -5492,7 +5492,14 @@ The server queues a **security notice** to a user's confirmed address,
 and for 7 days after a change or removal to the old one,
 when the password, a one-time code, the second factor or its recovery codes,
 an API key, a provider's account or the address changes,
-or a session is unlocked
+or a session is unlocked;
+also when the user is disabled or enabled, its role or its role's rights change,
+the second factor after a provider sign-in is switched,
+a key is widened (`allowed_from`, `manages_users`, `expires_at`),
+a provider's issuer or client changes,
+sessions are ended by another or all by the user,
+or the users are restored from a backup
+(at most 200 users told by one restore)
 (the events are listed in docs/user-manual.md, "Security notices").
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
@@ -5501,7 +5508,10 @@ They are queued while mail is set up and switched off.
 At most 5 of one kind go to a user and address in a day.
 The recipient's 20 a day leave out password set, changed and removed,
 address changed and removed, factor turned off and reset,
-a one-time code in place of the password and a linked account,
+a one-time code in place of the password, a linked account,
+the user enabled again, more rights of its role,
+no second factor after a provider sign-in, a key widened
+and a provider changed,
 which are also sent first and are queued however many wait.
 Where a notice is dropped for a limit or a full queue,
 a mail says that more changes followed: one a day to a recipient,

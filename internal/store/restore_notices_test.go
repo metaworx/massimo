@@ -366,3 +366,25 @@ func TestRestoreAfterAnotherKeyWaitsForTheStart(t *testing.T) {
 		t.Errorf("after a start: %v", err)
 	}
 }
+
+// A restore brings a waiting notice of each of the further events.
+func TestRestoreNoticesOfTheFurtherKinds(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	bob := userWithAddress(t, b.s, "bob")
+	kinds := []string{NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
+		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored}
+	for _, kind := range kinds {
+		queueIn(t, b.s, bob.ID, "bob@example.org", kind, func(m *OutboxMail) { m.Kind = kind })
+	}
+	dst := open(t, t.TempDir())
+	if _, err := dst.Restore(context.Background(), RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, b.s)}); err != nil {
+		t.Fatal(err)
+	}
+	got := subjectsOf(t, dst)
+	slices.Sort(got)
+	slices.Sort(kinds)
+	if !slices.Equal(got, kinds) {
+		t.Errorf("brought %v, want %v", got, kinds)
+	}
+}

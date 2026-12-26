@@ -311,6 +311,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	}
 	// A restore of users may have queued the backup's notices. Where it took
 	// another key the worker holds the outbox and warns (mail_outbox.go).
+	s.tellRestored(r, res)
 	s.wakeMail()
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
