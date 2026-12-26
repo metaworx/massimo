@@ -989,6 +989,8 @@ The page never offers it the list of all apartments: it is shown its own.
   The view of setpoint changes (address `#log?setpoints=all`) lists who or what
   changed the temperatures in the apartment's rooms; a change by anyone but the
   guest or a user it made reads **Someone else**.
+  Other lines of the same moment in the log can show whether that was a person
+  using Massimo or another program, but never who.
   The lines show no serial number, no name the Cube holds, no address or
   error text of the house, and no one's name but the guest's own and that of
   the users it made: who else acted is left out.

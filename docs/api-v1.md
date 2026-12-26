@@ -708,6 +708,9 @@ is scoped as that user is.
   a value a scoped reader alone gets,
   with nothing on the line that tells them apart:
   no `by`, `effective_user`, `real_user`, `command`, `summary` or `params`.
+  The lines beside it can still tell a person from a program, never who (D74-A):
+  a write through the API leaves a `change` line and `command` lines without a `device`,
+  a LAN proxy client's leaves `command` lines that name one.
   `server`, `end`, `window`, `program`, `device` and `unseen` read as they do for anyone;
   `summary.via` is never told.
   `setpoints=` and `room=` work as for anyone, inside the reader's windows:
