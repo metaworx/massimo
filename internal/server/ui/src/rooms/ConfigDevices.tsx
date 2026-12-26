@@ -8,8 +8,8 @@
  * thermostats' settings where the room has one, or holds changes of them
  * not saved, to be reset, then a form per device,
  * its name, type and identifiers, what it has not confirmed, its name, its
- * offset and a wall thermostat's display, its room, which asks before a
- * move, and Remove from the Cube, which asks, in the menu ⋯ at the right end of
+ * offset and a wall thermostat's display, its room, a new one among them
+ * (RoomChoice), which asks before a move, and Remove from the Cube, which asks, in the menu ⋯ at the right end of
  * the device's head (AP Dropdowns v1.3, Block 13). Each field that
  * shows stored data is a draft with its "changed meanwhile" notice. The
  * radiator settings and each device are a settings form of their own
@@ -31,6 +31,7 @@ import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { NAME_BYTES } from "../shared/name";
 import { Question, useAsk } from "../shared/question";
+import { RoomChoice, roomChosen, roomValid } from "../shared/roomchoice";
 import {
   cancelOf,
   changedFields,
@@ -133,7 +134,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  * what it has not shown of a write by its deadline, then its name, a
  * thermostat's offset and a wall thermostat's display, each a draft
  * against the device as listed and its configuration as loaded, and its
- * room; Send writes what differs, a move asked first, from Send, and Remove
+ * room or a new one with its name; Send writes what differs, a move asked first, from Send, and Remove
  * from the Cube, in the menu ⋯ of the device's head, asks before it removes the
  * device (Question), under ⋯. Cancel of the move leaves the new room chosen,
  * which Reset undoes. A device that goes with the focus in it, on ⋯ or in its
@@ -150,6 +151,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const offset = useDraft(loaded.temp_offset === undefined ? "" : String(loaded.temp_offset), numberNorm, form.place<string>("temp_offset"));
   const display = useDraft(!!loaded.display_actual, undefined, form.place<boolean>("display_actual"));
   const inRoom = useDraft(String(room.id), undefined, form.place<string>("room_id"));
+  const newRoom = useDraft("", trim, form.place<string>("room_name"));
   const move = useAsk<HTMLButtonElement>();
   const remove = useAsk<HTMLElement>();
   const asked = move.sending.busy || remove.sending.busy;
@@ -158,11 +160,14 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const changes: DeviceChanges = { meta: {}, cfg: {} };
   const typed = name.value.trim();
   if (typed && typed !== (d.name || "")) changes.meta.name = typed;
-  if (Number(inRoom.value) !== room.id) changes.meta.room_id = Number(inRoom.value);
+  const chosen = roomChosen(inRoom.value, newRoom.value);
+  if ("room_name" in chosen) changes.meta.room_name = chosen.room_name;
+  else if (chosen.room_id !== room.id) changes.meta.room_id = chosen.room_id;
+  const fits = roomValid(inRoom.value, newRoom.value);
   if (thermostat && offset.value.trim() !== "" && Number(offset.value) !== Number(loaded.temp_offset)) changes.cfg.temp_offset = Number(offset.value);
   if (wall && display.value !== !!loaded.display_actual) changes.cfg.display_actual = display.value;
   const changed = Object.keys(changes.meta).length + Object.keys(changes.cfg).length > 0;
-  form.track(changed, [name, offset, display, inRoom]);
+  form.track(changed, [name, offset, display, inRoom, newRoom]);
   const s = sending(cs, key);
   const target = state.rooms.find((r) => r.id === Number(inRoom.value));
   const unconfirmed = confirmItem(d);
@@ -171,8 +176,8 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const send = () => (cs.sending ? Promise.resolve(false) : saving(form, () => configWrite(cs, key, () => sendDevice(room, cs, d, changes))));
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed) return;
-    if (changes.meta.room_id !== undefined) {
+    if (cs.sending || !changed || !fits) return;
+    if (changes.meta.room_id !== undefined || changes.meta.room_name !== undefined) {
       move.ask(); // a move is asked first
       return;
     }
@@ -204,14 +209,16 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
         <NumberField label={t("cfg.tempOffset")} id={id("temp_offset")} name="temp_offset" help="tempOffset" min={-3.5} max={3.5} step={0.5} unit="°C" draft={offset} />
       )}
       {thermostat && wall && <Switch name="display_actual" label={t("cfg.displayActual")} help="displayActual" draft={display} />}
-      <Select label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom}
-        options={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
-      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} held={asked}
+      <RoomChoice label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom} newName={newRoom}
+        rooms={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
+      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || !fits} held={asked}
         submitRef={move.ref} />
       {move.asking && (
-        <Question ask={move} text={t("cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")}
+        <Question ask={move} yes={t("cfg.move")}
+          text={changes.meta.room_name !== undefined ? t("cfg.moveNewConfirm", { device: label, room: changes.meta.room_name })
+            : t("cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })}
           onYes={async () => {
-            if (cs.sending) return; // held to submit's guard: asked again once the other write is done
+            if (cs.sending || !fits) return; // held to submit's guard: asked again once the other write is done
             await send();
             move.done(false);
           }} />
