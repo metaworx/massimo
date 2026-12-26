@@ -150,7 +150,7 @@ func TestAutoResetWaitsForTheStoresRow(t *testing.T) {
 		t.Fatalf("without the store's row: %d resets, want 0", n)
 	}
 
-	row, err := st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000100", Configured: true, Address: addr, Source: store.SourceEnv})
+	row, err := st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000100", Configured: true, Address: addr, Source: store.SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
