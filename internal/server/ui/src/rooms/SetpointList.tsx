@@ -10,17 +10,17 @@
  * hour, and "More …", which opens the log's view of the room or device. The
  * list is read from the log at each opening, a page at a time, until those
  * entries are complete or the log ends (shared/setpoints.ts); it does not
- * follow the stream while open. The box closes with its menu, by Escape
- * alone, and where the focus or a click leaves it.
+ * follow the stream while open. Escape closes the box alone, and a click or
+ * the focus that leaves it closes it too.
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { boxArrows } from "../shared/boxarrows";
 import { Float } from "../shared/float";
 import { Icon } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { MenuItem } from "../shared/menu";
 import { setAddress, showAddress } from "../shared/pages";
-import { session, stillSession } from "../shared/session";
 import { completeEntries, FOLD_WINDOW_MS, foldSetpoints, readSetpoints, type SetpointEntry, type SetpointEvent, type SetpointPages } from "../shared/setpoints";
 import { deviceSeen, SetpointLine } from "../shared/setpointline";
 
@@ -55,24 +55,22 @@ function found(rf: string) {
 }
 
 /** List is the box's content, drawn anew at each opening: it reads as it is drawn, and again at Try again. */
-function List({ query, onRead }: { query: string; onRead: () => void }) {
+function List({ query, grew }: { query: string; grew: () => void }) {
   useLook();
   const [read, setRead] = useState<{ entries?: SetpointEntry[]; error?: string }>({});
   const [tries, setTries] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tries is not read, but listed so that Try again reads again; onRead only counts.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tries is not read, but listed so that Try again reads again; grew only counts.
   useLayoutEffect(() => {
-    let gone = false;
-    const n = session();
-    const stale = () => gone || !stillSession(n);
+    let gone = false; // the box closed, at a sign-out too: no further page is read
     setRead({});
-    readList(query, stale).then((entries) => {
-      if (!entries || stale()) return;
+    readList(query, () => gone).then((entries) => {
+      if (!entries || gone) return;
       setRead({ entries });
-      onRead();
+      grew();
     }, (e: Error) => {
-      if (stale()) return;
+      if (gone) return;
       setRead({ error: e.message });
-      onRead();
+      grew();
     });
     return () => {
       gone = true;
@@ -80,7 +78,7 @@ function List({ query, onRead }: { query: string; onRead: () => void }) {
   }, [query, tries]);
   const { entries, error } = read;
   return (
-    <div class="sp-list" aria-busy={entries || error !== undefined ? "false" : "true"}>
+    <div class="sp-list" aria-live="polite" aria-busy={entries || error !== undefined ? "false" : "true"} onClick={(ev) => showHelp(ev, grew)}>
       {!entries && error === undefined && <p class="sp-none muted">{t("setpoints.loading")}</p>}
       {error !== undefined && (
         <>
@@ -98,15 +96,27 @@ function List({ query, onRead }: { query: string; onRead: () => void }) {
   );
 }
 
-/** arrows moves between the box's buttons with ArrowDown and ArrowUp, round at the ends, and keeps the keys from the menu's own arrows; the box's text scrolls by them. */
-function arrows(ev: KeyboardEvent) {
-  if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-  ev.stopPropagation();
-  const items = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button")];
-  const i = items.indexOf(document.activeElement as HTMLButtonElement);
-  if (i < 0) return;
-  ev.preventDefault();
-  items[(i + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+/**
+ * showHelp brings the help of "At the device", which opens in its line, into
+ * sight: the box is placed for its new height (grew), and its text scrolled
+ * to the help's end, or to its start where the help is higher than the text.
+ */
+function showHelp(ev: Event, grew: () => void) {
+  const help = (ev.target as Element).closest(".sp-help");
+  if (!help) return;
+  // a frame for the help to be drawn, one for the box to be placed again
+  requestAnimationFrame(() => {
+    grew();
+    requestAnimationFrame(() => {
+      const text = help.nextElementSibling;
+      const body = help.closest(".float-body");
+      if (!body || !text?.getClientRects().length) return;
+      const r = text.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      const down = Math.min(r.bottom - b.bottom, r.top - b.top);
+      if (down > 0) body.scrollTop += Math.ceil(down);
+    });
+  });
 }
 
 /** openView opens the log's view of the room or device, the focus on its title, as a link of the page would. */
@@ -123,16 +133,16 @@ function openView(query: string) {
  */
 export function SetpointsItem({ room, device, name }: { room?: string; device?: string; name: string }) {
   const [open, setOpen] = useState(false);
-  const [reads, setReads] = useState(0); // the reads ended: the box has grown
+  const [reads, setReads] = useState(0); // raised as the box's content has grown
   const button = useRef<HTMLButtonElement>(null);
-  // the box goes with its menu, also one that another item closed
+  // Enter held on the item would press More … as its key repeats, the box just opened
   useLayoutEffect(() => {
     const menu = button.current?.closest("details");
-    const closed = () => {
-      if (!menu?.open) setOpen(false);
+    const once = (ev: KeyboardEvent) => {
+      if (ev.key === "Enter" && ev.repeat && (ev.target as Element).closest(".menu-setpoints, .sp-box")) ev.preventDefault();
     };
-    menu?.addEventListener("toggle", closed);
-    return () => menu?.removeEventListener("toggle", closed);
+    menu?.addEventListener("keydown", once);
+    return () => menu?.removeEventListener("keydown", once);
   }, []);
   const query = room ? "room=" + encodeURIComponent(room) : "device=" + encodeURIComponent(device || "");
   const id = "setpoints-" + (room || device);
@@ -140,10 +150,10 @@ export function SetpointsItem({ room, device, name }: { room?: string; device?: 
     <>
       <MenuItem cls="menu-setpoints" buttonRef={button} box={{ id, open }} label={t("setpoints.title")} keepOpen
         after={<Icon symbol="icon-chevron-down" cls="ni preset-caret" />} onClick={() => setOpen(!open)} />
-      <div onKeyDown={arrows}>
+      <div onKeyDown={boxArrows}>
         <Float button={button} id={id} cls="sp-box" align="left" open={open} onClose={() => setOpen(false)} focus=".sp-more" leave scrolls grown={reads}
           label={t("setpoints.titleOf", { name })} foot={<MenuItem cls="sp-more" label={t("setpoints.more")} onClick={() => openView(query)} />}>
-          <List query={query} onRead={() => setReads((n) => n + 1)} />
+          <List query={query} grew={() => setReads((n) => n + 1)} />
         </Float>
       </div>
     </>
