@@ -126,6 +126,39 @@ the plain form applies to any Cube unless the table says otherwise.
 | `MASSIMO_ACME_DIRECTORY` | With `-tls acme`: the certificate authority's directory, default Let's Encrypt's (`-acme-directory`). |
 | `MASSIMO_ACME_DNS_HOOK` | With `-tls acme`: the script for the DNS-01 challenge, by its absolute path (`-acme-dns-hook`, [HTTPS](https.md#a-lets-encrypt-certificate)). |
 | `MASSIMO_GITHUB_TOKEN` | Optional GitHub token for `massimo update` and the server's update checks: it raises GitHub's limit of 60 requests an hour per address. |
+| `MASSIMO_ENV_FILE` | The settings file to read instead of `./.env`, or instead of the service's file for the service user (`-env <file>`); read from the environment only. |
+| `MASSIMO_API_TOKEN` | The owner's API key, made at the first start, and the one token without a store (`-token`); default none. |
+| `MASSIMO_LISTEN` | The address `serve` listens on (`-listen`), default `127.0.0.1:8099`. |
+| `MASSIMO_LOG` | A file the log is appended to as well as stderr (`-log`); default none. |
+| `MASSIMO_LOG_LEVEL` | The level every command logs at, `debug`, `info`, `warn` or `error` (`-log-level`), default `info`. |
+| `MASSIMO_LOG_FORMAT` | The log's format, `json` or `plain`, on stderr and in the file alike (`-log-format`); default plain on stderr and json in the file. |
+| `MASSIMO_LOG_FILE_FORMAT` | The log file's format, over `MASSIMO_LOG_FORMAT` (`-log-file-format`); default json. |
+| `MASSIMO_LOG_PROCESS_FORMAT` | The format on stderr, `json`, `plain` or `none` for nothing there, over `MASSIMO_LOG_FORMAT` (`-log-process-format`); default plain. |
+| `MASSIMO_LOG_ROTATE_SIZE` | The size past which the log file is rotated (`-log-rotate-size`), default `10M`; `0` rotates it only on a format change, SIGHUP and a reload. |
+| `MASSIMO_LOG_KEEP` | The number of rotated log files kept at least (`-log-keep`), default `8`. |
+| `MASSIMO_LOG_KEEP_MIN` | The oldest rotated file is deleted only while the others still cover this much (`-log-keep-min`), default `5M`. |
+| `MASSIMO_TLS` | The public certificate of the port, `off`, `files`, `acme` or `self-signed` (`-tls`); default `off`, or `files` where a certificate or key file is given ([HTTPS](https.md)). |
+| `MASSIMO_TLS_CERT` | With `-tls files`: the certificate, PEM, with its chain (`-tls-cert`). |
+| `MASSIMO_TLS_KEY` | With `-tls files`: the certificate's private key, PEM (`-tls-key`). |
+| `MASSIMO_TLS_NAMES` | With `-tls acme`: the DNS names to get a certificate for; with `off` and `self-signed`: names and addresses of the box's own certificate (`-tls-names`). |
+| `MASSIMO_LOCAL_NAMES` | Further names and addresses of the box's own certificate (`-local-names`), or `off`; default none. |
+| `MASSIMO_TLS_HTTP` | With `-tls acme`: a plain address, such as `:80`, for the HTTP-01 challenge and a redirect to HTTPS (`-tls-http`); default none. |
+| `MASSIMO_HSTS` | With a public certificate: the days browsers are told to use HTTPS (`-hsts`), default `365`; `0` clears it. |
+| `MASSIMO_PLAIN_HTTP` | The callers answered in plain HTTP beside this computer and the trusted proxies, addresses and CIDRs, or `all` (`-plain-http`); default none. |
+| `MASSIMO_TRUSTED_PROXIES` | The reverse proxies whose `X-Forwarded-For` and `X-Real-IP` name the client, addresses and CIDRs (`-trusted-proxies`); default none. |
+| `MASSIMO_PROXY_CERTS` | The certificate files of the reverse proxies in front of the server, PEM, comma separated, or `off` (`-proxy-certs`); default none. |
+| `MASSIMO_PUBLIC_URL` | The address the clients reach the API at, where it is not the server's own; default none. |
+| `MASSIMO_ALLOWED_HOSTS` | Further names an open server answers to besides its own, comma separated; default none. |
+| `MASSIMO_LAN_ADDRESSES` | The box's addresses in the home network, told in place of those the server finds itself. |
+| `MASSIMO_PROXY_LAN_ADDRESS` | The reverse proxy's address in the home network, told apart from the box's; default none. |
+| `MASSIMO_ANNOUNCE` | Whether `serve` announces itself on the LAN by mDNS, `on` or `off` (`-announce`); unset, the setting `announce` of the store decides. |
+| `MASSIMO_COMMON_PASSWORDS` | Whether a new password that is one of the commonest is refused (`-common-passwords`), default `on`. |
+| `MASSIMO_KEY_IN_BACKUPS` | Whether the server's backups hold the key file, `identity.key` (`-key-in-backups`), default `off`. |
+| `MASSIMO_REBOOT` | Whether the owner may reboot the computer from the API and the web UI (`-allow-reboot`), default `off`. |
+| `MASSIMO_RESTART` | When a restart from the API and the web UI is offered, `auto`, `exit` or `off` (`-restart`), default `auto`. |
+| `MASSIMO_SIGHUP` | What SIGHUP does on Unix, `auto`, `reload` or `stop` (`-sighup`), default `auto`. |
+| `MASSIMO_UPDATE_CHANNEL` | The update channel the box follows; unset, the setting `update.channel`, else the build's flavour ([Versions and releases](../releasing.md)). |
+| `MASSIMO_UPDATE_REQUEST` | With the update helper: the file that asks it for an update (`-update-request`); default none. |
 
 `-sn <serial>` selects a Cube:
 every command then reads that Cube's variables and, without an address,
