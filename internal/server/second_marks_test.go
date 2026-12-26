@@ -250,7 +250,7 @@ func TestLimitedSessionOnEveryRoute(t *testing.T) {
 		switch route.capability {
 		case capNone, capAny:
 			continue
-		case capOwner:
+		case capOwner, capMail: // the owner's alone
 			want = "2fa_full_session"
 		}
 		body := ""
