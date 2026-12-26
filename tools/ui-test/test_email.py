@@ -122,7 +122,7 @@ def test_own_address_set_sent_again_and_removed(new_context, case, watch, guard,
 
         safe_route(page, "**/api/v1/me/profile", removed)
         page.evaluate("document.dispatchEvent(new Event('emailverified'))")
-        assert wait_until(page, f"!!document.querySelector('{FOLD} .email-kept')", 10), "the address still in effect"
+        assert wait_until(page, f"!!document.querySelector('{FOLD} .email-kept')", 10), "the removed address that still gets notices"
         line = page.locator(FOLD + " .email-kept").inner_text()
         assert address in line and "2026" in line and "{" not in line, line
         assert page.locator(FOLD + " .email-in-effect").count() == 0, "not as the confirmed one"

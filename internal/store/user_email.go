@@ -4,15 +4,16 @@
 package store
 
 // A user's e-mail address (AP Mail v1.0, Block 6; docs/store.md section 6).
-// The row of users holds three: the one in effect (email) with the time it
-// was verified, one that waits for its verification (email_pending), and
-// the one before (email_old), which receives notices until email_old_until.
+// The row of users holds three: the account's (email) with the time it was
+// verified, one that waits for its verification (email_pending), and the
+// one before (email_old), which receives security notices until
+// email_old_until and never counts as the account's.
 //
 // An address becomes the verified one in two ways alone: VerifyEmail, in the
 // transaction that consumes the user's verification link, and
 // ProviderEmail, for an address a sign-in provider vouches for. Nothing
 // else writes email_verified_at. Setting an address stores it as pending
-// and leaves the one in effect as it is; removing it keeps a verified one
+// and leaves the verified one as it is; removing it keeps a verified one
 // for emailOldLife, as the old address.
 //
 // The addresses are content columns: no query filters on one, they are
@@ -29,9 +30,8 @@ import (
 )
 
 // emailOldLife is how long an address that was replaced or removed still
-// receives notices, and a removed one stays in effect. The oldest address
-// keeps that time through later changes and removals: one that was in
-// effect between it and now goes at once.
+// receives notices. The oldest address keeps that time through later changes
+// and removals: one that was the account's between it and now goes at once.
 const emailOldLife = 7 * 24 * time.Hour
 
 // ErrEmailChanged is a verification of an address that is no longer the one
@@ -40,7 +40,7 @@ var ErrEmailChanged = errors.New("store: the address is no longer the one to ver
 
 // UserEmail are the addresses of a user.
 type UserEmail struct {
-	// Email is the address in effect, verified where VerifiedAt is set.
+	// Email is the account's address, verified where VerifiedAt is set.
 	Email      string
 	VerifiedAt time.Time
 	// Pending waits for its verification; "" for none.
@@ -51,7 +51,7 @@ type UserEmail struct {
 	// Removed says that the address was removed and none was set since: no
 	// sign-in provider fills one in (ProviderEmail).
 	Removed bool
-	// ChangedAt is when the address in effect last changed, its first
+	// ChangedAt is when the account's address last changed, its first
 	// verification and its removal included; zero where it never did.
 	ChangedAt time.Time
 	// Identity is the user's identity through whose provider Email was
@@ -65,7 +65,7 @@ type UserEmail struct {
 	ReleaseDue bool
 }
 
-// keepOld keeps was, the verified address in effect that goes at now, as
+// keepOld keeps was, the verified address that goes at now, as
 // the address before, unless an older one still lasts.
 func (e *UserEmail) keepOld(was string, now time.Time) {
 	e.expireOld(now)
@@ -74,7 +74,7 @@ func (e *UserEmail) keepOld(was string, now time.Time) {
 	}
 }
 
-// changed records a change of the address in effect at now; the time never
+// changed records a change of the account's address at now; the time never
 // moves back.
 func (e *UserEmail) changed(now time.Time) {
 	if now.After(e.ChangedAt) {
@@ -82,11 +82,11 @@ func (e *UserEmail) changed(now time.Time) {
 	}
 }
 
-// SettledAt is since when the address in effect has stood: the later of its
-// last change and its verification, never zero while an address is in
-// effect. What holds an act back for a while after a change of the address
-// counts from it (AP Mail v1.0, Block 10), not from ChangedSince alone,
-// which a write that knew no change time may have left behind.
+// SettledAt is since when the address has stood: the later of the last
+// change and the verification, never zero while an address is confirmed or
+// the one before lasts. What holds an act back for a while after a change of
+// the address counts from it (AP Mail v1.0, Block 10), not from ChangedSince
+// alone, which a write that knew no change time may have left behind.
 func (e UserEmail) SettledAt() time.Time {
 	if e.VerifiedAt.After(e.ChangedAt) {
 		return e.VerifiedAt
@@ -98,7 +98,7 @@ func (e UserEmail) SettledAt() time.Time {
 // effect that was never verified keep a row written by another way from
 // counting as verified, and are not reached through the store's own writes.
 
-// Verified is the verified address in effect, "" for none.
+// Verified is the verified address, "" for none.
 func (e UserEmail) Verified() string {
 	if e.VerifiedAt.IsZero() {
 		return ""
@@ -114,20 +114,15 @@ func (e UserEmail) OldAt(now time.Time) string {
 	return e.Old
 }
 
-// InEffect is the address that notices and a reset go to at now: the
-// verified one, or, where it was removed, the one before while it lasts.
-func (e UserEmail) InEffect(now time.Time) string {
-	if v := e.Verified(); v != "" {
-		return v
-	}
-	if e.Email == "" {
-		return e.OldAt(now)
-	}
-	return ""
+// InEffect is the account's address at now, the one a reset goes to: the
+// confirmed one, "" for none. The address before never is it, after a
+// removal neither: it only receives security notices.
+func (e UserEmail) InEffect(_ time.Time) string {
+	return e.Verified()
 }
 
-// Receives are the addresses a notice goes to at now: the one in effect
-// and the one before, each once.
+// Receives are the addresses a security notice goes to at now: the
+// account's and the one before, each once.
 func (e UserEmail) Receives(now time.Time) []string {
 	var out []string
 	for _, a := range []string{e.InEffect(now), e.OldAt(now)} {
@@ -138,16 +133,19 @@ func (e UserEmail) Receives(now time.Time) []string {
 	return out
 }
 
-// Holds reports whether address is a verified one of the user at now: the
-// one in effect or the one before.
-func (e UserEmail) Holds(address string, now time.Time) bool {
-	if address == "" {
-		return false
-	}
-	return strings.EqualFold(e.Verified(), address) || strings.EqualFold(e.OldAt(now), address)
+// Owns reports whether address is the account's: the confirmed one. It is
+// who may be mailed as the account, a reset among it.
+func (e UserEmail) Owns(address string) bool {
+	return address != "" && strings.EqualFold(e.Verified(), address)
 }
 
-// ChangedSince is when the address in effect last changed, as stored
+// Receiving reports whether address gets the account's security notices at
+// now: the account's, or the one before while it lasts.
+func (e UserEmail) Receiving(address string, now time.Time) bool {
+	return e.Owns(address) || address != "" && strings.EqualFold(e.OldAt(now), address)
+}
+
+// ChangedSince is when the account's address last changed, as stored
 // (ChangedAt); the zero time where it never did. A reset by mail waits
 // from it (D25-A).
 func (e UserEmail) ChangedSince() time.Time { return e.ChangedAt }
@@ -262,9 +260,9 @@ func (e *UserEmail) expireOld(now time.Time) {
 // removes the user's address, in one transaction, and returns the
 // addresses as written.
 //
-// An address set is stored as pending: the verified one in effect stays in
-// effect until the pending one is verified, and one in effect that was
-// never verified goes. The address already verified and in effect, set
+// An address set is stored as pending: the verified one stays the account's
+// until the pending one is verified, and one that was never verified goes.
+// The address already verified, set
 // again, leaves no pending one. A removal takes the pending one at once and
 // keeps a verified one as the address before for seven days; where an
 // older address before still lasts, that one stays and the removed one goes.

@@ -514,14 +514,14 @@ func (u *userCmd) list(args []string) error {
 }
 
 // emailColumn is user list's E-MAIL column: the verified address, or the one
-// removed that is in effect still with until when, then the one that waits
-// with "(not confirmed)", "-" for none.
+// removed that is mailed security notices still, with until when, then the
+// one that waits with "(not confirmed)", "-" for none.
 func emailColumn(e store.UserEmail, now time.Time) string {
 	var out []string
 	if v := e.Verified(); v != "" {
 		out = append(out, terminalText(v))
-	} else if kept := e.InEffect(now); kept != "" {
-		out = append(out, terminalText(kept)+" (removed, until "+e.OldUntil.Local().Format("2006-01-02 15:04")+")")
+	} else if kept := e.OldAt(now); kept != "" {
+		out = append(out, terminalText(kept)+" (removed, mails until "+e.OldUntil.Local().Format("2006-01-02 15:04")+")")
 	}
 	if e.Pending != "" {
 		out = append(out, terminalText(e.Pending)+" (not confirmed)")

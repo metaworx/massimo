@@ -107,9 +107,6 @@ func (s *Store) dropAddresses(ctx context.Context, tx *sql.Tx, id int64, e UserE
 	now := s.Now()
 	e.expireOld(now)
 	var gone []string
-	// whether an address that goes is the one in effect, which a change of
-	// the time and every link mailed to it follow
-	inEffect := current
 	if current {
 		was := e.Email
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
@@ -119,14 +116,15 @@ func (s *Store) dropAddresses(ctx context.Context, tx *sql.Tx, id int64, e UserE
 		gone = append(gone, was)
 	}
 	if older && e.Old != "" {
-		inEffect = inEffect || e.Verified() == ""
 		gone = append(gone, e.Old)
 		e.dropOld()
 	}
 	if len(gone) == 0 {
 		return nil // its time was over
 	}
-	if inEffect {
+	// a change of the account's address is what the change time and every
+	// link mailed to it follow; the one before never is that address
+	if current {
 		if err := s.moved(ctx, tx, id, &e, now); err != nil {
 			return err
 		}
@@ -135,8 +133,8 @@ func (s *Store) dropAddresses(ctx context.Context, tx *sql.Tx, id int64, e UserE
 			return err
 		}
 	} else {
-		// the one before, beside a verified one: its link, and the reset
-		// links that may have been mailed to it
+		// the one before alone: its link, and the reset links that may have
+		// been mailed to it
 		e.ReleaseDue = false
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, id, LinkRelease); err != nil {
 			return err

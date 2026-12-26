@@ -57,7 +57,7 @@ func verifyBy(t *testing.T, s *Store, id int64, address string, now time.Time) {
 	}
 }
 
-// An address set waits; the verified one stays in effect until the link of
+// An address set waits; the verified one stays the account's until the link of
 // the new one is redeemed, then is the address before for seven days.
 func TestEmailSetVerifyChange(t *testing.T) {
 	t.Parallel()
@@ -69,7 +69,7 @@ func TestEmailSetVerifyChange(t *testing.T) {
 	if err != nil || e.Pending != "ann@example.org" || e.Email != "" || e.Verified() != "" || e.InEffect(now) != "" {
 		t.Fatalf("set: %+v %v", e, err)
 	}
-	if e.Holds("ann@example.org", now) {
+	if e.Receiving("ann@example.org", now) {
 		t.Error("a pending address counts as verified")
 	}
 	verifyBy(t, s, ann.ID, "ann@example.org", now)
@@ -77,11 +77,11 @@ func TestEmailSetVerifyChange(t *testing.T) {
 	if e.Verified() != "ann@example.org" || e.Pending != "" || !e.VerifiedAt.Equal(now) || e.Old != "" || !e.ChangedSince().Equal(now) {
 		t.Fatalf("verified: %+v", e)
 	}
-	if !e.Holds("ANN@example.org", now) {
+	if !e.Owns("ANN@example.org") {
 		t.Error("the verified address is not held, compared without case")
 	}
 
-	// a new one waits: the old one stays in effect
+	// a new one waits: the verified one stays
 	later := now.Add(time.Hour)
 	if e, err = s.SetEmail(ctx, ann.ID, "new@example.org", later, ann.ID); err != nil || e.Verified() != "ann@example.org" || e.Pending != "new@example.org" {
 		t.Fatalf("changed: %+v %v", e, err)
@@ -91,6 +91,9 @@ func TestEmailSetVerifyChange(t *testing.T) {
 	}
 	verifyBy(t, s, ann.ID, "new@example.org", later)
 	e = emailNow(t, s, ann.ID)
+	if e.Owns("ann@example.org") || !e.Receiving("ann@example.org", later) {
+		t.Errorf("the address before is the account's, or gets no notice: %+v", e)
+	}
 	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.OldUntil.Equal(later.Add(7*24*time.Hour)) || !e.ChangedSince().Equal(later) {
 		t.Fatalf("the new one verified: %+v", e)
 	}
@@ -98,7 +101,7 @@ func TestEmailSetVerifyChange(t *testing.T) {
 		t.Errorf("within seven days notices go to %v", got)
 	}
 	after := later.Add(7 * 24 * time.Hour)
-	if got := e.Receives(after); !slices.Equal(got, []string{"new@example.org"}) || e.Holds("ann@example.org", after) || !e.ChangedSince().Equal(later) {
+	if got := e.Receives(after); !slices.Equal(got, []string{"new@example.org"}) || e.Receiving("ann@example.org", after) || !e.ChangedSince().Equal(later) {
 		t.Errorf("after seven days notices go to %v", got)
 	}
 	if err := s.PruneEmailOld(ctx, after); err != nil {
@@ -117,8 +120,9 @@ func TestEmailSetVerifyChange(t *testing.T) {
 	}
 }
 
-// A removal takes the pending address at once and keeps the verified one
-// in effect, as the address before, for seven days.
+// A removal takes the pending address at once and keeps the verified one as
+// the address before, for seven days: notices go to it, and the account has
+// no address.
 func TestEmailRemove(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -137,21 +141,21 @@ func TestEmailRemove(t *testing.T) {
 	}
 	linkOf(t, s, LinkReset, ann.ID)
 	e, err := s.SetEmail(ctx, ann.ID, "", now, ann.ID)
-	if err != nil || e.Email != "" || e.Pending != "" || e.Old != "ann@example.org" || e.InEffect(now) != "ann@example.org" {
+	if err != nil || e.Email != "" || e.Pending != "" || e.Old != "ann@example.org" || e.InEffect(now) != "" || e.Owns("ann@example.org") {
 		t.Fatalf("removed: %+v %v", e, err)
 	}
 	if got := linkKindsOf(t, s, ann.ID); got != "" {
 		t.Errorf("links left after the removal: %s", got)
 	}
 	week := now.Add(7 * 24 * time.Hour)
-	if e.InEffect(week.Add(-time.Second)) != "ann@example.org" || e.InEffect(week) != "" || len(e.Receives(week)) != 0 {
+	if !slices.Equal(e.Receives(week.Add(-time.Second)), []string{"ann@example.org"}) || e.InEffect(week.Add(-time.Second)) != "" || len(e.Receives(week)) != 0 {
 		t.Errorf("the seven days: %+v", e)
 	}
 }
 
 // Setting and removing drop the verification link of the address before and
 // cancel its mail that waits, in the same transaction; a reset link, mailed
-// to the address in effect, stays while that stays.
+// to the account's address, stays while that stays.
 func TestEmailChangeDropsVerifyLinks(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

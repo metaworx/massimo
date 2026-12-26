@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// moved records, in tx, a change of the address in effect of e at now: its
+// moved records, in tx, a change of the account's address of e at now: its
 // time, the release link and mail of the change before void, and a fresh one
 // due where an address before is left.
 func (s *Store) moved(ctx context.Context, tx *sql.Tx, userID int64, e *UserEmail, now time.Time) error {

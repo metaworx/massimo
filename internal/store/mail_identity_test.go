@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -158,7 +159,7 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 		t.Errorf("dropped: %+v", e)
 	}
 
-	// set again by the user: it waits for its link, in effect meanwhile, and
+	// set again by the user: it waits for its link, and
 	// a sign-in at the provider does not take that wait away
 	if _, err := s.SetEmail(ctx, ben.ID, "ben@example.org", later, ben.ID); err != nil {
 		t.Fatal(err)
@@ -202,7 +203,7 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := addressNow(t, s, cora.ID)
-	if e.Email != "" || e.Old != "v@example.org" || e.InEffect(s.Now()) != "v@example.org" || e.Pending != "w@example.org" || e.Removed {
+	if e.Email != "" || e.Old != "v@example.org" || e.InEffect(s.Now()) != "" || !slices.Equal(e.Receives(s.Now()), []string{"v@example.org"}) || e.Pending != "w@example.org" || e.Removed {
 		t.Errorf("an older one before: %+v", e)
 	}
 }

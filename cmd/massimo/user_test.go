@@ -863,7 +863,7 @@ func TestUserListShowsEmail(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// carl's address, verified and removed: in effect for its seven days
+	// carl's address, verified and removed: mailed notices for its seven days
 	carl, _, _ := st.User(ctx, "carl")
 	its, err := st.AddSubjectIdentity(ctx, carl.ID, "idp", "sub-carl", 0)
 	if err != nil {
@@ -889,7 +889,7 @@ func TestUserListShowsEmail(t *testing.T) {
 		got[strings.Fields(l)[0]] = strings.TrimSpace(l[at:])
 	}
 	if got["anna"] != "anna@example.org, new@example.org (not confirmed)" || got["bert"] != "bert@example.org (not confirmed)" ||
-		got["carl"] != "carl@example.org (removed, until "+now.Add(7*24*time.Hour).Local().Format("2006-01-02 15:04")+")" {
+		got["carl"] != "carl@example.org (removed, mails until "+now.Add(7*24*time.Hour).Local().Format("2006-01-02 15:04")+")" {
 		t.Errorf("the column: %v", got)
 	}
 }

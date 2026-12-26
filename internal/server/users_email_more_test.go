@@ -629,7 +629,7 @@ func TestEmailRemovalHoldsAgainstTheProvider(t *testing.T) {
 	}
 }
 
-// A removed address that is still in effect is shown with its end, to who
+// A removed address that still gets notices is shown with its end, to who
 // sees the address, until that end.
 func TestEmailRemovedIsShownWithItsEnd(t *testing.T) {
 	t.Parallel()

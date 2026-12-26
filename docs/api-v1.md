@@ -3551,7 +3551,7 @@ D89-A).
 
 A user has one e-mail address, in two states (AP Mail v1.0, Block 6):
 `email_pending` is an address set and not yet confirmed,
-`email`, with `email_verified` true, the confirmed one, the one in effect.
+`email`, with `email_verified` true, the confirmed one, the account's address.
 Only a confirmed address receives the server's mails;
 an address that waits receives the mail with its link and nothing else.
 
@@ -3591,11 +3591,16 @@ an address that waits receives the mail with its link and nothing else.
   The address that waits set again by `PUT` is a mail sent again,
   a repeated `Idempotency-Key` among them.
 - **Changing it.**
-  While the new address waits, `email` stays the one in effect.
-  Once the new one is confirmed, the one before receives the notices too for 7 days.
+  While the new address waits, `email` stays as it is.
+  Once the new one is confirmed, the one before receives security notices too for 7 days.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
-  and an address that was in effect in between goes at once.
+  and an address that was the account's in between goes at once.
+- **The address before.**
+  It only receives the account's security notices, and the release mail (below).
+  It never counts as the account's address:
+  no reset and no other mail of the account's goes to it,
+  and after a removal the account has no address.
 - **Dropping the new address.**
   `{"drop_pending": "<address>"}`, proved as a change and sent instead of `email`,
   gives up the address that waits and leaves the confirmed one;
@@ -3604,7 +3609,8 @@ an address that waits receives the mail with its link and nothing else.
   where another waits by now, or none, nothing is changed (`409 email_pending_changed`).
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
-  user is void, and a confirmed address stays in effect for 7 days,
+  user is void, the account has no address,
+  and a confirmed one removed receives the security notices for 7 days more,
   shown as `email_kept` with `email_kept_until`.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
@@ -3642,8 +3648,7 @@ an address that waits receives the mail with its link and nothing else.
   and goes once it can, until the old address's end.
   It lives until the old address's end, a later change replaces it,
   and it is redeemed by the user signed in.
-  Redeemed, the old address receives nothing more and counts no more
-  (after a removal no address is in effect);
+  Redeemed, the old address receives nothing more;
   mails to it that already wait still go,
   and the time of the last change stays.
   A restore mails no such link.

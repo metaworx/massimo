@@ -791,16 +791,20 @@ where none arrives, check the address and the spam folder,
 then try again the next day or ask an administrator.
 
 - A change takes the password again.
-  The old address stays the one in use until the new one is confirmed,
-  and gets the notices for seven days more.
+  The old address stays in use until the new one is confirmed,
+  and then gets the account's security mails for seven days more.
   Change or remove it again within that time
   and the oldest address keeps its seven days;
   one that was in use in between is dropped at once.
+  An old address only receives security mails:
+  it no longer counts as the account's address.
 - While a confirmed address and a new one stand side by side,
   **Drop the new address** gives up the new one alone.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
-  the address stays in use for seven days, and the fold says until when.
+  the account then has no address.
+  The removed one still receives the account's security mails for seven days,
+  and the fold says until when.
 - After a change or a removal the old address gets a mail with a link
   that drops it at once, in place of after seven days.
   Open it only if you made the change yourself, signed in to your account.
@@ -810,6 +814,8 @@ then try again the next day or ask an administrator.
   e-mail is off, the server has no public `https` address,
   or the user is disabled or has ended.
 - The page a mailed link opens names the address it confirms.
+- After a restore from a backup the addresses, the old addresses
+  and the time of the last change are those of the backup.
 - An owner, or whoever may set a user's password, can enter the address
   for that user under **System settings → Users**.
   Only the user confirms it.

@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -80,7 +81,7 @@ func TestMailChangeBackVoidsTheReleaseLink(t *testing.T) {
 
 // A provider's address that goes with its identity is a change: the time
 // moves, the release link of before is void, and one is due for the address
-// before, then in effect.
+// before, which gets the notices alone.
 func TestMailUnlinkIsAChange(t *testing.T) {
 	t.Parallel()
 	s, at := openClock(t)
@@ -101,7 +102,7 @@ func TestMailUnlinkIsAChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := addressNow(t, s, ann.ID)
-	if !e.ChangedSince().After(before) || !e.ReleaseDue || e.InEffect(s.Now()) != "a@example.org" {
+	if !e.ChangedSince().After(before) || !e.ReleaseDue || e.InEffect(s.Now()) != "" || !slices.Equal(e.Receives(s.Now()), []string{"a@example.org"}) {
 		t.Errorf("after the unlink: %+v, changed before %v", e, before)
 	}
 	if n := releaseLinks(t, s); n != 0 {

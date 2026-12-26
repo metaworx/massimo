@@ -116,6 +116,9 @@ type mailKind struct {
 	// verified one of its user: the verification mail, and an invitation
 	// (Block 9). Every other kind is refused for one (mailUnverified).
 	unverified bool
+	// before says that the kind goes to the address before too, as every
+	// security notice (class store.MailNotice) does.
+	before bool
 }
 
 // mailKinds are the kinds of mail. A later kind of mail is added here,
@@ -132,7 +135,7 @@ var mailKinds = map[string]mailKind{
 	kindReleaseRemoved: releaseKind,
 }
 
-var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link", "when", "until"}, names: []string{"user"}, link: true}
+var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link", "when", "until"}, names: []string{"user"}, link: true, before: true}
 
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
@@ -275,7 +278,7 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		return mailExpired, nil
 	}
 	// by the stored state alone: no caller can claim an address verified
-	verified, err := s.addressVerified(ctx, q.UserID, q.To, now)
+	verified, err := s.addressVerified(ctx, q.UserID, q.To, k.before || class == store.MailNotice, now)
 	if err != nil {
 		return mailOff, err
 	}

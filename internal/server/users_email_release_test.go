@@ -7,6 +7,7 @@ package server
 // AP Mail v1.0, Block 6).
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 		t.Fatalf("release: %d %s", code, body)
 	}
 	e, now := a.stored(t, a.ann), a.clock.Now()
-	if e.Old != "" || e.Holds(v, now) || len(e.Receives(now)) != 1 || !e.ChangedSince().Equal(changed) {
+	if e.Old != "" || e.Receiving(v, now) || len(e.Receives(now)) != 1 || !e.ChangedSince().Equal(changed) {
 		t.Errorf("released: %+v, changed %v", e, changed)
 	}
 	for _, m := range a.rows(t) {
@@ -105,7 +106,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 	a.noAddress(t)
 }
 
-// After a removal the link leaves no address in effect; past the old
+// After a removal the link leaves no address at all; past the old
 // address's time it opens nothing, and a disabled user gets neither mail nor
 // link.
 func TestEmailReleaseAfterARemovalAndItsEnd(t *testing.T) {
@@ -126,7 +127,7 @@ func TestEmailReleaseAfterARemovalAndItsEnd(t *testing.T) {
 	if code, body := a.releaseCall(t, redeemRoute, a.annSession, token); code != 204 {
 		t.Fatalf("release: %d %s", code, body)
 	}
-	if e := a.stored(t, a.ann); e.InEffect(a.clock.Now()) != "" || !e.Removed {
+	if e := a.stored(t, a.ann); len(e.Receives(a.clock.Now())) != 0 || !e.Removed {
 		t.Errorf("after a removal and a release: %+v", e)
 	}
 
@@ -197,7 +198,7 @@ func TestEmailReleaseTwoADay(t *testing.T) {
 	}
 	for i, address := range []string{"a@example.org", "", "b@example.org", ""} {
 		if address != "" {
-			// a change of the address in effect, as its link would
+			// a change of the account's address, as its link would
 			if _, err := a.st.SetEmail(t.Context(), a.ann.ID, address, a.clock.Now(), a.ann.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -298,5 +299,44 @@ func TestEmailReleaseLinkLivesAsLongAsTheOldAddress(t *testing.T) {
 	a.clock.Add(time.Second)
 	if code, body := a.releaseCall(t, openRoute, "", second); code != 404 {
 		t.Errorf("at its end: %d %s", code, body)
+	}
+}
+
+// The address before gets the security notices and the release mail alone,
+// after a change and a removal and after a removal alone: it is not the
+// account's, so no reset and no other mail goes to it, and the account has
+// no address once the current one is removed.
+func TestEmailAddressBeforeGetsNoticesOnly(t *testing.T) {
+	t.Parallel()
+	const v = "v@example.org"
+	for name, changed := range map[string]bool{"changed and removed": true, "removed": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t)
+			a.confirmed(t, v, "")
+			if changed {
+				a.clock.Add(time.Hour)
+				a.confirmed(t, "a@example.org", v)
+			}
+			a.clock.Add(time.Hour)
+			a.mailed(t, v, func() { a.own(t, "") })
+			e, now := a.stored(t, a.ann), a.clock.Now()
+			if e.InEffect(now) != "" || !slices.Equal(e.Receives(now), []string{v}) {
+				t.Fatalf("after the removal: %+v", e)
+			}
+			queue := func(kind string) mailQueueResult {
+				got, err := a.s.queueMail(t.Context(), outgoingMail{Kind: kind, To: v, UserID: a.ann.ID, Subject: kind, Body: "text"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			if got := queue("reset"); got != mailUnverified {
+				t.Errorf("a reset to the address before: %v", got)
+			}
+			if got := queue("notice"); got != mailQueued {
+				t.Errorf("a notice to the address before: %v", got)
+			}
+		})
 	}
 }

@@ -8,6 +8,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -58,7 +59,7 @@ func TestMailRemovalHoldsAgainstProviders(t *testing.T) {
 	// the confirmed one removed: kept for seven days, and nothing filled
 	setTo(t, s, ann.ID, "")
 	e := addressNow(t, s, ann.ID)
-	if !e.Removed || e.Old != "one@example.org" || e.InEffect(s.Now()) != "one@example.org" {
+	if !e.Removed || e.Old != "one@example.org" || e.InEffect(s.Now()) != "" || !slices.Equal(e.Receives(s.Now()), []string{"one@example.org"}) {
 		t.Errorf("removed: %+v", e)
 	}
 	for _, days := range []int{0, 8} {

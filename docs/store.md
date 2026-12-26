@@ -1404,14 +1404,18 @@ Notes on the tables:
   and at a removal it also empties `email` and fills `email_old`.
   A change or a removal moves the verified address to `email_old`
   for 7 days (`email_old_until`), after which the mail worker clears it.
+  `email_old` receives the security notices and the `release` mail alone
+  and never counts as the account's address
+  (`UserEmail.InEffect` and `Owns` are the verified `email`;
+  `Receives` and `Receiving` take in `email_old`).
   While `email_old` lasts it is not replaced:
-  an address that was in effect between it and now goes at once,
+  an address that was the account's between it and now goes at once,
   and its recipient in `mail_outbox` is forgotten as a removed one's.
-  `email_changed_at` is written by every change of the address in effect,
+  `email_changed_at` is written by every change of the account's address,
   a first verification and a removal included, never moves back,
   and is what `UserEmail.ChangedSince` returns;
   `UserEmail.SettledAt`, the later of it and `email_verified_at`,
-  is what counts the time the address in effect has stood.
+  is what counts the time the account's address has stood.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
@@ -1431,10 +1435,10 @@ Notes on the tables:
   while it stands, `Store.ProviderEmail` writes nothing.
   An address that becomes the one before keeps its identity in `email_old_identity`,
   and goes with it the same way:
-  the release link and mail with it,
-  and `email_changed_at` moves where it was still the one in effect.
+  the release link and mail with it;
+  `email_changed_at` stays, as the account's address does not change.
   A removed user's are cleared, the mark with them.
-  Every change of the address in effect that leaves `email_old` sets
+  Every change of the account's address that leaves `email_old` sets
   `email_release_due` and voids the user's `release` link and waiting mail;
   the mail worker mails the old address a new link
   and clears the mark once the mail is queued or never goes,
@@ -1442,6 +1446,8 @@ Notes on the tables:
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
+  After a restore the addresses, the address before with its end
+  and the time of the last change are those of the backup.
 - `mail_address_resets` (migration 0313; AP Mail, Block 6) holds,
   for an address confirmed within the last 24 hours,
   its keyed mark (as a forgotten recipient of `mail_outbox`) and when.
