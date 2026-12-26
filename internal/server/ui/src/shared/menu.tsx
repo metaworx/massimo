@@ -193,9 +193,11 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
  * them (☰'s entries), describedBy the id of an element that describes it (the
  * line that says why it is off), labelId the label's id, and after what follows the
  * label on its line, a mark at the item's end; data are its data-
- * attributes (the card a sections menu's item brings into view).
+ * attributes (the card a sections menu's item brings into view). buttonRef
+ * holds the button, and box is the floating box it opens (float.tsx), by
+ * its id and whether it is open, for an item with a box of its own.
  */
-export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, onClick }: {
+export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, buttonRef, box, onClick }: {
   id?: string;
   data?: Record<string, string>;
   icon?: ComponentChildren;
@@ -215,6 +217,8 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   disabled?: boolean;
   busy?: boolean;
   keepOpen?: boolean;
+  buttonRef?: Ref<HTMLButtonElement>;
+  box?: { id: string; open: boolean };
   onClick?: () => void;
 }) {
   const name = icons ? (
@@ -227,8 +231,9 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   const attrs: Record<string, string> = {};
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   return (
-    <button type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={describedBy} data-value={value} disabled={b.disabled}
+    <button ref={buttonRef} type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={describedBy} data-value={value} disabled={b.disabled}
       aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen ? "" : undefined}
+      aria-haspopup={box ? "dialog" : undefined} aria-expanded={box ? (box.open ? "true" : "false") : undefined} aria-controls={box?.id}
       onClick={onClick}>
       {icon || (blank && <span class="menu-icon-none" />)}
       {sub !== undefined ? <span class="menu-item-text">{name}<span class={subCls ? "menu-item-sub " + subCls : "menu-item-sub"}>{sub}</span></span> : name}

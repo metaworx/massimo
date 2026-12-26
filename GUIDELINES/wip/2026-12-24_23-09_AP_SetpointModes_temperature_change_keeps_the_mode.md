@@ -1,4 +1,4 @@
-# AP SetpointModes v1.0: A temperature keeps the mode
+# AP SetpointModes v1.1: A temperature keeps the mode
 
 ## TL;DR
 
@@ -10,10 +10,12 @@ and two thermostats that differ can be made to match again.
 - repair of two thermostats: one direction → both
 - week programme tab: **Make them match**
 - warning: held 5 minutes and more → gone once the devices agree
-- Eco, Comfort: Hold switch → sub-float, permanently or until
+- Eco, Comfort: Hold switch → sub-float: **Permanently**, or one **Until**
+  (holiday's end in a holiday, else next switch point)
 - House ECO, COMFORT: "Until auto"
 
-Blocks 1 to 4 go into maint/0.18, blocks 5 and 6 into main for 0.20.
+Blocks 1 to 4 go into maint/0.18,
+blocks 5 and 6 into maint/0.20 since its cut.
 One pull request each, none merged by the run.
 Nothing has been tried on a real device.
 
@@ -23,12 +25,12 @@ Nothing has been tried on a real device.
 2. The mode before a boost is remembered and used by the stepper
 3. Two-way repair, Make them match, the badge that opens it
 4. A warning goes once the devices agree
-5. Eco and Comfort sub-floats, the next switch time, no Hold
+5. Eco and Comfort sub-floats, one Until entry, no Hold
 6. House ECO and COMFORT until the next switch point
 
 ## Discussion
 
-Decisions taken in the EVALs and gates of 2026-12-24:
+Decisions taken in the EVALs and gates of 2026-12-24 and 2026-12-25:
 
 | Id | Taken |
 |----|-------|
@@ -47,6 +49,17 @@ Decisions taken in the EVALs and gates of 2026-12-24:
 | D13-C | Only its "Until {date}" keeps the holiday; the tile's AUTO, MANU end it. |
 | D14-A | House: one time where the rooms share it, else a range. |
 | D15-A | The new menu goes into 0.20. |
+| D17-D | Both "Until" entries read "Until {time or date} (then Auto)", told apart by a clock or a suitcase icon; no "Holiday" or "Manu" word. |
+| D18-D | "don't produce the second entry": the sub-float never offers two "Until" entries. |
+| D18-E | In a holiday only the holiday's "Until" (suitcase), else only the next switch point's (clock); "Permanently" stays in both. |
+
+D18-E replaces the sub-float of D12-E and D13 with both "Until" entries,
+and D17-D's rule for both ending at the same moment.
+
+The owner's 24-hour rule:
+an end within the next 24 hours by the Cube's clock shows the time alone,
+else the date;
+in the new menu, its toast and the House tile's entry (Block 6).
 
 The manu end of a boost that began in a holiday follows from D1-B.
 
@@ -93,10 +106,12 @@ and the warning went after about six minutes.
 and `programOfRoom` the room's programme.
 
 **Release lines.** A staged fragment must sit on the branch's line
-(`GUIDELINES/shared/COMMIT.md` §5.6), and main says 0.19 until the freeze.
-So blocks 5 and 6 write their fragment under `CHANGELOG.d/0.19/`,
-stay drafts, and move it to `CHANGELOG.d/0.20/` once main has been frozen
-and merged into their branches.
+(`GUIDELINES/shared/COMMIT.md` §5.6).
+0.20 has been cut to `maint/0.20`, which holds Blocks 1 to 3,
+and completions for it target that branch (`AGENTS.md`,
+"Branches and pull requests").
+So blocks 5 and 6 go into `maint/0.20`
+and write their fragment under `CHANGELOG.d/0.20/`.
 
 ## Implementation Plan
 
@@ -326,42 +341,61 @@ and a follow-up of a room that still differs keeps it.
 ### Block 5: Eco and Comfort sub-floats
 
 Branch `claude/setpointmodes-b5-preset-subfloats`,
-base `main` with Block 2's branch merged into it. **Draft** (D10).
+base `maint/0.20`. **Draft** (D10).
 
-1. `roomorder`: the next time a programme's temperature changes after a
-   time of the Cube's clock, looking a week ahead.
-2. `GET …/rooms/{id}/program` gets `next_switch`, `"YYYY-MM-DD HH:MM"`
-   of the Cube's clock, read-only; omitted where the Cube's time is unknown
-   or the programme never changes.
-   From the room's programme (`programOfRoom`).
+1. `roomorder.NextSwitch`: the next time a programme's temperature changes
+   after a time of the Cube's clock, looking a week ahead.
+2. `GET …/rooms/{id}/program` gets two read-only fields of the Cube's clock:
+   `next_switch`, `"YYYY-MM-DD HH:MM"`, omitted where the Cube's time is
+   unknown or the programme never changes;
+   and `cube_now`, `"YYYY-MM-DD HH:MM:SS"`, that clock at the answer,
+   so that the page needs neither its own clock nor its time zone.
 3. More keeps two entries, Eco and Comfort, each with its temperature.
-   Pressing one opens a sub-float (`shared/float.tsx`):
-   - **Permanently (Manu)**: `manual`;
-   - **Until {time} (then Auto)**: `auto` with the temperature;
-   - **Until {date} (then Auto)**, only in a holiday: `vacation` with the
-     holiday's end, then a toast that holiday mode is still on until then.
-4. {time} is the clock time, with the day where it is not today;
-   where unknown, "Until the next switch point (then Auto)".
-5. The Hold switch goes: its part, `ui.hold`, its branch in `presetBody`,
+   Pressing one opens a sub-float (`shared/float.tsx`)
+   with **Permanently (Manu)** (`manual`)
+   and one **Until {time or date} (then Auto)** (D18-E):
+   - in a holiday, with the suitcase: `vacation` with the holiday's end,
+     then a toast that holiday mode is still on until then;
+   - else, with the clock: `auto` with the temperature.
+   A holiday whose end the page does not know counts as none.
+4. An end within the next 24 hours is written as its time alone,
+   else with its date; where the Cube's clock is unknown, with its date.
+   A switch point unknown: "Until the next switch point (then Auto)".
+5. That clock runs up to a minute behind the Cube's own,
+   so from a minute before an end it has come:
+   the holiday counts as over and the next switch point's entry shows,
+   and a switch point is not named until a read gives the following one.
+   A press that finds the holiday's end has come sends nothing.
+6. A press of the switch point's entry reads the programme again
+   and sends nothing where the entry would name another time or has gone.
+   For half a second after the box's entry is another or comes to mean
+   another time, a press in the box does nothing;
+   an entry that goes leaves the focus on Eco or Comfort.
+   A press whose read is out is dropped when the box closes
+   or the tile goes.
+7. The Hold switch goes: its part, `ui.hold`, its branch in `presetBody`,
    `room.hold`, its tests.
-6. What More needs for it: Eco and Comfort are `keepOpen`;
-   `popup.ts` keeps the outer box open only where the new box's button is
-   inside it, and `Float` needs that button's ref, which `MenuItem` does not
-   take yet; `MORE_ITEMS` must not match the sub-float's buttons.
-7. Keys and touch: arrows in the sub-float, Escape back to its entry.
-8. `next_switch` is read when More opens, and again once that time passed;
-   where the read fails, the text without a time.
+8. What More needs for it: Eco and Comfort are `keepOpen`;
+   `MenuItem` takes `buttonRef` and `box`, so that `popup.ts` keeps the outer
+   box open and `Float` has its button's ref;
+   the list of More does not scroll, so that the box reaches past it.
+9. Keys and touch: arrows in the sub-float, Escape back to its entry.
+10. The programme is read when More opens, every minute while it stays open,
+    a minute before the switch point and the holiday's end,
+    and a second after the switch point;
+    where the read fails, the text without a time.
 
 Docs: `docs/ui.md` "Rooms" (More); `docs/api-v1.md` (the programme).
-Fragment: `CHANGELOG.d/0.19/Changed/claude-setpointmodes-b5-preset-subfloats.md`,
-moved to `0.20` after the freeze.
+Fragment: `CHANGELOG.d/0.20/Changed/claude-setpointmodes-b5-preset-subfloats.md`.
 
 Tests: `internal/roomorder/state_test.go`
 (midnight, equal neighbours, a constant week),
-a server test of the programme's answer, `tools/ui-test/test_room_more.py`.
+a server test of the programme's answer,
+`tools/ui-test/test_room_more.py`, `test_room_marks.py`.
 
 **Verification:** in the page each entry sends its body;
-the third shows only in a holiday and raises the toast.
+the box has one Until entry, in a holiday the holiday's,
+which raises the toast.
 
 A device may also leave a temporary temperature at a switch point of the same
 temperature, such as midnight; only a real device can say.
@@ -386,8 +420,7 @@ base Block 5's branch (stacked). **Draft** (D10).
    each result line names that room's time.
 
 Docs: `docs/ui.md` (the House tile).
-Fragment: `CHANGELOG.d/0.19/Added/claude-setpointmodes-b6-house-until-auto.md`,
-moved to `0.20` after the freeze.
+Fragment: `CHANGELOG.d/0.20/Added/claude-setpointmodes-b6-house-until-auto.md`.
 
 Tests: `tools/ui-test/test_send.py` (the panel's bodies; a mode changed
 from ECO with "until auto" to MANU sends permanently),
@@ -398,13 +431,16 @@ a range, sends `auto` to both and names each time.
 
 ## Proposed commit message
 
-    chore(aps): +SetpointModes v1.0, a temperature keeps the mode
+    feat(ui/rooms): Eco and Comfort offer Permanently and one Until entry
 
-    Changing a room's temperature keeps its mode, two thermostats that differ can be made to match again, and Eco and Comfort are offered permanently or until the next switch point.
+    The box of Eco or Comfort offered two Until entries in a holiday; now it offers one, the holiday's end while the room is on holiday, else the next switch point.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.0::2026-12-24::All::Six blocks, D1-B to D15-A taken
+    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.1::2026-12-25::TL;DR, Discussion, Analysis, Block 5, Block 6, Change History::D17-D to D18-E and the 24-hour rule taken, Block 5 as built, into maint/0.20
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
 
 - **v1.0** (2026-12-24): first revision, after the EVALs and gates of the day.
+- **v1.1** (2026-12-25): D17-D, D18-D, D18-E and the owner's 24-hour rule;
+  Block 5 as built, with `cube_now`, the one-minute rule and the press guard;
+  blocks 5 and 6 into `maint/0.20` since its cut.

@@ -16,8 +16,10 @@ import type { Device, FailedRadiogram, Mismatch } from "../api";
 declare global {
   /** A room's configured eco and comfort temperatures (roomPresets), else its room thermostat's detail's. */
   function presetTemps(room: PageRoom): Promise<{ eco?: number; comfort?: number }>;
-  /** Sets the room to its eco or comfort temperature in the room's mode, from the More menu. */
-  function sendPreset(room: PageRoom, which: "eco" | "comfort"): Promise<unknown>;
+  /** The end of the room's holiday, "YYYY-MM-DD HH:MM", where a write of the tile takes it as on holiday; else "". */
+  function holidayEnd(room: PageRoom): string;
+  /** Sets the room to its eco or comfort temperature, permanently (manual), until the next switch point (auto) or until the holiday's end, until (vacation), from the More menu; said gives the toast's text of that last one. */
+  function sendPreset(room: PageRoom, which: "eco" | "comfort", mode: "manual" | "auto" | "vacation", until?: string, said?: () => string): Promise<unknown>;
   /** Closes the holiday form and drops a stepper value waiting to be sent, for a mode that takes over. */
   function leaveEditing(room: PageRoom): void;
   /** Opens the tile's holiday form; el is the tile, whose menus it closes. */

@@ -3332,6 +3332,21 @@ export interface ProgramWithTag extends WeekProgram {
   /** False while the room's thermostats have different programmes */
   program_consistent?: boolean;
   /**
+   * Read-only. A room's programme alone, a virtual wall thermostat's among
+   * them: when its temperature next changes, a time of the Cube's clock,
+   * looking a week ahead. Omitted where the Cube's time is unknown or the
+   * programme never changes
+   */
+  next_switch?: string;
+  /**
+   * Read-only. A room's programme alone, as next_switch: the Cube's clock as
+   * the answer was made, from its greeting, which gives it to the minute, so up
+   * to a minute behind the Cube's own; next_switch and a holiday's end are told
+   * against it, whatever the client's clock and time zone. Omitted where
+   * unknown
+   */
+  cube_now?: string;
+  /**
    * Read only. A room's alone: the days on which the thermostats the Cube holds
    * a valid state for, by their C lines, have different programmes, a written
    * one counted as written; empty where none differ

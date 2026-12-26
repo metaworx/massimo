@@ -30,9 +30,9 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Age, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Dots } from "../shared/dots";
-import { DateTime, FormFooter, Stepper, Switch } from "../shared/field";
+import { DateTime, FormFooter, Stepper } from "../shared/field";
 import { Icon, IconButton } from "../shared/icon";
-import { Dropdown, MenuItem } from "../shared/menu";
+import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
 import { busyProps, Question, useAsk } from "../shared/question";
 import { RepairBox, repairScope, toggleRepair } from "../shared/repair";
@@ -40,15 +40,13 @@ import { Config } from "./Config";
 import { closeConfig, openConfig } from "./configuration";
 import { DeviceList } from "./Devices";
 import { problemsLabel, roomEntries, unsetReason } from "./facts";
+import { come, Preset, type PresetName, useNextSwitch } from "./Presets";
 import { useLook } from "../shared/look";
 import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
 import { SetValue } from "./SetValue";
-
-/** The arrow keys of More move between these: its buttons that are on, and the Hold switch where shown. */
-const MORE_ITEMS = ".menu-items button:not(:disabled), .menu-items .switch:not(.hidden) input";
 
 /** The tile's writes that set the room's setpoint (tileWrite's keys), beside those that lock. */
 const SETPOINT_WRITES = new Set(["setpoint", "auto", "manual", "vacation", "boost", "eco", "comfort"]);
@@ -205,15 +203,20 @@ function pressed(mode: string | null, modes: string[], m: string): { cls: string
 
 /**
  * More is the tile's More menu (D99): Eco and Comfort, the room's eco or
- * comfort temperature (presetTemps, RoomMajority.D19-A) in the room's
- * mode, each with its temperature once the menu has opened; the Hold
- * switch while the room is in Auto, which makes them hold theirs in
- * Manual; and Holiday…, the holiday form. On holiday it says until when
+ * comfort temperature (presetTemps, RoomMajority.D19-A), each with its
+ * temperature once the menu has opened and a box of its own that says how
+ * long it is to stay (Presets.tsx); and Holiday…, the holiday form. The
+ * arrow keys move between these three. On holiday it says until when
  * (D99), and with the thermostats' modes differing it is outlined where
  * one is on holiday. Greyed, it does not open.
  */
 function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: RoomUI; mode: string | null; modes: string[]; tile: () => HTMLElement | null; greyed?: Greyed }) {
   const [temps, setTemps] = useState<{ eco?: number; comfort?: number }>({});
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState<PresetName | null>(null); // the entry whose box is open
+  const end = holidayEnd(room);
+  const [seen, reread] = useNextSwitch(room.id, open, end);
+  const keepable = end && !come(end, seen) ? end : ""; // the holiday's end, while the holiday counts
   const mixed = modes.length > 1;
   const s = roomState(room);
   const holiday = mode === "vacation" ? t("mode.holidayUntil", { until: fmtUntil(s?.until) }) : "";
@@ -221,22 +224,20 @@ function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: Roo
   const busy = ui.sending === "vacation" || ui.sending === "eco" || ui.sending === "comfort";
   const off = !!ui.sending; // the menu's buttons send, or open what sends
   return (
-    <Dropdown cls="more-menu" summaryCls={cls} title={holiday || t("room.moreTitle")} busy={busy} arrows={MORE_ITEMS} greyed={greyed}
+    <Dropdown cls="more-menu" summaryCls={cls} title={holiday || t("room.moreTitle")} busy={busy} arrows={MENU_BUTTONS} greyed={greyed}
       onOpen={() => {
+        setOpen(true);
         if (roomThermostat(room)) presetTemps(room).then(setTemps).catch(() => {});
+      }}
+      onClose={() => {
+        setOpen(false);
+        setBox(null);
       }}
       summary={<><span class="more-label">{holiday || t("mode.more")}</span><Icon symbol="icon-chevron-down" cls="ni caret" /></>}>
       {(["eco", "comfort"] as const).map((which) => (
-        <MenuItem key={which} cls={"menu-" + which} label={t("room." + which)} subCls="more-temp"
-          sub={temps[which] === undefined ? "" : fmtSetpoint(temps[which])} disabled={off} onClick={() => {
-            sendPreset(room, which);
-            tile()?.querySelector<HTMLElement>(".more-sum")?.focus(); // the menu closes on its item: the focus back on More
-          }} />
+        <Preset key={which} room={room} which={which} temp={temps[which]} seen={seen} reread={reread} holiday={keepable} off={off} tile={tile}
+          open={box === which} toggle={() => setBox((b) => (b === which ? null : which))} close={() => setBox((b) => (b === which ? null : b))} />
       ))}
-      <Switch row={false} cls={"more-hold" + hid(mode !== "auto")} label={t("room.hold")} checked={ui.hold}
-        onChange={(on) => {
-          ui.hold = on;
-        }} />
       <hr class="menu-sep" />
       <MenuItem cls="menu-holiday" label={t("room.holidayForm")} disabled={off} onClick={() => openVacation(room, tile())} />
     </Dropdown>
