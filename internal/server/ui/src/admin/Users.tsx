@@ -195,7 +195,8 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       {ask.asking ? (
         <Question text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {
-            if (!(await removeUser(u))) ask.done();
+            await removeUser(u);
+            ask.done(); // taken or refused: a reload that failed leaves the row
           }} />
       ) : (
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}

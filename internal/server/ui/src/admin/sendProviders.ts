@@ -15,7 +15,7 @@
  */
 
 import type { Provider } from "../api";
-import { actionRunner } from "../shared/action";
+import { actionRunner, taken } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { enabled, providerFormKey, providers, providerUI, reads, roles, said } from "./store";
@@ -87,7 +87,9 @@ function providerPath(key: string): string {
 /** saveProvider sends a provider's fields (PUT), the secret only where one is typed. */
 export function saveProvider(p: Provider, body: Record<string, unknown>): Promise<boolean> {
   const name = (body.name as string) || p.key;
-  return run(name, () => api("PUT", providerPath(p.key), body), t("providers.saved", { name }));
+  const send = () => api<Provider>("PUT", providerPath(p.key), body);
+  const store = (now: Provider) => { providers.list = providers.list.map((x) => (x.key === now.key ? now : x)); };
+  return run(name, () => taken(send(), store), t("providers.saved", { name }));
 }
 
 /** addProvider adds a provider (POST), its key with it; added, its panel is open. */

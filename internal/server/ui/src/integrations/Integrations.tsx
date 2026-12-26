@@ -33,7 +33,8 @@ import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
 import { BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
-  type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
+  type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, linkUser, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, saveIntegration, setRequests, shown,
+  watchApproval,
 } from "./store";
 import { type BadgeSpec, cardBadges, showCard } from "../shared/card";
 import { isShown, mayShow, showView } from "../shared/pages";
@@ -162,7 +163,8 @@ function RequestPanel({ r }: { r: Integration }) {
         {ask.asking ? (
           <Question text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} no={t("action.keep")} onNo={() => ask.done()}
             onYes={async () => {
-              if (!(await run(r.name, () => api("POST", integrationPath(r.uuid, "/refuse")), t("integrations.refused", { name: r.name })))) ask.done();
+              await run(r.name, () => api("POST", integrationPath(r.uuid, "/refuse")), t("integrations.refused", { name: r.name }));
+              ask.done(); // taken or refused: a reload that failed leaves the panel
             }} />
         ) : (
           <div class="actions">
@@ -210,7 +212,7 @@ function NameForm({ i }: { i: Integration }) {
     ev.preventDefault();
     if (!changed) return;
     const v = name.value.trim();
-    form.save(() => run(i.name, () => api("PUT", integrationPath(i.uuid), { name: v }), t("integrations.nameSaved", { name: v })));
+    form.save(() => run(i.name, () => saveIntegration(i.uuid, { name: v }), t("integrations.nameSaved", { name: v })));
   };
   return (
     <form {...form.props} class="integration-name" onSubmit={submit}>
@@ -230,7 +232,7 @@ function MaxForm({ i }: { i: Integration }) {
     ev.preventDefault();
     if (!max.changed) return;
     const caps = max.value;
-    form.save(() => run(i.name, () => api("PUT", integrationPath(i.uuid), { max_caps: caps }), t("integrations.saved", { name: i.name })));
+    form.save(() => run(i.name, () => saveIntegration(i.uuid, { max_caps: caps }), t("integrations.saved", { name: i.name })));
   };
   return (
     <form {...form.props} class="integration-max" onSubmit={submit}>
@@ -281,7 +283,7 @@ function UserRow({ i, u }: { i: Integration; u: IntegrationUser }) {
             <BusyButton cls="link-integration-user" label={t("integrations.link")} aria={t("integrations.linkLabel", { name })} run={() => {
               const user = acts.value || null;
               const ok = user ? t("integrations.linked", { name, user }) : t("integrations.unlinked", { name });
-              return run(i.name, () => api("PUT", integrationPath(i.uuid, "/users/" + encodeURIComponent(u.id)), { user }), ok);
+              return run(i.name, () => linkUser(i.uuid, u.id, user), ok);
             }} />
           </span>
         </Field>
@@ -345,7 +347,7 @@ function IntegrationPanel({ i }: { i: Integration }) {
           </div>
         )}
         <Switch id={"integration-enabled-" + i.uuid} name="enabled" label={t("integrations.enabled")} checked={enabled.value}
-          onChange={(v) => enabled.set(v, (on) => run(i.name, () => api("PUT", integrationPath(i.uuid), { state: on ? "active" : "disabled" }),
+          onChange={(v) => enabled.set(v, (on) => run(i.name, () => saveIntegration(i.uuid, { state: on ? "active" : "disabled" }),
             t(on ? "integrations.enabledOn" : "integrations.enabledOff", { name: i.name })))} />
         <MaxForm i={i} />
         <h4>{t("integrations.users")}</h4>
@@ -356,7 +358,8 @@ function IntegrationPanel({ i }: { i: Integration }) {
         {ask.asking ? (
           <Question text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} no={t("action.keep")} onNo={() => ask.done()}
             onYes={async () => {
-              if (!(await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name })))) ask.done();
+              await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
+              ask.done(); // taken or refused: a reload that failed leaves the panel
             }} />
         ) : (
           <div class="actions">

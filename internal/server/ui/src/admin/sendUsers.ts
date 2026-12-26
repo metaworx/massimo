@@ -22,7 +22,7 @@
 
 import type { User } from "../api";
 import { type Run, userPath } from "../shared/account";
-import { actionRunner } from "../shared/action";
+import { actionRunner, taken } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { wordNameError } from "../shared/username";
@@ -92,8 +92,8 @@ let newestUsers = 0;
  * and the roles for the role choice; a user the list no longer gives
  * forgets its form (removed, here or by another client). Reads may
  * overlap, two changes in Integrations each asking for one: the answers
- * of a read older than the newest asked for are dropped, whatever order
- * they come in. A load that fails throws before it, leaves the list as
+ * of a read older than the newest asked for, a failure too, are dropped,
+ * whatever order they come in. A load that fails throws before it, leaves the list as
  * it was and marks it failed (users.failed).
  */
 export async function loadUsers(): Promise<void> {
@@ -105,7 +105,8 @@ export async function loadUsers(): Promise<void> {
   try {
     list = (await api<User[]>("GET", "api/v1/users")) || [];
   } catch (e) {
-    if (newest()) users.failed = true;
+    if (!newest()) return; // an older read's failure says nothing of the list
+    users.failed = true;
     throw e;
   }
   if (!newest()) return; // signed out meanwhile, or a later read asked for: nothing of it is shown
@@ -153,12 +154,17 @@ export function saveUser(u: User, body: Record<string, unknown>, password: strin
       if (current !== null) Object.assign(body, await currentPassword(u, current));
       Object.assign(body, await registerPassword(u.name, password));
     }
-    return api("PUT", userPath(u.name), body);
+    return taken(api<User>("PUT", userPath(u.name), body), storeUser);
   };
   return run(u.name, send, t("users.saved", { name: u.name })).then((ok) => {
     if (ok && password && isMe(u.name)) loadMe();
     return ok;
   });
+}
+
+/** storeUser puts a user as a write answered it into the list, keeping what the list alone gives: its integration marks and links. */
+function storeUser(now: User): void {
+  users.list = users.list.map((u) => (u.name === now.name ? { ...now, integration: u.integration, links: u.links } : u));
 }
 
 /** removeUser deletes a user (DELETE). */

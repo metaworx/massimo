@@ -136,6 +136,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page's poll held for a with block.
   ("The poll held")
 
+**helpers.py, a write taken and the read after it refused**
+
+- `refuse_the_read`:
+  refuses the page's reads of a path with a 503 that says words,
+  all of them or the first few,
+  for the read after a write that went through.
+- `assert_saved_but_not_read`:
+  the line says the change's text,
+  then that the list cannot be loaded and why, as a success.
+- `capability_switch`:
+  a capability's switch in a role's panel or an integration's maximum,
+  by its key.
+
 **helpers.py, a timed state held**
 
 - `held_timers`:

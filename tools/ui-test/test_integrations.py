@@ -13,9 +13,10 @@ import json
 import pytest
 
 from conftest import api_call, case_ended, raw_call
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
-                     reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
-                     sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, assert_saved_but_not_read, capability_switch, cleanup, focus_in_turn,
+                     frames, hold, named_buttons, own_id, proofs_of, reads_of, refuse_the_read, released, safe_route, scaled_ms, scroll_width,
+                     show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in, sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB,
+                     IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
 
 
 @pytest.mark.fresh_session
@@ -617,6 +618,72 @@ def test_seen_on_the_lan_register(page, case):
 
 
 USERS_COUNTED = "(n) => document.querySelector('#sys-users .section-badges').textContent === tn('roles.users', n)"
+
+
+def stored_integration(page, max_caps):
+    """An integration stubbed with a maximum of max_caps, as a server that
+    stores what a PUT sends and takes its DELETE: what it holds, and the
+    maxima sent. Nothing is registered."""
+    stored, sent = dict(IG_STUB, max_caps=max_caps), []
+
+    def answer(route):
+        method = route.request.method
+        if method == "PUT":
+            body = route.request.post_data_json
+            sent.append(body)
+            stored.update(body)
+        out = {"ok": True} if method == "DELETE" else dict(stored, users=[IG_USER]) if method == "GET" else stored
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
+
+    reads_of(page).change("**/api/v1/integrations", lambda body: [dict(stored)])
+    safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", answer)
+    return stored, sent
+
+
+def test_an_integrations_maximum_saved_is_not_undone_by_the_next_save(page, case, watch):
+    """An integration's maximum narrowed with the read of the
+    integrations that follows refused (503): the switch stays off, so that
+    the next save, which sends the whole maximum, does not give the
+    capability back. The integration is stubbed (stored_integration)."""
+    stored, sent = stored_integration(page, ["read", "setpoint", "lock"])
+    words = "the integrations are not to be read now"
+    show_view(page, "system")
+    panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
+    panel.locator("> summary").click()
+    form = panel.locator("form.integration-max")
+    capability_switch(page, form, "lock").click()
+    refused = refuse_the_read(page, watch, "**/api/v1/integrations", "/api/v1/integrations", words, times=1)
+    form.locator("button[type=submit]").click()
+    assert wait_held(page, refused), "the integrations are read again after the save"
+    saved = page.evaluate("(n) => t('integrations.saved', {name: n})", stored["name"])
+    assert_saved_but_not_read(page, "integrations-msg", saved, words)
+    assert not capability_switch(page, form, "lock").locator("input").is_checked(), "the capability taken away stays off"
+    capability_switch(page, form, "setpoint").click()
+    form.locator("button[type=submit]").click()
+    assert wait_held(page, sent, n=2), "the second save sent"
+    assert sent[1] == {"max_caps": ["read"]}, f"both stay taken away: {sent[1]}"
+    show_view(page, "tiles")
+
+
+def test_an_integration_revoked_is_not_asked_again_after_a_failed_read(page, case, watch):
+    """An integration revoked and the read of the integrations that
+    follows refused (503): the panel stays with the list not read again,
+    its question closed, and the line says revoked and why. The
+    integration is stubbed (stored_integration)."""
+    stored, _ = stored_integration(page, ["read"])
+    words = "the integrations are not to be read now"
+    show_view(page, "system")
+    panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
+    panel.locator("> summary").click()
+    panel.locator(".revoke-integration").click()
+    refused = refuse_the_read(page, watch, "**/api/v1/integrations", "/api/v1/integrations", words, times=1)
+    panel.locator(".confirm-yes").click()
+    assert wait_held(page, refused), "the integrations are read again after the revocation"
+    revoked = page.evaluate("(n) => t('integrations.revoked', {name: n})", stored["name"])
+    assert_saved_but_not_read(page, "integrations-msg", revoked, words)
+    assert wait_until(page, f"!document.querySelector(\".integration-panel[data-uuid='{GUARD_IG}'] .confirm-box\")", 5), \
+        "the question is closed"
+    show_view(page, "tiles")
 
 
 def test_users_read_again_after_a_refusal_and_a_removal(page, case):

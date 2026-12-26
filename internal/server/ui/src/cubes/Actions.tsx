@@ -90,7 +90,8 @@ function Remove({ serial }: { serial: string }) {
       <Question text={t("cubes.removeConfirm", { serial })} yes={t("cubes.remove")} no={t("action.keep")} onNo={() => ask.done()}
         onYes={async () => {
           cubeUI.of(serial).open = false;
-          if (!(await removeCube(serial))) ask.done();
+          await removeCube(serial);
+          ask.done(); // taken or refused: Cubes not read again leave the panel
         }} />
     );
   }

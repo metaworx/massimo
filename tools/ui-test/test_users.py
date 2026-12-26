@@ -10,10 +10,10 @@ import re
 import pytest
 
 from conftest import URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, close_fold, copies, frames, grant_clipboard,
-                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
-                     sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
-                     INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page)
+from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, assert_saved_but_not_read, capability_switch, close_fold,
+                     copies, frames, grant_clipboard, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of,
+                     refuse_the_read, safe_route, scroll_width, show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until,
+                     sign_in, remove_user, revoke_keys, INTEGRATION_USERS, INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page)
 
 
 def test_users_and_roles(page, case):
@@ -1523,6 +1523,7 @@ def test_a_double_click_on_yes_removes_once(page, case, after_pages):
         page.wait_for_timeout(300)
         assert len(deletes) == 1, f"one DELETE for a double click: {len(deletes)}"
         assert "ok" in page.locator("#users-msg").get_attribute("class"), "the message says it worked"
+        assert page.evaluate("document.activeElement === document.body"), "the focus went with the panel, to nothing"
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
@@ -1576,6 +1577,268 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages
     finally:
         page.unroute(path)
         after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+def test_a_user_saved_is_not_failed_by_the_read_after_it(page, case, watch, after_pages):
+    """A user's display name saved and the read of the users that follows
+    refused (503): the line says saved and why the list cannot be loaded,
+    as a success, and the form is left as after a save, Save off. The
+    test makes the user; the server takes the save."""
+    name = f"kept-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "viewer-pass"})
+    words = "the users are not to be read now"
+    path = "**/api/v1/users"
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='%s']" % name)
+        panel.wait_for()
+        panel.locator("summary").click()
+        panel.locator("input[name=display_name]").fill("Kept")
+        save = panel.locator("form button[type=submit]")
+        assert save.is_enabled(), "a change turns Save on"
+        refused = refuse_the_read(page, watch, path, "/api/v1/users", words)
+        save.click()
+        assert wait_held(page, refused), "the users are read again after the save"
+        saved = page.evaluate("(n) => t('users.saved', {name: n})", name)
+        assert_saved_but_not_read(page, "users-msg", saved, words)
+        assert wait_until(page, "document.querySelector(\".user-panel[data-name='%s'] form button[type=submit]\").disabled" % name, 5), \
+            "Save is off, as after a save"
+        assert panel.locator("input[name=display_name]").input_value() == "Kept", "the field keeps what was saved"
+        got = [u for u in api_call("GET", "api/v1/users") if u["name"] == name]
+        assert got and got[0]["display_name"] == "Kept", f"the server took the save: {got}"
+    finally:
+        page.unroute(path)
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+def assert_key_shown(box):
+    """The box of the key just made is in sight, with the key in it."""
+    assert box.locator(".user-key-box").is_visible(), "the key's box is shown"
+    assert len(box.locator(".user-key").inner_text().strip()) > 20, "with the key in it"
+    assert box.locator("input[name=label]").input_value() == "", "and the label's field empty"
+
+
+def test_a_key_made_is_shown_though_the_users_read_fails(page, case, watch, after_pages):
+    """A key made in a user's panel and in My profile, the read of the
+    users that follows refused (503): no read of the keys follows then,
+    and the key is shown all the same, as the line says. The test makes
+    the user and revokes the owner's key."""
+    name = f"keyed-{case.width}-{case.lang}"
+    prefix = f"ui-test-unread-{case.width}-{case.lang}"
+    me = None
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "viewer-pass"})
+    words = "the users are not to be read now"
+    path = "**/api/v1/users"
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='%s']" % name)
+        panel.wait_for()
+        panel.locator("summary").click()
+        panel.locator("input[name=label]").fill(prefix)
+        refused = refuse_the_read(page, watch, path, "/api/v1/users", words)
+        panel.locator(".create-key").click()
+        assert wait_held(page, refused), "the users are read again after the key"
+        created = page.evaluate("(l) => t('users.keyCreated', {label: l})", prefix)
+        assert_saved_but_not_read(page, "users-msg", created, words)
+        assert_key_shown(panel)
+        page.unroute(path)
+
+        show_view(page, "profile")
+        me = page.evaluate("state.me.user.name")
+        own = page.locator("#profile-tokens")
+        own.locator("input[name=label]").fill(prefix)
+        refused = refuse_the_read(page, watch, path, "/api/v1/users", words)
+        own.locator(".create-key").click()
+        assert wait_held(page, refused), "the users are read again after the own key"
+        assert_saved_but_not_read(page, "profile-msg", created, words)
+        assert_key_shown(own)
+    finally:
+        page.unroute(path)
+        if me:
+            for tk in api_call("GET", f"api/v1/users/{me}/tokens") or []:
+                if tk.get("label") == prefix:
+                    api_call("DELETE", f"api/v1/users/{me}/tokens/{tk['id']}")
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+def test_a_second_key_made_stays_shown(page, case, after_pages):
+    """Two keys made quickly, the reads held: the first key's read of the
+    keys answers only after the second is made, and the second stays shown
+    once its own read has answered too. The test makes the user."""
+    name = f"twice-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "viewer-pass"})
+    tokens, users = f"**/api/v1/users/{name}/tokens", "**/api/v1/users"
+    key_reads, user_reads = [], []
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='%s']" % name)
+        panel.wait_for()
+        panel.locator("summary").click()
+        assert wait_until(page, "!!document.querySelector(\".user-panel[data-name='%s'] .user-tokens li\")" % name, 5), \
+            "the keys are read"
+        label, box, key = panel.locator("input[name=label]"), panel.locator(".user-key-box"), panel.locator(".user-key")
+        hold(page, tokens, "GET", key_reads, [])
+        label.fill("first")
+        panel.locator(".create-key").click()
+        assert wait_held(page, key_reads), "the keys are read after the first key, and the read is held"
+        box.wait_for()
+        first = key.inner_text()
+        hold(page, users, "GET", user_reads, [])
+        label.fill("second")
+        panel.locator(".create-key").click()
+        assert wait_held(page, user_reads), "the users are read after the second key, and the read is held"
+        key_reads[0].continue_()
+        shows_second = "(() => { const k = document.querySelector(\".user-panel[data-name='%s'] .user-key\").textContent; " \
+            "return !!k && k !== %s; })()" % (name, json.dumps(first))
+        assert wait_until(page, shows_second, 5), "the first key's read shows the second key"
+        second = key.inner_text()
+        user_reads[0].continue_()
+        assert wait_held(page, key_reads, n=2), "the keys are read after the second key"
+        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(f"/users/{name}/tokens")):
+            key_reads[1].continue_()
+        frames(page)
+        assert box.is_visible() and key.inner_text() == second, "the second key stays shown"
+    finally:
+        unhold(page, tokens, key_reads)
+        unhold(page, users, user_reads)
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+def test_an_own_name_saved_is_not_failed_by_the_read_after_it(page, case, watch):
+    """The own display name saved in My profile and the read of the own
+    user that follows refused (503): the line says saved and why it could
+    not be read, and the field keeps what was saved. The test puts the
+    name back."""
+    show_view(page, "profile")
+    field = page.locator("#profile-name input[name=display_name]")
+    field.wait_for()
+    me = page.evaluate("state.me.user.name")
+    old = page.evaluate("state.me.user.display_name || ''")
+    words = "the own user is not to be read now"
+    path = "**/api/v1/users/" + me
+    try:
+        field.fill(f"Own {case.width} {case.lang}")
+        refused = refuse_the_read(page, watch, path, "/api/v1/users/" + me, words)
+        page.locator("#profile-name button[type=submit]").click()
+        assert wait_held(page, refused), "the own user is read again after the save"
+        assert_saved_but_not_read(page, "profile-msg", page.evaluate("(n) => t('users.saved', {name: n})", me), words)
+        assert field.input_value() == f"Own {case.width} {case.lang}", "the field keeps what was saved"
+    finally:
+        page.unroute(path)
+        api_call("PUT", "api/v1/users/" + me, {"display_name": old})
+    show_view(page, "tiles")
+
+
+def test_a_role_saved_is_not_undone_by_the_next_save(page, case, watch):
+    """A role's capability taken away with the read of the roles that
+    follows refused (503): the switch stays off, so that the next save,
+    which sends the whole set, does not give the capability back; then the
+    role disabled with the read refused again: its button offers Enable.
+    The test makes the role."""
+    key = f"caps-{case.width}-{case.lang}"
+    remove = lambda: undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+    remove()
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read", "setpoint", "lock"]})
+    stored = lambda: next(r for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == key)
+    words = "the roles are not to be read now"
+    path = "**/api/v1/roles"
+    try:
+        show_view(page, "system")
+        panel = page.locator(".role-panel[data-key='%s']" % key)
+        panel.wait_for()
+        panel.locator("summary").click()
+        save = panel.locator("form button[type=submit]")
+        capability_switch(page, panel, "lock").click()
+        refused = refuse_the_read(page, watch, path, "/api/v1/roles", words, times=1)
+        save.click()
+        assert wait_held(page, refused), "the roles are read again after the save"
+        saved = page.evaluate("(k) => t('roles.saved', {role: k})", key)
+        assert_saved_but_not_read(page, "roles-msg", saved, words)
+        assert not capability_switch(page, panel, "lock").locator("input").is_checked(), "the capability taken away stays off"
+        capability_switch(page, panel, "setpoint").click()
+        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/roles")):
+            save.click()
+        assert stored()["capabilities"] == ["read"], f"both are taken away: {stored()['capabilities']}"
+        page.unroute(path)
+        refused = refuse_the_read(page, watch, path, "/api/v1/roles", words, times=1)
+        panel.locator(".disable-role").click()
+        assert wait_held(page, refused), "the roles are read again after the disabling"
+        assert wait_until(page, "document.querySelector(\".role-panel[data-key='%s'] .disable-role\").textContent === t('roles.enable')" % key, 5), \
+            "the button offers Enable"
+    finally:
+        page.unroute(path)
+        remove()
+    show_view(page, "tiles")
+
+
+def test_a_removal_closes_its_question_though_the_read_after_it_fails(page, case, watch, after_pages):
+    """A user removed and the read of the users that follows refused
+    (503): the panel stays with the list not read again, its question
+    closed and the focus back on Remove, and the line says removed and
+    why the list cannot be loaded, as a success. The test makes the user;
+    the server takes the removal."""
+    name = f"gone-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "viewer-pass"})
+    words = "the users are not to be read now"
+    path = "**/api/v1/users"
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='%s']" % name)
+        panel.wait_for()
+        panel.locator("summary").click()
+        panel.locator(".remove-user").click()
+        refused = refuse_the_read(page, watch, path, "/api/v1/users", words)
+        panel.locator(".confirm-box .confirm-yes").click()
+        assert wait_held(page, refused), "the users are read again after the removal"
+        removed = page.evaluate("(n) => t('users.removed', {name: n})", name)
+        assert_saved_but_not_read(page, "users-msg", removed, words)
+        assert wait_until(page, "!document.querySelector(\".user-panel[data-name='%s'] .confirm-box\")" % name, 5), \
+            "the question is closed"
+        assert wait_until(page, "document.activeElement && document.activeElement.classList.contains('remove-user')", 5), \
+            "the focus back on Remove"
+        assert not [u for u in api_call("GET", "api/v1/users") if u["name"] == name], "the server removed the user"
+    finally:
+        page.unroute(path)
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_role_created_is_not_failed_by_the_read_after_it(page, case, watch):
+    """A role created and the read of the roles that follows refused
+    (503): the line says created and why the list cannot be loaded, as a
+    success, and the form that adds one closes. The server takes the
+    creation; the test removes the role. The page holds a session of the
+    owner's, its password just entered (fresh_session), so that nothing is
+    asked (AP KeyLife v1.3, Block 9)."""
+    key = f"kept-{case.width}-{case.lang}"
+    remove = lambda: undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+    remove()
+    words = "the roles are not to be read now"
+    path = "**/api/v1/roles"
+    try:
+        show_view(page, "system")
+        page.locator("#role-add").click()
+        form = page.locator("#role-new form")
+        form.locator("input[name=key]").fill(key)
+        refused = refuse_the_read(page, watch, path, "/api/v1/roles", words)
+        form.locator("button[type=submit]").click()
+        assert wait_held(page, refused), "the roles are read again after the creation"
+        created = page.evaluate("(k) => t('roles.created', {role: k})", key)
+        assert_saved_but_not_read(page, "roles-msg", created, words)
+        assert wait_until(page, "!document.querySelector('#role-new form')", 5), "the form closes, as after a creation"
+        assert any(r["key"] == key for r in api_call("GET", "api/v1/roles")["roles"]), "the server has the role"
+    finally:
+        page.unroute(path)
+        remove()
     show_view(page, "tiles")
 
 

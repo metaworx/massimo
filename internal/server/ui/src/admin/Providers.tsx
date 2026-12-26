@@ -146,7 +146,8 @@ function ProviderForm({ p }: { p: Provider }) {
       {ask.asking ? (
         <Question text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {
-            if (!(await removeProvider(p))) ask.done();
+            await removeProvider(p);
+            ask.done(); // taken or refused: a reload that failed leaves the row
           }} />
       ) : (
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}

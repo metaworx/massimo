@@ -288,7 +288,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   ends: boolean;
   manages: boolean;
   rekeys: boolean;
-  rekeyed: (key: string, id: number) => void;
+  rekeyed: (key: string, id: number, now?: boolean) => void;
   idBase: string;
   say: (text: string, ok: boolean) => void;
 }) {
@@ -356,7 +356,8 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
       {asking && (
         <Question text={heirs ? t("users.newSecretAskHeirs", { label: tk.label || kind, n: heirs }) : t("users.newSecretAsk", { label: tk.label || kind })} yes={t("users.newSecret")} no={t("action.cancel")} onNo={() => ask.done()}
           boxRef={ask.box} onYes={async () => {
-            await rekeyToken(run, u.name, tk, (key) => rekeyed(key, tk.id));
+            let secret = "";
+            if (await rekeyToken(run, u.name, tk, (key) => { secret = key; rekeyed(key, tk.id); })) rekeyed(secret, tk.id, true); // taken: shown at once
             ask.done();
           }} />
       )}
@@ -428,7 +429,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
   const [manage, setManage] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
   const ul = useRef<HTMLUListElement>(null);
-  // read when its place opens and at every change of the caller's counter while it is open; the key just made shown by this read alone
+  // read when its place opens and at every change of the caller's counter while it is open; the key just made is shown by make, and by the read
+  // that follows where one does, and goes at the read after
   // biome-ignore lint/correctness/useExhaustiveDependencies: reads is the caller's change counter, which asks for the read again by its change alone.
   useEffect(() => {
     if (!open || off) return;
@@ -461,8 +463,11 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
   // the keys each key made, as the list holds them (made_by): New secret's question names how many stay
   const heirs = new Map<number, number>();
   for (const tk of list || []) if (tk.made_by) heirs.set(tk.made_by, (heirs.get(tk.made_by) || 0) + 1);
-  const rekeyed = (key: string, id: number) => {
+  // now: the request is done and said, whether or not the read that follows it went well; the secret, kept nowhere else, is shown at once and held
+  // again for the read that does follow, as a key just made is (make)
+  const rekeyed = (key: string, id: number, now = false) => {
     made.current = key ? { key, id } : null;
+    if (now && made.current) setShown(made.current);
   };
   const make = async () => {
     const l = label.trim();
@@ -476,12 +481,18 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
       endRef.current?.focus();
       return;
     }
-    if (await createKey(run, u.name, l, (key) => { made.current = key ? { key, id: null } : null; }, keeps && keep, isoOf(end), addressList(from), manage)) {
+    let key = "";
+    if (await createKey(run, u.name, l, (k) => { key = k; made.current = k ? { key: k, id: null } : null; }, keeps && keep, isoOf(end), addressList(from), manage)) {
       setLabel("");
       setKeep(false);
       setEnd("");
       setFrom("");
       setManage(false);
+      if (!key) return;
+      // shown now, for where the caller's reload failed and no read follows; held again for the read that does follow, since a
+      // read an earlier key asked for may have taken it from made meanwhile
+      made.current = { key, id: null };
+      setShown(made.current);
     }
   };
   return (
