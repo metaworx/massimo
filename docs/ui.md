@@ -2628,7 +2628,10 @@ restore, placed in the room, linked device, week programme edit, preset edit.
 Rows are folded into one entry
 where they are of one room, one source, one asker and one new setpoint
 and lie at most five minutes before the newest of them,
-with no other change of the same device in between:
+where none of their devices changed to another setpoint in between.
+A second change of a device's mode or holiday's end,
+or another one than the entry's, starts an entry of its own.
+So it is one entry for
 a command to a room, a switch of the week programme,
 devices that follow a turn at one of them,
 and a device's mode that arrives after its setpoint.
@@ -2641,8 +2644,14 @@ until 20 are complete or the log ends;
 an entry that an older row could still join is neither shown nor counted.
 A time range and all events have **Older events**.
 New changes come in on top as they happen.
+A holiday's end set says **holiday until** and the time.
+A live line folds with the room its device was in as it came.
 A room or device without a change says **No setpoint changes**,
-and a load that fails says so as the log does.
+one that is not on the header's Cube, or is no uid or serial number at all,
+says that it is not there; a deleted room's lines still show.
+A load that fails says so as the log does, live lines still coming in,
+and at the stream's resync the view reads on from its newest line,
+as the log does, what Older fetched kept.
 **Whole log** goes back to the log with its own choices,
 as does opening the log from another page;
 another Cube in the header ends the view too.

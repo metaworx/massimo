@@ -43,7 +43,7 @@ export function logHash(): string {
 }
 
 /** deviceKey is a device as an address names it: an S/N or a radio address, "" for neither. */
-function deviceKey(device: string): string {
+export function deviceKey(device: string): string {
   if (/^[a-z]{3}[0-9]{7}$/i.test(device)) return device.toUpperCase();
   return /^[0-9a-f]{6}$/i.test(device) ? device.toLowerCase() : "";
 }
@@ -64,12 +64,14 @@ export function readLogHash(hash: string): void {
   const device = (q.get("device") || "").trim();
   const show = q.get("setpoints");
   if (show === "all" || show === "no_program") {
-    // the view of setpoint changes; the log's own choices stay as they were
-    const room = q.get("room") || "";
+    // the view of setpoint changes; the log's own choices stay as they were.
+    // A room or device no Cube could have is kept as written, so that the
+    // view says it is not there rather than showing the whole Cube
+    const room = (q.get("room") || "").trim();
     logState.setpoints = {
       show,
-      room: /^[0-9a-f-]{1,64}$/i.test(room) ? room.toLowerCase() : "",
-      device: deviceKey(device),
+      room: room.slice(0, 64).toLowerCase(),
+      device: deviceKey(device) || device.slice(0, 64),
       range: LOG_RANGES.includes(range) ? range : LOG_COUNT_RANGE,
     };
     return;

@@ -56,6 +56,10 @@ export interface SetpointRow {
   from: number | null;
   /** The mode the row changed to, "" where it changed none. */
   mode: string;
+  /** The holiday's end the row changed to, "" where it set none. */
+  until: string;
+  /** A live line's: the uid of the room its device was in as it came. */
+  room?: string;
 }
 
 /** SetpointEntry is one change as the views show it: the rows folded into it, oldest first. */
@@ -71,6 +75,7 @@ export interface SetpointEntry {
   to: number | null;
   moved: boolean;
   mode: string;
+  until: string;
   /** How it was asked, where every row says the same; "" otherwise. */
   via: string;
 }
@@ -99,6 +104,7 @@ export function setpointRow(ev: SetpointEvent): SetpointRow | null {
     moved: !!ch.setpoint,
     from: num(ch.setpoint?.from),
     mode: ch.mode?.to || "",
+    until: ch.until?.to || "",
   };
 }
 
@@ -107,45 +113,84 @@ export function rowKey(r: SetpointRow): string {
   return r.at + " " + r.rf;
 }
 
+/** Group is an entry while it is folded: its rows, the newest first, and their places in the order read; what they changed. */
+interface Group {
+  rows: SetpointRow[];
+  /** The newest row's place, and each device's newest here. */
+  place: number;
+  devices: Map<string, number>;
+  mode: string;
+  until: string;
+  modes: Set<string>;
+  untils: Set<string>;
+}
+
 /**
  * foldSetpoints makes the entries of rows (in any order), the entry with
- * the newest row first. A row joins an entry of its room (roomOf), source,
- * asker and new setpoint whose newest row is at most the window after it,
- * unless its device changed to something else in between. Counting back
- * from the newest row, older rows read later never regroup newer ones.
+ * the newest row first. A row joins the last entry of its room (roomOf),
+ * source, asker and new setpoint where that entry's newest row is at most
+ * the window after it; unless it, or a device of the entry, changed to
+ * another setpoint in between; unless it changes the mode or a holiday's
+ * end a second time for its device, or to another one than the entry's.
+ * Only newer rows decide, so that older rows read later never regroup them.
  */
 export function foldSetpoints(rows: SetpointRow[], roomOf: (r: SetpointRow) => string, windowMs = FOLD_WINDOW_MS): SetpointEntry[] {
   const newestFirst = [...rows].sort((a, b) => a.time - b.time || a.id - b.id).reverse();
-  const groups: SetpointRow[][] = [];
-  const open = new Map<string, SetpointRow[]>();
-  /** Each device's row read last, the next newer one: its entry and time. */
-  const ofDevice = new Map<string, { g: SetpointRow[]; time: number }>();
-  for (const r of newestFirst) {
+  const groups: Group[] = [];
+  const open = new Map<string, Group>();
+  /** Each device's rows read so far, all newer than the one in hand: their places and setpoints. */
+  const read = new Map<string, { place: number; setpoint: number | null }[]>();
+  /** Whether the device left the setpoint after (read after) the place since. */
+  const left = (rf: string, since: number, setpoint: number | null) => {
+    const seen = read.get(rf);
+    for (let i = (seen?.length || 0) - 1; seen && i >= 0 && seen[i].place > since; i--) {
+      if (setpoint !== null && seen[i].setpoint !== null && seen[i].setpoint !== setpoint) return true;
+    }
+    return false;
+  };
+  const joins = (g: Group, r: SetpointRow) =>
+    g.rows[0].time - r.time <= windowMs &&
+    !(r.mode && (g.modes.has(r.rf) || (g.mode && g.mode !== r.mode))) &&
+    !(r.until && (g.untils.has(r.rf) || (g.until && g.until !== r.until))) &&
+    !left(r.rf, g.devices.get(r.rf) ?? g.place, r.setpoint) &&
+    ![...g.devices].some(([rf, place]) => left(rf, place, r.setpoint));
+  newestFirst.forEach((r, place) => {
     const key = JSON.stringify([roomOf(r), r.setBy, r.who, r.remote, r.setpoint]);
     let g = open.get(key);
-    const later = ofDevice.get(r.rf);
-    if (!g || g[0].time - r.time > windowMs || (later && later.g !== g && later.time <= g[0].time)) {
-      g = [];
+    if (!g || !joins(g, r)) {
+      g = { rows: [], place, devices: new Map(), mode: "", until: "", modes: new Set(), untils: new Set() };
       groups.push(g);
       open.set(key, g);
     }
-    g.push(r);
-    ofDevice.set(r.rf, { g, time: r.time });
-  }
+    g.rows.push(r);
+    if (!g.devices.has(r.rf)) g.devices.set(r.rf, place);
+    if (r.mode) {
+      g.mode = r.mode;
+      g.modes.add(r.rf);
+    }
+    if (r.until) {
+      g.until = r.until;
+      g.untils.add(r.rf);
+    }
+    const seen = read.get(r.rf);
+    if (seen) seen.push({ place, setpoint: r.setpoint });
+    else read.set(r.rf, [{ place, setpoint: r.setpoint }]);
+  });
   return groups.map((g) => {
-    const oldestFirst = [...g].reverse();
+    const oldestFirst = [...g.rows].reverse();
     const first = oldestFirst[0];
     const moved = oldestFirst.find((r) => r.moved);
     return {
       key: rowKey(first),
-      newest: g[0].time,
+      newest: g.rows[0].time,
       rows: oldestFirst,
       first,
       from: moved ? moved.from : null,
-      to: g[0].setpoint,
+      to: g.rows[0].setpoint,
       moved: !!moved,
-      mode: g.find((r) => r.mode)?.mode || "",
-      via: g.every((r) => r.via === first.via) ? first.via : "",
+      mode: g.mode,
+      until: g.until,
+      via: oldestFirst.every((r) => r.via === first.via) ? first.via : "",
     };
   });
 }
@@ -188,6 +233,11 @@ export async function readSetpoints(held: SetpointPages, get: (before: number | 
 export function setpointText(e: SetpointEntry): string {
   if (e.moved && e.from !== null) return fmtSetpoint(e.from, "") + " → " + fmtSetpoint(e.to);
   return fmtSetpoint(e.to);
+}
+
+/** setpointUntil is the holiday's end an entry set, "holiday until 03.01., 18:00"; "" where it set none. */
+export function setpointUntil(e: SetpointEntry): string {
+  return e.until ? t("setpoints.holidayUntil", { until: fmtUntil(e.until) }) : "";
 }
 
 /**

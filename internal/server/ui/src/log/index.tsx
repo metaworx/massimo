@@ -26,7 +26,7 @@ import { LOG_KINDS } from "./kinds";
 import type { LogEvent, LogLine } from "./lines";
 import { Log } from "./Log";
 import { logState } from "./state";
-import { completeEntries, foldSetpoints, setpointRow, setpointSource, setpointText } from "../shared/setpoints";
+import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
 import { leaveSetpoints } from "./setpointsStore";
 import {
   appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
@@ -109,7 +109,7 @@ const log = register("log", {
   rangeStart: logRangeStart,
   upperFirst,
   /** The setpoint changes' rows, entries and words (shared/setpoints.ts; the UI tests). */
-  setpoints: { row: setpointRow, fold: foldSetpoints, complete: completeEntries, text: setpointText, source: setpointSource },
+  setpoints: { row: setpointRow, fold: foldSetpoints, complete: completeEntries, text: setpointText, source: setpointSource, until: setpointUntil, read: readSetpoints },
 });
 
 /** MassimoParts.log, as index.ts declares it. */

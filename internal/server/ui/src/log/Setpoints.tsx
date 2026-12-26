@@ -15,7 +15,7 @@ import { Select, Switch } from "../shared/field";
 import { Icon } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { setAddress } from "../shared/pages";
-import { type SetpointEntry, type SetpointRow, setpointSource, setpointText } from "../shared/setpoints";
+import { type SetpointEntry, type SetpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
 import { Tip } from "../shared/tip";
 import { roomName } from "../model/device";
 import { logHash } from "./address";
@@ -25,7 +25,7 @@ import { Line } from "./Line";
 import { errorLine } from "./lines";
 import { chooseSetpoints, leaveSetpoints, olderSetpoints, roomWithUid, setpointData, setpointEntries } from "./setpointsStore";
 import { logState } from "./state";
-import { loadLog } from "./store";
+import { focusHead, loadLog } from "./store";
 import { logDevice, logDeviceName, logNamePath, logWord } from "./text";
 
 /** lineOf is as much of a log line as names a row's device (text.ts). */
@@ -45,12 +45,16 @@ function deviceSeen(r: SetpointRow): string {
 function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
   useLook();
   const source = setpointSource(entry, deviceSeen(entry.first));
+  const until = setpointUntil(entry);
+  // "holiday until …" says the mode too
+  const mode = until && entry.mode === "vacation" ? "" : entry.mode;
   return (
     <div class="log-line sp-entry" data-set-by={entry.first.setBy}>
       <span class="log-time mono">{fmtTimeOfDay(new Date(entry.first.time))}</span>
       {named && <span class="log-device">{logDeviceName(lineOf(entry.first))}</span>}
       <span class="sp-change">{setpointText(entry)}</span>
-      {entry.mode && <span class="sp-mode">{logWord("log.mode.", entry.mode)}</span>}
+      {mode && <span class="sp-mode">{logWord("log.mode.", mode)}</span>}
+      {until && <span class="sp-until">{until}</span>}
       <span class="sp-source">
         {entry.first.setBy === "device" ? (
           <Tip text={t("setpoints.deviceHelp")} label={source} cls="sp-help">
@@ -62,24 +66,41 @@ function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
   );
 }
 
+/** shownDevice is the header Cube's device the view's address names, and the room that holds it; undefined where the page knows none. */
+function shownDevice(key: string) {
+  const is = (d: { serial?: string; rf_address: string }) => d.serial === key || d.rf_address === key;
+  const loaded = state.roomsOf === state.serial;
+  const room = loaded ? state.rooms.find((x) => x.devices.some(is)) : undefined;
+  const d = room ? room.devices.find(is) : loaded ? state.unlisted.find(is) : undefined;
+  return d && { d, room };
+}
+
 /** title names the view's room or device, where the page knows it. */
 function title(room: string, device: string): string {
   const r = roomWithUid(room);
   let name = r ? roomName(r.id, r.name) : "";
   if (device) {
-    const rooms = state.roomsOf === state.serial ? state.rooms : [];
-    const holds = rooms.find((x) => x.devices.some((d) => d.serial === device || d.rf_address === device));
-    const d = holds?.devices.find((x) => x.serial === device || x.rf_address === device) || state.unlisted.find((x) => x.serial === device || x.rf_address === device);
-    const own = d?.name || device;
-    name = holds ? logNamePath(roomName(holds.id, holds.name), own) : own;
+    const shown = shownDevice(device);
+    const own = shown?.d.name || device;
+    name = shown?.room ? logNamePath(roomName(shown.room.id, shown.room.name), own) : own;
   }
   return name ? t("setpoints.titleOf", { name }) : t("setpoints.title");
+}
+
+/** nothing says why the view is empty: its room or device is not this Cube's, or it has no change. */
+function nothing(room: string, device: string): string {
+  if (state.roomsOf === state.serial) {
+    if (room && !roomWithUid(room)) return t("setpoints.noRoom");
+    if (device && !shownDevice(device)) return t("setpoints.noDevice");
+  }
+  return t("setpoints.none");
 }
 
 /** wholeLog leaves the view for the plain log, as a new entry of the history, so that Back returns. */
 function wholeLog(): void {
   leaveSetpoints();
   setAddress(logHash());
+  focusHead();
   void loadLog();
 }
 
@@ -104,13 +125,13 @@ export function Setpoints() {
         </button>
       </header>
       <div id="sp-lines" class="log-lines sp-lines" aria-busy={d.loading ? "true" : "false"}>
-        {d.error && <Line line={errorLine(t("log.cannotLoad", { error: d.error }))} />}
         {entries.map((e) => <Entry key={e.key} entry={e} named={named} />)}
-        {d.loaded && !d.error && !entries.length && <p class="sp-none muted">{t("setpoints.none")}</p>}
+        {d.error && <Line line={errorLine(t("log.cannotLoad", { error: d.error }))} />}
+        {d.loaded && !d.error && !entries.length && <p class="sp-none muted">{nothing(v.room, v.device)}</p>}
       </div>
       <div class={"log-older" + (v.range === LOG_COUNT_RANGE ? " hidden" : "")}>
         <button type="button" id="sp-older" class="subtle" disabled={d.loading || d.pages.ended || !!d.error} onClick={() => void olderSetpoints()}>
-          {t(d.pages.ended ? "log.noOlder" : "log.older")}
+          {t(d.pages.ended || d.error ? "log.noOlder" : "log.older")}
         </button>
       </div>
     </>

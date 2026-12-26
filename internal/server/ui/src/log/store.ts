@@ -38,7 +38,7 @@ import { logDeviceName, logDeviceSerial, logKind, logLineCube, logRangeStart, lo
 import { logHash } from "./address";
 import { keepLevelsOf, logAlerts, markLogSeen, onAlertLines, readLogAlerts, settleLogAlert } from "./alerts";
 import { cubesHidden, cubesKey, settleChoices } from "./choices";
-import { forgetSetpoints, liveSetpoint, loadSetpoints, setpointsCubeChanged } from "./setpointsStore";
+import { forgetSetpoints, liveSetpoint, loadSetpoints, resyncSetpoints, setpointsCubeChanged } from "./setpointsStore";
 
 /** view is the lines drawn, newest first: those of logState.lines that match the filter and the choices. */
 export const view = signal<LogLine[]>([]);
@@ -804,9 +804,12 @@ export function clearLogFilter(): void {
  * Cube's, and only names its lines again.
  */
 export function logCubeChanged(): void {
-  setpointsCubeChanged();
+  const left = setpointsCubeChanged();
   if (logState.cubes === "all" && !logState.setpoints) {
-    if (logState.open) renderLog();
+    if (!logState.open) return;
+    if (!left) return renderLog();
+    setAddress(logHash(), "replace"); // the view ended: the plain log's address, and its lines
+    void loadLog();
     return;
   }
   logState.gen++;
@@ -955,7 +958,7 @@ let resyncFor: { gen: number; n: number } | null = null;
  */
 export function serverEvent(ev: { kind: string }): void {
   if (ev.kind === "resync" && logState.open && logState.setpoints) {
-    void loadSetpoints();
+    void resyncSetpoints();
     return;
   }
   if (ev.kind !== "resync" || !logState.open || logState.cubes === "all" || logState.level === LOG_OPEN) return;
