@@ -439,6 +439,16 @@ SWITCHES_ON = """(sel) => [...document.querySelectorAll(sel + ' .integration-cap
     .filter((l) => l.querySelector('input').checked).map((l) => l.querySelector('.switch-label').textContent).sort()"""
 
 
+def approve_sends(page, sel):
+    """What Approve of the request panel sel sends, once the test's stub has
+    answered and the page has read the answer: the test's unroute after it
+    cannot overtake an answer on its way, which the server would then give
+    (403, the password asked, its backdrop over the next click)."""
+    with taken(page, lambda r: r.request.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as answer:
+        page.locator(f"{sel} .approve-integration").click()
+    return answer.value.request.post_data_json
+
+
 def test_an_attach_keeps_the_maximum(page, case, reads):
     """A request from the installation of an integration whose maximum is
     narrower than the role's (both stubbed, test_parts_guard.py's, so
@@ -467,12 +477,6 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         """The switches' labels of the capabilities caps, in the order SWITCHES_ON gives."""
         return sorted(page.evaluate("(cs) => cs.map((c) => t('cap.' + c))", caps))
 
-    def approve_sends():
-        """What Approve sends."""
-        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
-            page.locator(f"{sel} .approve-integration").click()
-        return asked.value.post_data_json
-
     try:
         show_view(page, "tiles")
         show_view(page, "system")
@@ -486,7 +490,7 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         assert len(page.evaluate(SWITCHES_ON, sel)) == every, "a new integration: every switch on"
         choice.select_option(GUARD_IG)
         assert page.evaluate(SWITCHES_ON, sel) == its, "the integration chosen again: its maximum"
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body == {"attach": GUARD_IG}, f"Approve, the switches untouched, sends no maximum: {body}"
 
         stored["max"] = ["read"]
@@ -496,11 +500,11 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         assert wait_until(page, f"(() => {{ const want = {json.dumps(want)}; const got = ({SWITCHES_ON})({json.dumps(sel)}); "
                                 f"return got.length === want.length && got.every((l, k) => l === want[k]); }})()", 5), \
             f"the switches follow the maximum stored now: {page.evaluate(SWITCHES_ON, sel)}"
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body == {"attach": GUARD_IG}, f"Approve after the maximum changed meanwhile sends none: {body}"
 
         page.locator(sel).get_by_role("checkbox", name=page.evaluate("t('cap.lock')"), exact=True).check(force=True)
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body.get("attach") == GUARD_IG and sorted(body.get("max_caps") or []) == ["lock", "read"], f"one switch changed, Approve sends them: {body}"
     finally:
         page.unroute(approve, approved)
@@ -525,12 +529,6 @@ def test_a_key_only_from_the_request(page, case, reads):
     approved = safe_route(page, approve, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(IG_STUB)))
     sel = f".integration-request[data-uuid='{GUARD_REQ}']"
 
-    def approve_sends():
-        """What Approve sends."""
-        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
-            page.locator(f"{sel} .approve-integration").click()
-        return asked.value.post_data_json
-
     try:
         show_view(page, "tiles")
         show_view(page, "system")
@@ -540,9 +538,9 @@ def test_a_key_only_from_the_request(page, case, reads):
         assert page.locator(sel).get_by_role("checkbox", name=want, exact=True).count() == 1, "the switch names the request's address"
         assert page.locator(f"{sel} .integration-key-from-row .field-hint").inner_text() == page.evaluate("t('integrations.keyFromRequestHint')"), "its line"
         assert not only.is_checked(), "off"
-        assert "key_from_request" not in approve_sends(), "Approve with it off sends none"
+        assert "key_from_request" not in approve_sends(page, sel), "Approve with it off sends none"
         only.check(force=True)
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body.get("key_from_request") is True, f"Approve with it on sends key_from_request: {body}"
         assert page.locator(f".integration-request[data-uuid='{unknown['uuid']}'] .integration-key-from-switch").count() == 0, \
             "no switch where the request's address is not known"
