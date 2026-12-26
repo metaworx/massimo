@@ -210,7 +210,7 @@ def test_empty_room_card(page, case, reads):
     tip.wait_for(state="hidden")
     assert tile.locator(".menu-delete").is_visible(), "the ⋯ menu offers the deletion"
     page.keyboard.press("Escape")
-    assert page.evaluate("(id) => (state.ui[id] || {}).pending ?? null", room["id"]) is None, "no stepped value waits"
+    assert page.evaluate("(id) => roomUI(state.rooms.find((r) => r.id === id)).pending", room["id"]) is None, "no stepped value waits"
     assert tile.locator(".pending-row").is_hidden(), "no Save and Cancel"
     assert sent() == [], f"nothing sent: {sent()}"
     chevron = tile.locator(".set-open")

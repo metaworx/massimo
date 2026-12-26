@@ -37,7 +37,28 @@ declare global {
     result: { text: string; ok: boolean; state?: boolean } | null;
     awaiting: { mode: string; was: string[]; setpoint?: number; until?: string } | null;
     awaitTimer: number | null;
+    at: TileAt | null;
+    room: PageRoom | null;
   }
+  /** Where a write of a room's tile says how it went: its Cube and its room, with both names as at the tap. */
+  interface TileAt {
+    cube: string;
+    id: number;
+    name: string;
+    cubeName: string;
+  }
+  /** What a room is kept by: its Cube and its number. */
+  function roomKey(room: PageRoom): string;
+  /** The room's place for a write's outcome (showTileResult), taken at the tap. */
+  function tileAt(room: PageRoom): TileAt;
+  /** The Cube's name, its serial number where it has none. */
+  function cubeName(serial: string): string;
+  /** Whether the Cube is the one chosen and drawn. */
+  function cubeShown(serial: string): boolean;
+  /** Adds an outcome for a Cube not shown to the page's message line, a line that names the Cube. */
+  function sayElsewhere(line: string, ok?: boolean): void;
+  /** Closes what is open on the tiles of every Cube but serial. */
+  function closeOtherTiles(serial: string): void;
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
   const STEP: number;
   /** The lowest temperature a thermostat takes, 4.5 °C. */
@@ -70,8 +91,8 @@ declare global {
   function resultText(label: string, res: unknown): string;
   /** The result line of a write that failed, with the devices without a state where the server names them. */
   function errorText(label: string, e: Error): string;
-  /** Says how an action went on the room's tile, or on the page's message line where the tile is gone. */
-  function showTileResult(roomId: number, text: string, ok?: boolean, state?: boolean): void;
+  /** Says how an action went on the room's tile, or on the page's message line where the tile is gone or the Cube is not the one shown; state marks what is under way, no result. */
+  function showTileResult(at: TileAt, text: string, ok?: boolean, state?: boolean): void;
   /** Steps the stepper's value waiting to be sent by delta, and sends it two seconds after the last step. */
   function stepSetpoint(room: PageRoom, delta: number): void;
   /** Sends temp, chosen from SET's list or typed into its field, at once, as Save sends the stepper's value; nothing, and false, a stepped value dropped, where every thermostat of the room shows it already in the mode it would be sent in and no write is open. */

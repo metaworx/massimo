@@ -1949,6 +1949,8 @@
   "result.ok": "{label} : ok",
   "result.budget": "{text} (duty cycle {duty} %, {slots} places libres)",
   "result.structurePending": "Les appareils de la pièce le prennent à leur prochain réveil ; le journal indique quand c'est fait (dans environ 15 minutes).",
+  "result.elsewhere": "{cube}, {room} : {text}",
+  "result.elsewhereCube": "{cube} : {text}",
   "result.discarded": "{label} : rejeté par le Cube",
   "result.error": "{label} : {error}",
   "result.noState": "Appareils sans état : {devices}. Ouvrez et fermez la fenêtre, ou tournez la molette du thermostat, puis réessayez.",

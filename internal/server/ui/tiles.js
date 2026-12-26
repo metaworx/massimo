@@ -22,7 +22,7 @@ async function presetTemps(room) {
   if (p.eco !== undefined && p.comfort !== undefined) return p;
   const th = roomThermostat(room);
   if (!th) return {};
-  const detail = await deviceDetail(th);
+  const detail = await deviceDetail(room.cubeSerial, th);
   const cfg = detail.thermostat || detail.wall_thermostat || {};
   return { eco: cfg.eco_temp, comfort: cfg.comfort_temp };
 }
@@ -55,6 +55,7 @@ function presetLabel(which, body) {
 // tile gives the focus back to (ui/src/rooms/Tile.tsx).
 function sendPreset(room, which) {
   leaveEditing(room);
+  const at = tileAt(room);
   return tileWrite(room, which, async () => {
     const what = t(which === "eco" ? "room.eco" : "room.comfort");
     const n = MassimoParts.session();
@@ -63,12 +64,12 @@ function sendPreset(room, which) {
       temp = (await presetTemps(room))[which];
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return null;
-      showTileResult(room.id, errorText(what, e), false);
+      showTileResult(at, errorText(what, e), false);
       return null;
     }
     if (!MassimoParts.stillSession(n)) return null; // read after the session ended: no setpoint under the next user's key
     if (temp === undefined) {
-      showTileResult(room.id, t("result.error", { label: what, error: t(which === "eco" ? "house.noEco" : "house.noComfort") }), false);
+      showTileResult(at, t("result.error", { label: what, error: t(which === "eco" ? "house.noEco" : "house.noComfort") }), false);
       return null;
     }
     const body = presetBody(room, temp);
