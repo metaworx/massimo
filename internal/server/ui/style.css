@@ -295,6 +295,8 @@ body:not(.loading) #boot { display: none; }
    edges at most, above the button or under it; its host, which moves into a
    modal dialog for a button in one, is no box of the page's layout */
 .tooltip { max-width: calc(100% - 32px); }
+/* a hover's tip can be hovered */
+.tooltip.hover { pointer-events: auto; }
 .tooltip-host { display: contents; }
 /* A button or summary with a tip: a long press on it shows the tip, so the
    browser starts no callout and no selection from it, as it already does not

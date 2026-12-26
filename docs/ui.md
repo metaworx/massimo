@@ -779,8 +779,13 @@ It shows 0.4 s after a real move of the mouse onto the button
 at once on the keyboard's focus (`:focus-visible`),
 and on a touch screen after a hold of 0.5 s,
 whose release is no press of the button.
-It goes with the mouse leaving the button, the focus leaving it, Escape,
-a press, Enter or Space, a scroll that moves the button, a resize
+A tip that the mouse showed can be hovered:
+it stays while the mouse is on the button, on the tip
+or in the gap between them,
+and a press on the tip presses nothing and takes the tip away,
+so that a second press reaches what it covered.
+It goes with the mouse leaving the button and the tip, the focus leaving it, Escape,
+a press elsewhere, Enter or Space, a scroll that moves the button, a resize
 and the button being hidden or in a fold that closes;
 none of these is taken from the page:
 Escape still closes a menu, and the tooltip neither closes a menu
