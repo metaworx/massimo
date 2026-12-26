@@ -1661,6 +1661,8 @@ until another message takes the line, its × or a sign-out;
 a success goes after its time and takes no failure away.
 Of the House tile's Send it names the rooms that failed,
 or, where none did, every room.
+The House tile's Send says it there too
+where its panel is closed as the last room is answered, by **Cancel** as well.
 A failed read of the rooms is said below them and taken back once a read works.
 A form's **Save** is not said there: the header's problem list names it.
 As the rooms of another Cube are drawn, the House tile's panel closes

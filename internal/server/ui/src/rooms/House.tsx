@@ -244,8 +244,8 @@ async function houseRequests(asked: Asked, seen: Record<string, Switch>): Promis
     house.result = { cube, text: results.join("\n"), ok: true, state: true }; // rooms still to come
   }
   house.result = { cube, text: results.join("\n"), ok: !failures.length };
-  // the panel shows a run only while its Cube's rooms are drawn: else the failures, or all of it, go to the message line
-  if (!cubeShown(cube)) {
+  // the panel shows a run only while it is open over its Cube's rooms: else the failures, or all of it, go to the message line
+  if (!cubeShown(cube) || !house.open) {
     if (failures.length) for (const line of failures) sayElsewhere(elsewhere(line), false);
     else sayElsewhere(results.map(elsewhere).join("\n"), true);
   }
@@ -316,6 +316,7 @@ async function readAnew(cube: string): Promise<PageRoom[]> {
   if (cube === state.serial && (await loadRooms()) && state.roomsOf === cube) return state.rooms;
   if (!stillSession(n)) return []; // signed out meanwhile: the press is dropped
   const { rooms } = await fetchRooms(cube);
+  if (stillSession(n) && cube === state.serial) return readAnew(cube); // chosen again meanwhile: a newer load may be drawn
   if (stillSession(n) && state.roomsOf === cube) state.rooms = rooms;
   return rooms;
 }

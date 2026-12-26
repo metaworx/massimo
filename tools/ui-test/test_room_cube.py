@@ -1340,3 +1340,61 @@ def test_house_send_says_what_it_did_not_send_to_a_cube_left(page, case, cubes, 
     assert ok, f"the message line says nothing was sent: {got!r}, written {cubes.writes}"
     assert message.is_visible()
     assert wait_until(page, SEND_IDLE, 5) and cubes.writes == [], cubes.writes
+
+
+def test_house_send_keeps_the_newer_rooms_where_its_cube_is_chosen_again(page, case, cubes, programmes):
+    """The second Cube chosen, its rooms not yet there, Send pressed and its
+    read of the first Cube's rooms held; a room then set on holiday and the
+    first Cube chosen again, whose load draws it. The older answer, coming
+    last, is not drawn over that load: the panel still names the room and
+    nothing is sent."""
+    press_switch(page)
+    cubes.choose_second()
+    older = copy.deepcopy(cubes.first)
+    cubes.holding_first = True
+    page.locator(SEND).click()
+    assert wait_held(page, cubes.first_held), "the press reads the rooms"
+    name = on_holiday(cubes.first, 0, "2031-04-01 12:00")
+    choose_cube(page, FIRST)
+    holiday_reads(page, name, "date", "2031-04-01 12:00")  # as the newer load brings it
+    cubes.json(cubes.first_held.pop(0), older)
+    assert wait_until(page, SEND_IDLE, 8), "the reads are answered"
+    assert cubes.writes == [], cubes.writes
+    holiday_reads(page, name, "date", "2031-04-01 12:00")
+    nothing = page.evaluate("t('house.changed')")
+    result = page.locator("#house-panel .tile-result")
+    ok, got = settled(page, lambda: result.inner_text() if result.count() else "", lambda g: nothing in g)
+    assert ok, got
+
+
+@pytest.mark.parametrize("way", ["cancel", "there and back"])
+def test_house_send_with_its_panel_closed_says_its_failures(page, case, cubes, watch, way):
+    """A House send whose panel is closed when its rooms are refused, by
+    Cancel while it writes, or by the other Cube's rooms drawn while it still
+    reads, the first chosen again after them: the message line names the
+    rooms that failed, with the Cube's name."""
+    watch.expected.append(("/setpoint", 409))
+    page.locator("#house-auto").click()
+    rooms = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.name)")
+    name = cubes.name()
+    cubes.holding = True
+    cubes.holding_first = way == "there and back"
+    page.locator(SEND).click()
+    if way == "cancel":
+        cubes.wrote(1)
+        page.locator("#house-panel .form-cancel").click()
+    else:
+        assert wait_held(page, cubes.first_held), "the press reads the rooms"
+        cubes.choose_second(held=False)
+        choose_cube(page, FIRST)
+        assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5), "the first Cube's rooms shown again"
+        cubes.release_first()
+    for i in range(len(rooms)):
+        cubes.wrote(i + 1)
+        cubes.refuse()
+    assert page.locator("#house-panel").is_hidden(), "the panel stays closed"
+    want = "\n".join([f"{name}: {room}: refused by the test" for room in rooms][-5:])  # the latest five stay
+    message = page.locator("#message")
+    ok, got = settled(page, message.text_content, lambda g: g == want)
+    assert ok, f"the message line names the failures: {got!r}"
+    assert message.is_visible()
