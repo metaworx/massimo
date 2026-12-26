@@ -13,7 +13,7 @@ from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_on
 from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
-                     sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     sign_out, stub_integration_users, stub_me, Refusal, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
@@ -2317,3 +2317,31 @@ def test_a_holder_of_passwords_resets_second_factors(new_context, case, watch, g
     finally:
         after_pages(lambda: remove_user(keeper), lambda: remove_user(with_factor), lambda: remove_user(without),
                     lambda: remove_role(role), lambda: remove_role(lowly))
+
+
+def test_a_failed_read_of_the_settings_is_said(page, case, watch):
+    """System settings → Users where the settings cannot be read: the card's
+    line says why, and the switch stays disabled, so that nothing is changed
+    from a position the server did not give (AP PageLeftovers, Block 6)."""
+    Refusal(page, "**/api/v1/settings", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('maint.cannotAsk', {error: 'disk full'})")
+    assert wait_until(page, f"document.querySelector('#users-msg')?.textContent === {json.dumps(want)}", 5), \
+        f"the users' line says why: {page.locator('#users-msg').text_content()!r}"
+    assert page.locator("#password-login").is_disabled(), "the switch stays disabled until read"
+    show_view(page, "tiles")
+
+
+def test_the_settings_are_read_where_the_users_cannot_be(page, case, watch):
+    """System settings → Users where the users cannot be read: their line
+    stands, and the card's settings are read all the same, so that the switch
+    is as stored and can be used (AP PageLeftovers, Block 6)."""
+    stored = api_call("GET", "api/v1/settings").get("auth.password_login", {}).get("value") != "false"
+    Refusal(page, "**/api/v1/users", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('users.failed', {name: '', error: 'disk full'})")
+    switch = page.locator("#password-login")
+    assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "the switch is read and enabled"
+    assert switch.is_checked() == stored, "as stored"
+    assert page.locator("#users-msg").text_content() == want, "the users' line stands"
+    show_view(page, "tiles")

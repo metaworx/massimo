@@ -23,13 +23,21 @@ const mount = mounter("sys-integrations-body", () => <IntegrationsCard />);
 /** signedOut forgets what the section kept of the user who was signed in (MassimoParts.signedOut, index.ts). */
 export const signedOut = forgetIntegrations;
 
-// System settings shown: everything the section shows read and drawn, and whether integrations may ask
+// System settings shown: everything the section shows read and drawn, and whether integrations may ask, read
+// whether or not the rest was: what could not be read is said on the card's line, the list's own where both could not
 onView("system", () => {
   said.value = null;
   if (!can("integrations")) return;
   mount();
   const n = session();
+  let listRead = true;
   refresh()
+    .catch((e: Error) => {
+      listRead = false;
+      msgIn(n, t("integrations.failed", { name: "", error: e.message }), false);
+    })
     .then(loadRequestsSwitch)
-    .catch((e: Error) => msgIn(n, t("integrations.failed", { name: "", error: e.message }), false));
+    .catch((e: Error) => {
+      if (listRead) msgIn(n, t("maint.cannotAsk", { error: e.message }), false);
+    });
 });
