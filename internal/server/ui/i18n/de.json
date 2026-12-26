@@ -178,6 +178,7 @@
   "err.mail_link_limit": "zu viele Link-Anfragen; bitte später erneut versuchen",
   "err.email_alone": "die E-Mail-Adresse wird in einer eigenen Anfrage geändert",
   "err.email_needs_password": "lege zuerst ein Passwort fest: deine E-Mail-Adresse wird nur mit deinem Passwort geändert",
+  "err.reset_needs_password": "lege zuerst ein Passwort fest: das Zurücksetzen des Passworts per E-Mail wird nur mit deinem Passwort eingeschaltet oder ausgeweitet",
   "err.email_integration_user": "{user} ist der Benutzer einer Integration und hat keine E-Mail-Adresse",
   "err.email_pending_changed": "inzwischen wartet eine andere E-Mail-Adresse oder keine; nichts wurde verworfen",
   "err.email_none_pending": "keine E-Mail-Adresse wartet auf ihre Bestätigung",

@@ -140,3 +140,25 @@ def test_reset_settings_on_the_mail_card(page, case, watch):
         assert got["reset"] is True and got["reset_excluded"] == ["viewer"]
     finally:
         api_call("PUT", "api/v1/mail", {"reset": False, "reset_excluded": []})
+
+
+def test_reset_needs_a_password(new_context, case, watch, guard, after_pages):
+    """An owner without a password turns the reset on for nobody: the card
+    says to set one first, and nothing asks for a password."""
+    name = f"mrp-{case.width}-{case.lang}"
+    try:
+        api_call("POST", "api/v1/users", {"name": name, "role": "owner"})
+        key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui test"})["token"]
+        watch.expected.append(("/api/v1/mail", 403))  # the refusal is the test's
+        page = own_page(new_context, guard, watch, token=key, ready="started")
+        show_view(page, "system")
+        card = page.locator("#sys-mail")
+        card.locator("label.switch:has(#mail-reset)").click()
+        card.locator(".mail-form button[type=submit]").click()
+        assert wait_until(page, "document.querySelector('#mail-msg').textContent.includes(t('err.reset_needs_password'))", 5), \
+            "the card says to set a password first"
+        assert page.locator("dialog.password-ask[open]").count() == 0, "nothing to type it in"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        assert api_call("GET", "api/v1/mail")["reset"] is False
+    finally:
+        after_pages(lambda: remove_user(name))

@@ -185,6 +185,7 @@
   "err.mail_link_limit": "zbyt wiele żądań dotyczących linków; spróbuj później",
   "err.email_alone": "adres e-mail zmienia się w osobnym żądaniu",
   "err.email_needs_password": "najpierw ustaw hasło: adres e-mail zmienia się tylko z Twoim hasłem",
+  "err.reset_needs_password": "najpierw ustaw hasło: resetowanie hasła przez e-mail włącza się lub rozszerza tylko z Twoim hasłem",
   "err.email_integration_user": "{user} jest użytkownikiem integracji, który nie ma adresu e-mail",
   "err.email_pending_changed": "na potwierdzenie czeka już inny adres e-mail albo żaden; nic nie odrzucono",
   "err.email_none_pending": "żaden adres e-mail nie czeka na potwierdzenie",

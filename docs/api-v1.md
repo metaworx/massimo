@@ -1550,6 +1550,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_alone` | 400 | – | `email` in a `PUT` of a user beside another field than `current_password`, `code` and `proof` |
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
+| `reset_needs_password` | 403 | – | the password reset by mail turned on, or a role taken back into it, by a user without a password |
 | `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
@@ -5835,7 +5836,10 @@ Off until the owner switches it on (`reset` of `PUT /api/v1/mail`,
 which asks for the password; AP Mail, Block 10).
 Turning it on, or taking a role out of `reset_excluded`,
 asks for the password itself or a proof of it:
-a session that gave it a moment ago is not enough.
+a session that gave it a moment ago is not enough,
+and a user without a password, as one who signs in through a provider alone,
+does neither (`403 reset_needs_password`).
+Turning it off and leaving more roles out ask as any mail setting.
 Turning it on or off, or changing the roles left out,
 is told every owner (`notice_mail_changed`, a text of its own).
 An unknown role is `400 mail_bad_value`;

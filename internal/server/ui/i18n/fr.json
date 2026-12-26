@@ -180,6 +180,7 @@
   "err.mail_link_limit": "trop de demandes de lien ; réessayez plus tard",
   "err.email_alone": "l'adresse e-mail se modifie dans une requête à part",
   "err.email_needs_password": "définissez d'abord un mot de passe : votre adresse e-mail ne se modifie qu'avec votre mot de passe",
+  "err.reset_needs_password": "définissez d'abord un mot de passe : la réinitialisation du mot de passe par e-mail ne s'active ou ne s'élargit qu'avec votre mot de passe",
   "err.email_integration_user": "{user} est l'utilisateur d'une intégration, qui n'a pas d'adresse e-mail",
   "err.email_pending_changed": "une autre adresse e-mail attend désormais, ou aucune ; rien n’a été abandonné",
   "err.email_none_pending": "aucune adresse e-mail n'attend sa confirmation",

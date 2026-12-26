@@ -800,6 +800,9 @@ which passes it on and signs it with DKIM.
 
 It is off until the owner switches on **Password reset by mail**
 under **System settings → E-mail**, which asks for the password.
+An owner without a password, who signs in through a provider alone,
+sets one first, to switch it on or to take a role back in;
+switching it off and leaving roles out need none.
 Every owner is mailed when it is switched on or off,
 or the roles it leaves out change.
 

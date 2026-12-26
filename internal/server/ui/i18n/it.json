@@ -180,6 +180,7 @@
   "err.mail_link_limit": "troppe richieste di link; riprovare più tardi",
   "err.email_alone": "l'indirizzo e-mail si cambia con una richiesta a sé",
   "err.email_needs_password": "imposta prima una password: il tuo indirizzo e-mail si cambia solo con la tua password",
+  "err.reset_needs_password": "imposta prima una password: la reimpostazione della password tramite e-mail si attiva o si estende solo con la tua password",
   "err.email_integration_user": "{user} è l'utente di un'integrazione, che non ha un indirizzo e-mail",
   "err.email_pending_changed": "ora è in attesa un altro indirizzo e-mail, o nessuno; non è stato scartato nulla",
   "err.email_none_pending": "nessun indirizzo e-mail attende la conferma",

@@ -4489,6 +4489,10 @@ connection, user name, password, CA certificate (PEM text),
 sender name and address, reply-to address and the two limits, and **Save**,
 which sends the changed fields and, as every change that gives access,
 may ask for the password.
+The switch **Password reset by mail** shows, while on, its warning
+and the roles left out of it; turning it on, or taking a role back in,
+by a user without a password is refused,
+and the form's line says to set one first (`reset_needs_password`).
 The password's field is always empty: the line under it says none is stored,
 one is set, or the stored one can no longer be read,
 and, while the server's fields differ, that saving forgets it.

@@ -387,9 +387,13 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	m.ResetExcluded = slices.DeleteFunc(slices.Clone(m.ResetExcluded), gone)
 	left := slices.DeleteFunc(slices.Clone(old.ResetExcluded), gone)
 	// the reset turned on, or a role taken back into it, asks the password
-	// itself or a proof of it, never a session's mark
+	// itself or a proof of it, never a session's mark, so that a user
+	// without a password does neither
 	widens := m.Reset && !old.Reset || slices.ContainsFunc(left, func(key string) bool { return !slices.Contains(m.ResetExcluded, key) })
-	if p := principalOf(r); widens && !s.unasked(r) && p.user.HasPassword {
+	if p := principalOf(r); widens && !s.unasked(r) {
+		if !p.user.HasPassword {
+			return refuse(http.StatusForbidden, codeResetNeedsPassword)
+		}
 		if _, err := s.provesOwn(w, r, st, p.user, userRequest{}); err != nil {
 			return err
 		}

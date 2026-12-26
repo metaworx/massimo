@@ -792,7 +792,8 @@ export interface MailWrite {
   security_notices?: boolean;
   /**
    * Switch the password reset by mail; turning it on asks the password or a
-   * proof of it, never a session's mark, and the owners are mailed of a change
+   * proof of it, never a session's mark (403 reset_needs_password for a user
+   * without one), and the owners are mailed of a change
    */
   reset?: boolean;
   /**

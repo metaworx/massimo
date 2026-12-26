@@ -179,6 +179,7 @@
   "err.mail_link_limit": "te veel linkverzoeken; probeer het later opnieuw",
   "err.email_alone": "het e-mailadres wordt in een eigen verzoek gewijzigd",
   "err.email_needs_password": "stel eerst een wachtwoord in: je e-mailadres wordt alleen met je wachtwoord gewijzigd",
+  "err.reset_needs_password": "stel eerst een wachtwoord in: het opnieuw instellen van het wachtwoord per e-mail wordt alleen met je wachtwoord aangezet of uitgebreid",
   "err.email_integration_user": "{user} is de gebruiker van een integratie en heeft geen e-mailadres",
   "err.email_pending_changed": "inmiddels wacht er een ander e-mailadres, of geen; er is niets verworpen",
   "err.email_none_pending": "er wacht geen e-mailadres op bevestiging",

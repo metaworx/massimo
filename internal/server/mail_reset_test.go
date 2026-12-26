@@ -30,6 +30,15 @@ const (
 	resetPassword = "a fresh password 1"
 )
 
+// ownPassword gives the server token's user a password, without which
+// nobody turns the reset on.
+func ownPassword(t *testing.T, a *addressRig) {
+	t.Helper()
+	if err := a.st.SetPassword(t.Context(), store.BootstrapUser, "the server's password 1", 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // mailResetRig is a server with the reset on, ann's address confirmed and a day
 // old.
 type mailResetRig struct{ *noticeRig }
@@ -41,6 +50,7 @@ func startMailReset(t *testing.T, change ...func(*Options)) *mailResetRig {
 	n := &noticeRig{addressRig: a, sec: secondRig{rig: a.rig, st: a.st, opts: a.o, clock: &askClock{at: a.askAt}}}
 	r := &mailResetRig{n}
 	r.confirmed(t, a.ann, "ann@example.org")
+	ownPassword(t, a)
 	r.put(t, `{"reset":true}`)
 	r.advance(t, resetHold+time.Hour)
 	return r
@@ -548,6 +558,7 @@ func TestResetMootAtSend(t *testing.T) {
 func TestResetSettings(t *testing.T) {
 	t.Parallel()
 	a := startAddress(t)
+	ownPassword(t, a)
 	offered := func() bool {
 		t.Helper()
 		code, text := callAPI(t, a.ts, "GET", resetRoute, "", "")
@@ -774,6 +785,40 @@ func TestResetTurnedOnAsksThePassword(t *testing.T) {
 	// narrowing, or off, is asked as any setting
 	marked(`{"reset":false}`)
 	marked(`{"reset_excluded":["viewer","manager"]}`)
+}
+
+// A user without a password neither turns the reset on nor takes a role back
+// into it, a fresh mark notwithstanding; off and narrower stay as they are.
+func TestResetNeedsAPassword(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	ownPassword(t, a)
+	olaf, err := a.st.AddUser(t.Context(), store.User{Name: "olaf", Role: store.RoleOwner}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := signedIn(t, a.st, "olaf")
+	tokens, err := a.st.Tokens(t.Context(), olaf.ID)
+	if err != nil || len(tokens) != 1 {
+		t.Fatal(tokens, err)
+	}
+	state, ok, err := a.st.CurrentPasswordState(t.Context(), olaf.ID)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	a.s.marks.mark(tokens[0].ID, a.s.askNow(), state)
+	put := func(body string, status int, why string) {
+		t.Helper()
+		if code, got := askedWith(t, a.ts, "PUT", mailRoute, session, body, ""); code != status || why != "" && got != why {
+			t.Errorf("%s: %d %s, want %d %s", body, code, got, status, why)
+		}
+	}
+	put(`{"per_day":50}`, 200, "") // the mark is live
+	put(`{"reset":true}`, 403, "reset_needs_password")
+	a.put(t, `{"reset":true,"reset_excluded":["viewer"]}`)
+	put(`{"reset_excluded":[]}`, 403, "reset_needs_password")
+	put(`{"reset_excluded":["viewer","manager"]}`, 200, "")
+	put(`{"reset":false}`, 200, "")
 }
 
 // The owners are told when the reset is switched or its roles change.

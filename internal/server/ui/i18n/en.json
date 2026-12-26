@@ -178,6 +178,7 @@
   "err.mail_link_limit": "too many link requests; try again later",
   "err.email_alone": "the e-mail address is changed in a request of its own",
   "err.email_needs_password": "set a password first: your e-mail address is changed with your password alone",
+  "err.reset_needs_password": "set a password first: the password reset by mail is turned on, or widened, with your password alone",
   "err.email_integration_user": "{user} is an integration's user, which has no e-mail address",
   "err.email_pending_changed": "another e-mail address waits by now, or none; nothing was dropped",
   "err.email_none_pending": "no e-mail address waits to be confirmed",
