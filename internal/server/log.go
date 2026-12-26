@@ -107,9 +107,13 @@ type logQuery struct {
 	user     string // a login name
 	userID   int64  // its row, once resolved
 	command  int64  // a command's id
-	audit    bool   // the rows of the audit visibility too: the caller holds audit
-	minLevel int
-	limit    int
+	// setpoints keeps the setpoint changes alone, the events with a
+	// set_by; noProgram those of them that are not the week programme's.
+	setpoints, noProgram bool
+	room                 string // a room's uid
+	audit                bool   // the rows of the audit visibility too: the caller holds audit
+	minLevel             int
+	limit                int
 }
 
 // parseLogQuery reads after (an event's id, 0 for the start: the page
@@ -117,11 +121,11 @@ type logQuery struct {
 // (an RFC 3339 time, not after a before time), limit (1 to 1000, 200 by
 // default), kind, source (device, cube, system or config), level (debug,
 // info, warn or error: that level and above, info by default), device
-// (a serial number or a radio address), user (a login name) and command
-// (a command's id).
+// (a serial number or a radio address), user (a login name), command (a
+// command's id), setpoints (all or no_program) and room (a room's uid).
 func parseLogQuery(r *http.Request) (logQuery, error) {
 	q := r.URL.Query()
-	lq := logQuery{limit: defaultLogPage, kind: q.Get("kind"), minLevel: store.LevelInfo, user: q.Get("user")}
+	lq := logQuery{limit: defaultLogPage, kind: q.Get("kind"), minLevel: store.LevelInfo, user: q.Get("user"), room: q.Get("room")}
 	if v := q.Get("after"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || id < 0 {
@@ -178,6 +182,15 @@ func parseLogQuery(r *http.Request) (logQuery, error) {
 		}
 		lq.command = id
 	}
+	switch v := q.Get("setpoints"); v {
+	case "":
+	case "all":
+		lq.setpoints = true
+	case "no_program":
+		lq.setpoints, lq.noProgram = true, true
+	default:
+		return lq, fail(http.StatusBadRequest, "bad setpoints %q: all or no_program", v)
+	}
 	if v := q.Get("device"); v != "" {
 		if deviceSerial.MatchString(v) {
 			lq.serial = strings.ToUpper(v)
@@ -208,13 +221,14 @@ func (lq *logQuery) resolveDevice(rt *runtime) {
 
 // getLog handles GET /cubes/{sn}/log: the page of the Cube's events and
 // the server's, after a cursor and before one, since a time, of a kind,
-// a source, a device (by its serial number or its radio address), a user
-// and a command, at a level and above, at most limit, oldest first: the
-// first limit after the cursor, or else the last; the same objects the
-// event stream sends, each with its id; from the store, or from the
-// ring. A user the store does not know has none. The rows of the audit
-// visibility (sign-ins, lockouts) are only for a caller with audit. A
-// cursor beyond the log's newest id is 409 (afterBeyond).
+// a source, a device (by its serial number or its radio address), a user,
+// a command and a room, the setpoint changes alone where asked, at a
+// level and above, at most limit, oldest first: the first limit after the
+// cursor, or else the last; the same objects the event stream sends, each
+// with its id; from the store, or from the ring. A user the store does
+// not know has none, nor has a room's uid that is none of this Cube's. The
+// rows of the audit visibility (sign-ins, lockouts) are only for a caller
+// with audit. A cursor beyond the log's newest id is 409 (afterBeyond).
 func (s *Server) getLog(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
@@ -226,10 +240,7 @@ func (s *Server) getLog(w http.ResponseWriter, r *http.Request) error {
 	}
 	lq.resolveDevice(rt)
 	lq.audit = principalOf(r).has("audit")
-	if none, err := s.logUser(r.Context(), &lq); err != nil || none {
-		if none {
-			writeJSON(w, http.StatusOK, []event{})
-		}
+	if err := s.logUser(r.Context(), &lq); err != nil {
 		return err
 	}
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
@@ -261,10 +272,7 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	lq.audit = principalOf(r).has("audit")
-	if none, err := s.logUser(r.Context(), &lq); err != nil || none {
-		if none {
-			writeJSON(w, http.StatusOK, []event{})
-		}
+	if err := s.logUser(r.Context(), &lq); err != nil {
 		return err
 	}
 	rts := s.runtimes()
@@ -389,23 +397,27 @@ func afterBeyond(after int64) error {
 	return refuse(http.StatusConflict, codeLogAfterBeyond, after)
 }
 
-// logUser finds the row of a page's user, by login name; none reports a
-// user the store does not know, whose page is empty.
-func (s *Server) logUser(ctx context.Context, lq *logQuery) (none bool, err error) {
+// noUser is the row of a user the store does not know: no line is its, so
+// that the page is empty, and its cursor checked as any page's.
+const noUser = -1
+
+// logUser finds the row of a page's user, by login name, noUser for one
+// the store does not know.
+func (s *Server) logUser(ctx context.Context, lq *logQuery) error {
 	if lq.user == "" {
-		return false, nil
+		return nil
 	}
-	id, ok := int64(0), false
+	id, ok, err := int64(0), false, error(nil)
 	if st := s.opts.Store; st != nil {
 		if id, ok, err = st.UserIDByName(ctx, lq.user); err != nil {
-			return false, fail(http.StatusInternalServerError, "%v", err)
+			return fail(http.StatusInternalServerError, "%v", err)
 		}
 	}
 	if !ok {
-		return true, nil
+		id = noUser
 	}
 	lq.userID = id
-	return false, nil
+	return nil
 }
 
 // storedLog reads a page from the store, the rows of the Cubes of cubes
@@ -416,16 +428,34 @@ func (s *Server) logUser(ctx context.Context, lq *logQuery) (none bool, err erro
 // are written, against which a cursor beyond it is 409 (store.Events,
 // afterBeyond). Who started an event is named as the users table names
 // them now, each with its chain (names.go). Without a Cube, the server's
-// rows alone.
+// rows alone. A room (lq.room) is looked up by its uid, a deleted one
+// too, and the page is read of its Cube alone, where that is one of
+// cubes: the server's events have no room, and another Cube's room none
+// here.
 func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64]string, lq logQuery) ([]event, error) {
 	if err := st.FlushEvents(ctx); err != nil {
 		s.log.Warn("api: the log's pending events not written", "error", err)
 	}
+	var roomID int64
+	if lq.room != "" {
+		room, err := st.RoomByUID(ctx, lq.room)
+		if errors.Is(err, store.ErrNoRoom) {
+			return noLines(ctx, st, lq)
+		}
+		if err != nil {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		sn, ok := cubes[room.CubeID]
+		if !ok {
+			return noLines(ctx, st, lq)
+		}
+		roomID, cubes = room.ID, map[int64]string{room.CubeID: sn}
+	}
 	minLevel := lq.minLevel
 	ids := slices.Sorted(maps.Keys(cubes))
-	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: true, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
+	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
-		CommandID: lq.command, MinLevel: &minLevel, Audit: lq.audit, Limit: lq.limit})
+		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
 		return nil, afterBeyond(lq.after)
 	}
@@ -460,11 +490,27 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	return out, nil
 }
 
+// noLines is a page of the store's log that can hold no line: empty, but
+// 409 for a cursor beyond the newest line, as any page's (afterBeyond).
+func noLines(ctx context.Context, st *store.Store, lq logQuery) ([]event, error) {
+	if lq.forward {
+		newest, err := st.NewestEventID(ctx)
+		if err != nil {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if lq.after > newest {
+			return nil, afterBeyond(lq.after)
+		}
+	}
+	return []event{}, nil
+}
+
 // filterEvents is a page of the ring, its events in id order, oldest
 // first: the events after the cursor and before the id or the time and
-// not before since, of the kind, the source, the device, the user and
-// the command, at the level and above, the audit's only for an auditor;
-// the first limit of them after a cursor, else the last limit.
+// not before since, of the kind, the source, the device, the user, the
+// command and the room, the setpoint changes alone where asked, at the
+// level and above, the audit's only for an auditor; the first limit of
+// them after a cursor, else the last limit.
 func filterEvents(all []event, lq logQuery) []event {
 	out := []event{}
 	for _, ev := range all {
@@ -474,6 +520,7 @@ func filterEvents(all []event, lq logQuery) []event {
 			lq.kind != "" && ev.Kind != lq.kind || lq.source != "" && ev.Source != lq.source ||
 			lq.serial != "" && ev.Serial != lq.serial || lq.device != "" && ev.Device != lq.device ||
 			lq.userID != 0 && ev.userID != lq.userID && ev.realUserID != lq.userID || lq.command != 0 && ev.Command != lq.command ||
+			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && ev.SetBy == "program" ||
 			ev.audit && !lq.audit || level < lq.minLevel {
 			continue
 		}

@@ -942,6 +942,10 @@ type event struct {
 	room uint8
 	// deletion marks the change line of a room's deletion (ofDeletion).
 	deletion bool
+	// roomUID is the uid of the room a line of the ring is of, as the
+	// runtime knew it when the line was kept (remember), for ?room=; ""
+	// for none. The store's rows have room_id instead.
+	roomUID string
 	// needs are the capabilities a stream's caller must hold to get the
 	// event: for a notification notifications, and the kind's own where
 	// only its holders get it (notifyCaps); none for any other event.
@@ -1016,6 +1020,8 @@ func (rt *runtime) remember(ev event) {
 		rt.store.AddEvent(se)
 		return
 	}
+	room := rt.eventRoom(ev)
+	ev.roomUID = rt.roomUID(room, rt.ofDeletion(ev, room))
 	rt.ring.mu.Lock()
 	defer rt.ring.mu.Unlock()
 	rt.keepLocked(ev)
