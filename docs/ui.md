@@ -2784,6 +2784,7 @@ with who is signed in under it (with the role, or the API key and whose it is),
 **Sign out** at its right end, which ends the session,
 and **Sections** (a bulleted list) beside it,
 which lists the page's cards with their icons and brings the one chosen into view.
+Where the row is narrow, the button's words wrap and the title stays whole.
 An API key or the server's token is only forgotten in this browser (**Forget key**,
 with a key, which asks first, under its button, as ☰'s does),
 and an open server says that it is open to everyone and has nothing to sign out of.

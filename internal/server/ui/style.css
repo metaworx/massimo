@@ -751,22 +751,24 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .menu.sec-menu > summary:hover, .menu.sec-menu[open] > summary { border-color: var(--accent); }
 .sec-menu .menu-items { min-width: 210px; }
 /* the personal page's row: its title with who is signed in under it,
-   then Sign out and the sections menu at the right end */
-.page-title { display: grid; min-width: 0; }
-.page-bar .page-title h2 { margin: 0; white-space: normal; }
+   then Sign out and the sections menu at the right end; where the row is
+   narrow the button's words wrap, so that the title is never cut */
+.page-title { display: grid; flex: 1 1 0; min-width: min-content; }
+.page-bar .page-title h2 { min-width: min-content; margin: 0; white-space: normal; }
 .me-line { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .logout-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  min-height: 36px;
   margin-left: auto;
   padding: 0 12px;
-  flex: none;
+  flex: 0 1 auto;
   color: var(--accent);
   border-color: var(--accent);
   font-weight: 600;
 }
+.logout-btn > .ni { flex: none; }
 .logout-btn:hover { background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .logout-btn:not(.hidden) + .menu.sec-menu { margin-left: 0; }
 .toc-link { padding: 3px 12px; border-radius: 999px; font-size: 0.9rem; }
