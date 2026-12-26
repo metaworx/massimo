@@ -777,6 +777,37 @@ def test_house_drops_a_send_whose_read_is_out(page, case, reads, change):
         page.evaluate("state.rooms.forEach((r) => { roomUI(r).awaiting = null; })")
 
 
+def test_house_drops_a_send_where_the_temperature_changes_while_it_reads(page, case):
+    """MANU's temperature is part of what a press is made for: typed anew
+    while Send's read of the rooms is out, it drops the press, where half a
+    value would else be sent; the next press sends what the field then
+    holds."""
+    ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
+    sent = record_setpoints(page)
+    reading = []
+    try:
+        page.locator("#house-manu").click()
+        page.locator("#house-rooms .check-all input").check()
+        temp = page.locator("#house-temp")
+        temp.fill("20")
+        hold(page, ROOMS, "GET", reading, [])
+        page.locator("#house-panel button[type=submit]").click()
+        assert wait_held(page, reading), "the press reads the rooms"
+        temp.fill("2")  # on the way to 21
+        for route in reading:
+            route.continue_()
+        assert wait_until(page, SEND_IDLE, 5), "the read is answered"
+        assert not sent, f"the press is dropped: {sent}"
+        page.unroute(ROOMS)
+        temp.fill("21")
+        page.locator("#house-panel button[type=submit]").click()
+        assert wait_held(page, sent, n=len(ids)), f"the next press sends: {sent}"
+        assert sent == [(rid, {"mode": "manual", "temp": 21}) for rid in ids], f"what the field holds: {sent}"
+    finally:
+        unhold(page, ROOMS, [])
+        page.evaluate("state.rooms.forEach((r) => { roomUI(r).awaiting = null; })")
+
+
 def test_house_names_no_time_where_a_room_cannot_be_read(page, case, reads, watch):
     """Where a ticked room's programme cannot be read, the choice until the
     next switch point names no time, not the other rooms' times alone."""

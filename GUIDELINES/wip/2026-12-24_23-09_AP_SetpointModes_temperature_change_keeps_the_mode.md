@@ -450,7 +450,8 @@ base Block 5's branch (stacked). **Draft** (D10).
    Where other rooms would be on holiday,
    or the chosen label would read otherwise,
    the panel follows, nothing is sent and the result line says so.
-   A press is dropped where the panel, mode, duration, Cube or ticks change
+   A press is dropped where the panel, mode, duration, Cube, ticks
+   or the temperature, where the mode takes it, change
    while the reads are out,
    and does nothing for half a second after the label or the line's rooms
    change by themselves.

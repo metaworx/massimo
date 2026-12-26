@@ -2238,11 +2238,19 @@ or in a tab that slept,
 the panel follows, nothing is sent and the result line says so.
 Where the rooms cannot be read, nothing is sent either.
 A press is dropped where the form closes,
-or the mode, the duration, the Cube or the rooms ticked change,
+or the mode, the duration, the Cube, the rooms ticked
+or the temperature, where the mode takes it, change,
 while those reads are out,
 and for half a second after that line's rooms,
 or the chosen switch point, change by themselves,
 a press does nothing.
+
+A holiday can still end unnamed:
+that of a thermostat that has reported no state;
+one set elsewhere in a room
+whose last write from this page is still waited for,
+which may not show;
+and one set elsewhere while the rooms are being written.
 
 Where another choice does not offer the duration chosen,
 **Permanently** is what it shows and sends,

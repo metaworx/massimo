@@ -276,7 +276,8 @@ function holidayLine(ended: Holiday[]): string {
  * and a tab that slept has read nothing since. Where the rooms cannot be
  * read, nothing is sent either, and the line says why. The press is dropped
  * where what it was made for (chosen: the panel open, the mode, the
- * duration, the Cube and the rooms ticked) changes while the reads are out.
+ * duration, the Cube, the temperature where the mode takes it (withTemp) and
+ * the rooms ticked) changes while the reads are out.
  * For half a second after the choice until the next switch point (label, ""
  * where not chosen) or the rooms whose holiday Send ends (holidays) change
  * by themselves, a press does nothing, as in MORE's boxes (Presets.tsx): it
@@ -413,7 +414,7 @@ export function House() {
   // changed says whether the panel would say another thing after the reads (at), the rooms as just read
   const changed = (at: Record<number, Switch>) =>
     (switching && over(at) !== label) || idsOf(holidaysEnded(state.rooms.filter((r) => roomThermostat(r) && ticked(r.id)), at)) !== holidays;
-  const chosen = [house.open, mode, durationOf(mode), base(), ...ticks.map((r) => r.id)].join(" ");
+  const chosen = [house.open, mode, durationOf(mode), base(), withTemp(mode) ? house.temp : "", ...ticks.map((r) => r.id)].join(" ");
   const sendChecked = useCheckedSend(chosen, switching ? label : "", holidays, reread, changed);
   const durationLabel = (d: Duration) => (d === "switch" ? label : t("house." + d));
   const dated = mode !== "auto" && durationOf(mode) === "until";
