@@ -6574,7 +6574,7 @@ as in a move.
 
 **A new room.**
 `{"room_name": "Bad"}` makes a room and moves or adds the device into it
-in one request (AP NewRoom, Block 1); no room is made empty.
+in one request; no room is made empty.
 The name is taken trimmed, not empty and of at most 32 bytes,
 as a room's rename takes it (`name_empty`, `name_too_long`).
 The server picks the id:
