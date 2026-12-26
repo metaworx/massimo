@@ -1185,17 +1185,19 @@ paths:
         (description or labels changed, or the caller sees it from now on),
         `unit_state` (values or availability changed; a unit that becomes
         unavailable comes so, with available false) and `unit_gone`
-        (deleted, or the caller sees it no more; UnitGone). The data of unit and unit_state is a Unit, named in the
-        caller's language. Each event is filtered per subscriber as the
-        units' reads are. Ids are "u<epoch>-<number>", the connect events
-        none but the last. A client that reconnects with the last id it read,
-        in Last-Event-ID or last_event_id, gets one event for each unit that
-        changed since, not every one with an id; an id the
-        server no longer holds, or one from before the key's first stream, gets a resync event, then the units. The
-        stream asks units.read, not read, at each keep-alive comment (every
-        30 seconds); a caller that gained or lost units.control is sent its
-        units again there, as unit events with no id, and a resume from an
-        id no newer than such a change gets them after its replay.
+        (deleted, or the caller sees it no more; UnitGone). The data of unit
+        and unit_state is a Unit, named in the caller's language. Each event
+        is filtered per subscriber as the units' reads are. Ids are
+        "u<epoch>-<number>", the connect events none but the last. A client
+        that reconnects with the last id it read, in Last-Event-ID or
+        last_event_id, gets one event for each unit that changed since, not
+        every one with an id; an id the server no longer holds, or one from
+        before the key's first stream, gets a resync event, then the units.
+        The stream asks units.read, not read, at each keep-alive comment
+        (every 30 seconds); a caller that gained or lost units.control is
+        sent its units again there, as unit events with no id, and a resume
+        from an id at which the key was sent events with the other marks,
+        or an older one, gets them before its replay.
       security:
         - bearer: []
         - ticket: []

@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -403,12 +404,13 @@ func TestCollapseUnitChangesIDs(t *testing.T) {
 	got := collapseUnitChanges([]unitChange{
 		{seq: 1, id: "a", kind: unitEvent}, {seq: 2, id: "b", kind: unitStateEvent},
 		{seq: 3, id: "a", kind: unitStateEvent}, {seq: 4, id: "c", kind: unitStateEvent},
+		{seq: 5, id: "d", kind: unitStateEvent}, {seq: 6, id: "d", kind: unitEvent},
 	})
 	var told []string
 	for _, c := range got {
 		told = append(told, fmt.Sprintf("%s %d %s %v", c.id, c.seq, c.kind, c.noID))
 	}
-	want := []string{"b 2 unit_state true", "a 3 unit false", "c 4 unit_state false"}
+	want := []string{"b 2 unit_state true", "a 3 unit false", "c 4 unit_state false", "d 6 unit false"}
 	if !slices.Equal(told, want) {
 		t.Errorf("collapsed: %q, want %q", told, want)
 	}
@@ -725,7 +727,7 @@ func endUnitStreams(t *testing.T, r *rig, w eventStream) {
 }
 
 // A resume after units.control was gained or lost tells the units again,
-// after the replay and with no id, to every client of the key with an id
+// before the replay and with no id, to every client of the key with an id
 // from before; one whose units.control stays is told the changes alone
 // (D24-B).
 func TestUnitStreamControlChangedAway(t *testing.T) {
@@ -773,12 +775,10 @@ func TestUnitStreamControlChangedAway(t *testing.T) {
 			check("with nothing changed", ev.ID)
 			set("read", "units.read")
 			change("Heizbetrieb")
-			check("without units.control", ev.ID, "unit_state true [false false]", "unit false [false false]")
-			newest := check("a second client of the key", ev.ID, "unit_state true [false false]", "unit false [false false]")
+			check("without units.control", ev.ID, "unit false [false false]", "unit_state true [false false]")
+			newest := check("a second client of the key", ev.ID, "unit false [false false]", "unit_state true [false false]")
 			change("Standby")
-			newest = check("from an id before the loss was seen", newest, "unit_state true [false false]", "unit false [false false]")
-			change("Heizbetrieb")
-			newest = check("from an id newer than the loss", newest, "unit_state true [false false]")
+			newest = check("from an id the loss was told before", newest, "unit_state true [false false]")
 			set("read", "units.read", "units.control")
 			check("with units.control again", newest, "unit false [true true]")
 
@@ -791,5 +791,230 @@ func TestUnitStreamControlChangedAway(t *testing.T) {
 			endUnitStreams(t, r, w)
 			check("after another client saw the loss", ev.ID, "unit false [false false]")
 		})
+	}
+}
+
+// remembered is the uuids the stream remembers as sent, over all callers.
+func remembered(r *rig) []string {
+	h := &r.s.unitStream
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []string
+	for _, t := range h.told {
+		out = slices.AppendSeq(out, maps.Keys(t.units))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func deleteUnit(t *testing.T, r *rig, path, key string) {
+	t.Helper()
+	if code, text := callAPI(t, r.ts, "DELETE", path, key, ""); code != 200 {
+		t.Fatalf("delete %s: %d %s", path, code, text)
+	}
+}
+
+// A second stream has seen the loss of units.control and been sent events
+// without it, while a first one, not yet at its keep-alive, still sends the
+// old marks: a resume from the id the first one sent tells the units again.
+func TestUnitStreamControlChangedBetweenStreams(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"a user", "an integration"} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			r, key, u, token, set := controlRig(t, who)
+			first := openUnits(t, r, "", token, nil)
+			_, _, at := unitEventOf(t, first, testkit.Cursor(0), "unit", u.ID)
+			// past the integration's write, which nudges the streams
+			set("read", "units.read")
+			second := openUnits(t, r, "", token, nil)
+			_, _, secondAt := unitEventOf(t, second, testkit.Cursor(0), "unit", u.ID)
+			writtenUnit(t, r, "PATCH", unitPath+"/state", key, `{"values":{"mode":"Heizbetrieb"}}`)
+			stale, data, _ := unitEventOf(t, first, at, "unit_state", u.ID)
+			if controlMarks(data) != [2]any{true, true} {
+				t.Fatalf("the first stream is past its keep-alive: %v", data)
+			}
+			unitEventOf(t, second, secondAt, "unit_state", u.ID)
+			endUnitStreams(t, r, first)
+			_, got := replayed(t, r, stale.ID, token, nil)
+			if len(got) != 1 || got[0].Kind != "unit" || got[0].ID != "" || !strings.Contains(got[0].Data, `"control":false`) {
+				t.Errorf("the resume: %+v", got)
+			}
+		})
+	}
+}
+
+// A unit sent on connect alone, or told again at a keep-alive alone, is one
+// the caller is told gone.
+func TestUnitStreamGoneOfAUnitSentOnce(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"on connect", "told again"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			r, key, u, token, set := controlRig(t, "a user")
+			w := openUnits(t, r, "", token, nil)
+			_, _, at := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+			if how == "told again" {
+				// as if the connect had not recorded it
+				h := &r.s.unitStream
+				h.mu.Lock()
+				for _, told := range h.told {
+					clear(told.units)
+				}
+				h.mu.Unlock()
+				set("read", "units.read")
+				r.keepAlive("without units.control", []eventStream{w}, nil)
+			}
+			deleteUnit(t, r, unitPath, key)
+			unitEventOf(t, w, at, "unit_gone", u.ID)
+		})
+	}
+}
+
+// A removed unit is remembered while a change of the ring names it, however
+// many clients were told it is gone, and forgotten after.
+func TestUnitStreamForgetsGoneUnits(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	r.keepAliveByTest()
+	gone := writtenUnit(t, r, "PUT", unitPath+"2", key, unitDesc)
+	w := openUnits(t, r, "", owner, nil)
+	ev, _ := w.Await(t, testkit.Cursor(0), "the state's id", func(e testkit.Event) bool { return e.ID != "" })
+	endUnitStreams(t, r, w)
+	deleteUnit(t, r, unitPath+"2", key)
+	for range 2 {
+		w, got := replayed(t, r, ev.ID, owner, nil)
+		if len(got) != 1 || got[0].Kind != "unit_gone" || !strings.Contains(got[0].Data, gone.ID) {
+			t.Errorf("a client of the key: %+v", got)
+		}
+		endUnitStreams(t, r, w)
+	}
+	want := []string{u.ID, gone.ID}
+	slices.Sort(want)
+	for range replaySize - 1 {
+		r.s.unitChanged(t.Context(), u.ID)
+	}
+	if got := remembered(r); !slices.Equal(got, want) {
+		t.Errorf("with the removal in the ring: %q, want %q", got, want)
+	}
+	r.s.unitChanged(t.Context(), u.ID)
+	if got := remembered(r); !slices.Equal(got, []string{u.ID}) {
+		t.Errorf("with the removal dropped: %q", got)
+	}
+}
+
+// A stream that reaches a change the ring has dropped ends, sending none of
+// what is queued, and its client starts over.
+func TestUnitStreamBehindTheRing(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	r.keepAliveByTest()
+	w := openUnits(t, r, "", owner, nil)
+	ev, _, at := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+	h := &r.s.unitStream
+	h.mu.Lock()
+	for range replaySize + unitSubscriberBuffer {
+		h.publish(unitChange{id: u.ID, kind: unitStateEvent, was: h.known[u.ID].judged()})
+	}
+	h.mu.Unlock()
+	testkit.Eventually(t, "the end of the stream", w.Ended)
+	w.HasNot(t, at, "a change the ring dropped", func(e testkit.Event) bool { return e.Kind != "" })
+	_, got := replayed(t, r, ev.ID, owner, nil)
+	if len(got) != 2 || got[0].Kind != "resync" {
+		t.Errorf("resumed: %+v", got)
+	}
+}
+
+// Past maxTracked callers those with no stream are forgotten, and start
+// over; one with a stream is kept.
+func TestUnitStreamForgetsCallers(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	away := userToken(t, r.st, "boss", store.RoleOwner)
+	stays := userToken(t, r.st, "boss2", store.RoleOwner)
+	r.keepAliveByTest()
+	w := openUnits(t, r, "", away, nil)
+	ev, _, _ := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+	endUnitStreams(t, r, w)
+	testkit.Eventually(t, "the stream's end counted", func() bool {
+		h := &r.s.unitStream
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, told := range h.told {
+			if told.streams != 0 {
+				return false
+			}
+		}
+		return true
+	})
+	open := openUnits(t, r, "", stays, nil)
+	unitEventOf(t, open, testkit.Cursor(0), "unit", u.ID)
+	h := &r.s.unitStream
+	h.mu.Lock()
+	for i := range maxTracked {
+		h.told[unitCaller{token: fmt.Sprint(i)}] = &unitTold{}
+	}
+	h.mu.Unlock()
+	userToken(t, r.st, "boss3", store.RoleOwner)
+	third := userToken(t, r.st, "boss4", store.RoleOwner)
+	unitEventOf(t, openUnits(t, r, "", third, nil), testkit.Cursor(0), "unit", u.ID)
+	h.mu.Lock()
+	kept := len(h.told)
+	h.mu.Unlock()
+	if kept != 2 {
+		t.Errorf("callers kept, the open stream's and the new one: %d", kept)
+	}
+	if _, got := replayed(t, r, ev.ID, away, nil); len(got) == 0 || got[0].Kind != "resync" {
+		t.Errorf("a forgotten caller: %+v", got)
+	}
+}
+
+// Two users an integration's key acts for are two callers: one who was sent
+// no unit is told none gone, whatever the other was sent.
+func TestUnitStreamCallersActedFor(t *testing.T) {
+	t.Parallel()
+	r, i, _, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	instance := strings.Repeat("9", 32)
+	_, other := registerHAAt(t, r.st, instance, integrationCeiling)
+	anna, bruno := asFrom(haAnna, LevelControl, instance), asFrom(haBruno, LevelControl, instance)
+	r.keepAliveByTest()
+	epoch := epochOf(t, r, owner)
+	flag := func(on string) {
+		t.Helper()
+		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":`+on+`}`); code != 200 {
+			t.Fatalf("the flag: %d %s", code, text)
+		}
+	}
+	away := openUnits(t, r, "", other, bruno)
+	// its answer's headers come after it subscribed
+	endUnitStreams(t, r, away)
+	flag("true")
+	seeing := openUnits(t, r, "", other, anna)
+	unitEventOf(t, seeing, testkit.Cursor(0), "unit", u.ID)
+	flag("false")
+	if _, got := replayed(t, r, epoch+"-1", other, bruno); slices.ContainsFunc(got, func(e testkit.Event) bool { return strings.Contains(e.Data, u.ID) }) {
+		t.Errorf("the other user was told: %+v", got)
+	}
+}
+
+// A narrower maximum nudges the integration's streams, which tell their
+// units again without waiting for the keep-alive.
+func TestUnitStreamControlChangedByTheMaximum(t *testing.T) {
+	t.Parallel()
+	r, i, _, u := unitRig(t)
+	other, token := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
+		t.Fatalf("the flag: %d %s", code, text)
+	}
+	w := openUnits(t, r, "", token, nil)
+	_, _, at := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+other.UUID, "secret", `{"max_caps":["read","units.read"]}`); code != 200 {
+		t.Fatalf("the maximum: %d %s", code, text)
+	}
+	if _, data, _ := unitEventOf(t, w, at, "unit", u.ID); controlMarks(data) != [2]any{false, false} {
+		t.Errorf("told again: %v", data)
 	}
 }

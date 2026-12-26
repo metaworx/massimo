@@ -496,6 +496,9 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}, principalOf(r).userID())
 	s.unitsChanged(r.Context()) // also where only the read after the commit failed
+	if req.MaxCaps != nil {
+		s.streamNudge.nudge() // its streams look at their capabilities at once
+	}
 	if err != nil {
 		return integrationFail(err)
 	}

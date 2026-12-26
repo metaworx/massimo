@@ -6164,11 +6164,14 @@ A caller that has gained or lost `units.control` since the line before
 is sent the units it sees again there, as `unit`,
 so that their `control` marks are right;
 these events carry no id.
-A client that reconnects gets the same after its replay
-where the stream has seen the key gain or lose `units.control`
-since the id it sends, or cannot tell that id from an older one:
+A client that reconnects gets the same, before its replay,
+where the key was sent events with the other marks
+at the id it sends or later:
 it may then get a unit it already shows as it is.
-A client that falls behind is sent what is queued, then the stream ends.
+The server remembers this and the units it sent for 4096 keys;
+past that it forgets those with no stream open, which get `resync`.
+A client that falls behind is sent what is queued, then the stream ends;
+it is sent none of what the server no longer holds.
 
 ### GET /api/v1/cubes
 

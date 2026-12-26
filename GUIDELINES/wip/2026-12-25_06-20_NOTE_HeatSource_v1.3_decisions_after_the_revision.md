@@ -91,7 +91,8 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
   a caller that gains or loses `units.control` while its stream is open
   is sent its visible units again, as `unit` with no id,
   at the keep-alive that notices it,
-  and after the replay of a resume from an id no newer than such a change.
+  and before the replay of a resume
+  from an id no newer than one at which the key was sent the other marks.
 - **A condition for Block 9:**
   event ids count the changes of hidden units too,
   so their gaps tell how much those change.

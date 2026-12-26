@@ -20,12 +20,14 @@ package server
 // unavailable is told whole, with available false (D23-A). A keep-alive
 // that finds units.control gained or lost tells the units again, so that
 // their control marks are right (D24-B), and so does a resume from an id
-// no newer than the newest such change the stream has seen of the key.
+// no newer than one at which the key was sent events with the other marks.
 //
 // An id is a number a client can make up, so the stream keeps for each
 // key, and each user a key acts for, the number it first subscribed at and
 // the units it was sent: it resumes no id from before that, and tells no
-// unit_gone of a unit it did not send it, whose uuid it would give away.
+// unit_gone of a unit it did not send it, whose uuid it would give away. A
+// unit that is gone and in no change of the ring is forgotten, and a stream
+// that reaches a change the ring has dropped ends.
 
 import (
 	"cmp"
@@ -163,24 +165,18 @@ func unitCallerOf(p *principal) unitCaller {
 
 // unitTold is what the ring has sent a caller: first is the number of the
 // newest change at its first subscription, before which no id is one it
-// read, and units the uuids it was sent. control is whether it held
-// units.control when last seen; where that has changed, flipped is set and
-// flippedAt is the newest change then: a client with an id no newer may
-// show the old control marks. One key may have several clients, each with
-// its own id, so no one of them clears it. Under the stream's mu.
+// read, and units the uuids it was sent. marked is the newest change's
+// number when an event was last sent to it with units.control held, and
+// without: a client with an id no newer than that of the other value may
+// show the other control marks. One key may have several clients, each
+// with its own id and each stream with its own principal, so this is kept
+// by what was sent, not by what is seen. streams counts those open. Under
+// the stream's mu.
 type unitTold struct {
-	first            uint64
-	units            map[string]bool
-	control, flipped bool
-	flippedAt        uint64
-}
-
-// sees notes that the caller holds units.control or not, head being the
-// newest change.
-func (t *unitTold) sees(control bool, head uint64) {
-	if t.control != control {
-		t.control, t.flipped, t.flippedAt = control, true, head
-	}
+	first   uint64
+	units   map[string]bool
+	marked  map[bool]uint64
+	streams int
 }
 
 // publish numbers a change, keeps it and hands it to the subscribers. One
@@ -188,7 +184,16 @@ func (t *unitTold) sees(control bool, head uint64) {
 // resumes. mu must be held.
 func (h *unitStream) publish(c unitChange) {
 	c.seq = h.next()
+	var dropped string
+	if len(h.replay) == replaySize {
+		dropped = h.replay[0].id
+	}
 	h.keep(c)
+	if dropped != "" && !h.holds(dropped) {
+		for _, t := range h.told {
+			delete(t.units, dropped)
+		}
+	}
 	for ch, gone := range h.subs {
 		select {
 		case ch <- c:
@@ -197,6 +202,12 @@ func (h *unitStream) publish(c unitChange) {
 			close(gone)
 		}
 	}
+}
+
+// holds is whether the unit uuid is known or named by a change in the
+// ring: one that is neither can be told gone no more. mu must be held.
+func (h *unitStream) holds(uuid string) bool {
+	return h.known[uuid] != nil || slices.ContainsFunc(h.replay, func(c unitChange) bool { return c.id == uuid })
 }
 
 // reset forgets the ring and ends every stream, so that each client starts
@@ -374,21 +385,24 @@ func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) 
 	sub := &unitSubscription{ch: make(chan unitChange, unitSubscriberBuffer), gone: make(chan struct{}), epoch: h.epoch, head: h.streamID(h.seq)}
 	caller := unitCallerOf(p)
 	told := h.told[caller]
-	control := p.has("units.control")
 	first := told == nil
 	if first {
-		// Forgetting all costs each caller one resync.
-		if h.told == nil || len(h.told) >= maxTracked {
+		if h.told == nil {
 			h.told = map[unitCaller]*unitTold{}
 		}
-		told = &unitTold{first: h.seq, units: map[string]bool{}, control: control}
+		// Forgetting those with no stream costs each of them one resync.
+		if len(h.told) >= maxTracked {
+			maps.DeleteFunc(h.told, func(_ unitCaller, t *unitTold) bool { return t.streams == 0 })
+		}
+		told = &unitTold{first: h.seq, units: map[string]bool{}, marked: map[bool]uint64{}}
 		h.told[caller] = told
 	}
-	told.sees(control, h.seq)
+	told.streams++
 	sub.told = told
 	if kept, ok := h.after(last); ok && !first && h.seq-uint64(len(kept)) >= told.first {
 		sub.replay, sub.resumed = slices.Clone(kept), true
-		sub.remark = told.flipped && h.seq-uint64(len(kept)) <= told.flippedAt
+		at, sent := told.marked[!p.has("units.control")]
+		sub.remark = sent && h.seq-uint64(len(kept)) <= at
 	} else {
 		sub.units = oldestUnits(h.known)
 	}
@@ -420,27 +434,32 @@ func (s *Server) unsubscribeUnits(sub *unitSubscription) {
 	s.unitStream.mu.Lock()
 	defer s.unitStream.mu.Unlock()
 	delete(s.unitStream.subs, sub.ch)
+	sub.told.streams--
 }
 
 // tellUnit says whether the event kind of the unit uuid may go to the
-// caller of sub, and remembers a unit it is sent: unit_gone goes only for
-// one it was sent.
-func (s *Server) tellUnit(sub *unitSubscription, kind, uuid string) bool {
-	s.unitStream.mu.Lock()
-	defer s.unitStream.mu.Unlock()
-	if kind == unitGoneEvent {
-		return sub.told.units[uuid]
+// caller of sub, and remembers what it is sent: unit_gone goes only for a
+// unit it was sent. control is whether the principal that rendered the
+// event holds units.control, and seq the number of its change, 0 for none;
+// live is false where the ring has dropped that change, so that its unit
+// may be forgotten and the stream is to end.
+func (s *Server) tellUnit(sub *unitSubscription, kind, uuid string, control bool, seq uint64) (send, live bool) {
+	h := &s.unitStream
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if seq != 0 && seq+uint64(len(h.replay)) <= h.seq {
+		return false, false
 	}
-	sub.told.units[uuid] = true
-	return true
-}
-
-// seesControl notes, at a keep-alive, whether the caller of sub holds
-// units.control.
-func (s *Server) seesControl(sub *unitSubscription, control bool) {
-	s.unitStream.mu.Lock()
-	defer s.unitStream.mu.Unlock()
-	sub.told.sees(control, s.unitStream.seq)
+	switch {
+	case kind == unitGoneEvent:
+		if !sub.told.units[uuid] {
+			return false, true
+		}
+	case h.holds(uuid):
+		sub.told.units[uuid] = true
+	}
+	sub.told.marked[control] = h.seq
+	return true, true
 }
 
 // currentUnit is the unit as last announced, nil for one gone; false where
@@ -591,14 +610,18 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not judged", err, "unit", c.id)
 			return false
 		}
-		if kind != "" && s.tellUnit(sub, kind, c.id) {
+		if kind == "" {
+			return true
+		}
+		send, held := s.tellUnit(sub, kind, c.id, who.has("units.control"), c.seq)
+		if send {
 			id := ""
 			if !c.noID {
 				id = sub.id(c)
 			}
 			writeUnitEvent(w, kind, data, id)
 		}
-		return true
+		return held
 	}
 	// remark tells the caller its units again, for their control marks
 	// (D24-B); false ends the stream. The events carry no id: they are no
@@ -611,21 +634,22 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		}
 		views, ok := s.seenUnits(ctx, who, snaps)
 		for _, view := range views {
-			s.tellUnit(sub, unitEvent, view.ID)
+			s.tellUnit(sub, unitEvent, view.ID, who.has("units.control"), 0)
 			writeUnitEvent(w, unitEvent, view, "")
 		}
 		return ok
 	}
 	if sub.resumed {
+		// before the replay: it carries no id, so a client cut off in it
+		// resumes from one that still asks for it, and one that reads an
+		// id of the replay has had it
+		if sub.remark && !remark() {
+			return nil
+		}
 		for _, c := range collapseUnitChanges(sub.replay) {
 			if !write(c) {
 				return nil
 			}
-		}
-		// after the replay: a client cut off in it resumes from an id
-		// that still asks for this
-		if sub.remark && !remark() {
-			return nil
 		}
 	} else {
 		if last != "" {
@@ -641,7 +665,7 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			if i == len(views)-1 {
 				id = sub.head
 			}
-			s.tellUnit(sub, unitEvent, view.ID)
+			s.tellUnit(sub, unitEvent, view.ID, who.has("units.control"), 0)
 			writeUnitEvent(w, unitEvent, view, id)
 		}
 	}
@@ -658,9 +682,7 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		who = q
 		ls.refreshLanguage(q.userID())
 		ls.reset()
-		control := q.has("units.control")
-		s.seesControl(sub, control)
-		if control != controlled && !remark() {
+		if q.has("units.control") != controlled && !remark() {
 			return false
 		}
 		fmt.Fprint(w, ": keep-alive\n\n")
