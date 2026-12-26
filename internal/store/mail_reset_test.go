@@ -72,8 +72,9 @@ func TestQueueReset(t *testing.T) {
 	if err := queueReset(b.s, bob, "three", at.Add(ResetAgain), true); err != nil {
 		t.Fatal(err)
 	}
+	// the newer stands beside the older, whose mail still goes
 	states, links := resetRows(t, b.s)
-	if !slices.Equal(states, []string{MailCancelled, MailQueued}) || links != 1 {
+	if !slices.Equal(states, []string{MailQueued, MailQueued}) || links != 2 {
 		t.Errorf("after the second: %v, %d links", states, links)
 	}
 }
@@ -132,6 +133,22 @@ func TestResetVoided(t *testing.T) {
 		},
 		"the password removed": func(t *testing.T, s *Store, _ User) error {
 			_, err := s.SetKeyOnly(ctx, "bob", 0, nil)
+			return err
+		},
+		"untied, removed": func(t *testing.T, s *Store, bob User) error { return untie(s, bob, AddressRemove) },
+		"untied, kept":    func(t *testing.T, s *Store, bob User) error { return untie(s, bob, AddressKeep) },
+		"the old address released": func(t *testing.T, s *Store, bob User) error {
+			// a link to the address in effect, voided by the release of the one before
+			if _, err := s.db.Exec(`UPDATE users SET email_old = 'old@example.org', email_old_until = ? WHERE id = ?`,
+				formatTime(s.Now().Add(24*time.Hour)), bob.ID); err != nil {
+				return err
+			}
+			if err := s.NewMailLink(ctx, "release-hash", LinkRelease, bob.ID, "old@example.org", s.Now().Add(time.Hour), s.Now()); err != nil {
+				return err
+			}
+			_, _, err := s.RedeemMailLink(ctx, "release-hash", LinkRelease, s.Now(), func(tx *sql.Tx, l MailLink) error {
+				return s.ReleaseOldAddress(ctx, tx, l, s.Now())
+			})
 			return err
 		},
 		"removed": func(t *testing.T, s *Store, _ User) error { return s.DeleteUser(ctx, "bob", 0) },
@@ -203,11 +220,29 @@ func TestRestoreNeverTurnsResetOn(t *testing.T) {
 	t.Run("the users cancel what waits", func(t *testing.T) {
 		t.Parallel()
 		b, bob := resetBox(t)
+		// the address by the user's own link, so that no untying of a
+		// provider's cancels beside the restore's own
+		if _, err := b.s.db.Exec(`UPDATE users SET email_identity = NULL WHERE id = ?`, bob.ID); err != nil {
+			t.Fatal(err)
+		}
 		dir := backupDir(t, b.s)
 		if err := queueReset(b.s, bob, "link", b.s.Now(), true); err != nil {
 			t.Fatal(err)
 		}
 		restoreScopes(t, b.s, dir, false, ScopeUsers)
+		if states, links := resetRows(t, b.s); !slices.Equal(states, []string{MailCancelled}) || links != 0 {
+			t.Errorf("mails %v, %d links", states, links)
+		}
+	})
+	// the links are all removed by it, so a mail with one goes nowhere
+	t.Run("the integrations cancel what waits", func(t *testing.T) {
+		t.Parallel()
+		b, bob := resetBox(t)
+		dir := backupDir(t, b.s)
+		if err := queueReset(b.s, bob, "link", b.s.Now(), true); err != nil {
+			t.Fatal(err)
+		}
+		restoreScopes(t, b.s, dir, false, ScopeIntegrations)
 		if states, links := resetRows(t, b.s); !slices.Equal(states, []string{MailCancelled}) || links != 0 {
 			t.Errorf("mails %v, %d links", states, links)
 		}
@@ -233,5 +268,49 @@ func TestRestoreKeepsTheAddressesAge(t *testing.T) {
 	restoreScopes(t, b.s, dir, false, ScopeUsers)
 	if got := read(); want.Verified() == "" || got.Verified() != want.Verified() || !got.SettledAt().Equal(want.SettledAt()) {
 		t.Errorf("restored %+v, was %+v", got, want)
+	}
+}
+
+// untie ties bob's address to the provider account and removes that.
+func untie(s *Store, bob User, fate AddressFate) error {
+	ids, err := s.Identities(context.Background(), bob.ID)
+	if err != nil {
+		return err
+	}
+	// userWithAddress took the tie away
+	if _, err := s.db.Exec(`UPDATE users SET email_identity = ? WHERE id = ?`, ids[0].ID, bob.ID); err != nil {
+		return err
+	}
+	return s.DeleteIdentity(context.Background(), bob.ID, ids[0].ID, fate)
+}
+
+// A removed role is left out of nothing, and a restore of the settings
+// brings back no key of a role the box does not have.
+func TestResetExcludedRoles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b, _ := resetBox(t)
+	read := func() []string {
+		t.Helper()
+		m, _, err := b.s.Mail(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ResetExcluded
+	}
+	if _, err := b.s.AddRole(ctx, Role{Key: "night", Capabilities: []string{"read"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	mailOn(t, b.s, func(m *Mail) { m.ResetExcluded = []string{"night", "viewer"} })
+	dir := backupDir(t, b.s)
+	if err := b.s.DeleteRole(ctx, "night", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !slices.Equal(got, []string{"viewer"}) {
+		t.Errorf("after the role's removal: %v", got)
+	}
+	restoreScopes(t, b.s, dir, false, ScopeSettings)
+	if got := read(); !slices.Equal(got, []string{"viewer"}) {
+		t.Errorf("after the restore: %v", got)
 	}
 }

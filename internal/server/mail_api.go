@@ -369,18 +369,31 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	if err := req.apply(&m); err != nil {
 		return err
 	}
-	if req.ResetExcluded != nil {
-		roles, err := st.Roles(r.Context())
-		if err != nil {
-			return fail(http.StatusInternalServerError, "%v", err)
-		}
-		for _, key := range m.ResetExcluded {
-			if !slices.ContainsFunc(roles, func(x store.Role) bool { return x.Key == key }) {
-				return refuse(http.StatusBadRequest, codeMailBadValue, "reset_excluded")
-			}
+	roles, err := st.Roles(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	exists := func(key string) bool {
+		return slices.ContainsFunc(roles, func(x store.Role) bool { return x.Key == key })
+	}
+	gone := func(key string) bool { return !exists(key) }
+	// a key left from a role that is gone is dropped; a new unknown one is
+	// refused
+	for _, key := range m.ResetExcluded {
+		if gone(key) && !slices.Contains(old.ResetExcluded, key) {
+			return refuse(http.StatusBadRequest, codeMailBadValue, "reset_excluded")
 		}
 	}
-	if err := s.asks(r, askGive); err != nil {
+	m.ResetExcluded = slices.DeleteFunc(slices.Clone(m.ResetExcluded), gone)
+	left := slices.DeleteFunc(slices.Clone(old.ResetExcluded), gone)
+	// the reset turned on, or a role taken back into it, asks the password
+	// itself or a proof of it, never a session's mark
+	widens := m.Reset && !old.Reset || slices.ContainsFunc(left, func(key string) bool { return !slices.Contains(m.ResetExcluded, key) })
+	if p := principalOf(r); widens && !s.unasked(r) && p.user.HasPassword {
+		if _, err := s.provesOwn(w, r, st, p.user, userRequest{}); err != nil {
+			return err
+		}
+	} else if err := s.asks(r, askGive); err != nil {
 		return err
 	}
 	restored, err := st.MailRestore(r.Context())
@@ -397,12 +410,22 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	same.Reset, same.ResetExcluded = old.Reset, old.ResetExcluded
 	changed := !reflect.DeepEqual(same, old) || req.Password != nil && *req.Password != before.Password
 	silenced := old.On && !m.On
-	if old.Ready() && !restored.Off && !was && (silenced || changed) {
-		by := s.requestBy(r)
-		if silenced {
-			by.outcome = outcomeOff
+	// the reset switched, or the roles it leaves out, has a notice of its own
+	resetChanged := m.Reset != old.Reset || !slices.Equal(m.ResetExcluded, left)
+	if old.Ready() && !restored.Off && !was && (silenced || changed || resetChanged) {
+		var told []ownerNotice
+		if silenced || changed {
+			by := s.requestBy(r)
+			if silenced {
+				by.outcome = outcomeOff
+			}
+			told = append(told, ownerNotice{noticeMailChanged, by})
 		}
-		told := []ownerNotice{{noticeMailChanged, by}}
+		if resetChanged {
+			by := s.requestBy(r)
+			by.outcome = outcomeReset
+			told = append(told, ownerNotice{noticeMailChanged, by})
+		}
 		if m.NoticesOff {
 			told = append(told, ownerNotice{noticeNoticesOff, s.requestBy(r)})
 		}
@@ -410,7 +433,13 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	} else if !was && m.NoticesOff {
 		s.tellOwners(r, noticeNoticesOff)
 	}
-	m, secret, err := st.SetMail(r.Context(), req.apply, req.Password, byOf(r))
+	m, secret, err := st.SetMail(r.Context(), func(m *store.Mail) error {
+		if err := req.apply(m); err != nil {
+			return err
+		}
+		m.ResetExcluded = slices.DeleteFunc(m.ResetExcluded, gone)
+		return nil
+	}, req.Password, byOf(r))
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {

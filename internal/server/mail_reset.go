@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strconv"
@@ -66,8 +67,11 @@ func resetAlwaysExcluded(role store.Role) bool {
 // resetMay is whether the user of f may be reset by mail at now: mail and
 // the reset on and no restore's hold, the user enabled, not ended and with a
 // password (D22), its role not excluded (D21), with a second factor where
-// the role needs one, and its address confirmed for resetHold. It reads
-// nothing but f, so that a transaction can judge it.
+// the role needs one, and its address confirmed for resetHold. What the role
+// needs is judged by its own capabilities, also while the role or one of
+// them is switched off: whoever got the password meanwhile would set up the
+// factor at the sign-in once it is on again. It reads nothing but f, so that
+// a transaction can judge it.
 func resetMay(f store.ResetFacts, now time.Time) bool {
 	u := f.User
 	switch {
@@ -80,12 +84,18 @@ func resetMay(f store.ResetFacts, now time.Time) bool {
 	case f.Email.Verified() == "" || now.Before(f.Email.SettledAt().Add(resetHold)):
 		return false
 	}
-	if u.HasFactor || f.Role.Disabled {
+	if u.HasFactor {
 		return true
 	}
-	held := heldCaps(setOf(f.Role.Capabilities), setOf(f.Off))
+	held := heldCaps(setOf(f.Role.Capabilities), nil)
 	return !slices.ContainsFunc(held, func(c string) bool { return slices.Contains(f.Marked, c) })
 }
+
+// resetJitter is the most a request's lookup waits after its answer.
+const resetJitter = 200 * time.Millisecond
+
+// resetPause is how long one lookup waits.
+func resetPause() time.Duration { return rand.N(resetJitter) }
 
 // resetOffered reports whether the server can mail a reset as things stand:
 // the reset on, mail on with a password that opens where one is wanted, and
@@ -185,6 +195,14 @@ func (s *Server) resetRequested(name, from string) {
 		defer s.logPanic("mail: a password reset panicked")
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(tracked), noticeTimeout)
 		defer cancel()
+		// what is done for a known name writes more than for an unknown
+		// one: a random wait, the same for both, keeps the next request
+		// from telling them apart by when it waited for the store
+		select {
+		case <-time.After(s.opts.resetPause()):
+		case <-tracked.Done():
+			return
+		}
 		if h := s.opts.resetLooking; h != nil {
 			h(ctx)
 		}
@@ -317,12 +335,16 @@ func (s *Server) resetPassword(r *http.Request, u store.User, req linkRedeemRequ
 }
 
 // resetCode judges the code of the second factor of u that a redeem gives,
-// or a recovery code, counted as at the sign-in. The caller holds factorMu.
-func (s *Server) resetCode(w http.ResponseWriter, r *http.Request, u store.User, given string) error {
+// or a recovery code. A wrong one counts against the factor, which closes to
+// codes as at the sign-in, against the client's address and against the
+// link's own tries, never against the name: whoever only has the link, or
+// only types wrong passwords, keeps nobody out. A missing code counts for
+// nothing. The caller holds factorMu.
+func (s *Server) resetCode(w http.ResponseWriter, r *http.Request, u store.User, token, given string) error {
 	ctx := r.Context()
 	ip := s.clientIP(r)
-	addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
-	if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+	addrKey := store.LockoutAddr(ip)
+	if err := s.lockedOut(w, ctx, addrKey, ""); err != nil {
 		return err
 	}
 	f, ok, err := s.opts.Store.Factor(ctx, u.ID)
@@ -336,7 +358,6 @@ func (s *Server) resetCode(w http.ResponseWriter, r *http.Request, u store.User,
 	case !ok:
 		return linkGone()
 	case given == "":
-		s.countFailure(ctx, userKey, addrKey, ip)
 		return refuse(http.StatusForbidden, code2FACodeNeeded)
 	case f.SecretLost:
 		return refuse(http.StatusForbidden, code2FAFactorLost)
@@ -352,7 +373,15 @@ func (s *Server) resetCode(w http.ResponseWriter, r *http.Request, u store.User,
 	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	case !right:
-		s.wrongCode(ctx, u, ip, failures)
+		s.tellFactor(u.ID, factorWrongCode, toldBy{cause: causeWrongCode, from: ip}, map[string]any{"address": ip})
+		if s.limiter.fail(ctx, addrKey) {
+			s.logLockout(ip, "logins")
+		}
+		s.noteWrongCode(ctx, u, ip, failures)
+		// wrong codes and registrations together: the link's fifth is its last
+		if _, _, err := s.opts.Store.RegisterMailLink(ctx, store.LinkHash(token), store.LinkReset, linkRegisterMost-1, s.mailClock().Now()); err != nil {
+			s.log.Warn("mail: a wrong code not counted on its link", "user", u.Name, "error", err)
+		}
 		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
 	if recovery != "" {
@@ -383,12 +412,32 @@ func (s *Server) redeemReset(w http.ResponseWriter, r *http.Request, c linkCalle
 	// the password
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
+	if h := s.opts.resetLocked; h != nil {
+		h(ctx)
+	}
+	// everything else judged again once the lock is had, before the code: a
+	// recovery code is spent on no redeem that would be refused anyway
+	if _, ok, err := st.MailLink(ctx, store.LinkHash(req.Token), s.mailClock().Now()); err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	} else if !ok {
+		return s.refuseLink(ctx, c)
+	}
+	f, ok, err = st.ResetFacts(ctx, l.UserID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !ok || !resetMay(f, now) || !f.Email.Owns(l.Address) {
+		return s.refuseLink(ctx, c)
+	}
 	judged := false
 	if f.User.HasFactor {
-		if err := s.resetCode(w, r, f.User, req.Code); err != nil {
+		if err := s.resetCode(w, r, f.User, req.Token, req.Code); err != nil {
 			return err
 		}
 		judged = true
+	}
+	if h := s.opts.resetWriting; h != nil {
+		h(ctx)
 	}
 	var ended []int64
 	_, _, err = s.redeemMailLink(context.WithoutCancel(ctx), store.LinkReset, req.Token, func(tx *sql.Tx, l store.MailLink) error {
@@ -423,6 +472,9 @@ func (s *Server) passwordWasReset(r *http.Request, u store.User, ended []int64) 
 		s.forgetMarks(id)
 	}
 	s.streamNudge.nudge()
+	// the new password is the user's: what wrong ones locked is lifted for
+	// the name, never for an address
+	s.limiter.forgive(ctx, store.LockoutUser(u.Name))
 	linked := []string{}
 	ids, err := s.opts.Store.Identities(ctx, u.ID)
 	if err != nil {

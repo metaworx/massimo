@@ -2685,6 +2685,7 @@
   "mail.notice_mail_changed.subject": "Le impostazioni e-mail del tuo server Massimo sono cambiate",
   "mail.notice_mail_changed.intro": "Le impostazioni e-mail del tuo server Massimo (smarthost, accesso, mittente o limiti) sono cambiate.",
   "mail.notice_mail_changed_off.intro": "L'invio di e-mail è stato disattivato sul tuo server Massimo. Gli avvisi di sicurezza attendono la riattivazione, al massimo un giorno.",
+  "mail.notice_mail_changed_reset.intro": "La reimpostazione della password tramite e-mail sul suo server Massimo è stata attivata o disattivata, oppure sono stati modificati i ruoli che ne sono esclusi. Quando è attiva, un account senza secondo fattore è sicuro solo quanto la sua casella di posta.",
   "mail.notice_user_deleted.subject": "Il tuo account Massimo è stato eliminato",
   "mail.notice_user_deleted.intro": "Il tuo account sul server Massimo è stato eliminato.",
   "mail.notice_address_unvouched.subject": "Un account collegato non conferma più un indirizzo e-mail del tuo account Massimo",

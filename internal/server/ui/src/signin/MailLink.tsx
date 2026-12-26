@@ -68,6 +68,9 @@ function ResetForm({ o, link, done }: { o: Opened; link: Link; done: () => void 
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  // a link allows few registrations: one password is registered once,
+  // however often its code is refused
+  const registered = useRef<{ password: string; set: { record: string; ksf: string } } | null>(null);
   const listWait = useListWait();
   const context = () => [link.user, link.name];
   const submit = async (ev: Event) => {
@@ -90,7 +93,8 @@ function ResetForm({ o, link, done }: { o: Opened; link: Link; done: () => void 
     busy.value = true;
     setSaid("");
     try {
-      const set = await resetRecord(o.token, password);
+      if (registered.current?.password !== password) registered.current = { password, set: await resetRecord(o.token, password) };
+      const set = registered.current.set;
       await apiRequest("POST", "api/v1/mail-links/redeem", { token: o.token, purpose: link.purpose, ...set, ...(link.code ? { code: code.trim() } : {}) }, { auth: false });
       done();
     } catch (e) {

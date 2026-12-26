@@ -1780,6 +1780,15 @@ func (r *restorer) keepResetOff(ctx context.Context, before Mail) error {
 	reset, excluded := m.Reset && before.Reset, append(slices.Clone(m.ResetExcluded), before.ResetExcluded...)
 	slices.Sort(excluded)
 	excluded = slices.Compact(excluded)
+	// a role the box does not have is left out of nothing
+	roles, err := strings1(ctx, r.tx, `SELECT key FROM main.roles WHERE deleted_at IS NULL`)
+	if err != nil {
+		return failed(err)
+	}
+	excluded = slices.DeleteFunc(excluded, func(k string) bool { return !slices.Contains(roles, k) })
+	if len(excluded) == 0 {
+		excluded = nil
+	}
 	if reset != m.Reset || !slices.Equal(excluded, m.ResetExcluded) {
 		m.Reset, m.ResetExcluded = reset, excluded
 		raw, err := json.Marshal(m)

@@ -2684,6 +2684,7 @@
   "mail.notice_mail_changed.subject": "De e-mailinstellingen van je Massimo-server zijn gewijzigd",
   "mail.notice_mail_changed.intro": "De e-mailinstellingen van je Massimo-server (smarthost, aanmelding, afzender of limieten) zijn gewijzigd.",
   "mail.notice_mail_changed_off.intro": "Het versturen van e-mail is op je Massimo-server uitgezet. Beveiligingsmeldingen wachten tot het weer aanstaat, hoogstens een dag.",
+  "mail.notice_mail_changed_reset.intro": "Het opnieuw instellen van het wachtwoord per e-mail op je Massimo-server is aan- of uitgezet, of de daarvan uitgezonderde rollen zijn gewijzigd. Staat het aan, dan is een account zonder tweede factor maar zo veilig als de mailbox.",
   "mail.notice_user_deleted.subject": "Je Massimo-account is verwijderd",
   "mail.notice_user_deleted.intro": "Je account op de Massimo-server is verwijderd.",
   "mail.notice_address_unvouched.subject": "Een gekoppeld account bevestigt een e-mailadres van je Massimo-account niet meer",

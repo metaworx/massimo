@@ -2766,6 +2766,7 @@
   "mail.notice_mail_changed.subject": "Ustawienia poczty Twojego serwera Massimo zostały zmienione",
   "mail.notice_mail_changed.intro": "Zmieniono ustawienia poczty Twojego serwera Massimo (serwer pocztowy, logowanie, nadawcę lub limity).",
   "mail.notice_mail_changed_off.intro": "Na Twoim serwerze Massimo wyłączono wysyłanie poczty. Powiadomienia o bezpieczeństwie czekają na jej włączenie najwyżej dobę.",
+  "mail.notice_mail_changed_reset.intro": "Resetowanie hasła przez e-mail na Twoim serwerze Massimo zostało włączone lub wyłączone albo zmieniono role z niego wyłączone. Gdy jest włączone, konto bez drugiego składnika jest tylko tak bezpieczne jak jego skrzynka pocztowa.",
   "mail.notice_user_deleted.subject": "Twoje konto Massimo zostało usunięte",
   "mail.notice_user_deleted.intro": "Twoje konto na serwerze Massimo zostało usunięte.",
   "mail.notice_address_unvouched.subject": "Połączone konto nie potwierdza już adresu e-mail Twojego konta Massimo",

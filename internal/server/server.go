@@ -492,7 +492,13 @@ type Options struct {
 	// resetLooking runs in the goroutine of a password reset's request,
 	// before anybody is looked up (a test's).
 	resetLooking func(ctx context.Context)
-	mailCrash    func() bool
+	// resetPause says how long a reset's lookup waits; nil: resetPause.
+	resetPause func() time.Duration
+	// resetLocked runs in a reset's redeem once it holds factorMu, and
+	// resetWriting after the code is judged, before the password is
+	// written: the tests' changes in between.
+	resetLocked, resetWriting func(ctx context.Context)
+	mailCrash                 func() bool
 	// mailKinds are further kinds of mail, for the tests (mailKinds).
 	mailKinds map[string]mailKind
 	// linkKinds are kinds of link in place of linkKinds' own, for the tests.
@@ -1197,6 +1203,9 @@ func (s *Server) partLog(source string, rt *runtime) *slog.Logger {
 
 // New creates a server; Run starts the Cube connections.
 func New(opts Options) *Server {
+	if opts.resetPause == nil {
+		opts.resetPause = resetPause
+	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}

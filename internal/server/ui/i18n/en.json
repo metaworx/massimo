@@ -2683,6 +2683,7 @@
   "mail.notice_mail_changed.subject": "The e-mail settings of your Massimo server were changed",
   "mail.notice_mail_changed.intro": "The e-mail settings of your Massimo server (smarthost, sign-in, sender or limits) were changed.",
   "mail.notice_mail_changed_off.intro": "Sending e-mail was switched off on your Massimo server. Security notices wait until it is switched on again, for at most a day.",
+  "mail.notice_mail_changed_reset.intro": "The password reset by mail on your Massimo server was switched on or off, or the roles it leaves out were changed. Where it is on, an account without a second factor is as strong as its mailbox.",
   "mail.notice_user_deleted.subject": "Your Massimo account was deleted",
   "mail.notice_user_deleted.intro": "Your account on the Massimo server was deleted.",
   "mail.notice_address_unvouched.subject": "A linked account no longer confirms an e-mail address of your Massimo account",

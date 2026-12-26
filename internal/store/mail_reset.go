@@ -43,10 +43,9 @@ type ResetFacts struct {
 	Restored bool
 	User     User
 	Role     Role
-	// Off are the disabled capabilities, Marked those that need a second
-	// factor.
-	Off, Marked []string
-	Email       UserEmail
+	// Marked are the capabilities that need a second factor.
+	Marked []string
+	Email  UserEmail
 }
 
 // ResetFactsIn reads the facts of a regular user within tx; false for no
@@ -80,16 +79,8 @@ func (s *Store) ResetFactsIn(ctx context.Context, tx *sql.Tx, userID int64) (Res
 		return failed(err)
 	}
 	f.Restored = restored.Off
-	for _, l := range []struct {
-		into  *[]string
-		query string
-	}{
-		{&f.Off, `SELECT capability FROM capabilities_disabled`},
-		{&f.Marked, `SELECT capability FROM capabilities_second_factor`},
-	} {
-		if *l.into, err = strings1(ctx, tx, l.query); err != nil {
-			return failed(err)
-		}
+	if f.Marked, err = strings1(ctx, tx, `SELECT capability FROM capabilities_second_factor`); err != nil {
+		return failed(err)
 	}
 	return f, true, nil
 }
@@ -123,7 +114,7 @@ func (s *Store) ResetFacts(ctx context.Context, userID int64) (ResetFacts, bool,
 }
 
 // QueueReset writes a password reset's link (hash, expires) and its mail in
-// one transaction, in place of the user's link and mail that wait. It is
+// one transaction, beside those the user has already (addMailLink). It is
 // ErrResetRefused where may refuses the facts as the transaction reads them
 // or m's recipient is not the user's confirmed address, ErrResetRecent where
 // the user's link is younger than ResetAgain, and admit's error where it
@@ -163,17 +154,10 @@ func (s *Store) QueueReset(ctx context.Context, linkHash string, expires time.Ti
 	if err != nil {
 		return "", err
 	}
-	// those about to be cancelled never went and count for nothing
-	recent = slices.DeleteFunc(recent, func(r OutboxMail) bool {
-		return r.UserID == m.UserID && r.Kind == KindResetMail && r.State == MailQueued
-	})
 	if err := admit(recent); err != nil {
 		return "", err
 	}
-	if err := s.cancelLinkMail(ctx, tx, m.UserID, KindResetMail); err != nil {
-		return failed(err)
-	}
-	if err := replaceMailLink(ctx, tx, linkHash, LinkReset, m.UserID, m.Recipient, expires, m.Created); err != nil {
+	if err := addMailLink(ctx, tx, linkHash, LinkReset, m.UserID, m.Recipient, expires, m.Created); err != nil {
 		return failed(err)
 	}
 	if err := insertMail(ctx, tx, uuid, sealed, m); err != nil {

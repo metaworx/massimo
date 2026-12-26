@@ -790,9 +790,16 @@ export interface MailWrite {
   password?: string;
   /** Switch the security notices; the owners are mailed of either change */
   security_notices?: boolean;
-  /** Switch the password reset by mail */
+  /**
+   * Switch the password reset by mail; turning it on asks the password or a
+   * proof of it, never a session's mark, and the owners are mailed of a change
+   */
   reset?: boolean;
-  /** The whole list of role keys left out of the reset */
+  /**
+   * The whole list of role keys left out of the reset; taking one out asks as
+   * turning the reset on. An unknown key is refused, that of a removed role
+   * dropped
+   */
   reset_excluded?: string[];
 }
 

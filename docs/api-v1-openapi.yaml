@@ -3973,7 +3973,10 @@ paths:
         takes the new password (record with ksf, or password) and, for a
         user with a second factor, its code or a recovery code (403
         2fa_code_needed, 2fa_code_wrong, 2fa_codes_closed, 2fa_factor_lost);
-        it ends the user's sessions and API keys.
+        it ends the user's sessions and API keys and lifts the lockout of the
+        login name, which it neither obeys nor feeds. A missing code counts
+        for nothing; wrong codes count against the factor, the client's
+        address and the link, which five wrong codes and registrations void.
       security: []
       requestBody:
         required: true
@@ -9992,8 +9995,8 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, description: "Stored sealed; \"\" removes it"}
         security_notices: {type: boolean, description: "Switch the security notices; the owners are mailed of either change"}
-        reset: {type: boolean, description: "Switch the password reset by mail"}
-        reset_excluded: {type: array, items: {type: string}, description: "The whole list of role keys left out of the reset"}
+        reset: {type: boolean, description: "Switch the password reset by mail; turning it on asks the password or a proof of it, never a session's mark, and the owners are mailed of a change"}
+        reset_excluded: {type: array, items: {type: string}, description: "The whole list of role keys left out of the reset; taking one out asks as turning the reset on. An unknown key is refused, that of a removed role dropped"}
     MailTest:
       type: object
       required: [ok]

@@ -13,7 +13,7 @@
  */
 
 import type { RefObject } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { busyProps, useBusy } from "../shared/question";
 
 /** ResetMail asks for the mail; useCode takes the one-time code's way instead. */
@@ -22,6 +22,11 @@ export function ResetMail({ userRef, off, useCode }: { userRef: RefObject<HTMLIn
   const [name, setName] = useState("");
   const [said, setSaid] = useState<{ text: string; ok: boolean } | null>(null);
   const send = useBusy();
+  const field = useRef<HTMLInputElement>(null);
+  // the button that opened the fields is gone: the focus goes to the first
+  useLayoutEffect(() => {
+    if (open) field.current?.focus();
+  }, [open]);
   const ask = () => {
     const given = name.trim();
     if (!given || off) return;
@@ -48,7 +53,7 @@ export function ResetMail({ userRef, off, useCode }: { userRef: RefObject<HTMLIn
   return (
     <div class="login-reset">
       <p class="muted small">{t("login.resetText")}</p>
-      <label><span>{t("login.resetName")}</span> <input type="text" id="login-reset-name" autocomplete="off" autocapitalize="none" spellcheck={false} maxLength={254}
+      <label><span>{t("login.resetName")}</span> <input ref={field} type="text" id="login-reset-name" autocomplete="off" autocapitalize="none" spellcheck={false} maxLength={254}
         value={name} onInput={(ev) => setName(ev.currentTarget.value)} onKeyDown={(ev) => {
           if (ev.key !== "Enter") return;
           ev.preventDefault();

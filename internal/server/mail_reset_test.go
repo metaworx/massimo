@@ -9,13 +9,19 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/push"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/smtpfake"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
@@ -30,7 +36,8 @@ type mailResetRig struct{ *noticeRig }
 
 func startMailReset(t *testing.T, change ...func(*Options)) *mailResetRig {
 	t.Helper()
-	a := startAddress(t, change...)
+	// no random wait after an answer, unless a test sets one
+	a := startAddress(t, append([]func(*Options){func(o *Options) { o.resetPause = func() time.Duration { return 0 } }}, change...)...)
 	n := &noticeRig{addressRig: a, sec: secondRig{rig: a.rig, st: a.st, opts: a.o, clock: &askClock{at: a.askAt}}}
 	r := &mailResetRig{n}
 	r.confirmed(t, a.ann, "ann@example.org")
@@ -79,8 +86,12 @@ func (r *mailResetRig) link(t *testing.T, name, address string) string {
 }
 
 func (r *mailResetRig) post(path string, body map[string]any) (int, string) {
+	return r.postFrom(nextCaller(), path, body)
+}
+
+func (r *mailResetRig) postFrom(addr, path string, body map[string]any) (int, string) {
 	raw, _ := json.Marshal(body)
-	rec := sendFrom(r.s, "POST", path, nextCaller(), "", string(raw))
+	rec := sendFrom(r.s, "POST", path, addr, "", string(raw))
 	return rec.Code, rec.Body.String()
 }
 
@@ -493,7 +504,6 @@ func TestResetRefusedAtRedeem(t *testing.T) {
 		},
 		"mail off":   func(t *testing.T, r *mailResetRig) { r.put(t, `{"on":false}`) },
 		"expired":    func(t *testing.T, r *mailResetRig) { r.advance(t, resetLife) },
-		"replaced":   func(t *testing.T, r *mailResetRig) { r.advance(t, resetLater); r.link(t, "ann", "ann@example.org") },
 		"a new mail": func(t *testing.T, r *mailResetRig) { r.changeAddress(t, "new@example.org") },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -700,4 +710,528 @@ func TestResetWithSecurityNoticesOff(t *testing.T) {
 			t.Errorf("a notice %+v", m)
 		}
 	}
+}
+
+// A role or a capability switched off does not take away the factor the role
+// needs: nobody without one is reset meanwhile.
+func TestResetWhileSwitchedOff(t *testing.T) {
+	t.Parallel()
+	for name, off := range map[string]func(t *testing.T, r *mailResetRig){
+		"the capability": func(t *testing.T, r *mailResetRig) {
+			if err := r.st.SetCapabilityDisabled(t.Context(), "read", true, 0); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the role": func(t *testing.T, r *mailResetRig) {
+			if err := r.st.SetRoleDisabled(t.Context(), store.RoleViewer, true, 0); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startMailReset(t)
+			token := r.link(t, "ann", "ann@example.org")
+			r.markRead(t)
+			off(t, r)
+			code, text := r.redeem(token)
+			r.gone(t, "redeem", code, text)
+			r.advance(t, resetLater)
+			r.ask(t, "ann")
+			if got := r.resetMails(t); len(got) != 1 {
+				t.Errorf("mails %+v", got)
+			}
+		})
+	}
+}
+
+// Turning the reset on, or taking a role back into it, asks the password
+// itself or a proof: a session that gave it a moment ago is not enough.
+func TestResetTurnedOnAsksThePassword(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	olga := proofFor(t, a.s, a.olga.ID)
+	if code, why := askedWith(t, a.ts, "PUT", mailRoute, a.olgaSession, `{"per_day":50}`, olga); code != 200 {
+		t.Fatalf("a change with a proof: %d %s", code, why)
+	}
+	asked := func(body string) {
+		t.Helper()
+		if code, why := askedWith(t, a.ts, "PUT", mailRoute, a.olgaSession, body, ""); code != 403 || why != "password_needed" {
+			t.Errorf("%s by the mark alone: %d %s", body, code, why)
+		}
+	}
+	marked := func(body string) {
+		t.Helper()
+		if code, why := askedWith(t, a.ts, "PUT", mailRoute, a.olgaSession, body, ""); code != 200 {
+			t.Errorf("%s by the mark: %d %s", body, code, why)
+		}
+	}
+	asked(`{"reset":true}`)
+	if code, why := askedWith(t, a.ts, "PUT", mailRoute, a.olgaSession, `{"reset":true,"reset_excluded":["viewer"]}`, proofFor(t, a.s, a.olga.ID)); code != 200 {
+		t.Fatalf("with a proof: %d %s", code, why)
+	}
+	asked(`{"reset_excluded":[]}`)
+	// narrowing, or off, is asked as any setting
+	marked(`{"reset":false}`)
+	marked(`{"reset_excluded":["viewer","manager"]}`)
+}
+
+// The owners are told when the reset is switched or its roles change.
+func TestResetSwitchIsTold(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	r.confirmed(t, r.olga, "olga@example.org")
+	intro := mailTables(t)["en"]["mail."+noticeMailChanged+"_reset.intro"]
+	for _, body := range []string{`{"reset":false}`, `{"reset":true}`, `{"reset_excluded":["viewer"]}`} {
+		got := r.told(t, func() { r.put(t, body) })
+		if len(got) != 1 || got[0].to != "olga@example.org" || !strings.Contains(got[0].body, intro) {
+			t.Errorf("%s: %+v", body, got)
+		}
+	}
+	if got := r.told(t, func() { r.put(t, `{"reset":true,"reset_excluded":["viewer"]}`) }); len(got) != 0 {
+		t.Errorf("nothing changed: %+v", got)
+	}
+}
+
+// The key of a removed role is dropped where the settings still hold it; a
+// new unknown one is refused.
+func TestResetExcludedStaleRole(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	m, _, err := r.st.Mail(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ResetExcluded = []string{"gone"}
+	if err := r.st.SetSetting(t.Context(), store.MailKey, m); err != nil {
+		t.Fatal(err)
+	}
+	proof := func() string { return proofFor(t, r.s, r.olga.ID) }
+	if code, why := askedWith(t, r.ts, "PUT", mailRoute, r.olgaSession, `{"reset_excluded":["nosuch","gone"]}`, proof()); code != 400 {
+		t.Errorf("a new unknown role: %d %s", code, why)
+	}
+	if code, why := askedWith(t, r.ts, "PUT", mailRoute, r.olgaSession, `{"reset_excluded":["gone","viewer"]}`, proof()); code != 200 {
+		t.Fatalf("with the stale key: %d %s", code, why)
+	}
+	if m, _, err = r.st.Mail(t.Context()); err != nil || !slices.Equal(m.ResetExcluded, []string{"viewer"}) {
+		t.Errorf("left out %v %v", m.ResetExcluded, err)
+	}
+}
+
+// The redeem neither feeds nor obeys the name's lockout, and a reset lifts
+// it.
+func TestResetAndTheNamesLockout(t *testing.T) {
+	t.Parallel()
+	few := func(o *Options) { o.AuthFailures = 5 }
+	signIn := func(r *mailResetRig, password string) (int, string) {
+		rec := sendFrom(r.s, "POST", "/api/v1/login", nextCaller(), "", `{"user":"ann","password":"`+password+`"}`)
+		return rec.Code, answerCode(rec.Body.String())
+	}
+	guess := func(r *mailResetRig) {
+		for range 5 {
+			signIn(r, "wrong wrong wrong 1")
+		}
+		if code, why := signIn(r, annPassword); code != 429 || why != "user_locked_out" {
+			t.Fatalf("not locked: %d %s", code, why)
+		}
+	}
+	// no code and wrong codes leave the name alone
+	r := startMailReset(t, few)
+	r.factor(t)
+	token := r.link(t, "ann", "ann@example.org")
+	for range 7 {
+		if code, text := r.redeem(token); code != 403 || answerCode(text) != "2fa_code_needed" {
+			t.Fatalf("without a code: %d %s", code, text)
+		}
+	}
+	for range 3 {
+		if code, text := r.redeem(token, "code", r.wrongCode()); code != 403 || answerCode(text) != "2fa_code_wrong" {
+			t.Fatalf("a wrong code: %d %s", code, text)
+		}
+	}
+	if code, why := signIn(r, annPassword); code != 200 {
+		t.Errorf("the name after codes at a redeem: %d %s", code, why)
+	}
+	// a locked name redeems, and is free after it
+	guess(r)
+	if code, text := r.redeem(token, "code", r.code()); code != 204 {
+		t.Fatalf("locked: %d %s", code, text)
+	}
+	if code, why := signIn(r, resetPassword); code != 200 {
+		t.Errorf("after the reset: %d %s", code, why)
+	}
+	s := startMailReset(t, few)
+	token = s.link(t, "ann", "ann@example.org")
+	guess(s)
+	if code, text := s.redeem(token); code != 204 {
+		t.Fatalf("without a factor: %d %s", code, text)
+	}
+	if code, why := signIn(s, resetPassword); code != 200 {
+		t.Errorf("after the reset: %d %s", code, why)
+	}
+}
+
+// Wrong codes at a redeem count against the factor, the address and the
+// link, and a locked address redeems nothing.
+func TestResetWrongCodesCount(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t, func(o *Options) { o.AuthFailures = 3 })
+	r.factor(t)
+	token := r.link(t, "ann", "ann@example.org")
+	body := func(code string) map[string]any {
+		return map[string]any{"token": token, "purpose": store.LinkReset, "password": resetPassword, "code": code}
+	}
+	// an IPv6 client: the gate of the links looks at its /64 alone
+	const from = "[2001:db8:7::1]:4000"
+	for range 3 {
+		if code, text := r.postFrom(from, redeemRoute, body(r.wrongCode())); code != 403 {
+			t.Fatalf("a wrong code: %d %s", code, text)
+		}
+	}
+	if code, text := r.postFrom(from, redeemRoute, body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
+		t.Errorf("the address: %d %s", code, text)
+	}
+	for range 2 {
+		r.redeem(token, "code", r.wrongCode())
+	}
+	if f, _, err := r.st.Factor(t.Context(), r.ann.ID); err != nil || f.Failures != 5 {
+		t.Errorf("the factor's count %d %v", f.Failures, err)
+	}
+	code, text := r.redeem(token, "code", r.code())
+	r.gone(t, "the link after five wrong codes", code, text)
+}
+
+// A newer link leaves the older one usable; redeeming one voids the others.
+func TestResetLinksStandBeside(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	first := r.link(t, "ann", "ann@example.org")
+	r.advance(t, resetLater)
+	second := r.link(t, "ann", "ann@example.org")
+	if code, text := r.open(second); code != 200 {
+		t.Fatalf("the newer: %d %s", code, text)
+	}
+	if code, text := r.redeem(first); code != 204 {
+		t.Fatalf("the older: %d %s", code, text)
+	}
+	code, text := r.redeem(second)
+	r.gone(t, "the other after a redeem", code, text)
+}
+
+// What changes between the checks and the write is refused by the write's
+// own check, and a recovery code is spent on no redeem refused before it.
+func TestResetRaces(t *testing.T) {
+	t.Parallel()
+	for name, meanwhile := range map[string]func(t *testing.T, r *mailResetRig){
+		"a factor set up": func(t *testing.T, r *mailResetRig) { r.factor(t) },
+		"the role marked": func(t *testing.T, r *mailResetRig) { r.markRead(t) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var hook func()
+			r := startMailReset(t, func(o *Options) { o.resetWriting = func(context.Context) { hook() } })
+			token := r.link(t, "ann", "ann@example.org")
+			hook = func() { meanwhile(t, r) }
+			code, text := r.redeem(token)
+			r.gone(t, "redeem", code, text)
+			if err := r.st.CheckPassword(t.Context(), "ann", annPassword); err != nil {
+				t.Error("the password changed:", err)
+			}
+		})
+	}
+	t.Run("before the code", func(t *testing.T) {
+		t.Parallel()
+		var hook func()
+		r := startMailReset(t, func(o *Options) { o.resetLocked = func(context.Context) { hook() } })
+		codes := r.factor(t)
+		token := r.link(t, "ann", "ann@example.org")
+		hook = func() {
+			if _, _, err := r.st.SetMail(t.Context(), func(m *store.Mail) error { m.On = false; return nil }, nil, 0); err != nil {
+				t.Error(err)
+			}
+		}
+		before, err := r.st.RecoveryLeft(t.Context(), r.ann.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, text := r.redeem(token, "code", codes[0])
+		r.gone(t, "mail switched off meanwhile", code, text)
+		if after, err := r.st.RecoveryLeft(t.Context(), r.ann.ID); err != nil || after != before {
+			t.Errorf("recovery codes %d, were %d (%v)", after, before, err)
+		}
+	})
+}
+
+// The link's own address is judged at open, register and redeem, and a
+// restore's hold refuses a live link.
+func TestResetLinkJudged(t *testing.T) {
+	t.Parallel()
+	refused := func(r *mailResetRig, token, what string) {
+		t.Helper()
+		code, text := r.open(token)
+		r.gone(t, what+": open", code, text)
+		code, text = r.post(regRoute, map[string]any{"token": token, "request": registrationRequest(t)})
+		r.gone(t, what+": register", code, text)
+		code, text = r.redeem(token, "password", "x")
+		r.gone(t, what+": redeem", code, text)
+	}
+	r := startMailReset(t)
+	now := r.clock.Now()
+	if err := r.st.NewMailLink(t.Context(), store.LinkHash("another-address"), store.LinkReset, r.ann.ID, "other@example.org", now.Add(resetLife), now); err != nil {
+		t.Fatal(err)
+	}
+	refused(r, "another-address", "another address")
+	s := startMailReset(t)
+	token := s.link(t, "ann", "ann@example.org")
+	if err := s.st.SetSetting(t.Context(), store.MailRestoreKey, store.MailRestore{Off: true}); err != nil {
+		t.Fatal(err)
+	}
+	refused(s, token, "held by a restore")
+}
+
+// An excluded role's link and a changed address's stay void though the
+// change is taken back.
+func TestResetStaysVoid(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	token := r.link(t, "ann", "ann@example.org")
+	r.put(t, `{"reset_excluded":["viewer"]}`)
+	r.put(t, `{"reset_excluded":[]}`)
+	code, text := r.redeem(token)
+	r.gone(t, "left out and taken back", code, text)
+	s := startMailReset(t)
+	token = s.link(t, "ann", "ann@example.org")
+	s.changeAddress(t, "new@example.org")
+	s.changeAddress(t, "ann@example.org")
+	s.advance(t, resetHold)
+	code, text = s.redeem(token)
+	s.gone(t, "changed and changed back", code, text)
+}
+
+// The request's lockout holds an IPv6 client's /64.
+func TestResetRequestLockout(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t, func(o *Options) { o.AuthFailures = 3 })
+	// what refused links count against is the /64
+	for range 3 {
+		r.s.limiter.fail(t.Context(), store.LockoutAddr(callerNet("2001:db8::1")))
+	}
+	rec := sendFrom(r.s, "POST", resetRoute, "[2001:db8::2]:4000", "", `{"name":"ann"}`)
+	if rec.Code != 429 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// What a redeem sends: one password, typed only where that sign-in is on and
+// checked as any new one, and a factor whose secret opens.
+func TestResetRedeemBody(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	token := r.link(t, "ann", "ann@example.org")
+	for name, more := range map[string]map[string]any{
+		"neither":   {},
+		"both":      {"password": resetPassword, "record": "AAAA", "ksf": store.OpaqueKSF},
+		"too short": {"password": "x"},
+	} {
+		body := map[string]any{"token": token, "purpose": store.LinkReset}
+		for k, v := range more {
+			body[k] = v
+		}
+		code, text := r.post(redeemRoute, body)
+		if code != 400 {
+			t.Errorf("%s: %d %s", name, code, text)
+		}
+		if (name == "neither" || name == "both") && !strings.Contains(text, "either") {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+	if err := r.st.SetSetting(t.Context(), store.PasswordLoginKey, false); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := r.redeem(token); code != 403 || answerCode(text) != "login_password_off" {
+		t.Errorf("typed where off: %d %s", code, text)
+	}
+	s := startMailReset(t)
+	s.factor(t)
+	token = s.link(t, "ann", "ann@example.org")
+	if _, err := storekit.Raw(t, s.st).Exec(`UPDATE user_factors SET secret = 'lost', recovery_key = 'lost' WHERE user_id = ?`, s.ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := s.redeem(token, "code", "123456"); code != 403 || answerCode(text) != "2fa_factor_lost" {
+		t.Errorf("a lost factor: %d %s", code, text)
+	}
+}
+
+// A smarthost password that does not open offers nothing.
+func TestResetNotOfferedWithALostPassword(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	m, _, err := r.st.Mail(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Host = "127.0.0.1" // the password was entered for another server
+	if err := r.st.SetSetting(t.Context(), store.MailKey, m); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, r.ts, "GET", resetRoute, "", ""); code != 200 || strings.Contains(text, "true") {
+		t.Errorf("%d %s", code, text)
+	}
+}
+
+// An account is mailed three times an hour, whatever the addresses.
+func TestResetAccountLimit(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	for range resetsPerHour {
+		r.s.resetByAccount.allow(strconv.FormatInt(r.ann.ID, 10), r.clock.Now())
+	}
+	r.ask(t, "ann")
+	if got := r.resetMails(t); len(got) != 0 {
+		t.Errorf("mails %+v", got)
+	}
+}
+
+// No more than resetJobs lookups run at once.
+func TestResetJobs(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	looking := make(chan struct{}, resetJobs+2)
+	r := startMailReset(t, func(o *Options) {
+		o.resetLooking = func(context.Context) {
+			looking <- struct{}{}
+			<-release
+		}
+	})
+	for range resetJobs + 2 {
+		if rec := sendFrom(r.s, "POST", resetRoute, nextCaller(), "", `{"name":"nobody"}`); rec.Code != 202 {
+			t.Fatal(rec.Code)
+		}
+	}
+	for range resetJobs {
+		<-looking
+	}
+	close(release)
+	r.s.notices.Wait()
+	if n := len(looking); n != 0 {
+		t.Errorf("%d more looked up", n)
+	}
+}
+
+// Each lookup waits a random moment, under resetJitter, before it looks.
+func TestResetPause(t *testing.T) {
+	t.Parallel()
+	seen := map[time.Duration]bool{}
+	for range 100 {
+		d := resetPause()
+		if d < 0 || d >= resetJitter {
+			t.Fatalf("a wait of %s", d)
+		}
+		seen[d] = true
+	}
+	if len(seen) < 2 {
+		t.Error("always the same wait")
+	}
+	var order []string
+	r := startMailReset(t, func(o *Options) {
+		o.resetPause = func() time.Duration { order = append(order, "wait"); return 0 }
+		o.resetLooking = func(context.Context) { order = append(order, "look") }
+	})
+	r.ask(t, "nobody")
+	r.ask(t, "ann")
+	if got := strings.Join(order, " "); got != "wait look wait look" {
+		t.Errorf("order %q", got)
+	}
+}
+
+// The ended sessions are forgotten: what one had proved goes with it.
+func TestResetForgetsTheMarks(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	tokens, err := r.st.Tokens(t.Context(), r.ann.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range tokens {
+		r.s.marks.mark(k.ID, r.s.askNow(), store.PasswordState{})
+	}
+	token := r.link(t, "ann", "ann@example.org")
+	if code, text := r.redeem(token); code != 204 {
+		t.Fatalf("redeem: %d %s", code, text)
+	}
+	for _, k := range tokens {
+		if _, _, ok := r.s.marks.until(k.ID, r.s.askNow()); ok {
+			t.Errorf("token %d is still marked", k.ID)
+		}
+	}
+}
+
+// The worker judges a waiting reset mail again before it sends it.
+func TestResetMootInTheWorker(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	r.fake.SetReply(smtpfake.RCPT, "451 4.0.0 later")
+	r.step(t, "the first try", func() { r.ask(t, "ann") })
+	if rows := r.resetMails(t); len(rows) != 1 || rows[0].Tries != 1 || rows[0].State != store.MailQueued {
+		t.Fatalf("the first try: %+v", rows)
+	}
+	r.markRead(t)
+	sent := len(r.fake.Messages())
+	r.fake.SetReply(smtpfake.RCPT, "")
+	r.advance(t, 2*time.Minute)
+	testkit.Eventually(t, "the mail cancelled", func() bool { return r.resetMails(t)[0].State == store.MailCancelled })
+	if n := len(r.fake.Messages()); n != sent {
+		t.Errorf("%d mails sent", n-sent)
+	}
+}
+
+// The address is asked again once the redeem has the factor's lock: of
+// redeems that all passed the gate, none is judged after the address is
+// locked out.
+func TestResetLockedWhileWaiting(t *testing.T) {
+	t.Parallel()
+	var hook func()
+	r := startMailReset(t, func(o *Options) {
+		o.AuthFailures = 3
+		o.resetLocked = func(context.Context) { hook() }
+	})
+	codes := r.factor(t)
+	token := r.link(t, "ann", "ann@example.org")
+	const from = "203.0.113.9"
+	hook = func() {
+		for range 3 {
+			r.s.limiter.fail(t.Context(), store.LockoutAddr(from))
+		}
+	}
+	code, text := r.postFrom(from+":4000", redeemRoute, map[string]any{"token": token, "purpose": store.LinkReset, "password": resetPassword, "code": codes[0]})
+	if code != 429 || answerCode(text) != "address_locked_out" {
+		t.Errorf("%d %s", code, text)
+	}
+}
+
+// A wrong code at a redeem tells the user as one at a sign-in does: by push,
+// which is all either sends.
+func TestResetWrongCodeTold(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var told []string
+	r := startMailReset(t, func(o *Options) {
+		o.Deliverers = []push.Deliverer{push.Local(func(user int64, n notify.Notification) {
+			mu.Lock()
+			defer mu.Unlock()
+			told = append(told, fmt.Sprintf("%d %s %v", user, n.Kind, n.Values["event"]))
+		})}
+	})
+	r.factor(t)
+	svc := pushService(t, r.ts)
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/me/push", signedIn(t, r.st, "ann"), svc.Subscription("/send/ann", "phone")); code != 201 {
+		t.Fatalf("ann subscribes: %d %s", code, text)
+	}
+	token := r.link(t, "ann", "ann@example.org")
+	r.redeem(token, "code", r.wrongCode())
+	testkit.Eventually(t, "the wrong code told", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(told, fmt.Sprintf("%d second_factor wrong_code", r.ann.ID))
+	})
 }

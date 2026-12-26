@@ -41,6 +41,7 @@ def test_forgot_password_asks_for_the_mail(new_context, case, watch, guard):
     name = page.locator("#login-reset-name")
     name.wait_for()
     assert name.input_value() == "anna", "the name typed is taken along"
+    assert wait_until(page, "document.activeElement?.id === 'login-reset-name'", 5), "and the field has the focus"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     name.press("Enter")
     line = page.locator("#login-reset-said")
@@ -104,7 +105,7 @@ def test_reset_link_sets_the_password(page, case, watch, after_pages):
         done = dialog.locator(".mail-link-done")
         done.wait_for()
         assert done.inner_text() == page.evaluate("t('mailLink.resetDone')")
-        assert registered == [TOKEN, TOKEN]
+        assert registered == [TOKEN], "one registration, whatever codes were refused"
         assert redeemed[-1]["code"] == "654321" and redeemed[-1]["record"] and redeemed[-1]["ksf"]
         assert redeemed[-1]["token"] == TOKEN and redeemed[-1]["purpose"] == "reset"
         assert not any(NEW in json.dumps(r) for r in redeemed), "the password crosses nowhere"

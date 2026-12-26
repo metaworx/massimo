@@ -2683,6 +2683,7 @@
   "mail.notice_mail_changed.subject": "Die E-Mail-Einstellungen deines Massimo-Servers wurden geändert",
   "mail.notice_mail_changed.intro": "Die E-Mail-Einstellungen deines Massimo-Servers (Smarthost, Anmeldung, Absender oder Grenzen) wurden geändert.",
   "mail.notice_mail_changed_off.intro": "Der E-Mail-Versand deines Massimo-Servers wurde ausgeschaltet. Sicherheitsmeldungen warten höchstens einen Tag, bis er wieder eingeschaltet wird.",
+  "mail.notice_mail_changed_reset.intro": "Das Zurücksetzen des Passworts per E-Mail auf Ihrem Massimo-Server wurde ein- oder ausgeschaltet, oder die davon ausgenommenen Rollen wurden geändert. Ist es eingeschaltet, ist ein Konto ohne zweiten Faktor nur so sicher wie sein Postfach.",
   "mail.notice_user_deleted.subject": "Dein Massimo-Konto wurde gelöscht",
   "mail.notice_user_deleted.intro": "Dein Konto auf dem Massimo-Server wurde gelöscht.",
   "mail.notice_address_unvouched.subject": "Ein verknüpftes Konto bestätigt eine E-Mail-Adresse deines Massimo-Kontos nicht mehr",

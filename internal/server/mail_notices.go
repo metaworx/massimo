@@ -506,6 +506,9 @@ const (
 	outcomeGone    = "gone"
 	outcomeKept    = "kept"
 	outcomeOff     = "off"
+	// outcomeReset of noticeMailChanged: the password reset by mail switched,
+	// or the roles it leaves out changed.
+	outcomeReset = "reset"
 )
 
 // untiedNotices are the notices that tell the user of userID what became of
