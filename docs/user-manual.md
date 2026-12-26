@@ -318,6 +318,15 @@ It then asks you to sign in there: a user's name and password confirm
 that this is your server,
 and **I sign in another way** takes the link or a fingerprint instead.
 
+On this phone itself the server is **This phone**,
+and it is not added a second time:
+while it runs, **On this network** leaves it out,
+and its link, its QR code or its address asks whether to open **This phone**.
+An entry of it that you added before at its network address
+is what these open, under its name and still signed in:
+the app reaches it inside the phone from then on,
+with or without Wi-Fi.
+
 What to know:
 
 - **A Cube takes one connection at a time.**

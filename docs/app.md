@@ -554,6 +554,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     controls stay off until a `core` event gives a status;
   - **Open this phone's server**, beside the state while the core runs:
     opens the saved server whose address is `url`,
+    else the entry of the same server saved at another address
+    ("The server on the phone", "On its own phone"),
     or first adds it through the Add card's own path
     (`probe`, then `save`), named "This phone" in the app's language, and
     opens it as a tap in the list does; no call of its own. It is added with
@@ -564,6 +566,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     ("The server on the phone", Limits).
     The app opens that address, and sends it anything, only where the add-on
     says the server runs there.
+    On this phone that server is offered for adding under no other address
+    ("The server on the phone", "On its own phone").
 
   A change the card sends shows the value chosen until the answer; another
   change meanwhile is drawn back and sends nothing, and a call that fails says
@@ -1261,7 +1265,9 @@ An unknown `type` is ignored by the page.
     from one's own Massimo; nothing is requested before the answer;
   - a link whose node a saved server has changes nothing of that server
     and says so, naming the address it is saved at, without a question,
-    as does an address that turns out to answer with a saved server's node;
+    as does an address that turns out to answer with a saved server's node,
+    the server of the phone's own apart ("The server on the phone",
+    "On its own phone");
   - a link adds a server only where its `ca` is proven (D55-A):
     at an address that answers with the link's node id, either a box CA
     of that fingerprint signed the certificate shown, or, where the phone
@@ -1463,7 +1469,9 @@ An unknown `type` is ignored by the page.
   height; in the text the name, the badge beside it (below a long name),
   and the address on a line of its own, which breaks only where it is wider
   than the column.
-  The found list holds one entry an address and one a server:
+  The found list holds one entry an address and one a server,
+  and not the phone's own while its server runs
+  ("The server on the phone", "On its own phone"):
   what is heard replaces the entry with its node or its address,
   but an announcement without TLS never replaces one with TLS of the same node,
   while one with TLS replaces one without
@@ -1502,6 +1510,9 @@ An unknown `type` is ignored by the page.
   at an address that is not its `lan`, becomes its `lan`
   where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
+  A `lan` at the phone's own loopback is probed again first,
+  and stays while it answers
+  ("The server on the phone", "On its own phone").
   The move never weakens the server:
   the new address is a private host's;
   an `https://` `lan` never becomes `http://`;
@@ -3445,6 +3456,103 @@ and can do nothing more. No extra changes a setting.
   which often carries a person's name onto the LAN.
   The server's version is the add-on's, the app's.
 
+### On its own phone
+
+The server the add-on runs is one entry of its own phone's list,
+**This phone** at `http://127.0.0.1:8099/`,
+which **Open this phone's server** adds and opens,
+and it is offered for adding under no other address (AP MobileApp v2.3).
+
+- **How the page knows it.**
+  Once the status says `running`, the page probes the status's `url`,
+  a loopback address, both plain and over TLS
+  (`probe`, unpinned, for no saved server), once for each run:
+  the plain answer names the server's `node`,
+  and the certificate over TLS the CA of its box (`ca`),
+  which the certificate at its other addresses shows as well.
+  Neither sends anything the app holds,
+  and the port is asked only while the server runs.
+  Both are kept while the page lives;
+  where the `node` or the CA did not come, the address is asked again,
+  at the next status or the next add, and a CA once known of that node stays.
+- **On this network** leaves it out
+  while the status says `running` or `starting`:
+  a `found` service with its node is not offered,
+  and one offered before the node was known is taken off the list once it is.
+  Entries are left out by the node alone,
+  so that an announcement that claims it
+  at another server's address hides nothing.
+- **A link, a QR code or an address typed** that turns out to be it,
+  by the node the link names or the probe answers, or by the CA the link names
+  or the certificate shows, adds nothing at that address:
+  the page says why (`connect.ownText`) and asks to open **This phone**,
+  or the name that entry has in the list,
+  which saves it at the loopback address where it is not saved yet and opens it,
+  as the card's button does.
+  **Cancel** adds nothing.
+  One that shows a CA other than the loopback's is another server's,
+  whatever `node` it gives, and is added as any server's.
+  One opening runs at a time,
+  so that the button and a second question of this kind save it once.
+- **When it judges.**
+  Before it judges, the page reads the status anew,
+  so that a link followed as the app comes back to the front
+  is not judged by the status of before,
+  waits for a start that is under way and asks who answers at the loopback,
+  at most 15 s in all;
+  then it goes on as though the server were not the phone's,
+  and a later add does not wait for that start again.
+  A typed address waits so before it is asked,
+  since the server answers nowhere before it runs.
+  A link is judged by what it names and again by what its addresses answered,
+  before any password,
+  so that a server that came to run while the link's question was open is found.
+  While a link another app sent waits, a message says that it is being checked
+  (`connect.link.checking`).
+- **Where it does not run**
+  (`off`, no owner, no add-on or one not signed as the app),
+  the page takes nothing for it:
+  what is announced with its node is offered,
+  since another device may have that node now (a backup restored there),
+  and a link or an address is added as any server's.
+- **An entry saved at another address**,
+  as an earlier app made one at the server's address on the network,
+  is what **Open this phone's server**, its link and its address open
+  (AP MobileApp v2.4):
+  its `lan` becomes the loopback address,
+  so that it opens with **Other devices may connect** off,
+  on no network and after the phone's address changed,
+  and its name, sign-in and pin stay.
+  It becomes `https://127.0.0.1:8099/`,
+  where the certificate is checked by the entry's CA or pin,
+  and `http://127.0.0.1:8099/` for an entry kept plain without either,
+  by the rules of a changed LAN address ("Addresses"):
+  the loopback answers with the entry's `node` and passes its pin,
+  and a server known with a CA is never saved over plain HTTP.
+  Where it does not, as for one reached by a public name
+  under a certificate the system trusts,
+  the entry stays as it is and is opened where it answers.
+  Where the move is refused, the page reads the list again
+  and judges the entry once more,
+  since the app may have learned its CA meanwhile,
+  as for a certificate renewed under it;
+  and the address is saved onto the entry as the list holds it
+  once the loopback answered,
+  only while its `node`, `lan` and `fp` are unchanged.
+  The entry is the one with the loopback's `node`:
+  a second box restored with the whole identity, users and key,
+  counts as the same server, and its entry is taken over.
+  The exception is an entry under a CA other than the loopback's
+  (`ca_fingerprint`),
+  as of a server whose backup was restored on the phone
+  without its users and key:
+  that is another server, neither moved nor opened as this phone's,
+  and the page says so (`connect.ownOther`).
+  The app keeps one entry of a `node` with a CA,
+  so this phone's server is added once that entry is removed.
+- **Other devices** add it as any server, and another server on the same phone
+  that the add-on does not run, at another port, is added as before.
+
 ### Errors
 
 The status's `error` is in the add-on's words and in the phone's language;
@@ -3484,6 +3592,10 @@ of `lan`, of the app's being in front or of the service.
   and no page at that address is given the session held (`token`),
   a bound login's signature (`proof`) or a login by fingerprint.
   A code or a sign-out meant for it waits, as for a server the app does not reach.
+  Over TLS at the loopback, where an entry saved at another address
+  is brought ("On its own phone"), another app on the port
+  cannot show the certificate the entry's CA or pin asks for,
+  and is sent nothing.
   What this does not cover:
   a page of the server already open when the server stops
   (its reload and its own requests, with the session it was given,
