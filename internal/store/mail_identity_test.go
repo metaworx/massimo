@@ -128,7 +128,7 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 	if err := s.DeleteIdentity(ctx, ann.ID, id); err != nil {
 		t.Fatal(err)
 	}
-	if e := addressNow(t, s, ann.ID); e.Verified() != "new@example.org" || e.Old != "ann@example.org" {
+	if e := addressNow(t, s, ann.ID); e.Verified() != "new@example.org" || e.Old != "" {
 		t.Errorf("confirmed by a link: %+v", e)
 	}
 

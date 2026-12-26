@@ -424,7 +424,8 @@ CREATE TABLE users (
     email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0310: 1, the address was removed and none set since
     email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
     email_identity INTEGER,                      -- migration 0312: the identity that verified email; NULL for a link
-    email_release_due INTEGER NOT NULL DEFAULT 0 -- migration 0314: 1, email_old is still to be mailed its release link
+    email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0314: 1, email_old is still to be mailed its release link
+    email_old_identity INTEGER                   -- migration 0315: the identity that verified email_old; NULL for a link
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -1424,6 +1425,10 @@ Notes on the tables:
   is deleted, its provider is, or the provider's `email_counts` is off:
   in the transaction of each such write, and in a restore's;
   while it stands, `Store.ProviderEmail` writes nothing.
+  An address that becomes the one before keeps its identity in `email_old_identity`,
+  and goes with it the same way:
+  the release link and mail with it,
+  and `email_changed_at` moves where it was still the one in effect.
   A removed user's are cleared, the mark with them.
   Every change of the address in effect that leaves `email_old` sets
   `email_release_due` and voids the user's `release` link and waiting mail;
@@ -2272,6 +2277,11 @@ Its down part drops the table.
 `0314_users_email_release.sql` (AP Mail v1.0, Block 6) adds `users.email_release_due`,
 and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column.
+
+`0315_users_email_old_identity.sql` (AP Mail v1.0, Block 6)
+adds `users.email_old_identity`, and keeps `min_reader` 305.
+Its down part drops the column:
+an address before that a provider verified then stays when its identity goes.
 
 #### Two lines of releases
 

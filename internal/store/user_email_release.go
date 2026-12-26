@@ -126,7 +126,8 @@ func (s *Store) ReleaseOldAddress(ctx context.Context, tx *sql.Tx, l MailLink, n
 	if old := e.OldAt(now); old == "" || !strings.EqualFold(old, l.Address) {
 		return ErrEmailChanged
 	}
-	e.Old, e.OldUntil, e.ReleaseDue = "", time.Time{}, false
+	e.dropOld()
+	e.ReleaseDue = false
 	failed := func(err error) error { return fmt.Errorf("store: release address of user %d: %w", l.UserID, err) }
 	if err := s.writeEmail(ctx, tx, l.UserID, e, l.UserID); err != nil {
 		return failed(err)

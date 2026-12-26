@@ -30,57 +30,106 @@ func vouches(ctx context.Context, tx *sql.Tx, userID, identity int64) (bool, err
 }
 
 // dropUnvouched takes away, in tx, every address a provider verified whose
-// identity no longer vouches for it: unlinked, its provider removed, or the
-// provider's e-mail not counting any more. It goes as a removed one does,
-// with its mails and links, but is not kept as the address before (an older
-// one that lasts stays) and leaves no mark against providers. An address
-// that waits stays, with its link. by is who did it, 0 for nobody.
+// identity no longer vouches for it, the one in effect and the one before:
+// unlinked, its provider removed, or the provider's e-mail not counting any
+// more. It goes with its mails and links, is not kept as the address before
+// (an older one that lasts stays) and leaves no mark against providers. An
+// address that waits stays, with its link. by is who did it, 0 for nobody.
 func (s *Store) dropUnvouched(ctx context.Context, tx *sql.Tx, by int64) error {
 	failed := func(err error) error { return fmt.Errorf("store: provider addresses: %w", err) }
-	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users
-		WHERE email_identity IS NOT NULL AND deleted_at IS NULL AND NOT EXISTS (`+vouchingIdentity+`users.email_identity)`)
+	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id,
+		email_identity IS NOT NULL AND NOT EXISTS (`+vouchingIdentity+`users.email_identity),
+		email_old_identity IS NOT NULL AND NOT EXISTS (`+vouchingIdentity+`users.email_old_identity)
+		FROM users WHERE (email_identity IS NOT NULL OR email_old_identity IS NOT NULL) AND deleted_at IS NULL`)
 	if err != nil {
 		return failed(err)
 	}
 	defer rows.Close()
-	gone := map[int64]UserEmail{}
+	type unvouched struct {
+		e              UserEmail
+		current, older bool
+	}
+	gone := map[int64]unvouched{}
 	for rows.Next() {
 		var id int64
-		e, err := scanEmail(rows, &id)
-		if err != nil {
+		var u unvouched
+		if u.e, err = scanEmail(rows, &id, &u.current, &u.older); err != nil {
 			return failed(err)
 		}
-		gone[id] = e
+		if u.current || u.older {
+			gone[id] = u
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return failed(err)
 	}
+	for id, u := range gone {
+		if err := s.dropAddresses(ctx, tx, id, u.e, u.current, u.older, by); err != nil {
+			return failed(err)
+		}
+	}
+	return nil
+}
+
+// dropAddresses takes, in tx, the address in effect of a user (current), the
+// one before (older), or both, as ones no identity vouches for.
+func (s *Store) dropAddresses(ctx context.Context, tx *sql.Tx, id int64, e UserEmail, current, older bool, by int64) error {
 	now := s.Now()
-	for id, e := range gone {
+	e.expireOld(now)
+	var gone []string
+	// whether an address that goes is the one in effect, which a change of
+	// the time and every link mailed to it follow
+	inEffect := current
+	if current {
 		was := e.Email
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
-		e.expireOld(now)
 		if strings.EqualFold(e.Old, was) {
-			e.Old, e.OldUntil = "", time.Time{}
+			e.dropOld()
 		}
+		gone = append(gone, was)
+	}
+	if older && e.Old != "" {
+		inEffect = inEffect || e.Verified() == ""
+		gone = append(gone, e.Old)
+		e.dropOld()
+	}
+	if len(gone) == 0 {
+		return nil // its time was over
+	}
+	if inEffect {
 		if err := s.moved(ctx, tx, id, &e, now); err != nil {
-			return failed(err)
+			return err
 		}
 		// the links mailed to it; the one of an address that waits stays
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind != ?`, id, LinkVerify); err != nil {
-			return failed(err)
+			return err
 		}
-		if err := s.cancelMailTo(ctx, tx, id, was, e.Pending, e.Old); err != nil {
-			return failed(err)
+	} else {
+		// the one before, beside a verified one: its link, and the reset
+		// links that may have been mailed to it
+		e.ReleaseDue = false
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, id, LinkRelease); err != nil {
+			return err
 		}
-		if err := s.writeEmail(ctx, tx, id, e, by); err != nil {
-			return failed(err)
+		if err := s.cancelLinkMail(ctx, tx, id, LinkRelease); err != nil {
+			return err
 		}
-		if err := s.forgetRecipients(ctx, tx, id, e.mailed()...); err != nil {
-			return failed(err)
+		if err := dropResetLinks(ctx, tx, id); err != nil {
+			return err
 		}
-		s.log.Info("address dropped with its provider identity", "user", id)
 	}
+	for _, address := range gone {
+		if err := s.cancelMailTo(ctx, tx, id, address, e.Email, e.Pending, e.Old); err != nil {
+			return err
+		}
+	}
+	if err := s.writeEmail(ctx, tx, id, e, by); err != nil {
+		return err
+	}
+	if err := s.forgetRecipients(ctx, tx, id, e.mailed()...); err != nil {
+		return err
+	}
+	s.log.Info("address dropped with its provider identity", "user", id)
 	return nil
 }
 

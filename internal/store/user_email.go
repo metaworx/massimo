@@ -58,6 +58,9 @@ type UserEmail struct {
 	// verified, 0 for a mailed link's: the address goes with it
 	// (dropUnvouched).
 	Identity int64
+	// OldIdentity is the same of Old: kept with it, so that it goes with
+	// that identity too.
+	OldIdentity int64
 	// ReleaseDue says that Old is still to be mailed the link that drops it.
 	ReleaseDue bool
 }
@@ -67,7 +70,7 @@ type UserEmail struct {
 func (e *UserEmail) keepOld(was string, now time.Time) {
 	e.expireOld(now)
 	if e.Old == "" {
-		e.Old, e.OldUntil = was, now.Add(emailOldLife)
+		e.Old, e.OldUntil, e.OldIdentity = was, now.Add(emailOldLife), e.Identity
 	}
 }
 
@@ -137,17 +140,17 @@ func (e UserEmail) Holds(address string, now time.Time) bool {
 // from it (D25-A).
 func (e UserEmail) ChangedSince() time.Time { return e.ChangedAt }
 
-const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed, email_changed_at, email_identity, email_release_due`
+const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed, email_changed_at, email_identity, email_release_due, email_old_identity`
 
 func scanEmail(row scanner, more ...any) (UserEmail, error) {
 	var e UserEmail
 	var verified, until, changed sql.NullString
-	var identity sql.NullInt64
-	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed, &changed, &identity, &e.ReleaseDue}, more...)...); err != nil {
+	var identity, oldIdentity sql.NullInt64
+	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed, &changed, &identity, &e.ReleaseDue, &oldIdentity}, more...)...); err != nil {
 		return UserEmail{}, err
 	}
 	e.VerifiedAt, e.OldUntil, e.ChangedAt = parseTime(verified), parseTime(until), parseTime(changed)
-	e.Identity = identity.Int64
+	e.Identity, e.OldIdentity = identity.Int64, oldIdentity.Int64
 	return e, nil
 }
 
@@ -206,9 +209,9 @@ func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
 
 // writeEmail writes the addresses of a user as a change of its row.
 func (s *Store) writeEmail(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, by int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?, email_changed_at = ?, email_identity = ?, email_release_due = ?,
+	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?, email_changed_at = ?, email_identity = ?, email_release_due = ?, email_old_identity = ?,
 		updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, nullTime(e.ChangedAt), nullID(e.Identity), e.ReleaseDue, s.nowText(), nullID(by), s.nodeID, userID)
+		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, nullTime(e.ChangedAt), nullID(e.Identity), e.ReleaseDue, nullID(e.OldIdentity), s.nowText(), nullID(by), s.nodeID, userID)
 	return err
 }
 
@@ -231,10 +234,15 @@ func dropVerifyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
 	return err
 }
 
+// dropOld forgets the address before.
+func (e *UserEmail) dropOld() {
+	e.Old, e.OldUntil, e.OldIdentity = "", time.Time{}, 0
+}
+
 // expireOld forgets an address before whose time is over at now.
 func (e *UserEmail) expireOld(now time.Time) {
 	if e.Old != "" && !now.Before(e.OldUntil) {
-		e.Old, e.OldUntil = "", time.Time{}
+		e.dropOld()
 	}
 }
 
@@ -383,7 +391,7 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 		e.keepOld(was, now)
 	}
 	if strings.EqualFold(e.Old, address) {
-		e.Old, e.OldUntil = "", time.Time{}
+		e.dropOld()
 	}
 	e.Email, e.VerifiedAt, e.Pending, e.Identity = address, now, "", identity
 	if err := s.moved(ctx, tx, userID, &e, now); err != nil {
@@ -519,7 +527,7 @@ func (s *Store) PruneEmailOld(ctx context.Context, now time.Time) error {
 		return failed(err)
 	}
 	for id, e := range over {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL, email_release_due = 0 WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL, email_old_identity = NULL, email_release_due = 0 WHERE id = ?`, id); err != nil {
 			return failed(err)
 		}
 		if err := s.forgetRecipients(ctx, tx, id, e.Email, e.Pending); err != nil {

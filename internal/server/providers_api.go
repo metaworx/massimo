@@ -529,7 +529,8 @@ func (s *Server) vouchesFor(ctx context.Context, st *store.Store, userID int64, 
 	if err != nil {
 		return false, err
 	}
-	return e.Identity != 0 && slices.Contains(ids, e.Identity), nil
+	return e.Identity != 0 && slices.Contains(ids, e.Identity) ||
+		e.OldAt(s.mailClock().Now()) != "" && e.OldIdentity != 0 && slices.Contains(ids, e.OldIdentity), nil
 }
 
 // asksAddressDrop asks, of a change that takes a verified address of u with
