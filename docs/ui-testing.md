@@ -144,7 +144,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   for the read after a write that went through.
 - `assert_saved_but_not_read`:
   the line says the change's text,
-  then that the list cannot be loaded and why, as a success.
+  then that the list cannot be loaded and why, as a success;
+  the line by its id, or by its selector where it has none.
 - `capability_switch`:
   a capability's switch in a role's panel or an integration's maximum,
   by its key.
