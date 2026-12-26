@@ -106,8 +106,12 @@ A provider that marks an address verified without having checked it
 thus gives that address to the user who signs in with it:
 whoever reads it then receives what the server mails that user.
 Turn the switch off for such a provider before its users sign in again.
-The address is taken once the sign-in's session is made,
-after a second factor where one is asked.
+The address is taken once the sign-in's session is made.
+A user who has a second factor gets it only
+where the sign-in through the provider asks for the factor's code.
+A user whose role needs a factor and whose session is limited gets none,
+and unlocking the session later does not fetch it:
+such a user gives the address in My profile.
 
 Massimo reads the claims from the `id_token`,
 and from the provider's userinfo endpoint where its discovery document names one,

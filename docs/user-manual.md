@@ -789,8 +789,15 @@ Until then the address is **not confirmed** and receives nothing else.
 - A change takes the password again.
   The old address stays the one in use until the new one is confirmed,
   and gets the notices for seven days more.
+- While a confirmed address and a new one stand side by side,
+  **Drop the new address** gives up the new one alone.
+  **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
   the address stays in use for seven days.
+- While an address is not confirmed, its line says where no mail can go:
+  e-mail is off, the server has no public `https` address,
+  or the user is disabled or has ended.
+- The page a mailed link opens names the address it confirms.
 - An owner, or whoever may set a user's password, can enter the address
   for that user under **System settings → Users**.
   Only the user confirms it.
@@ -798,6 +805,10 @@ Until then the address is **not confirmed** and receives nothing else.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
+  With a second factor, this happens only
+  where the sign-in through the provider asks for its code;
+  a user whose role needs a factor and whose session is limited gets none,
+  also after unlocking it, and gives the address here.
 
 ## At home, in a browser
 

@@ -3585,6 +3585,8 @@ an address that waits receives the mail with its link and nothing else.
   in the same write.
   A mail sent again does the same, in the write that queues the new mail;
   where no mail is queued, the link before stays.
+  The address that waits set again by `PUT` is a mail sent again,
+  a repeated `Idempotency-Key` among them.
 - **Changing it.**
   While the new address waits, `email` stays the one in effect.
   Once the new one is confirmed, the one before receives the notices too for 7 days.
@@ -3621,9 +3623,11 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
-  It is taken once the sign-in's session is made,
-  after the second factor where one is asked;
-  a limited session, one that has not given the factor its user needs, takes none.
+  It is taken once the sign-in's session is made.
+  A user who has a second factor gets it only at a sign-in that asked for the factor
+  (`PUT …/second-factor/provider`);
+  a limited session, one that has not given the factor its user needs, takes none,
+  and unlocking it later does not fetch the address.
 - **Backups.**
   The addresses travel with the user. Links are never restored:
   a restored address that waits has no link, and `…/email/verify` mails a new one.
@@ -5508,7 +5512,8 @@ No restore brings a link back.
 The three routes are public and take the token in the body:
 
 - `POST /api/v1/mail-links/open`, `{"token"}`, answers
-  `{"purpose", "user", "name", "sign_in"}` and consumes nothing.
+  `{"purpose", "user", "name", "sign_in"}` and consumes nothing;
+  for a `verify` link also `address`, the one it confirms.
 - `POST /api/v1/mail-links/register`, `{"token", "request"}`,
   answers `{"response", "ksf"}`, the first half of a password's registration
   with a reset link.

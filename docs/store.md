@@ -1397,7 +1397,8 @@ Notes on the tables:
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
-  in the same transaction.
+  in the same transaction;
+  but `SetEmail` leaves both alone for the address that already waits.
   The verification mail, its link and the cancelling of the one before are written
   in one transaction (`Store.QueueVerification`).
   The three addresses are content columns: no index, no filter; they are matched in Go.
@@ -1427,8 +1428,12 @@ Notes on the tables:
   The `recipient` is a content column: no query or index names it,
   and the server counts a recipient's limit in Go.
   Once an address is removed or replaced, or its user removed,
-  the user's rows that no longer wait hold in its place a keyed hash of it
-  (under `opaque.key`), which the limits still count.
+  the user's rows that no longer wait hold in its place a keyed hash of it,
+  which the limits still count.
+  A row that ends after its address went is hashed by the write that ends it,
+  and a restore hashes what the restored users no longer have.
+  The hash's key is derived from the key file, apart from the sealing key;
+  after a new key file the limits no longer know the older hashes.
   A row sent, failed or cancelled goes after 30 days.
   A user removed or disabled, by a restore too, has its waiting mails cancelled.
   The table is never restored: a restore must not send old mail.
