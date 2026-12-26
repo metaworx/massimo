@@ -212,9 +212,8 @@ function signOf(kind) {
 
 // The messages at the page's foot are the part's (ui/src/shared/toast.ts,
 // AP UiCleanup), MassimoParts.toast, which parts.js and connect-parts.js
-// register: showToast, hideToast and clearToasts call it. A call made
-// before they have run is kept, in its order, until they are there
-// (toastsReady).
+// register: showToast and clearToasts call it. A call made before they
+// have run is kept, in its order, until they are there (toastsReady).
 const toastWaiting = [];
 
 function toastPart() {
@@ -247,15 +246,6 @@ function showToast(text, opts) {
     },
     done,
   };
-}
-
-// hideToast takes away the messages that have a time; one that stays until
-// closed stays. A question box needs none of it: the column steps aside for
-// the box and drops nothing (toastover.ts).
-function hideToast() {
-  const call = (toast) => toast.clear();
-  if (toastPart()) call(toastPart());
-  else toastWaiting.push(call);
 }
 
 // clearToasts takes away every message, at a sign-out.

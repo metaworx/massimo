@@ -1,4 +1,4 @@
-# AP ServerLeftovers v1.4: Small faults of the server
+# AP ServerLeftovers v1.5: Small faults of the server
 
 ## TL;DR
 
@@ -204,6 +204,18 @@ It lasts as long as the command row's write, up to 2 s.
 - **B** (not taken). Leave the gap, and name it in the plan
   and `docs/api-v1.md`.
   Cost: an older state can go over a proxy client's newer setpoint.
+
+### Decided after v1.4
+
+The owner, 2026-12-26.
+
+**D13. A proxy client's setpoint that the Cube refuses or never gets,
+while a re-send waits.**
+
+- **A (taken).** It still drops the waiting re-send,
+  as Block 7 built and merged it (#979).
+- **B** (not taken, not built). Take the note back
+  where the Cube certainly did not take the write.
 
 ### Not in this plan
 
@@ -1073,7 +1085,7 @@ An independent review of its own (D10-A).
   its decision that much older.
   Its `Wanted` bounds what it can send; the loop stays.
 - A proxy client's write that the Cube refused or never got
-  still drops a waiting re-send for good. Open.
+  still drops a waiting re-send for good (D13-A).
 - A vacation or a boost ending, or an older write taking late,
   at the silent member while the re-send waits behind a hold
   drops the re-send.
@@ -1139,6 +1151,9 @@ One summary per block:
 
 ## Change History
 
+- v1.5 (2026-12-26): D13-A taken by the owner:
+  a proxy client's refused or lost setpoint still drops a waiting re-send,
+  as built (#979).
 - v1.4 (2026-12-25): D12-A taken by the owner;
   Block 7 counts a proxy client's write under way,
   and states its rules for a turn by hand and a switch point.

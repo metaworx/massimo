@@ -699,10 +699,49 @@ nor as the change made it was changed meanwhile, on another device,
 and is superseded: the newer value stays;
 one the server holds already is passed over; the others are sent.
 Of the notification rules only those changed go over the server's.
+The settings and the colour schemes are saved one after the other,
+the settings first, also where the scheme editor's **Save**, **Import**
+or **Delete** changed a scheme first;
+between the two saves another device may read a chosen scheme
+that is not there yet, and shows the default colours until its next read.
+Each is taken only just before its own save:
+a colour scheme whose save waits behind that of the settings is still waiting,
+so that where the settings' save meets the 401 the card holds the scheme,
+which is neither said not saved nor taken back
+(AP PageLeftovers v1.4, Block 9);
+its choice, a setting, goes back with the refused save.
+Where the page knows nobody any more
+(the read of who is in failed, its card dismissed),
+the card holds no waiting save:
+the scheme goes at once and is said not saved.
+What still waits is sent only for the user who changed it:
+another user's sign-in drops it.
+Only where the page knew nobody before that sign-in
+can a save that comes due before the page has read who signed in
+go under it.
+A change still waiting when the page forgets who was signed in,
+at a sign-out or where the read of who is in fails,
+is dropped with the browser's settings and said not saved:
+it is never sent later,
+which would send what the browser holds by then.
+The line saying a save failed goes once another user is known to be signed in,
+so that they do not read of another's change;
+the same user signing in again still sees it.
+A save sent as the page was hidden that fails,
+on a page that lives on and still knows the same user,
+is sent again, and a failure of that is said;
+while the sign-in card is open, the card holds it.
+One that fails while the page knows nobody is not tried again,
+and nothing is said.
+Where the app has no proof to send a save with as the page is hidden,
+that save stays waiting.
 A change made while the settings are being read is kept:
 the page sends nothing meanwhile,
 lays the changed setting or colour scheme over what it read,
 and sends it after.
+A colour scheme waiting behind the settings' save waits like any other:
+a read of the settings begun then keeps it,
+and a page left or hidden, or a sign-out, sends it at once.
 One that the sign-in card takes while they are read
 stays in this browser,
 and is judged at the sign-in as above;
@@ -1258,8 +1297,7 @@ which takes it away (in the open pile it leaves the card marked "Resolved" until
 the pile closes), `done`, which resolves with why it went (closed, timed out,
 answered, cancelled or cleared), and `replace()`, declared and not built:
 it throws.
-`hideToast()` takes away the messages that have a time;
-`clearToasts()`, at a sign-out, every one.
+`clearToasts()`, at a sign-out, takes away every message.
 A question box takes none away: the column steps aside for it and drops
 nothing, on the app's connect page as on the server's (UiCleanup.D107-A).
 
@@ -5920,7 +5958,7 @@ in the order the page loads them:
   and what the parts call of the page's: the menus' arrow keys,
   a copy, a bubble, an icon-only button's tooltip text (`iconButton`,
   `button`'s `icon` option, `tipped`: `data-tip`, which `shared/tooltip.tsx` shows),
-  the messages at the foot (`showToast`, `hideToast` and
+  the messages at the foot (`showToast` and
   `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
   parts have run), a sign's blinking and a plain result line (`showResult`,
   which hands its element to `MassimoParts.result`: "Signs, texts and buttons");
@@ -6411,7 +6449,7 @@ caption inside takes the caption's look.
 | `outcomeOf` | `action.ts` | the outcome of a line drawn from a state object, a plan, a result or a stored failure, made again at each drawing: one `Outcome` for as long as the object stands, its text taken anew in the page's language, so that the × and the time kept with an outcome (`Result`) stay with the line drawn again, and a new object is a new line, which a closed one does not hold shut; one line to an object (the restore's refusal and its error, the start from a backup's refusal, a preview refused for now, the update question's refused answer, a restore's end on a Cube's backups) | the object, the `Outcome` made now |
 | `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
 | `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
-| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
+| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
 | `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `openPile`, `closePile`, `togglePile`, `clearKinds`, `pileOpen`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `setHelp` holds them while the help is open, `messagesStay` and `shownPercent` read the two settings the help names; `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
 | `arrange`, `arrangeOpen`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), and in the open pile its rank, the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
 | `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput`, `byTab`, `inColumn`, `enteredFrom`, `holdFocus`, `drawing` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen; whether Tab is down, whether a node is in the column, and the element outside that had the focus before it entered; what settles the focus once the column is drawn again (a cell that moved gets it back, what is gone or hidden hands it to that element, else lets it go, "hide previews" pressed by the keyboard to the front card's bar first); `drawing` says the column is being drawn, which the keyboard's `focusout` listener leaves alone | `ev` |

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -123,6 +124,24 @@ func TestJudgeCutOff(t *testing.T) {
 		if got := judgeCutOff(c.old, c.was, 2, c.shown, c.partial, c.resent); got != c.want {
 			t.Errorf("%+v: %d", c, got)
 		}
+	}
+}
+
+// muteAt has the Cube fall silent once it gets a line of type typ, which
+// it leaves unanswered until speak; after speak it falls silent no more.
+// Silent before, it would leave a poll or the backup's read unanswered
+// first, and the line behind it in the queue would come only after the
+// 10 s a reply may take.
+func (r *rig) muteAt(typ byte) (speak func()) {
+	var once sync.Once
+	r.fc.OnReceive(func(m cube.Message) {
+		if m.Type == typ {
+			once.Do(func() { r.fc.SetSilent(true) })
+		}
+	})
+	return func() {
+		once.Do(func() {}) // no silence after it
+		r.fc.SetSilent(false)
 	}
 }
 
@@ -274,7 +293,7 @@ func TestConfigRunAndTheServersStop(t *testing.T) {
 			body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`}, [3]string{"1", "0a0202", `{"eco_temp":17}`})
 			from := r.lines.Mark()
 			if sending {
-				r.fc.SetSilent(true)
+				r.muteAt('z')
 			} else {
 				r.fc.SetDuty(69)
 				r.fc.Drop()
@@ -620,14 +639,14 @@ func TestConfigRunReportsSendingBeforeTheReply(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), quick(nil))
 	body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`})
-	r.fc.SetSilent(true)
+	speak := r.muteAt('z')
 	r.startRun(body)
 	testkit.Eventually(t, "the room reported as being sent", func() bool {
 		var lines []event
 		getJSON(t, r.ts, "", confirmBase+"/log?level=debug&limit=500&kind=config_run_room", &lines)
 		return slices.ContainsFunc(lines, func(e event) bool { return e.Summary["state"] == unitSending })
 	})
-	r.fc.SetSilent(false)
+	speak()
 	r.awaitRun(runDone, "", unitConfirmed)
 }
 

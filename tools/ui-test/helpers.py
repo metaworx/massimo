@@ -206,13 +206,33 @@ def gave_up(what, seconds, err):
     return LookThrew(f"{what}: its last look, after {scaled(seconds):g} s, threw: {err.message}")
 
 
+class NotHeld:
+    """What wait_until returns where it gave up: false, and its repr says
+    the last value the expression gave, cut at 150 characters, and the
+    wait's seconds (scaled), so that a failed assert shows what the page
+    showed; the expression is not in it, as pytest prints the call."""
+
+    def __init__(self, got, seconds):
+        self.got, self.seconds = got, seconds
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        shown = repr(self.got)
+        if len(shown) > 150:
+            shown = shown[:150] + "…"
+        return f"NotHeld: the last value, after {scaled(self.seconds):g} s, was {shown}"
+
+
 def wait_until(page, expr, seconds):
     """Polls a page expression from here, for seconds (scaled), and
-    returns whether it held: the page's CSP rules out wait_for_function
+    returns True where it held, else a NotHeld, which is false and says
+    the last value: the page's CSP rules out wait_for_function
     with a string. An expression that throws, as one that reads an
     element the page has not drawn yet does, is looked at again (looked);
     where its last look threw, the wait raises LookThrew with its error
-    rather than returning false."""
+    rather than returning a NotHeld."""
     end = time.time() + scaled(seconds)
     while True:
         got, err = looked(page, lambda: page.evaluate(expr))
@@ -222,7 +242,7 @@ def wait_until(page, expr, seconds):
             if err is not None:
                 shown = expr if len(expr) <= 200 else expr[:200] + "…"
                 raise gave_up(f"wait_until({shown!r})", seconds, err) from err
-            return False
+            return NotHeld(got, seconds)
         page.wait_for_timeout(200)
 
 

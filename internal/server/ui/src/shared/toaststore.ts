@@ -657,7 +657,8 @@ function removeCards(gone: ToastEntry[], cause: Cause, why: ToastEnd, out: Toast
 /**
  * clearMessages takes away the messages that have a time, which would go by
  * themselves, so that one that stays until closed (an error, a question, a
- * "Cube offline") is not lost; with all, every message.
+ * "Cube offline") is not lost; with all, every message. The page takes
+ * every one (clearToasts); without all, only the UI tests' kit calls it.
  */
 export function clearMessages(all = false): void {
   const gone = messages.peek().filter((e) => all || e.time);
