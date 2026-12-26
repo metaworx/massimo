@@ -1,29 +1,21 @@
-# AP Apartments v1.5: Apartments, scopes and guests
+# AP Apartments v1.6: Apartments, scopes and guests
 
 ## TL;DR
 
 Rooms from any Cube are gathered into apartments, whose users see and control those
 rooms alone; a guest is invited by a link and a one-time code, for the dates of a stay.
 
-- Devices: lives; log rows + room and life;
-  the page's questions (Blocks 1–3 done)
-- Replacement: predecessor's life ends; new device → its name and room
-- Names → labels per language (done)
-- Apartments: key, routes, merged stream (done);
-  stays are local date-times (D51-E)
-- Access: role → role ∩ scope, refused by default;
-  principal and scope done (Block 9)
-- Made users: bounded by their maker (done)
-- Proxies: switches; alert while apartments have users (done)
-- Route modes: `unscoped` by default; every `/cubes` route `unscoped` (D59-A)
-- Guests: `guest` roles hold six capabilities (D60-B), always scoped;
-  invitation = guest user + one-time code, link and QR
-- Own account of a scoped user: `/me/profile/…`, `/me/stays`
+- Built (Blocks 1–12): device lives and replacement, apartments with stays, labels,
+  the apartment view, proxy switches, scopes, route modes, stream, push and log by stay
+- Access: role → role ∩ scope, refused by default; a guest's page and app find the way home
+- Guest roles: `guest` flag on any role, six capabilities at most
 - Login names: e-mail addresses, a rule setting
-- Membership `501` until Block 12
+- Invitation = guest user + one-time code; link, QR, card; the app joins by the link
+- First sign-in: password, codes or a provider
+- Remaining blocks → parallel teams, builder + reviewer each
 
-Blocks 9 and 10 ship together (D53-B).
-Apartments ships in v0.20.
+Apartments ships in v0.22, after v0.21 (built on `feat/0.21`),
+whose pages it brings to scoped users.
 
 ### Blocks
 
@@ -41,24 +33,28 @@ Apartments ships in v0.20.
 9. The scope bound: principal and clock, made users, integrations, `me`,
    `me/stays` (done)
 10. Route scope modes in parts 10a to 10e: the page, `/me/profile`, its callers,
-    the filtered routes, the modes and the table test
+    the filtered routes, the modes and the table test (done)
 11. Stream (with its timer and replay bound),
-    push and notifications for a scoped principal
-12. The scoped log window by stays; the membership guard lifted
-13. Guest roles: the `guest` flag's `PUT`, `guestOf`, the form and the editor
-    (the capability rule is done)
+    push and notifications for a scoped principal (done)
+12. The scoped log window by stays; the membership guard lifted (done)
+13. Guest roles: the `guest` flag's writes, `guestOf`, the form and the editor
 14. Login names: e-mail addresses and `auth.user_names`
-15. Invitations by one-time code: server and page
-16. The app host and joining from the app
+15. Invitations by one-time code: 15a store, 15b server, 15c the maker's page,
+    15d the guest's page
+16. Joining from the app: 16a the host page, 16b the app, 16c the token calls,
+    16d the emulator test
 17. Documents, roadmap and follow-ups
-18. Provider choice at the first sign-in (D37-C)
+18. Provider choice at the first sign-in (D37-C): 18a server, 18b page
+19. The pages of v0.21 for a scoped user: waits for `feat/0.21`
 
 ## Discussion
 
 The owner's evaluation ran in five rounds (2026-11-28 to 2026-12-02), untracked.
 A review of v1.0 followed (2026-12-02), untracked too.
 Four more evaluations (2026-12-11 to 2026-12-14), untracked, settled D32 to D46.
-D47 to D60 (2026-12-14 to 2026-12-18) came while Blocks 3 to 9 were built.
+D47 to D60 (2026-12-14 to 2026-12-18) came while Blocks 3 to 9 were built,
+D62 to D68 (2026-12-20 to 2026-12-25) while Blocks 10 to 12 were.
+Four surveys of the code (2026-12-25) corrected Blocks 13 to 16 and 18 for v1.6.
 Block 10's review of the route table (D6) is folded in too,
 "NOTE Apartments v1.4: block 10 route table review".
 What all of them settled is written out here, so this plan stands alone.
@@ -160,7 +156,7 @@ since D1 to D3 above are other decisions.
 | D30 | D3-A: the migrations kept their numbers on the branch until main had SecondFactor's `0200`; the first merge of main after that renumbered them to `0300` and `0301`, done on 2026-12-10 |
 
 Also taken by the owner:
-- **2026-12-09:** Apartments ships in v0.20.
+- **2026-12-09, replaced on 2026-12-25 (v0.22, above):** Apartments ships in v0.20.
   Nothing of it merges into main before `maint/0.19` is cut (`make freeze 0.19`).
   Merges of main into the branch go on.
   Its `CHANGELOG.d` bullets are Added ones for 0.20, plus Security where this plan
@@ -217,7 +213,8 @@ Migrations, as built: `0300_devices` and `0301_devices_replaced`,
 then `0302_apartments`, `0303_labels` and `0304_cubes_proxy_enabled`,
 each with min_reader 202, and `0305_scope_bound` with min_reader 305 (D57-A).
 The loader refuses a migration whose min_reader is below the previous one's.
-The next free number is `0306`.
+The next free number is `0306`; no block but 19 needs one.
+Block 19 renumbers them to `05xx`, since `03xx` is v0.20's block and `04xx` v0.21's.
 
 ### Decisions of 2026-12-14 to 2026-12-18
 
@@ -227,7 +224,7 @@ Each letter is the option taken.
 
 | # | Date | Decision |
 |---|---|---|
-| D47-A | 2026-12-14 | Apartments builds for the release line 0.20: `packaging/line` says 0.20 on the branch, and the branch's changelog fragments live in `CHANGELOG.d/0.20/` ("build(packaging): Apartments builds for the release line 0.20, with its changelog fragments"). Main's line file stays 0.19 until the freeze of 0.19 moves it |
+| D47-A | 2026-12-14 | **The line is 0.22 since 2026-12-25.** As first taken: Apartments builds for the release line 0.20: `packaging/line` says 0.20 on the branch, and the branch's changelog fragments live in `CHANGELOG.d/0.20/` ("build(packaging): Apartments builds for the release line 0.20, with its changelog fragments"). Main's line file stays 0.19 until the freeze of 0.19 moves it |
 | D48-A | 2026-12-14 | The server answers what the device-lives page needs, built in Block 3: `GET …/devices/{rf}/lives` lists a device's lives; `GET …/devices/{rf}/predecessors` lists the lives it may replace, in the states active, unpaired, hidden and ended, of its own type family only (an RT and an RT+ are one family; a WT, a shutter contact and an eco switch are each a family of their own); the life view gains `restorable`. A replacement by another family is refused with a code of its own, `replaces_other_type`: "by type alone; an RT cannot be replaced with a WT or vice versa" |
 | D49-A | 2026-12-15 | S2's retry: the room a failed move left is held in memory, taken from the move's `store` life error. S2 is offered only for that life, while the device is still in the remembered room. A restart loses it, a benign loss: one life is kept in the new room. There is no migration, and `LifeStartRoom` is gone |
 | D50-D | 2026-12-15 | A predecessor on its own Cube's hidden list (`MASSIMO_CUBE_<SN>_IGNORE`) that the Cube still has in a room other than 0 or 255 is the state `hidden_in_room`. It is replaced as an active one is, with the choice "out of its room" or "off the Cube", and then the new device moves into the room. This sets D24.6's "a hidden predecessor is replaced without asking" aside for this case. A hidden-list device on another Cube stays as it is: linked, with no room taken over. A (the limit as documented) and B (refused with a hint) were not taken; the owner chose D after asking about hidden rooms |
@@ -248,6 +245,60 @@ D45-A's shapes are those of Block 9's item 4.
 D41-A's and D43-A's columns are `starts_local` and `ends_local` (D51-E).
 Under D55-A `/users/{name}/…` is `maker`, not `unscoped` as D46-A first had it,
 and the own name there answers `404 user_unknown`.
+
+### Decisions of 2026-12-20 to 2026-12-25
+
+The owner took these while Blocks 10 to 12 were built and main was merged.
+Each letter is the option taken; D61 was withdrawn unasked, its point being D50-D's.
+
+| # | Date | Decision |
+|---|---|---|
+| D62-A | 2026-12-20 | A scoped maker that holds `guests` sees and settles the failed sign-ins of the users it made, beside its own; never an alert of the house |
+| D63-B | 2026-12-21 | A scoped user is told, on its stream and by push: `window_open`, `battery_low`, `battery_weak`, `device_error`, `frost` and `device_stale` of its rooms, its own `second_factor`, and `cube_offline` and `cube_online` for a Cube that holds a room of its scope, without the Cube's serial or name. A (without the two Cube kinds) was not taken |
+| D64-A | 2026-12-21 | A log window starts at the later of the stay's start and the stay's entry, so a stay entered late opens nothing from before it was written. The owner's rule on names came with it: "the log may only ever show usernames for users that are created by the guest themselves, never the username from another guest or user" |
+| D65-A | 2026-12-21 | A call through an integration for a scoped user gets that user's own account's lines alone, none of its rooms' |
+| D66-A | 2026-12-21 | A guest settles only its own failed sign-ins and those of the users it made. The alerts of its rooms are listed without `settle`; a settle of one is `403 alert_settle_forbidden`. B (it settles them for everyone, as Block 12's item 2 had it) and C (a settle per user) were not taken |
+| D67-C | 2026-12-25 | A guest takes its session to the home address as anyone does, in the browser and in the app: `GET /api/v1/app-link` and `POST /api/v1/me/handover` are `self`, in full. A (no) and B (the browser alone) were not taken. It replaces Block 10's `unscoped` for `/app-link` |
+| D68-B | 2026-12-24 | A log line that waited for the writer while a restore removed its room, device, command or user is kept without the dead reference. Where a user is gone both user references are cleared, and the line says "by a removed user"; a scoped reader is not told so. A (a line of a removed user still dropped) and C (all dropped, as main did) were not taken |
+| - | 2026-12-25 | **The release plan:** v0.20 is AppPages and MobileApp's Block 1; v0.21 is all Cubes on one home page, HouseSettings and SetpointHistory, built on `feat/0.21`; **v0.22 is Apartments**, "and the pages of v0.21 for a user limited to an apartment" (docs/roadmap.md, item 27). It replaces the v0.20 of 2026-12-09 and D47-A's line. Nothing of Apartments goes to main before `maint/0.21` is cut |
+| - | 2026-12-25 | **The build:** the remaining blocks are tried in parallel teams, each a builder with its own reviewer (Implementation Plan, "Parallel teams") |
+
+### Open decisions of v1.6
+
+None of the three holds a team up: each names the part that waits for it.
+
+| # | Question | Recommended | Else |
+|---|---|---|---|
+| D69 | A scoped user's keys, made and revoked by the app under its own name (16c) | A: the server runs the three token routes under the own name as their `/me/profile` twins, for a scoped user too. Every app already installed then works, and a revoke revokes. It is an exception to D46-A's `404` on the own name, for these routes alone, and gives nothing the twins do not | B: the app moves to `/me/profile/tokens…` with a fallback, as v1.5 planned; an app older than v0.22 cannot make a guest's key, and may take a live key for a revoked one |
+| D70 | An invitation opened in the app: a new guest has no password, and the app's add flow asks for one, since the password proves the server (AP AppPages) (16b) | A: an invitation skips the password sheet and goes to its existing last question, "only the link says it is yours"; then the server opens at the code | B: the password sheet first, whose "I sign in another way" leads to the same question |
+| D71 | **Scan QR code** in the app, planned since v1.0 (16b) | A: dropped. The phone's own camera opens the link in the app, and pasting a link is built | B: built with ZXing (Apache-2.0) and the camera permission |
+
+### Taken by v1.6 for Blocks 13 to 16 and 18
+
+The surveys found these points open; each follows a rule that exists.
+
+- **Turning a role's flag off** widens its users to what the role allows, so it takes
+  what enabling a role takes (`mayEnableRole`): the caller holds the role's
+  capabilities itself. It asks for the password.
+- **Turning it on** for a role with users asks first, naming how many lose the house at
+  once; no password, since it only narrows.
+- A new role may be made with the flag (`POST /roles` and its form).
+- `GET /api/v1/me` tells a holder of `guests` the guest roles it may give:
+  it cannot read the roles list.
+- `ClearBound` and `ClearScoped` check, in their own transaction, that the row is
+  still the one judged, as every other write of a user does.
+- **`email` as a name:** ASCII, one `@`, a dot in the domain; an IDN in its punycode form.
+- A user a provider would create under a name that is taken is refused, under `email` and
+  `email_mx`: `anna@example.com-2` is no address. The other levels keep the suffix.
+- The users list marks a name by its form alone; it looks nothing up.
+- The rule against a password that holds the name reads the part before the `@`.
+- **An invitation is for guests:** a user whose role is no guest role is refused
+  (`409 invitation_not_guest`) and gets a stay on the apartment's card.
+- **Signed in already** when an invitation opens: the page asks to sign out first.
+- The links carry the server's configured addresses, never the request's.
+- **Who may invite** follows from the stay routes: an unscoped holder of `guests` needs
+  `apartments` too, so the seeded `manager` cannot invite until its role holds it.
+- The host page hands the code to the app in an `intent:` that names the app's package.
 
 ### Gap decisions of Blocks 3 to 9
 
@@ -348,6 +399,38 @@ how a block was built is in its commits.
   A viewer's `403` on the stay routes names `apartments` again.
 - 9f: the choice needs `read` and two or more apartments;
   the last apartment shown comes back after a reload only while it is in the scope.
+
+### Gap decisions of Blocks 10 to 12
+
+**Block 10**
+- The mode's `404` differs from the mux's in one header, `Cache-Control: no-store`.
+- A scoped maker whose `guests` waits for its second factor counts as holding it:
+  it gets `403 capability_needs_2fa`, not the mode's `404`.
+- The own name under `/users/{name}` is compared as the store reads a name,
+  with the user the call acts as, through an integration too.
+- A Cube stream's ticket taken before its user was scoped is refused at its redeem
+  with the mode's `404`.
+- The OpenAPI file carries `x-mode` only where a route is not `unscoped`.
+- A page whose user is given a first stay may say "cannot load" for one poll.
+
+**Block 11**
+- A reconnect resumes nothing across stays:
+  each Cube sends a `resync` and its rooms' state.
+- The stream ends also where a write moves the scope's end, a time zone's among them.
+- A push payload is stripped and its names resolved per subscription, as the stream's are.
+- The store's rooms of a Cube decide whether its going dark is told,
+  so a Cube that is down since the server's start is told too.
+- A guest's "Heating out of reach" stays until the heating is back,
+  kept by the apartment stream's Cube part, never a serial.
+
+**Block 12**
+- A user bounded by a copy (`user_bounds`, Q1) has no window: a copy has no dates.
+- A room's window starts at its joining of the apartment;
+  a room moved out and back is read from its return.
+- The strip list is the stream's (`scopedEvent`), in place of item 2's own;
+  a command and an unconfirmed write keep their words without serials.
+- Names are compared by the user's id, so a removed user's name taken again leaks nothing.
+- A row written during a move is its old life's, read by the room it left (S3).
 
 ### Decisions made in this plan
 
@@ -528,10 +611,32 @@ Only what a later block relies on is listed.
     and `GET /api/v1/roles` gives each role's `guest` (read only),
     with one list `guest_capabilities` beside the roles.
     A scoped principal keeps that set and `configure` where its role is no guest role.
-  - The stay routes ask for the password as D58-A says; they still answer `501`.
+  - The stay routes ask for the password as D58-A says; they answered `501` until
+    Block 12.
     They are registered under `guests`: a scoped caller needs `guests`,
     an unscoped one `apartments` (`allowed`'s stay-route exception,
     `stayCapability`); 10e's `apiMaker` keeps that exception.
+
+### What Blocks 10 to 12 built (2026-12-25)
+
+- **Block 10:**
+  - `route_modes.go`: the six modes, the registrars `api`, `apiSelf`, `apiMaker`,
+    `apiFiltered` and `apiApt`, and the check in `authorize` before the capability.
+    `route_modes_table_test.go` holds every route with its mode, apart from the
+    registration: a new route needs its row there, or `TestRouteModesTable` fails.
+  - The 23 twins under `/me/profile`; the page's one rule is `accountPath`
+    (`ui/src/shared/account.ts`), which login.js calls too.
+  - `cubeless()` (app.js) and `cubelessOf` (`shared/me.ts`):
+    the page reads no Cube route where `me.scope` is not null.
+- **Block 11:**
+  the stream's timer; `scopeTold`, the one place that says what a scoped user is told;
+  push shaped per subscription; toasts on the apartment's stream.
+- **Block 12:**
+  `store.LogWindows`; the names rule and the stripping in one place
+  (`apartment_scope.go`); the stay routes answer, and nudge the streams.
+- **D67-C and D68-B:** built, each its own commit.
+- **Release line 0.22:** `packaging/line`, the fragments in `CHANGELOG.d/0.22/`,
+  and the rollback texts "from 0.22 to 0.21 or older".
 
 ### Design summary
 
@@ -646,8 +751,8 @@ Every block follows the project contract:
 - its documents in the same commit: `docs/api-v1.md` and the OpenAPI file,
   `docs/store.md` for a migration (section 5) and a capability or scope (section 6),
   `docs/ui.md` for a part or a card, `docs/user-manual.md` for what a user sees;
-- a `CHANGELOG.d/` bullet: `Added` for Blocks 1–7 (2a among them), 13–16 and 18,
-  `Added` and `Security` for Block 8, `Security` for Blocks 9–12.
+- a `CHANGELOG.d/0.22/` bullet: `Added` for Blocks 1–7 (2a among them), 13–16, 18
+  and 19, `Added` and `Security` for Block 8, `Security` for Blocks 9–12.
 
 Each migration takes the next free number in the `03xx` block (`0306` now)
 with its `.down.sql`, places its tables in `scopeTables`, names every foreign key's `ON DELETE`, regenerates `store.sql`
@@ -655,12 +760,57 @@ with its `.down.sql`, places its tables in `scopeTables`, names every foreign ke
 which `make release` makes.
 No block sends anything to a real Cube.
 
-Blocks 1 to 9 are done.
+Blocks 1 to 12 are done.
 Their text keeps what was planned, corrected where a decision changed it;
 each says what was built in its **Done** paragraph,
 and the Analysis says what the later blocks rely on.
 
-**The verification after every block**, beside the block's own checkpoint:
+### Parallel teams
+
+The owner, 2026-12-25: the remaining blocks are tried in parallel teams.
+It is a trial: after the first merges the session says what it gained and what it cost.
+
+- **A team** is one builder (Sonnet) in a worktree and on a branch of its own,
+  `claude/apartments-<part>`, off the plan's branch,
+  and one reviewer (Opus), who gets the code and the block's text,
+  not the builder's conclusions.
+  Findings go back to the same builder; a blocking one is reviewed again.
+- **This session** fixes the contracts (they stand in the blocks), starts the teams,
+  reads each diff, commits each part as one signed commit, takes it onto the plan's
+  branch in the order below, and puts open points to the owner.
+- **At most three teams build at once,** and over all teams at most two heavy runs
+  (the server's tests, a UI run, an app build) go at a time, held by a lock:
+  the owner's computer has other sessions on it.
+  A team runs the tests of what it touched; the whole set below runs once per part,
+  on the plan's branch after it was taken in.
+- **Files every part changes** (`docs/api-v1.md`, the OpenAPI file, `ui/i18n/*.json`,
+  `route_modes_table_test.go`, `asks.go`): a team adds its own rows where they belong
+  and rewrites no neighbour's. `api.d.ts` and the bundles are made again after each
+  part is taken in, never merged.
+
+| Order | Part | Starts | Shares code with |
+|---|---|---|---|
+| 0 | The contract's schemas (Block 15), by this session | first | 15b, 15d |
+| 1 | 15a + 15b, the invitation's store and server | at once | 18a (the sign-in's step), 13 (`users_api.go`) |
+| 2 | 13, guest roles | at once; reviewed on 15b's code | 14, 15c (`Users.tsx`, `sendUsers.ts`) |
+| 3 | 15d, the guest's page | at once, on the contract | 18b (`second.tsx`, `login.js`, `signin/Card.tsx`) |
+| 4 | 16a + 16b, the host page and the app | when a team is free; 16b's join after D70 | none |
+| 5 | 14, login names | after 13 is in | 13, 18a (`oidc.go`) |
+| 6 | 15c, the maker's page | after 13 and 15b are in | 13, 14 |
+| 7 | 18a, the provider's server part | after 15b is in | 15b, 14 |
+| 8 | 16c, the token calls | after D69 | none |
+| 9 | 18b, the provider's page | after 15d and 18a are in | 15d |
+| 10 | 16d and 17, the join's emulator test and the documents | last | all |
+| - | 19, the pages of v0.21 | when `feat/0.21` holds them | - |
+
+**15b and 13 both touch `postUser`'s role check.** 15b moves it into a function of its
+own and changes nothing in it; 13 changes the rule inside it.
+15a and 15b go in first; 13 merges the plan's branch before its review.
+Until then a holder of `guests` gives `guest` alone, and 15b's tests use that role.
+
+### The verification after every block
+
+Beside the block's own checkpoint:
 
 - `make ui`, then `MASSIMO_ENV_FILE=/dev/null go test ./...`;
 - `make race`;
@@ -1353,7 +1503,20 @@ Blocks 9 and 10 ship together (D53-B).
 - a guest role refused any capability outside the guest set (D60-B);
 - `make ui-test`: the home screen with and without a current stay.
 
-### Block 10: Route scope modes, `/me/profile`, and the route table test
+### Block 10: Route scope modes, `/me/profile`, and the route table test (done)
+
+**Done:**
+in its parts 10a to 10e, "feat(server): A guest's page reads no Cube route,
+only its apartment's view, its stream and the log" (10a),
+"feat(server): Every signed-in user reaches its own account through
+/api/v1/me/profile" (10b), "feat(server): The page reaches the signed-in user's own
+account through /api/v1/me/profile" (10c), "feat(server):
+A scoped user gets only its own commands of its rooms, in short,
+and its own failed sign-ins" (10d) and "feat(server):
+A scoped user finds every route outside its own as a path no route has" (10e);
+then D62-A, "feat(server): A scoped maker holding guests sees and settles
+the failed sign-ins of the users it made", and D67-C, "feat(server/handover):
+A guest takes its session to the home address, and its app learns the way home".
 
 Blocks 9 and 10 ship together (D53-B):
 until this block closes the house, a scoped user reaches by route what the
@@ -1402,7 +1565,8 @@ The block runs in the parts 10a to 10e below, in that order, 10e last.
    | `GET /cubes/{sn}/rooms`, `…/devices`, `…/events`, `POST …/events/ticket` | 4 | `read` | `unscoped` |
    | `/cubes/{sn}/rooms/{id}/…`, `/cubes/{sn}/devices/{rf}/…` | 45 | 15 kept, 30 `rename`, `structure`, `pair`, `repair` | `unscoped` (D59-A) |
    | Pairing (3), restore (3), backup and backups (6), repair and reset (2), clock, reboot, refresh; `POST /cubes`, `/cubes/discover`, `PUT`, `DELETE /cubes/{sn}` | 21 | `read` (2 `GET`s), else dropped | `unscoped` |
-   | `GET /system`, `GET /update`, `GET /app-link` | 3 | `read` | `unscoped` |
+   | `GET /system`, `GET /update` | 2 | `read` | `unscoped` |
+   | `GET /app-link`, `POST /me/handover` | 2 | `read` | `self` (D67-C) |
    | Settings, store, config, audit, roles, capabilities, providers, integrations, `backups/unserved`, server backups, keys and targets, `setup/backup`, the update's writes, restart, reload, reboot | 70 | dropped by D4-A, or `owner` (12) | `unscoped` |
 
    `/healthz`, `/ca.crt` and the page's files are given to the mux directly,
@@ -1508,7 +1672,7 @@ and none breaks the page or widens what a scoped principal reaches:
   no read of `/cubes` or of a Cube's time zone (the page's start and its poll read them,
   and `refresh` would say "cannot load"),
   and no Cube stream beside the apartment's (7c).
-  System info (`#info`, which reads `/system` and `/app-link`) is hidden,
+  System info (`#info`, which reads `/system`) is hidden,
   and the log reads `/log`, without the Cube choice.
   The failed sign-ins notice keeps settling through `POST /log/alerts/{id}/settle`.
   Against Block 9's server this only skips calls.
@@ -1548,8 +1712,8 @@ and none breaks the page or widens what a scoped principal reaches:
 **What a guest still needs, and the table keeps open:**
 `POST /login/key` is `self` (as `unscoped` it would stop every scoped user of
 the app at its next start); the own account's calls are the twins';
-`/app-link` is `unscoped` as `/system` is,
-since a guest adds the server to the app through its invitation (Blocks 15 and 16).
+`/app-link` and `/me/handover` are `self` (D67-C; `unscoped` as this block built them):
+by them a guest's page and app learn the way home.
 `GET /update` and `GET /apartments` are not needed (the first is asked for by holders
 of `settings` or `update` alone, and 9f reads `me.scope`).
 `…/life/restore` is `unscoped` (R10).
@@ -1593,14 +1757,20 @@ of `settings` or `update` alone, and 9f reads `me.scope`).
 - `no-store` on a `200`, a `4xx`,
   the mode's `404` and the apartment's stream of a scoped principal;
   nothing added for an unscoped one;
-- `make ui-test` as a guest: no request to `/cubes…`, `/system` or `/app-link`,
+- `make ui-test` as a guest: no request to `/cubes…` or `/system`,
   not at the start, not in the poll, not in the apartment's view; My profile,
   the unlock's factor set-up and the sign-in's password change go through `/me/profile`;
   System info is hidden and the log reads `/log`;
 - `TestAskTableCoversRoutes`, `TestCapabilityTableCoversRoutes` and
   `TestOpenAPICoversRoutes`, reading the recorded list.
 
-### Block 11: Stream, push and notifications for a scoped principal
+### Block 11: Stream, push and notifications for a scoped principal (done)
+
+**Done:**
+"feat(server): A scoped user's stream ends with its stay
+and carries its rooms' notifications, as push does", then D63-B, "feat(server):
+A scoped user is told when the heating of its rooms is out of reach
+and when it is back".
 
 1. A scoped principal's `POST /cubes/{sn}/events/ticket` is `404`: done by 10e,
    since every `/cubes` route is `unscoped`.
@@ -1638,7 +1808,14 @@ of `settings` or `update` alone, and 9f reads `me.scope`).
 - a notification of a room outside the scope not sent on the apartment's stream;
 - `make ui-test` as a scoped user: picker, tiles, toasts, no Cube cards.
 
-### Block 12: The scoped log window; the membership guard lifted
+### Block 12: The scoped log window; the membership guard lifted (done)
+
+**Done:**
+"feat(server): A guest reads its rooms' log only for its own stays,
+and stays now take effect" (D64-A, D65-A), then D66-A, "feat(server):
+A guest settles only its own failed sign-ins and its users',
+not the alerts of its rooms", and D68-B, "feat(store/log):
+A waiting line whose room, device, command or user a restore removed is kept".
 
 1. A scoped principal's rows are those with `room_id` in its scope and `time` inside
    one of the user's own stay windows for an apartment that holds the room:
@@ -1653,11 +1830,13 @@ of `settings` or `update` alone, and 9f reads `me.scope`).
      as the bound's scope already is.
 
    Rows with a `NULL` room are never shown to it.
-2. `GET /log`, `/log/alerts` and `POST /log/alerts/{id}/settle` apply it;
+2. `GET /log`, `/log/alerts` and `POST /log/alerts/{id}/settle` apply it
+   (the settle for the own lines alone, D66-A);
    Block 10d gave them the own account's lines alone,
    and this widens that to the windows, the own account's lines kept.
    `GET …/log` of a Cube is `unscoped` under D59-A, and not this block's.
-   `cube_serial`, and `serial` where `source` is `cube`, are left out.
+   What is left out is what the stream leaves out (`scopedEvent`),
+   other people's names among it (D64-A).
 3. **The guard of Block 4 is removed in this commit,** on the three stay routes.
    Membership then works, and the alert of Block 8 can fire in practice.
    The stay routes nudge the streams (they are wired behind the guard,
@@ -1701,42 +1880,69 @@ of `settings` or `update` alone, and 9f reads `me.scope`).
   with a note.
 
 **What is left:**
-1. `PUT /api/v1/roles/{key}` takes `guest`, on the plain route.
-   Setting the flag is `400` while the role holds a capability outside the set;
-   `owner` and `integration` refuse it.
-   The editor keeps the `GuestMay` rule when the flag is turned on;
-   it already never sends what a guest role cannot hold.
+1. `PUT` and `POST /api/v1/roles` take `guest`, on the plain routes.
+   The store refuses the flag on a role that holds a capability outside the set
+   (`400 guest_capability`); `owner` and `integration` are immutable already.
+   The flag and the capabilities of one request are judged together, on the row it
+   leaves, and again in the write's transaction (`putRole` judges by the row as it was).
+   The editor keeps the `GuestMay` rule when the flag is turned on.
    `auto_role` is unchanged and still refuses `guests`.
 2. A flagged role may hold a marked capability (SecondFactor's) among the six:
    such a guest is limited at sign-in until it enters the new code or sets up a factor.
-   No refusal rule is needed.
-3. `guestOf` and `may.roles` read the flag.
+   No code is needed; a test holds it.
+3. **The flag in place of the name `guest`:**
+   `guestOf`, `mayAssign`, `reaching`, `manageFail` and `assignFail` of `users_api.go`,
+   and the page's `sendUsers.ts`, `Users.tsx` (the default role) and `Profile.tsx`,
+   compare the role's key today.
+   They read the flag: `store.User.GuestRole`, and for a new user the role's own, which
+   `postUser` reads from the store before `mayAssign` (it hands over the key alone
+   today). A user's shape gains `guest_role` (a bool).
    A holder of `guests` gives only flagged roles it outranks.
    A guest with `guests` invites within its own bound (Block 9).
    A user whose role is flagged is always scoped (Block 9).
-4. The roles editor shows the flag's switch beside the marked capabilities
+4. `me` answers `guest_roles: [{key, name}]` to a holder of `guests`: those it may
+   give; absent for others. The guest form and Block 15's card offer them.
+5. The roles editor shows the flag's switch beside the marked capabilities
    (`admin/Roles.tsx`), with a notice that a flagged role is always scoped and sees
    nothing until it is in an apartment, and that it can hold only the six.
-   The guest form offers the flagged roles.
-5. `askRoutes`: turning the flag off asks, turning it on does not, as the rows of
-   `…/disabled` do.
+   Turning it on asks first where the role has users.
+6. `askRoutes`, the row of `PUT /api/v1/roles/{key}`: turning the flag off asks for the
+   password, turning it on does not, as the rows of `…/disabled` do; off needs the
+   role's capabilities (`mayEnableRole`).
+   Off, a user with a stay stays scoped (D56-A); one without reaches what the role
+   allows, inside its maker's scope where it is bound (P4), and its streams are nudged.
+7. **`ClearBound` and `ClearScoped`** take the check of the judged row into their
+   transaction (`keyOnlyOn` is the pattern); the audit names only what changed.
+8. The apartment key `events` is reserved (`400 apartment_key_reserved`, Block 19);
+   an apartment that has it already keeps it.
 
 **Verification:**
 - the users matrix extended by a second guest role, and by a guest that invites;
 - setting the flag on a role that holds a capability outside the six (`400`),
-  and on `owner` and `integration`;
+  and on `owner` and `integration`; a role made with it;
 - a flagged role with `guests`, and with a marked capability;
-- the flag's `askRoutes` rows;
-- `make ui-test`.
+- the flag turned on and off with users of it signed in: scope, stream, push;
+- off without the role's capabilities (`403`); the flag's `askRoutes` rows;
+- the flag off and a capability outside the six on, in one request;
+- a user promoted between the judgement and the clear: the clear is refused;
+- `make ui-test`: `test_users.py` and the roles editor's.
 
 ### Block 14: Login names
 
 1. `userName` becomes `^[a-z0-9][a-z0-9._@+'-]{0,253}$`, and `nameChars` in
-   `oidc.go` changes with it.
-   The page encodes `+` in the log's `user=` query.
+   `oidc.go` changes with it, its cut at 60 and the suffix's at 64 (`identities.go`) too.
+   The page's own pattern and length (`shared/username.tsx`) follow,
+   and `log/address.ts`, which drops a name with `@` today.
+   The page encodes `+` in the log's `user=` query already.
+   The texts that say "at most 64 characters" (`users.nameBad`, `err.user_name_bad`,
+   in six languages), the signs `oidc.go` trims from a name's ends, `docs/api-v1.md`,
+   the OpenAPI file and `docs/store.md` change with it.
 2. The setting `auth.user_names` = `any` | `email` | `email_mx`, `any` by default:
-   - it is checked at `POST /api/v1/users`, `massimo user add` and an invitation's user;
+   - it is checked where a name is made: `POST /api/v1/users`, a rename,
+     `massimo user add` and `user rename`, and an invitation's user;
    - it is never checked at sign-in;
+   - its refusal has a code of its own, and the server marks a refused name in the
+     user's record, since a holder of `users` may not read the settings;
    - an integration's users and the bootstrap `owner` are exempt.
 3. `email_mx`:
    - an MX is accepted, else an A or AAAA;
@@ -1746,19 +1952,116 @@ of `settings` or `update` alone, and 9f reads `me.scope`).
    - the resolver is an interface, so that tests use a fake one;
    - `docs/api-v1.md` says the server looks up the domain the caller gives.
 4. Under `email` or `email_mx`, a user a provider creates is named by its verified e-mail.
-5. The users list marks a name the setting would refuse.
+   Where that name is taken, the creation is refused, not suffixed.
+5. The users list marks a name whose form the setting would refuse.
+6. The rule against a password that holds the name reads the part before the `@`.
 
 **Verification:**
 - names of 1, 64, 254 and 255 characters, with `+` and `'`, through `/users/{name}`
   and `user=`;
 - the three levels with the fake resolver;
-- the naming of a user a provider creates;
+- the naming of a user a provider creates, a taken name among them;
+- long names in the users list, a push and the log, at 390 pixels;
 - `make app-emulator-test`.
 
 ### Block 15: Invitations by one-time code
 
+**In four parts** ("Parallel teams"; one team builds 15a and 15b):
+- **15a, the store:** the code's life; the invitation in one transaction
+  (`addStayIn(tx)` out of `AddStay`, which opens its own today).
+- **15b, the server:** the route, `life` on the two routes it joins, the links,
+  the step's `invitation`.
+- **15c, the maker's page:** the invitation card, the guests list.
+- **15d, the guest's page:** `#invite`, the sign-in card, the step's text.
+  It reads nothing of 15b but the step's `invitation`, so it is built beside it:
+  its UI test answers the step itself, and runs against the server once 15b is in.
+
+Before the teams start, this session commits the contract's schemas to the OpenAPI file
+with `api.d.ts`: `Invitation` in `SecondPasswordStep`, and the request and the answer of
+`/invitations`, without a path. No team edits them; 15b adds the path with its route.
+
+**The contract,** which 15b answers, and 15c, 15d and Block 16 read:
+
+`POST /api/v1/invitations` (capability `guests`, mode `maker`):
+- an unscoped caller needs `apartments` besides, as on the stay routes
+  (`stayCapability`); a scoped one is held to its own stays (`400 stay_outside_yours`);
+- only a signed-in session may call it, whatever the user's state (`signedInOnly`):
+  an API key used directly, a call through an integration and an open server get
+  `403 2fa_reset_session`, a limited session `403 2fa_full_session`;
+- the password is asked once for all of it (`askGive`, D58-A), after every refusal and
+  before anything is written.
+
+```json
+{"name": "anna", "display_name": "Anna", "role": "guest", "life": 604800, "expires_at": null,
+ "apartments": [{"key": "a1", "starts_local": "2027-01-24T15:00", "ends_local": "2027-01-27T11:00"}]}
+```
+
+`201` for a user made, else `200`:
+
+```json
+{"state": "made", "user": {}, "stays": [],
+ "setup_code": "xxxxx-xxxxx", "setup_code_expires_at": "2027-01-31T15:00:00Z",
+ "link": "https://app.massimo.metaworx.ch/add#v=1&n=…&ca=…&a=…&name=…&invite=<code>&user=anna",
+ "link_bare": "…&invite=&user=anna",
+ "direct": "https://heating.example.invalid/#invite=<code>&user=anna",
+ "direct_bare": "https://heating.example.invalid/#invite=&user=anna",
+ "direct_own_ca": false,
+ "qr": "data:image/png;base64,…"}
+```
+
+What is sent:
+- `role` absent is `guest`; a role without the guest flag is
+  `400 invitation_role_not_guest`.
+- `display_name`, `role` and `expires_at` are for a new user alone.
+- `life` is in seconds, 3600 to 2592000; absent or null is 604800; any other value, `0`
+  among them, is `400 code_life_bad` with `min` and `max` in seconds.
+  Where the account ends sooner the code ends with it, under an hour too.
+- `apartments` has at least one entry (`400`). An entry equal to a stay the user has
+  (the same apartment and the same two dates) is that stay: answered, not refused,
+  so the same invitation can be sent again.
+
+What is answered:
+- `state` is `made`, `renewed` or `existing`; `user` is the shape of `POST /users`,
+  and `stays` are the entries' stays in the shape of the stay routes.
+- `existing` has no `setup_code…`, and its links are the bare ones alone.
+- `link` and `link_bare` are the app link (docs/api-v1.md, "The link") with two keys
+  more, `invite` and `user`; `v` stays 1, so an older app adds the server and drops them.
+  They are absent where the server has no CA (the app refuses a link without `ca`) or no
+  `https` address. 15b tests this itself: `GET /app-link` answers a link without `ca`.
+- `direct` and `direct_bare` have the app link's first address, never the request's
+  host, and are absent without one.
+- `direct_own_ca` is true where that address is neither the public URL nor a name of the
+  public certificate: a browser warns there.
+- `qr` is `link`'s, else `direct`'s, else absent; for `existing`, the bare one's.
+  With neither, the card shows name and code alone.
+- The name is percent-encoded, `+` as `%2B`.
+
+What is refused, in this order, and nothing written:
+1. `403 capability_required`, and the two session refusals above;
+2. `400` for the body's form: `user_name_bad`, `code_life_bad`,
+   `invitation_role_not_guest`, no apartment;
+3. a user the caller may not manage, for a scoped maker one it did not make:
+   `409 user_exists`, whatever that user is;
+4. a user whose role carries no guest flag: `409 invitation_not_guest`;
+5. `404 apartment_unknown` (an unscoped caller), `400 stay_outside_yours` (a scoped one),
+   `400 stay_local_bad` with its field as `apartments[1].starts_local`,
+   `409 stay_overlap` with the apartment's key beside `user`,
+   `400 scope_chain_too_deep`, and the role refusals of `POST /users`.
+
+The password step of the sign-in, from each of its three callers, gains
+`"invitation": {"by": "Olga", "apartments": [{"key": "a1", "name": "…"}]}`,
+where the user's role carries the guest flag and its maker still exists;
+else the key is absent. `by` is the maker's display name, else its login name.
+`apartments` are those of the user's current and coming stays (`StaysOf`, not the
+scope, which is empty before a stay), each once, named as `me/stays` names them;
+the list may be empty.
+
+`POST …/second-factor/code` with `replaces_password` answers `link`, `link_bare`,
+`direct`, `direct_bare`, `direct_own_ca` and `qr` too, for a user whose role carries the
+guest flag, so that **New one-time code** shows a link and a QR code.
+
 An invitation is a guest user made by the maker plus SecondFactor's one-time code with
-`replaces_password` (D34-D); SecondFactor v1.19 is on main.
+`replaces_password` (D34-D); SecondFactor is on main.
 There is no `invitations` table, no migration, no lookup route and no redeem route.
 The sign-in is SecondFactor's: `POST /api/v1/login/code`, then a pending step that
 ends with the guest choosing a password or keeping codes.
@@ -1768,31 +2071,32 @@ ends with the guest choosing a password or keeping codes.
    - `makeSetupCode` sets `ExpiresAt = min(now + life, users.expires_at)`: cut at the
      account's end, never at a stay's end, and not at all where the account has none;
    - `POST /users` (`one_time_code`) and `POST …/second-factor/code` take an optional
-     `life` in seconds: at least 1 hour, at most 30 days (`SetupCodeMaxLife`),
-     default 7 days; any other value is `400`;
+     `life`, as the contract has it, at most 30 days (`SetupCodeMaxLife`);
+     without `one_time_code` it is `400`;
    - a NOTE on AP SecondFactor says its rule for codes changed: one life per code.
-2. **`POST /api/v1/invitations`** needs `guests`; the maker's bound applies.
-   The body has a name, a role (a guest role the maker may give), `life`,
-   `apartments: [{key, starts_local, ends_local}]` and an optional `account_ends`
-   (`users.expires_at`), empty by default. By the user's state:
+2. **`POST /api/v1/invitations`,** as the contract has it; the maker's bound applies.
+   `expires_at` is the account's end, empty by default. By the user's state:
    - **unknown name:** the guest is made, with a one-time code that replaces the
      password, with the given life, and the stays, in one transaction;
    - **made, never signed in** (no password, no provider, no factor, no first
-     sign-in): a new code replaces the old one, and the stays are added;
+     sign-in): a new code replaces the old one, cut at the stored end of the account,
+     and the stays are added;
    - **existing** (a password, a provider, a factor, or a first sign-in): the stays
      only, no code, and the link without the code. An invitation never removes an
-     existing user's password or ends its sessions;
-   - **a user the maker cannot reach** (one it did not make): the taken-name
-     refusal, as `POST /users` gives for a name in use.
+     existing user's password or ends its sessions.
+     An API key alone makes no user "existing", since only a sign-in can make one.
+     A disabled or ended user stays so: the answer's `user` says it, and the card warns;
+   - **existing, and no guest** (its role does not carry the guest flag):
+     `409 invitation_not_guest`. A stay would scope that user for good (D56-A),
+     which a mistyped name must not do; the apartment's card adds one on purpose;
+   - **a user the caller may not manage** (for a scoped maker, one it did not make):
+     the taken-name refusal, as `POST /users` gives for a name in use, judged first.
 
-   The answer carries `link` (the app host's, Block 16), `direct`
-   (`<server>/#invite=<code>&user=<name>`), `qr` (made by the server as
-   `second_api.go` makes its own; its form is read from `api.d.ts` before the
-   block) and the code, once. The state test is written here, with a table test of
-   the four states.
+   `stayMaker` reads the user from the path, so the bound of a user not made yet needs
+   a form that takes the maker alone. The answer is the contract's, the code in it once.
+   The state test is written here, with a table test of the five states.
 3. **The first step's answer** (`passwordStep`) carries `invitation: {by, apartments}`
-   where the user was made by a maker: the maker's display name and the apartments'
-   labels, nothing else. Only the holder of the right code sees it.
+   as the contract has it, nothing else. Only the holder of the right code sees it.
    There is no lookup route; it would be an oracle, a second route that takes a code.
 4. **Revoke:** of a never-used invitation, it is removing that user (which removes its
    stays too) or giving a new code; no route deletes a code alone. For an existing
@@ -1807,25 +2111,32 @@ ends with the guest choosing a password or keeping codes.
    it now says only that a wrong code counts.
 6. **The page:**
    - **the invitation card** (it reuses `shared/setupcode.tsx`, `NewCode`): the link,
-     the QR, Copy, `mailto:`, **Link without the code** (`#invite&user=<name>`) with
+     the QR, Copy, `mailto:`, **Link without the code** (`#invite=&user=<name>`) with
      the code shown beside it and its own Copy, the life picker (1 day / 7 days /
      30 days, and "until the account ends" where an end is set) on the shared
      dropdown, the optional "account ends" field, one row of dates per apartment
      (date and time in the apartment's zone, defaults 15:00 and 11:00),
-     and a warning for a private or plain-HTTP address;
+     a warning for a private address,
+     and one where `direct_own_ca` is true: the app trusts it by the link, a browser
+     warns. It reads a refusal's `code`: `wordNameError` (`shared/username.tsx`) words
+     every `409` as a name in use;
    - **"Accept invitation":** the page reads `#invite=<code>&user=<name>` before its
      own address, as it reads `#oidc=`: the name is percent-encoded, read with
      `URLSearchParams`, and any other key is ignored. It opens the sign-in card on the
      one-time-code tab with name and code filled, never submits, and calls
      `history.replaceState(null, "", location.pathname + location.search)` at once.
-     `#invite&user=<name>` fills the name alone. After the right code the step shows
-     who invited the guest and to which apartments;
+     `#invite=&user=<name>` fills the name alone. After the right code the step shows
+     who invited the guest and to which apartments.
+     Where someone is signed in already, the page asks "Sign out and accept the
+     invitation?" with that user's name; "no" leaves the session,
+     and the code is dropped from memory;
    - **the guests list:** a one-time-code badge and its end; **New one-time code**
      (D39-A), which asks first and warns that it removes the password and ends the
      sessions, and never runs by itself; Revoke (remove the user) asks with a warning
      `Question` in the ⋯ menu;
    - **the sign-in card** says "Ask the person who invited you for a new code" where
-     it said "Ask your administrator". No request route.
+     it said "Ask your administrator" (`login.codeText`, `login.codeNone`, `code.ask`).
+     No request route.
 7. `askRoutes`: a row for `POST /invitations`, and the `life` field on the two routes
    it joins; `docs/api-v1.md`'s table.
 8. Audit lines. The code is never in the log or the audit.
@@ -1835,7 +2146,7 @@ ends with the guest choosing a password or keeping codes.
 
 **Verification:**
 - route tests:
-  - the four states, each with its answer;
+  - the five states, each with its answer;
   - the life: 1 hour, 30 days, 0 and 31 days (`400`), the cut at `users.expires_at`,
     a code of 30 days that still works after 8;
   - the maker's bound, and a role it may not give;
@@ -1855,41 +2166,68 @@ ends with the guest choosing a password or keeping codes.
 
 ### Block 16: The app host and joining from the app
 
-1. A repository for `app.massimo.metaworx.ch` on GitHub Pages.
-   The owner creates the repository and the DNS record.
-   - `/join` and `/open` read the fragment, `#invite=<code>&user=<name>` among others,
-     and hand it on unchanged, so that GitHub Pages never sees it. They show the
-     server's host, an "Open in the browser" button, the QR code (a vendored MIT
-     library; the invitation's own QR is the server's) and the store links.
-   - They accept `https`, or `http` to a private address only.
-   - `/.well-known/assetlinks.json` holds the release key's and F-Droid's fingerprints.
-   - It has a privacy page.
-2. The app:
-   - an App Link intent filter with `autoVerify` for the host;
-   - **Scan QR code** (ZXing, Apache-2.0) and **Paste link** on the add-a-server card,
-     with its buttons and, for any confirmation, the shared `Question`, not a native
-     `confirm`;
-   - it adds the server with the fingerprint's trust, then opens the page at the
-     fragment;
-   - its three token calls (`GET` and `POST …/tokens`, `DELETE …/tokens/{id}`,
-     on the own name) move to `/api/v1/me/profile/…` in the same release (Block 10);
-     until they do, and in any app from before this block,
-     a scoped user cannot make the key its fingerprint sign-in uses,
-     list its keys when it signs out, or revoke a key by its id,
-     and its Server info shows no app link;
-   - it reloads its state at `scope_until` and on a stream end, and shows no cached
-     room state for an apartment outside the current scope;
-   - a bridge version for the new calls, in docs/app.md.
-3. **The key after a join:** a session that a one-time code opened is not marked.
+**Built since v1.5 by AP ServerTrust and AP AppPages:**
+the repository `metaworx/massimo-app-host`, its DNS, HTTPS and publishing;
+its page `/add`, which reads the app link; `/privacy`; `assetlinks.json` with the
+release's and the nightly's keys; the App Link filter with `autoVerify`;
+adding a server by its node id and CA, with a confirmation of the page's own;
+pasting a link; the reload at `scope_until`, which is the page's (the native app keeps
+no state of a room).
+`/add` takes the place of this block's `/join` and `/open`.
+
+**What is left:**
+1. **16a, the host page** (`packaging/app-host/`):
+   - `/add` reads `invite` and `user`, shows "You are invited as <name>",
+     and hands both on through its button, the `intent:` link (scheme `massimo`, the
+     app's package named, so that no other app takes the code);
+     the page makes no `massimo:` address without the package;
+   - **Open in the browser:** a button to `<address>/#invite=…&user=…` at the link's
+     first public address, for a guest without the app, on an iPhone among them;
+     where the link has private addresses alone, it says that the server is reached
+     at its place only, and offers the first;
+   - `/privacy` says that a link may hold a name and a one-time code,
+     which stay in the browser and the app.
+2. **16b, the app** (`Link.kt`, `Bridge.kt`, `ServerStore.kt`, `ui/src/connect/`):
+   - `readLink`, `takeLink` and `followLink` answer `invite` and `user`; the contract version is 14;
+     `AppContractMin` stays;
+   - the server's CA is proven as for any link, then the guest confirms
+     **(D70: whether the password sheet is left out)**;
+   - after the save the app opens the server at `#invite=…&user=…`,
+     which `ServerStore.opening` allows, for a server it has already too;
+   - the code is never stored and never logged.
+3. **16c, a scoped user's token calls (D69):**
+   the app lists, makes and revokes its keys under `/users/{own name}/tokens…`,
+   which answers a scoped user `404`.
+   It then cannot set up the sign-in by fingerprint. Turn off, Remove and Forget take
+   the `404` of a revoke for "revoked already", so a key made before its user was scoped
+   stays good while the app says it is gone; and a key noted as left is never revoked,
+   since its list answers `404` too.
+   Under D69-A the mode's check lets the three through for the own name before it asks
+   for `guests`, with the twins' handlers; an integration's call,
+   `PUT …/tokens/{id}` and `…/rekey` keep the `404`,
+   and the route table's test names the exception.
+   No release holds this: it comes with Block 10's modes.
+4. **The key after a join:** a session that a one-time code opened is not marked.
    A guest whose role holds a marked capability unlocks first with the new code, or
    sets up a factor, before the app makes its key (`err.2fa_needed_for_key`); other
-   guests make it at once. `docs/app.md` and the join text say so.
-4. A `tools/app-emulator` test that opens a join link.
+   guests make it at once. `docs/app.md` says so.
+5. **16d,** last: a `tools/app-emulator` test that opens an invitation link,
+   and docs/app.md, with its stale sentences on the host.
+
+**D71** asks whether **Scan QR code** in the app (ZXing, a camera permission) is dropped.
+
+**For the owner alone:** Play's app signing fingerprint in `assetlinks.json`,
+and F-Droid's where it signs itself; the privacy text; publishing the page again once
+it is on main; on a phone: a tapped link, one scanned by the camera, the page's button,
+the sign-in by fingerprint.
 
 **Verification:**
-- `make app-emulator-test`, with the token calls on `/me/profile` and the reload;
-- the page in a browser without the app;
-- `assetlinks.json` checked by the owner with Google's statement list tester.
+- `node` tests of `add.js`: the two keys shown, and handed on in the intent, which
+  names the package;
+- unit tests of `Link.kt` and `ServerStore.opening`; `test_connect.py` for the join;
+- a scoped user's three token calls, and a key made before its user was scoped,
+  revoked by an app of today;
+- `make app-emulator-test` for the join.
 
 ### Block 17: Documents, roadmap and follow-ups
 
@@ -1902,11 +2240,10 @@ ends with the guest choosing a password or keeping codes.
    - the follow-up plan in `metaworx/massimo-homeassistant` (P3).
 3. docs/homeassistant.md: a linked scoped user's calls are scoped,
    and an integration's user linked to a scoped user finds no Cube (D59-A).
-4. D27-C: the roadmap's cleanup of the long files stays for the end of v0.20, once
+4. D27-C: the roadmap's cleanup of the long files stands at the end of v0.22, once
    Apartments and HeatSource have landed; this plan does not split them.
 5. **The upgrade note (D42-A):** guests that exist before Apartments see nothing after
    the upgrade until a maker puts them into an apartment.
-   A scoped user also needs the app that Block 16 ships.
    It is a `CHANGELOG.d/` bullet and a paragraph in `docs/api-v1.md`.
 6. `docs/api-v1.md`: the stays and their routes, the range and the clock rule, `me`
    with `scope_until`, `has_stays` and `time_zone`, `me/stays`, `me/profile/…`.
@@ -1937,6 +2274,17 @@ The password step of the one-time-code sign-in lists the providers (D37-C).
 It is built after Blocks 15 and 16, so that the invitation does not wait for it; until
 then the guest links a provider in My profile after the first sign-in (D37-A).
 It touches SecondFactor's and Oidc's code, and carries its own documents and tests.
+**In two parts:** 18a, the server (items 1 to 3, 5 and 7), after 15b;
+18b, the page (items 4, 6, 8 and 9), after 15d and 18a.
+
+**The contract:** the password step adds `providers`;
+`POST /login/second` takes `{pending, provider, redirect}` → `{url, expires_at}`,
+`{pending, resume: true}` → the password step again with `user`,
+`{pending, confirm}` → `{account: {provider, provider_name, email, name}, step}`,
+and `{pending, confirm, link: true}` → the session or the factor's set-up.
+`valid()` counts exactly one answer and `fits()` ties it to its step: `provider`,
+`resume` and `confirm` (with or without `link`) join both, for the password step alone.
+`new_code` alone keeps the codes, so the default of `passPassword` must not take them.
 
 1. **The step lists the providers:** `passwordStep` adds `providers: [{key, name}]`,
    the enabled ones, as `GET /login/providers` lists them.
@@ -1965,7 +2313,9 @@ It touches SecondFactor's and Oidc's code, and carries its own documents and tes
    in the same transaction, spends the code, links the identity (`LinkIdentity`, which
    returns `ErrIdentityTaken`) and makes the session. A failure writes nothing.
 6. **The resume:** the step's id comes back in the fragment (`#invite-back=…`), is
-   read once and removed; nothing is kept in the browser. A step that is gone says
+   read once and removed; nothing is kept in the browser.
+   The page reads the step again by `{pending, resume: true}`, after an error too,
+   since the redirect left it neither the name nor the step. A step that is gone says
    "start again with your code"; the code was not spent.
 7. **A guest with a marked capability** is led on to the factor setup step after the
    provider, as `passPassword` leads a user who needs a factor; an unmarked guest gets
@@ -1978,7 +2328,7 @@ It touches SecondFactor's and Oidc's code, and carries its own documents and tes
 9. **The app:** how it returns from a provider (its `#oidc=` handling) is read first;
    it must hand `#invite-back` on too.
 10. **Documents:** `docs/api-v1.md`, the OpenAPI file, `docs/ui.md` (the sign-in card),
-    the user manual, and a `CHANGELOG.d/Added/` fragment.
+    the user manual, and a `CHANGELOG.d/0.22/Added/` fragment.
 
 **Verification:**
 - route tests for each branch: a provider started, the callback with each reason, the
@@ -1989,27 +2339,61 @@ It touches SecondFactor's and Oidc's code, and carries its own documents and tes
 - `make ui-test`: the retry loop, and the confirmation;
 - `make app-emulator-test` for the return.
 
+### Block 19: The pages of v0.21 for a scoped user
+
+The roadmap gives v0.22 "the pages of v0.21 for a user limited to an apartment".
+Their code does not exist yet; each part starts when `feat/0.21` holds what it stands on
+and is merged here.
+
+1. **The merge that brings `0400_log_setpoints`:**
+   - 0300 to 0305 become 0500 to 0505; main's rule for blocks allows it by then;
+   - 0400 adds `log.room_id` and its index, which our 0300 adds as well:
+     git reports nothing, and the store would not start.
+     Ours loses both, its down part too, and keeps `log.device_id`;
+     where both sides set a row's room, ours stays; `set_by` comes from 0400;
+   - `min_reader` 305 of 0305 becomes 505 (D57-A), with its tests, `docs/store.md`
+     and the texts that name the numbers;
+   - `packaging/line` stays 0.22.
+2. **The setpoint history** (AP SetpointHistory, Blocks 5 to 7):
+   `room=` and `setpoints=` of `GET /api/v1/log` hold inside a guest's stay windows
+   and for its own account's lines; the apartment's stream names the reader itself
+   and the users it made, as the log does (D64-A), and nobody else.
+3. **The home page** (AP HomePage, Block 9):
+   a card per apartment, and one stream of all of a user's apartments.
+   The key `events` is reserved for an apartment from now on (Block 13's commit),
+   so that a route `/api/v1/apartments/events` hides none.
+4. **Programmes and settings of all rooms** (AP HouseSettings, Block 9):
+   apartment twins for a scoped resident with `configure`, never for a guest (D60-B).
+
+**Open until their code is here,** each with this plan's recommendation:
+- whether a scoped resident sets its devices' own values (offset, display) in these
+  pages, which D59-A left out: yes;
+- who may stop, retry or undo a run of the whole house that touches a resident's rooms:
+  the house alone; the resident sees its rooms' progress;
+- a guest's key lock during such a run: refused, with a text that names no run.
+
+**Verification:** with each part, as its plan says; the store of a released
+v0.21 migrates; `TestScopedLog…` with the new filters.
+
 ## Proposed commit message
 
 For this revision, when it is committed:
 
 ```
-chore(aps): +Apartments v1.5
+chore(aps): Apartments v1.6, the open blocks in parallel teams
 
-Takes in the owner's decisions D47 to D60 of 2026-12-14 to 2026-12-18, the gap decisions of Blocks 3 to 9, and Block 10's route table review, which the plan folds in and removes. Blocks 3 to 9 are marked done; Block 10 is rewritten with six scope modes in five parts under D59-A, and Blocks 11, 12, 13, 16 and 17 follow.
+Takes in the owner's decisions D62 to D68, the move to v0.22 and the build in parallel teams (AP Apartments v1.6). Blocks 10 to 12 are marked done, and the open blocks are corrected after four surveys of the code and a review.
 
 Key changes:
-- D47 to D60 recorded, D50-D (a hidden predecessor still in a room) among them, with stays as local times (D51-E) and the rows they changed marked as first taken
-- Gap decisions of Blocks 3 to 9, and "What Blocks 3 to 9 built" in the Analysis
-- Plan texts corrected: migration 0305, local-time stays, no `units.*`, the Q1 copy also by ClearScoped and ClearBound, `name` in `me`, the guest's notice, Block 5's item 6 in Block 6
-- Block 10 rewritten from the review: six modes, the registrars, the table test, parts 10a to 10e
-- Block 11 gains the replay's lower bound and the apartment stream's notifications; Block 12 the windows in local time; Block 13 only what is left of the guest flag
-- Block 16's three token calls; Block 17's upgrade note, the AP HeatSource NOTE and the open hardware test
-- The NOTE on Block 10's review folded and removed
+- D62 to D68 and the gap decisions of Blocks 10 to 12 recorded; the app link is a scoped user's too (D67-C)
+- Blocks 13 to 16 and 18 corrected, with the contract of the invitation, its links and the sign-in's steps; Block 16 without what AP ServerTrust built
+- Block 19: the pages of v0.21 for a scoped user, with the renumbering of the migrations
+- Parallel teams: order, shared files, limits on the owner's computer
+- Open: D69 (an app's token calls), D70 (an invitation without a password in the app), D71 (scanning in the app)
 
-File-revision-v1: GUIDELINES/wip/2026-12-02_20-16_AP_Apartments_apartments_scopes_guests.md::v1.5::2026-12-18::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D47-D60; Blocks 3-9 done; Block 10 rewritten
-Assisted-by: claude-code:claude-sonnet-5-5
-Assisted-by: claude-code:claude-opus-5-5
+File-revision-v1: GUIDELINES/wip/2026-12-02_20-16_AP_Apartments_apartments_scopes_guests.md::v1.6::2026-12-25::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D62-D68; Blocks 10-12 done; Blocks 13-16 and 18 corrected; Block 19 and the teams added
+Assisted-by: claude-code:claude-sonnet-5-6
+Assisted-by: claude-code:claude-opus-5-6
 ```
 
 Each block then commits as one functional change, with its message at its own commit gate.
@@ -2109,3 +2493,17 @@ Each block then commits as one functional change, with its message at its own co
     the guest's notice and My stays, Block 5's item 6 in Block 6;
   - Block 10 rewritten from the NOTE under D59-A, in parts 10a to 10e;
   - Blocks 11, 12, 13, 16 and 17 changed; the title and TL;DR read v1.5.
+
+- v1.6 (2026-12-25): the owner's decisions D62 to D68, the release plan and the build
+  in parallel teams (no NOTE to fold):
+  - D62 to D68 recorded, D61 withdrawn, with the gap decisions of Blocks 10 to 12;
+    "What Blocks 10 to 12 built" added to the Analysis; those blocks marked done;
+  - v0.22 in place of v0.20 (D47-A's line, Block 17's cleanup);
+  - `/app-link` and `/me/handover` are `self` (D67-C), where Block 10 had them closed;
+  - Blocks 13 to 16 and 18 corrected after four surveys: the flag's writes and who may
+    turn it off, `me`'s guest roles, the clears held to the judged row, the places a
+    long name breaks, the invitation's contract and its refusal of a user that is no
+    guest, `/add` in place of `/join` and `/open`, the app's join;
+  - Block 19 added for the pages of v0.21, with the migrations' move to `05xx`;
+  - "Parallel teams" added; the verification after every block is a section of its own;
+  - D69 to D71 open; the title and TL;DR read v1.6.

@@ -5,7 +5,11 @@
 // in this page alone, and sends it nowhere: it makes no request, stores
 // nothing and navigates nowhere. The data comes from anyone, so every part
 // of it is shown as text, never as markup, and the page's policy
-// (add.html) refuses every request but its own script and style.
+// (add.html) refuses every request but its own script and style. An
+// invitation's link holds a login name and a one-time code besides (AP
+// Apartments v1.6, Block 16): the page hands the two to the app in the
+// intent that names its package, and to the server's own page in the
+// browser in the fragment of its address.
 'use strict';
 
 (function (root) {
@@ -19,6 +23,9 @@
   const PACKAGE = 'ch.metaworx.massimo';
   const nodes = /^[A-Za-z0-9._-]{1,64}$/;
   const hashes = /^[A-Za-z0-9_-]{43}$/;
+  // an invitation's two values, as the app reads them (Link.kt)
+  const codes = /^[a-z2-7]{5}-[a-z2-7]{5}$/;
+  const users = /^[a-z0-9][a-z0-9._@+'-]{0,253}$/;
   // letters and signs that draw nothing: the Hangul fillers and the empty
   // Braille pattern, as the app drops them (Link.kt)
   const blanks = new Set([0x115f, 0x1160, 0x2800, 0x3164, 0xffa0]);
@@ -131,8 +138,56 @@
     return itself(written) || itself(u.hostname) ? null : value;
   }
 
+  // isPrivate is whether a host is in the home network alone, by the app's
+  // rule (ui/src/connect/addresses.ts): the private IPv4 ranges, loopback,
+  // link-local, IPv6 unique local and link-local addresses, a .local name or
+  // a name without a dot
+  function isPrivate(host) {
+    const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (h === 'localhost' || h.endsWith('.local') || (!h.includes('.') && !h.includes(':'))) {
+      return true;
+    }
+    const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+    if (v4) {
+      const a = Number(v4[1]);
+      const b = Number(v4[2]);
+      return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+    }
+    return h.includes(':') && (h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h));
+  }
+
+  // fragmentOf is an invitation's fragment as the server's page reads it,
+  // and as the app's connect page writes it (ServerStore.opening)
+  function fragmentOf(data) {
+    const invite = data.invite === null ? '' : 'invite=' + encodeURIComponent(data.invite) + '&';
+    return invite + 'user=' + encodeURIComponent(data.user);
+  }
+
+  // inBrowser is where "Open in the browser" goes for an invitation: the
+  // first public address of the link, else the first of them all with
+  // place, the sentence that it is reached at home only; null where no
+  // address is a plain one, without a user, a query or a fragment of its own
+  function inBrowser(data) {
+    const plain = [];
+    for (const a of data.addresses) {
+      const u = new URL(a);
+      if (u.username === '' && u.password === '' && !/[?#]/.test(a)) {
+        plain.push(u);
+      }
+    }
+    const open = plain.find((u) => !isPrivate(u.hostname));
+    const u = open || plain[0];
+    if (!u) {
+      return null;
+    }
+    const path = u.pathname.endsWith('/') ? u.pathname : u.pathname + '/';
+    return { href: u.origin + path + '#' + fragmentOf(data), host: u.host, place: !open };
+  }
+
   // read is what a fragment (without its #) says, by its form alone:
-  //   {state: 'ok', node, ca, name, addresses} a server's data, ca '' for none
+  //   {state: 'ok', node, ca, name, addresses, invite, user} a server's data,
+  //     ca '' for none, user '' for a link that is no invitation, invite the
+  //     code, '' where it comes another way, null where the link has none
   //   {state: 'none'} no data, {state: 'newer'} a form above VERSION,
   //   {state: 'bad'} data that is no server's
   function read(fragment) {
@@ -162,6 +217,8 @@
     let node = '';
     let ca = '';
     let name = '';
+    let invite = null;
+    let user = null;
     const addresses = [];
     for (const [key, raw] of pairs) {
       const value = decode(raw);
@@ -184,12 +241,23 @@
         if (a !== null && !addresses.includes(a)) {
           addresses.push(a);
         }
+      } else if (key === 'invite' && invite === null) {
+        invite = value;
+      } else if (key === 'user' && user === null) {
+        user = value;
       }
     }
     if (!nodes.test(node) || addresses.length === 0) {
       return { state: 'bad' };
     }
-    return { state: 'ok', node, ca, name, addresses };
+    // either key makes the link an invitation, which needs a name; a value of
+    // another form refuses the link whole, and is shown nowhere
+    if (invite !== null || user !== null) {
+      if (user === null || !users.test(user) || (invite !== null && invite !== '' && !codes.test(invite))) {
+        return { state: 'bad' };
+      }
+    }
+    return { state: 'ok', node, ca, name, addresses, invite, user: user || '' };
   }
 
   // escape is a value of the data as the intent's query holds it: every
@@ -211,10 +279,16 @@
   }
 
   // intentLink is the button's link, for what read returned as ok: the
-  // keys the page knows, v, n, ca, a and name, with the values it shows, as
-  // the query of a massimo: address (the app reads the same data from it),
-  // for the app of PACKAGE alone. A key it does not know, a later otp among
+  // keys the page knows, v, n, ca, a and name, and an invitation's invite
+  // and user, with the values it read, as the query of a massimo: address
+  // (the app reads the same data from it), for the app of PACKAGE alone, so
+  // that no other app takes a one-time code: the page makes no massimo:
+  // address without the package. A key it does not know, a later otp among
   // them, never travels over a scheme any app can declare.
+  //
+  // An invitation's data is in the fragment of that address in place of its
+  // query: Android writes the address of an intent into the system's log,
+  // the query with it and the fragment not, and the app reads either.
   function intentLink(data) {
     let query = 'v=' + VERSION + '&n=' + escape(data.node);
     if (data.ca !== '') {
@@ -226,7 +300,15 @@
     if (data.name !== '') {
       query += '&name=' + escape(data.name);
     }
-    return 'intent://add?' + query + '#Intent;scheme=massimo;package=' + PACKAGE + ';end';
+    if (data.user !== '') {
+      // in the form it came: no invite, an empty one or the code
+      if (data.invite !== null) {
+        query += '&invite=' + escape(data.invite);
+      }
+      query += '&user=' + escape(data.user);
+    }
+    const start = data.user === '' ? 'intent://add?' : 'intent://add#';
+    return start + query + '#Intent;scheme=massimo;package=' + PACKAGE + ';end';
   }
 
   // show puts what a fragment says into the page. Everything of the data
@@ -248,6 +330,23 @@
       const li = doc.createElement('li');
       li.textContent = a;
       list.appendChild(li);
+    }
+    if (data.user !== '') {
+      // the invitation's words in place of those of a server's link
+      for (const lang of ['en', 'de']) {
+        el('intro-' + lang).hidden = true;
+        el('invited-' + lang).hidden = false;
+        el('invited-name-' + lang).textContent = data.user;
+      }
+      const web = inBrowser(data);
+      if (web !== null) {
+        el('browser').hidden = false;
+        el('browser-open').setAttribute('href', web.href);
+        el('browser-host').textContent = web.host;
+        el('browser-host-de').textContent = web.host;
+        el('browser-place').hidden = !web.place;
+        el('browser-place-de').hidden = !web.place;
+      }
     }
     el('link').value = href;
     if (android) {

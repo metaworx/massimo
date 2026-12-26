@@ -40,7 +40,7 @@ var (
 // confirmed (serverbackup.HostKeyError), and a host that refused the
 // target's own.
 var (
-	codeBackupTargetSecretLost         = errorCode("backup_target_secret_lost", "target %s: its secret does not open (opaque.key changed); enter it again", "target")
+	codeBackupTargetSecretLost         = errorCode("backup_target_secret_lost", "target %s: its secret does not open (identity.key changed); enter it again", "target")
 	codeBackupTargetHostKeyUnconfirmed = errorCode("backup_target_host_key_unconfirmed",
 		"the host's %s key is %s, not confirmed yet: compare it with ssh-keygen -lf of the host's key (/etc/ssh/ssh_host_*_key.pub) and confirm it as host_key", "key_type", "key")
 	codeBackupTargetHostKeyChanged = errorCode("backup_target_host_key_changed",

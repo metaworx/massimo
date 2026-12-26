@@ -2,7 +2,7 @@ Massimo ist quelloffene, selbst gehostete Software für eQ-3-MAX!-Heizungssystem
 
 Diese App ist die Weboberfläche in einer nativen Hülle, ein Client für einen Massimo-Server, den man selbst betreibt. Sie enthält keinen eigenen Server und tut ohne einen nichts.
 
-Was die Hülle der Weboberfläche hinzufügt: eine Liste der Massimo-Server, mit den Servern, die sie im eigenen Netzwerk findet; die auf dem Telefon gespeicherte Anmeldung und eine Anmeldung mit Fingerabdruck, wo man sie einschaltet; ein Server mit einem eigenen Zertifikat, dem man vertraut, nachdem man dessen Fingerabdruck verglichen hat; und der gewählte Server, der beim Start der App geöffnet wird.
+Was die Hülle der Weboberfläche hinzufügt: eine Liste der Massimo-Server, mit den Servern, die sie im eigenen Netzwerk findet; die auf dem Telefon gespeicherte Anmeldung und eine Anmeldung mit Fingerabdruck, wo man sie einschaltet; ein Server mit einem eigenen Zertifikat, den man beim Hinzufügen mit der Anmeldung, seinem Link oder seinem Fingerabdruck als den eigenen bestätigt; und der gewählte Server, der beim Start der App geöffnet wird.
 
 Die App verbindet sich nur mit den Servern, die man ihr hinzufügt. Sie speichert deren Adressen und die Anmeldung auf dem Gerät, im geschützten Speicher des Systems, und sendet sie nirgendwohin sonst. Sie enthält keine Analyse, keine Werbung und kein Tracking.
 

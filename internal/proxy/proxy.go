@@ -36,6 +36,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/slogx"
 	"go.metaworx.ch/massimo/internal/view"
@@ -76,12 +77,23 @@ type Options struct {
 	// Hidden at every use, so that the list can change while the proxy
 	// runs.
 	HiddenList func() []cube.RFAddress
+	// Locked, when set, is asked before a radio command of a client that
+	// writes settings (week programme, temperatures, valve, display, key
+	// lock) whether the server has the settings locked, as while it sends
+	// a settings run; such a command is then answered as discarded and not
+	// sent. Setpoints and everything else pass.
+	Locked func() bool
 	// Virtual, when set, lists the rooms' virtual wall thermostats that
 	// clients see in place of the real wall thermostats (virtual.go);
 	// none while the Cube's setting proxy_virtual is off.
 	Virtual func() []Virtual
 	// ShowHidden shows the hidden devices and room 255 instead.
 	ShowHidden bool
+	// BeforeWrite, when set, is called with the header of each radio
+	// write (s:) of a client before it is queued; the function it returns
+	// is called once the write has ended, however it ends, after OnWrite
+	// where that is called; it may be nil.
+	BeforeWrite func(cube.RadioCommand) (done func())
 	// OnWrite, when set, is called after each radio write (s:) of a
 	// client that the Cube took, not discarded, with the command's
 	// header, so that the server can follow the write up as it does
@@ -94,8 +106,9 @@ type Options struct {
 	// Command, when set, is asked for the command a client's line
 	// passed on to the Cube is (the server's commands row), before it is
 	// queued: it returns the command's id, which the queue's steps
-	// carry, and done, which takes the outcome.
-	Command func(remote string, m cube.Message, target cube.RFAddress) (id string, done func(engine.Result))
+	// carry, what says who asked (engine.Command.Asked), and done, which
+	// takes the outcome; done is nil where there is no row to finish.
+	Command func(remote string, m cube.Message, target cube.RFAddress) (id string, asked any, done func(engine.Result))
 	Logger  *slog.Logger
 }
 
@@ -115,7 +128,7 @@ const (
 	EventConnected     = "proxy_connected"      // a client connected
 	EventDisconnected  = "proxy_disconnected"   // a client went
 	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected
-	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle
+	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, or locked settings
 	EventDeleted       = "proxy_deleted"        // devices a client deleted
 	EventDeleteRefused = "proxy_delete_refused" // a client's delete of hidden devices refused
 	EventPairing       = "proxy_pairing"        // pairing for a client, or a client joining it
@@ -540,6 +553,12 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 			return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
 		}
 	}
+	if m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked() {
+		b := p.opts.Client.Budget()
+		p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "duty_pct": b.DutyCyclePct, "why": "locked"}},
+			"proxy: settings locked while the server sends a settings run, answering client with a discard", "remote", remote, "command", m.String())
+		return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
+	}
 	vs := p.virtuals()
 	if m.Type == 's' && len(vs) > 0 {
 		routed, send := p.routeVirtual(m, vs, remote)
@@ -583,9 +602,16 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 			cmd.Target = rc.Target.RFAddress
 		}
 	}
+	if m.Type == 's' && p.opts.BeforeWrite != nil {
+		if rc, err := cube.ParseRadioCommand(m.Data); err == nil {
+			if done := p.opts.BeforeWrite(rc); done != nil {
+				defer done()
+			}
+		}
+	}
 	var done func(engine.Result)
 	if p.opts.Command != nil {
-		cmd.ID, done = p.opts.Command(remote, m, cmd.Target)
+		cmd.ID, cmd.Asked, done = p.opts.Command(remote, m, cmd.Target)
 	}
 	res := w.Do(wctx, cmd)
 	if done != nil {
@@ -623,6 +649,21 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 		return res.Replies[len(res.Replies)-1:]
 	}
 	return res.Replies
+}
+
+// writesSettings reports whether the s: command m writes a device's
+// settings: a week programme's day, temperatures, valve settings, the
+// display mode or the key lock.
+func writesSettings(m cube.Message) bool {
+	rc, err := cube.ParseRadioCommand(m.Data)
+	if err != nil {
+		return false
+	}
+	switch rc.Command {
+	case cube.RFSetWeekProgram, cube.RFSetTemperatures, cube.RFSetValveConfig, cube.RFSetDisplayMode, cube.RFLockControls:
+		return true
+	}
+	return false
 }
 
 // rfList is a list of radio addresses as text.
@@ -1155,7 +1196,7 @@ func broadcast(n *net.IPNet) net.IP {
 // hostNetworks returns the host's IPv4 networks, but the loopback's,
 // each with the host's address in it.
 func hostNetworks() []*net.IPNet {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := netif.InterfaceAddrs()
 	if err != nil {
 		return nil
 	}

@@ -33,7 +33,7 @@ import { Adder, showAdder } from "../shared/adder";
 import { Badge, ResultLine } from "../shared/badge";
 import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { Dots, keepFold } from "../shared/dots";
-import { type Draft, Field, FormFooter, halfTyped, TextField, useDraft } from "../shared/field";
+import { FormFooter, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { ListRow } from "../shared/listrow";
@@ -44,15 +44,12 @@ import { NameField, useLabels } from "../shared/names";
 import { isShown, showView } from "../shared/pages";
 import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { session, stillSession } from "../shared/session";
+import { DEFAULT_END, DEFAULT_START, stampOf, When } from "../shared/stamp";
 import { useTipOn } from "../shared/tip";
 import {
   addStay, adding, apartmentPath, changeStay, createApartment, data, endStay, formKey, loadApartments, loadDetails, msg, panelUI, putRoom, removeApartment, said, saveApartment, takeRoomOut,
 } from "./store";
 import { ZoneList } from "../shared/zones";
-
-/** The times a stay's form starts with, so that a changeover day has two guests (D44-A). */
-const DEFAULT_START = "15:00";
-const DEFAULT_END = "11:00";
 
 /** The datalists of the zone names, one for the apartments' forms (ids are the document's). */
 const ZONES_LIST = "apartment-zone-names";
@@ -323,16 +320,13 @@ function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; do
   const startTimeRef = useRef<HTMLInputElement>(null);
   const endDateRef = useRef<HTMLInputElement>(null);
   const endTimeRef = useRef<HTMLInputElement>(null);
-  /** localOf is the local date-time of a date and a time as typed, null for no date, undefined (said at the field) for a mistake. */
+  /** localOf is the local date-time of a date and a time as typed, null for no date, undefined (said at the field) for a mistake (stampOf). */
   const localOf = (what: string, date: string, time: string, dateRef: RefObject<HTMLInputElement | null>, timeRef: RefObject<HTMLInputElement | null>): string | null | undefined => {
-    const bad = halfTyped(dateRef.current) || (date !== "" && (time === "" || halfTyped(timeRef.current)));
-    const local = !bad && date ? date + "T" + time : null;
-    if (bad || (date && local === null)) {
-      msg(t("apartments.stayDateBad", { what }), false);
-      (halfTyped(dateRef.current) || !date ? dateRef : timeRef).current?.focus();
-      return undefined;
-    }
-    return local;
+    const got = stampOf(date, time, dateRef.current, timeRef.current);
+    if ("local" in got) return got.local;
+    msg(t("apartments.stayDateBad", { what }), false);
+    got.bad?.focus();
+    return undefined;
   };
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -348,21 +342,13 @@ function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; do
       return ok;
     });
   };
-  const when = (what: string, id: string, date: Draft<string>, time: Draft<string>, dateRef: RefObject<HTMLInputElement | null>, timeRef: RefObject<HTMLInputElement | null>) => (
-    <Field label={what} id={id + "-date"} wide>
-      <span class="inline stay-when">
-        <input ref={dateRef} type="date" id={id + "-date"} name={id + "-date"} value={date.value} aria-label={t("apartments.stayDate", { what })} onInput={(ev) => date.set(ev.currentTarget.value)} />
-        <input ref={timeRef} type="time" id={id + "-time"} name={id + "-time"} value={time.value} aria-label={t("apartments.stayTime", { what })} onInput={(ev) => time.set(ev.currentTarget.value)} />
-      </span>
-    </Field>
-  );
   return (
     <form {...form.props} class="apartment-stay-form" noValidate onSubmit={submit}>
       {editing && <p class="small stay-editing">{t("apartments.stayEditing", { user: editing.user || "" })}</p>}
       <TextField label={t("apartments.stayUser")} id={"stay-user-" + a.uid} name="stay-user" maxLength={254} hint={t("apartments.stayUserHint")} disabled={!!editing}
         value={user.value} set={user.set} />
-      {when(t("apartments.stayFrom"), "stay-from-" + a.uid, startDate, startTime, startDateRef, startTimeRef)}
-      {when(t("apartments.stayTo"), "stay-to-" + a.uid, endDate, endTime, endDateRef, endTimeRef)}
+      <When what={t("apartments.stayFrom")} id={"stay-from-" + a.uid} date={startDate.value} time={startTime.value} setDate={startDate.set} setTime={startTime.set} dateRef={startDateRef} timeRef={startTimeRef} />
+      <When what={t("apartments.stayTo")} id={"stay-to-" + a.uid} date={endDate.value} time={endTime.value} setDate={endDate.set} setTime={endTime.set} dateRef={endDateRef} timeRef={endTimeRef} />
       <p class="muted small stay-zone">{t("apartments.stayWhenHint")} <span class="stay-zone-name">{t("apartments.stayZone", { zone: a.time_zone })}</span></p>
       <div class="actions">
         <span class="actions-right">

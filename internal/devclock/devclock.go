@@ -62,9 +62,9 @@ const (
 	Keep = 8
 )
 
-// The levels' defaults (D9-A): a warning from 15 minutes off, an error
-// from 30, so that a missed change of summer or winter time is an error
-// with room to spare.
+// The levels' defaults (ClockWakeup.D9-A): a warning from 15 minutes off,
+// an error from 30, so that a missed change of summer or winter time is an
+// error with room to spare.
 const (
 	DefaultWarn  = 15 * time.Minute
 	DefaultError = 30 * time.Minute

@@ -6,7 +6,7 @@ package server
 // Structure changes read back from the Cube (AP DeviceUnPairingFix v1.3,
 // Block 3). The Cube accepts the radiograms of a removal, a placement or a
 // move at once, but the members of the room take them only at their next
-// wakeup, about ten minutes later (T134, docs/cube-protocol.md), and the
+// wakeup, about ten minutes later (docs/cube-protocol.md, 2026-11-15), and the
 // Cube holds a memory slot for each until then. It reports its free slots
 // only in S replies and in the H line of a new connection. So a structure
 // change is pending until a budget the Cube reported after it shows the

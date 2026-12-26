@@ -115,7 +115,7 @@ func (s *Server) passOneTimeCode(r *http.Request, p *pendingSecond, u store.User
 		// Only a provider's sign-in asks such a code here; as at the
 		// sign-in with it, the password is next (D112-A).
 		p.asks, p.code, p.byCode, p.fromReset, p.tries = asksPassword, c.UUID, true, c.AtSignIn, 0
-		return secondPassed{next: passwordStep(req.Pending, p)}, nil
+		return secondPassed{next: s.passwordStep(r, req.Pending, p, u)}, nil
 	}
 	secret, next, err := s.newSecret(u)
 	if err != nil {
@@ -181,7 +181,8 @@ func (s *Server) finishSetup(r *http.Request, p *pendingSecond, u store.User, re
 
 // endCodeSignIn is the last step of a sign-in that sets a factor up, skips
 // that, or came with a code in place of the password: the code that opened
-// it is spent, what in says is stored and the session made, all or nothing
+// it is spent, a provider's account is linked where one was confirmed, what
+// in says is stored and the session made, all or nothing
 // (store.FinishCodeSignIn). The session is marked where a factor was given
 // or set up, or a code was entered beside the password after a reset
 // (D96-B). It is not marked where the code stood in place of the password
@@ -193,6 +194,9 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 	in.UserID, in.Code, in.Label = u.ID, p.code, p.label
 	in.Password, in.KeepCodes = p.password, p.keepCodes
 	in.Expect = p.state
+	if a := p.identity; a != nil {
+		in.Identity = &store.IdentityLink{ProviderID: a.providerID, Subject: a.subject, Details: a.details}
+	}
 	in.Expires = time.Now().Add(SessionLifetime)
 	in.Passed = in.Secret != nil || p.factorCode || p.code != "" && !p.byCode
 	// Nothing is stored for a user who gets no session, and so would never
@@ -217,6 +221,15 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 	case errors.Is(err, store.ErrCodeSpent), errors.Is(err, store.ErrHasFactor):
 		s.logins.endSecond(req.Pending)
 		return none, refuse(http.StatusUnauthorized, code2FANotStarted)
+	case errors.Is(err, store.ErrIdentityTaken):
+		// Nothing was written: the step asks its password again, to be
+		// answered another way.
+		p.asks, p.identity, p.tries = asksPassword, nil, 0
+		return none, refuse(http.StatusConflict, codeIdentityTaken)
+	case errors.Is(err, store.ErrNoProvider):
+		key := p.identity.provider
+		p.asks, p.identity, p.tries = asksPassword, nil, 0
+		return none, refuse(http.StatusNotFound, codeProviderUnknown, key)
 	case err != nil:
 		return none, userFail(err)
 	}
@@ -233,6 +246,11 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 		if again, ok, err := s.opts.Store.User(ctx, u.Name); err == nil && ok {
 			u = again
 		}
+	}
+	if a := p.identity; a != nil {
+		s.noteWayIn(ctx)
+		s.auditBeside(r, "identity.link", u, identitySubject(done.Linked, u))
+		s.log.Info("account linked", "provider", a.provider, "user", u.Name, "remote", ip)
 	}
 	if done.Code != "" {
 		s.auditBeside(r, "second_factor.code", u)

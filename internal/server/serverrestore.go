@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/serverbackup"
@@ -309,6 +310,9 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			return restoreFail(err)
 		}
 	}
+	if slices.Contains(res.Selection.Scopes, store.ScopeUsers) || slices.Contains(res.Selection.Scopes, store.ScopeIntegrations) {
+		s.endRuns()
+	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.unitStreamReset() // the units and integrations are the backup's now
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
@@ -327,6 +331,10 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		} else {
 			ans.Restart.Started, ans.Restart.By = true, v.By
 		}
+	}
+	if !ans.Restart.Started {
+		s.refreshRooms(r.Context())
+		s.forgetAsked()
 	}
 	// TLS files put in place may hold another box's certificate, which the
 	// server would show at once: without a restart, whose start would

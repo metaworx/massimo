@@ -41,12 +41,12 @@ export type RepairKind = "cube" | "room" | "device";
  * A repair a box offers: key names its texts (repair.<key>,
  * repair.<key>Help), route is the end of its path, needs a capability it
  * needs besides repair, and warn says that Run… warns first and asks
- * twice ("unlink all and re-link", D163-B); confirm is what its questions
- * are (Question's kind), a warning where the run overwrites or takes away
- * something (AP Dropdowns v1.2, Block 4), normal where not given; direct
- * says that it has no preview and no plan, and its button (repair.<key>Run)
- * sends it at once, as a device's wakeup on demand (AP ClockWakeup v1.1,
- * Block 2).
+ * twice ("unlink all and re-link", RadioHealth.D163-B);
+ * confirm is what its questions are (Question's kind),
+ * a warning where the run overwrites or takes away something (AP Dropdowns
+ * v1.2, Block 4), normal where not given; direct says that it has no preview
+ * and no plan, and its button (repair.<key>Run) sends it at once,
+ * as a device's wakeup on demand (AP ClockWakeup v1.1, Block 2).
  */
 interface Repair {
   key: string;
@@ -183,7 +183,8 @@ function loadRepairs(box: Box): void {
 /**
  * repairQuery is the query of a repair's routes: a listing's room name,
  * and the name of a device the list lacks where it fits the Cube's bytes;
- * the name offered may not (D201), and stays until the user shortens it.
+ * the name offered may not (RadioHealth.D201), and stays until the user
+ * shortens it.
  */
 function repairQuery(item: Item): string {
   const q: string[] = [];
@@ -350,7 +351,9 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
       {!r.direct && (item.state === "ready" || item.state === "running") && p && (
         <>
           {naming && <DeviceNameForm box={box} r={r} item={item} />}
-          {/* A name too long for the Cube has no preview of its own: nothing runs until it is shortened, which its field says (D201). */}
+          {/* A name too long for the Cube has no preview of its own:
+              nothing runs until it is shortened, which its field says
+              (RadioHealth.D201). */}
           {(!naming || nameFits(item.devName || "")) && <Preview box={box} r={r} item={item} p={p} />}
         </>
       )}
@@ -358,18 +361,32 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   );
 }
 
+/** nameOf is the name of a device of the Cube's rooms by its radio address, else the address. */
+function nameOf(rf: string): string {
+  const d = state.rooms.flatMap((r) => r.devices).find((x) => x.rf_address === rf);
+  return d ? deviceName(d) : rf;
+}
+
 /**
  * Preview is a repair's preview, drawn by the shared PlanPreview (AP
- * Apartments v1.4, Block 3, D32-A): its cost, its notes, the lines in
- * expert mode, a refusal for now, and Run…, which asks before it sends.
- * "unlink all and re-link" warns first, with what it costs, that it has
- * not yet run on hardware, and what a run that stops halfway leaves;
- * Continue then asks once more, by its own words, in the same box.
+ * Apartments v1.4, Block 3, D32-A): its cost, the device it copies from
+ * where it copies from one, the devices that have not confirmed their last
+ * change, its notes, the lines in expert mode, a refusal for now, and
+ * Run…, which asks before it sends. "unlink all and re-link" warns first,
+ * with what it costs, that it has not yet run on hardware, and what a run
+ * that stops halfway leaves; Continue then asks once more, by its own
+ * words, in the same box.
  */
 function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: RepairPlan }) {
   return (
     <PlanPreview p={p} st={item} what={t("repair." + r.key)} kind={r.confirm} warn={r.warn} refused={p.refused ? whyText(box, p.refused, p) : ""}
-      busy={item.state === "running"} run={() => runRepair(box, r, item)} />
+      busy={item.state === "running"} run={() => runRepair(box, r, item)}
+      info={(
+        <>
+          {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(String(p.details.source)) })}</p>}
+          {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(rf) })}</p>)}
+        </>
+      )} />
   );
 }
 

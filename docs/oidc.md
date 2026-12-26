@@ -38,7 +38,7 @@ System settings → Sign-in providers → the card's menu ⋯ → **Add a provid
 a key (`nextcloud`), the name on the button (`Nextcloud`), the issuer,
 the client ID and the client secret.
 The secret is written only; the page never shows it again.
-Massimo keeps it sealed with a key derived from `opaque.key` beside the store,
+Massimo keeps it sealed with a key derived from `identity.key` beside the store,
 so that a copy of `massimo.db` alone does not hold it;
 where that key is lost, the provider says so and the secret is entered again.
 The provider's button then shows on the sign-in card.
@@ -85,6 +85,22 @@ in this order:
    becomes a new user with the role chosen (`viewer` by default),
    which may hold no administrative capability.
    It is off by default.
+   The user's name is made of the provider's user name or of the e-mail.
+   Where System settings → Users, **Login names of new users**, asks an
+   e-mail address, the name is the verified e-mail itself,
+   and no user is made while that name is taken or where it is no address.
+   Its domain is not looked up, also where the setting asks one that takes
+   mail: the provider has verified the mailbox.
+
+A user who signs in for the first time with a one-time code,
+a guest's invitation among them,
+can also link an account at a provider on the step that asks a password:
+no password is set, and the account signs in from then on
+(docs/api-v1.md, "A provider at the password step").
+The account must be in an allowed group and be nobody else's.
+It replaces the user's other account at that provider, if there is one,
+which the page shows before the link.
+It needs nothing more at the provider than a sign-in does.
 
 Anyone else comes back to the sign-in card,
 which says, under the providers' buttons, why:
@@ -156,7 +172,7 @@ assign the user's Nextcloud login name as the user ID instead.
 - **Sign out at the provider**:
   Sign out ends Massimo's session only.
 - **The app**:
-  the Android and iOS apps show no provider button yet,
+  the Android app shows no provider button yet,
   since the providers refuse a sign-in inside an app's page.
 - **Check the `id_token`'s signature**:
   Massimo receives it straight from the provider's token endpoint over TLS,

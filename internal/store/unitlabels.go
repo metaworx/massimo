@@ -4,7 +4,7 @@
 package store
 
 // The owner's labels of the heating units (AP HeatSource v1.3, Block 7;
-// docs/store.md section 5, migration 0308): a name in each of the UI's
+// docs/store.md section 5, migration 0502): a name in each of the UI's
 // languages for a unit and for its items (units.Description.Items). They
 // have a table and a reader of their own, since LabelTable is keyed by its
 // target alone. A label of an item that left the description stays (L3),

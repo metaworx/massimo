@@ -7,35 +7,23 @@ package server
 // /api/v1/apartments/{id}/events carries the events of the apartment's
 // rooms of every Cube the apartment holds rooms of, and their devices'.
 //
-// One channel is subscribed to each Cube's runtime, under that runtime's
-// subsMu, by a subscriber of its own that holds the Cube's room numbers
-// (subscriber.rooms): the replay and the live path go through the same
-// sees, so that both drop the same events. Of the events of a room and its
+// The stream is the merge's (merged_stream.go), with a subscriber of each
+// Cube that holds the Cube's room numbers (subscriber.rooms): the replay
+// and the live path go through the same sees, so that both drop the same
+// events. Of the events of a room and its
 // devices (aptKinds) it keeps those that resolve to a held room
 // (runtime.markRoom); the Cube's own events, the server's and the users'
 // notifications are none of them.
 //
-// The stream's id is the whole cursor, "<part>:<epoch>-<seq>" for each
-// Cube it has read from, joined by ",": part is the Cube's keyed part
-// (store.CubeKey, P2), epoch-seq the id of the Cube's own stream. A part
-// the cursor lacks, or has an id of that the Cube's ring cannot resume
-// (another epoch, one not issued, a malformed one, one the ring dropped),
-// is a "resync" for that Cube alone, which names it in "cube", followed by
-// the state of the Cube's held rooms' devices; the other Cubes resume. The
-// events replayed are merged by their times; each Cube's own order stands,
-// and the live events come as they arrive, so that the stream promises no
-// order between the events of two Cubes.
+// The stream's id is the merge's cursor, whose part is the Cube's keyed
+// part (store.CubeKey, P2), which "cube" names in every event. A scoped
+// caller resumes nothing and is given a count of its own as the id.
 
 import (
 	"cmp"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
-	"sync"
-	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
@@ -142,42 +130,6 @@ func (s *Server) cubeKeyPart(rt *runtime) (string, error) {
 	return s.opts.Store.CubeKey(rt.cubeSerial())
 }
 
-// aptCursor is the cursor of an apartment's stream, by the Cubes' keyed
-// parts.
-type aptCursor map[string]string
-
-// parseAptCursor reads a cursor: "<part>:<epoch>-<seq>" items joined by
-// ",". An item that is not of that form is left out, so that its Cube is a
-// resync; the rest of the id is not judged here (runtime.since does).
-func parseAptCursor(s string) aptCursor {
-	out := aptCursor{}
-	for _, item := range strings.Split(s, ",") {
-		part, id, ok := strings.Cut(item, ":")
-		if !ok || len(part) != 12 || id == "" || strings.ContainsAny(part, ":,-") {
-			continue
-		}
-		out[part] = id
-	}
-	return out
-}
-
-// format is the cursor as the stream writes it: the parts in the order
-// given, those it holds an id of.
-func (c aptCursor) format(parts []string) string {
-	var b strings.Builder
-	for _, p := range parts {
-		id, ok := c[p]
-		if !ok {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(p + ":" + id)
-	}
-	return b.String()
-}
-
 // aptEvent is an event as an apartment's stream writes it: with its
 // Cube's keyed part in "cube" (which stands for the found Cube's of a
 // cube_found event in the Cube's own stream, an event this one never
@@ -187,66 +139,12 @@ type aptEvent struct {
 	Cube string `json:"cube"`
 }
 
-// writeAptEvent writes an event to an apartment's stream, with the cursor
-// as its id.
-func writeAptEvent(w http.ResponseWriter, ev event, id string) {
-	data, _ := json.Marshal(aptEvent{event: ev, Cube: ev.part})
-	if id != "" {
-		fmt.Fprintf(w, "id: %s\n", id)
-	}
-	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Kind, data)
-}
-
-// aptCube is a Cube of an open apartment stream.
-type aptCube struct {
-	rt   *runtime
-	part string
-	sub  *subscriber
-	// held are the room numbers the stream held as it opened, for the
-	// state of its devices
-	held map[uint8]bool
-	// replay is what the cursor's id resumes, nil with resumed false
-	// where the Cube is a resync
-	replay  []event
-	resumed bool
-	head    string // the id of the Cube's newest event as it was subscribed
-}
-
-// mergeByTime merges the per-Cube lists of events, each in its own order,
-// by the events' times, the Cube of the earlier in the list first for
-// equal times: each Cube's order is kept, which a sort by time alone would
-// not promise.
-func mergeByTime(lists [][]event) []event {
-	var out []event
-	idx := make([]int, len(lists))
-	for {
-		best := -1
-		for i, l := range lists {
-			if idx[i] >= len(l) {
-				continue
-			}
-			if best < 0 || l[idx[i]].Time.Before(lists[best][idx[best]].Time) {
-				best = i
-			}
-		}
-		if best < 0 {
-			return out
-		}
-		out = append(out, lists[best][idx[best]])
-		idx[best]++
-	}
-}
-
 // apartmentEvents handles GET /apartments/{id}/events (see the top of the
 // file).
 func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 	a, _ := r.Context().Value(apartmentKey).(*store.Apartment)
 	if a == nil {
 		return fail(http.StatusInternalServerError, "the apartment was not resolved")
-	}
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		return fail(http.StatusNotImplemented, "streaming not supported")
 	}
 	kind, err := kindOf(r)
 	if err != nil {
@@ -258,8 +156,8 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		ls = s.newLabels(r.Context(), p.userID(), lang)
 	}
 	members := s.aptMembers(p, *a)
-	gone, once := make(chan struct{}), new(sync.Once)
-	var cubes []*aptCube
+	var cubes []mergedCube
+	uids := map[string][]string{} // each Cube's held rooms, by its part
 	for _, m := range members {
 		if m.rt == nil {
 			continue
@@ -268,168 +166,31 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fail(http.StatusInternalServerError, "a Cube's key part not made: %v", err)
 		}
-		sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld,
-			kind: kind, gone: gone, goneOnce: once, rooms: map[uint8]bool{}, uids: m.uids, part: part}
-		if p.scoped() {
-			// the scope's until bounds what is sent (AP Apartments v1.5,
-			// Block 11, item 2), and its notifications come on this stream
-			// (item 5), the Cube's being closed to it
-			sub.notices, sub.first, sub.until = true, len(cubes) == 0, p.scope.Until
-		}
-		cubes = append(cubes, &aptCube{rt: m.rt, part: part, held: map[uint8]bool{}, sub: sub})
+		cubes = append(cubes, mergedCube{rt: m.rt, part: part})
+		uids[part] = m.uids
 	}
-	parts := make([]string, len(cubes))
-	byPart := make(map[string]*aptCube, len(cubes))
-	for i, c := range cubes {
-		parts[i], byPart[c.part] = c.part, c
-	}
-	last := r.Header.Get("Last-Event-ID")
-	if last == "" {
-		last = r.URL.Query().Get("last_event_id")
-	}
-	cursor := parseAptCursor(last)
-	if p.scoped() {
-		// A scoped caller resumes nothing (AP Apartments v1.5, Block 11,
-		// item 2): the ring judges its events by today's room set, so that a
-		// cursor from an earlier stay would replay what happened between
-		// two stays while the ring holds it. Every Cube is a resync across
-		// stays, which says so where the client had a cursor, and then the
-		// state of its rooms: that sends less than a replay cut at the
-		// scope's start would, and the page reads the state anyway. The
-		// replay's bound at until (sees) stays as a second guard.
-		cursor = aptCursor{}
-	}
-	ch := make(chan event, 64*max(1, len(cubes)))
-	nudged := s.streamNudge.wait()
-	// Each Cube's replay and subscription under its own lock, so that no
-	// event of it falls between them; the Cubes one after the other, no
-	// lock held while another is taken.
-	for _, c := range cubes {
-		c.rt.subsMu.Lock()
-		c.sub.refreshRooms(c.rt.roomInfo())
-		for n := range c.sub.rooms {
-			c.held[n] = true
-		}
-		if id, ok := cursor[c.part]; ok {
-			c.replay, c.resumed = c.rt.since(id, c.sub)
-		}
-		c.head = c.rt.streamID(c.rt.seq)
-		c.rt.subs[ch] = c.sub
-		c.rt.subsMu.Unlock()
-	}
-	defer func() {
-		for _, c := range cubes {
-			c.rt.subsMu.Lock()
-			delete(c.rt.subs, ch)
-			c.rt.subsMu.Unlock()
-		}
-	}()
-	w.Header().Set("Content-Type", "text/event-stream")
-	// a scoped principal's answers are all no-store (authorize; AP Apartments
-	// v1.5, Block 10, part 10e)
-	if !p.scoped() {
-		w.Header().Set("Cache-Control", "no-cache")
-	}
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	ls.reset()
-	cur := aptCursor{}
-	var scopedIDs uint64
-	write := func(c *aptCube, ev event, withID bool) {
-		// the policy of notifications is scopeTold's, by the scope the stream
-		// was admitted with, which may be an integration chain's and not
-		// the user's own (AP Apartments v1.5, Block 11); holdsRoom only routes
-		if p.scoped() && ev.Notification != nil && !s.scopeTold(p.scope, *ev.Notification) {
-			return
-		}
-		if ev.seq != 0 {
-			cur[c.part] = c.rt.streamID(ev.seq)
-		}
-		id := ""
-		if withID {
-			id = cur.format(parts)
+	// held are each Cube's room numbers as the stream opened, for the state
+	// of its devices
+	held := map[string]map[uint8]bool{}
+	narrow := func(c mergedCube, sub *subscriber) {
+		if sub.rooms == nil {
+			// Before the subscription: a subscriber without a map of rooms
+			// sees every event of its Cube (holdsRoom).
+			sub.rooms, sub.uids = map[uint8]bool{}, uids[c.part]
 			if p.scoped() {
-				// The Cube's ids count the events of every room: their gaps
-				// would tell a guest how much the others' rooms do. It resumes
-				// nothing, so its id is a count of its own, which only keeps
-				// the client sending a Last-Event-ID to be told to resync.
-				scopedIDs++
-				id = strconv.FormatUint(scopedIDs, 10)
+				// the scope's until bounds what is sent (AP Apartments
+				// v1.5, Block 11, item 2), and its notifications come on
+				// this stream (item 5), the Cube's being closed to it
+				sub.notices, sub.first, sub.until = true, c.part == cubes[0].part, p.scope.Until
 			}
 		}
-		ev = ls.labelEvent(c.rt, ev)
-		if p.scoped() {
-			ev = scopedEvent(ev)
-			ev = ls.scopedNotification(c.rt, ev)
-		}
-		writeAptEvent(w, ev, id)
-	}
-	// A Cube is resumed, or a resync, with the state of its held rooms'
-	// devices, whose last event carries the newest id of the Cube.
-	// A resumed Cube's item is in the cursor before any event is written,
-	// so that the id of an earlier Cube's burst does not lose it.
-	var replays [][]event
-	for _, c := range cubes {
-		if c.resumed {
-			cur[c.part] = cursor[c.part]
-		}
-	}
-	for _, c := range cubes {
-		if c.resumed {
-			replays = append(replays, c.replay)
-			continue
-		}
-		if last != "" {
-			writeAptEvent(w, event{Kind: "resync", Source: "system", Level: "info", Time: time.Now(), part: c.part}, "")
-		}
-		var devs []view.Device
-		for _, d := range s.devicesOf(c.rt, kind) {
-			if c.held[d.RoomID] {
-				devs = append(devs, d)
+		sub.refreshRooms(c.rt.roomInfo())
+		if held[c.part] == nil {
+			held[c.part] = map[uint8]bool{}
+			for n := range sub.rooms {
+				held[c.part][n] = true
 			}
 		}
-		for i, d := range devs {
-			if i == len(devs)-1 {
-				cur[c.part] = c.head
-			}
-			write(c, event{Kind: "state", Device: d.RFAddress, State: d, Time: time.Now(), part: c.part}, i == len(devs)-1)
-		}
-		cur[c.part] = c.head
-	}
-	// A scoped caller's replay is empty (above), and what it is written
-	// is stripped of serial, by, effective_user and real_user (scopedEvent).
-	for _, ev := range mergeByTime(replays) {
-		c := byPart[ev.part]
-		write(c, ev, true)
-	}
-	fl.Flush()
-	keep := time.NewTicker(time.Duration(s.streamKeepAlive.Load()))
-	defer keep.Stop()
-	// keepAlive is the Cube stream's, with the check of the apartment's
-	// Cubes and rooms (aptStillHeld) beside the caller's, and the rooms'
-	// numbers read anew (a room the Cube deleted drops out of the set).
-	keepAlive := func() bool {
-		q, ok := s.streamAdmitted(r, p)
-		if !ok {
-			s.log.Info("event stream ended: its caller is not let in any more", "apartment", a.Key, "remote", s.clientIP(r))
-			return false
-		}
-		if !s.aptStillHeld(r, q, a.UUID, members) {
-			s.log.Info("event stream ended: the apartment or the caller's right to it changed", "apartment", a.Key, "remote", s.clientIP(r))
-			return false
-		}
-		audit, holds := q.has("audit"), heldNeeds(q)
-		ls.refreshLanguage(q.userID())
-		ls.reset()
-		for _, c := range cubes {
-			c.rt.subsMu.Lock()
-			c.sub.audit, c.sub.holds, c.sub.withheld = audit, holds, q.withheld
-			c.sub.refreshRooms(c.rt.roomInfo())
-			c.rt.subsMu.Unlock()
-		}
-		fmt.Fprint(w, ": keep-alive\n\n")
-		fl.Flush()
-		return true
 	}
 	// The stream ends at the scope's until, which the clock brings, by a
 	// timer on the server's clock: events with a time at or after it are
@@ -440,57 +201,72 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 	// item 2).
 	var timeUp <-chan struct{}
 	if p.scoped() && !p.scope.Until.IsZero() {
-		up, once := make(chan struct{}), new(sync.Once)
+		up := make(chan struct{})
 		timeUp = up
 		if d := p.scope.Until.Sub(s.now()); d <= 0 {
-			once.Do(func() { close(up) })
+			close(up)
 		} else {
-			tm := s.clock().AfterFunc(d, func() { once.Do(func() { close(up) }) })
+			tm := s.clock().AfterFunc(d, func() { close(up) })
 			defer tm.Stop()
 		}
 	}
-	stopped := s.runContext().Done()
-	live := func(ev event) {
-		if c := byPart[ev.part]; c != nil {
-			write(c, ev, true)
-		}
-	}
-	for {
-		select {
-		case <-r.Context().Done():
-			return nil
-		case <-stopped:
-			return nil
-		case <-timeUp:
-			s.log.Info("event stream ended: the caller's scope ran out", "apartment", a.Key, "remote", s.clientIP(r))
-			return nil
-		case ev := <-ch:
-			live(ev)
-			fl.Flush()
-		case <-gone:
-			// Fell behind: the events still queued go out, then the stream
-			// ends, and the client's reconnection resumes.
-			for {
-				select {
-				case ev := <-ch:
-					live(ev)
-					continue
-				default:
-				}
-				break
+	var scopedIDs uint64
+	ls.reset()
+	return s.serveMerged(w, r, &mergedStream{
+		p: p, kind: kind, cubes: cubes, narrow: narrow, ended: timeUp,
+		shows: func(c mergedCube, d view.Device) bool { return held[c.part][d.RoomID] },
+		// A scoped caller resumes nothing (AP Apartments v1.5, Block 11,
+		// item 2): the ring judges its events by today's room set, so that a
+		// cursor from an earlier stay would replay what happened between
+		// two stays while the ring holds it. Every Cube is a resync across
+		// stays, which says so where the client had a cursor, and then the
+		// state of its rooms: that sends less than a replay cut at the
+		// scope's start would, and the page reads the state anyway. The
+		// replay's bound at until (sees) stays as a second guard.
+		resumes: !p.scoped(),
+		write: func(c mergedCube, ev event, id string) (any, string, bool) {
+			// the policy of notifications is scopeTold's, by the scope the
+			// stream was admitted with, which may be an integration chain's
+			// and not the user's own (AP Apartments v1.5, Block 11);
+			// holdsRoom only routes
+			if p.scoped() && ev.Notification != nil && !s.scopeTold(p.scope, *ev.Notification) {
+				return nil, "", false
 			}
-			fl.Flush()
-			s.log.Info("event stream ended: its client fell behind", "apartment", a.Key, "remote", s.clientIP(r))
-			return nil
-		case <-keep.C:
-			if !keepAlive() {
-				return nil
+			if p.scoped() && id != "" {
+				// The Cube's ids count the events of every room: their gaps
+				// would tell a guest how much the others' rooms do. It
+				// resumes nothing, so its id is a count of its own, which
+				// only keeps the client sending a Last-Event-ID to be told
+				// to resync.
+				scopedIDs++
+				id = strconv.FormatUint(scopedIDs, 10)
 			}
-		case <-nudged:
-			nudged = s.streamNudge.wait()
-			if !keepAlive() {
-				return nil
+			ev = ls.labelEvent(c.rt, ev)
+			if p.scoped() {
+				// stripped of serial, by, effective_user, real_user and
+				// set_by (scopedEvent)
+				ev = scopedEvent(ev)
+				ev = ls.scopedNotification(c.rt, ev)
 			}
-		}
-	}
+			return aptEvent{event: ev, Cube: c.part}, id, true
+		},
+		// the Cube stream's check, with that of the apartment's Cubes and
+		// rooms (aptStillHeld) beside the caller's; the rooms' numbers are
+		// read anew after it (narrow: a room the Cube deleted drops out)
+		check: func() (*principal, bool) {
+			q, ok := s.streamAdmitted(r, p)
+			if !ok {
+				s.log.Info("event stream ended: its caller is not let in any more", "apartment", a.Key, "remote", s.clientIP(r))
+				return nil, false
+			}
+			if !s.aptStillHeld(r, q, a.UUID, members) {
+				s.log.Info("event stream ended: the apartment or the caller's right to it changed", "apartment", a.Key, "remote", s.clientIP(r))
+				return nil, false
+			}
+			ls.refreshLanguage(q.userID())
+			ls.reset()
+			return q, true
+		},
+		log: []any{"apartment", a.Key, "remote", s.clientIP(r)},
+	})
 }

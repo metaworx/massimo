@@ -244,6 +244,55 @@ func TestReconnectRefreshesTheSnapshot(t *testing.T) {
 	evs.Never(t, 0, "a disconnected event", kind(EventDisconnected), evs.Seen(0, reconnected))
 }
 
+// The client's greeting flag is still set while a greeting's L line is
+// applied: a boost first seen in a reconnect's greeting has no mode
+// before it, one a poll brings has (AP SetpointModes v1.0, Block 2).
+func TestBoostFirstSeenInAGreeting(t *testing.T) {
+	t.Parallel()
+	const polled, greeted cube.RFAddress = 0x0a010d, 0x0a010a
+	srv, addr := cubewatch.Start(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr})
+	go c.Run(ctx)
+	testkit.Ready(t, c)
+	set := func(rf cube.RFAddress, mode string) {
+		t.Helper()
+		reported := true
+		if err := srv.SetState(rf, fakecube.State{Reported: &reported, Mode: &mode}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconnect := func() {
+		t.Helper()
+		rctx, rcancel := context.WithTimeout(ctx, testkit.Scale(5*time.Second))
+		defer rcancel()
+		if err := c.Reconnect(rctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := func(rf cube.RFAddress, want string) {
+		t.Helper()
+		st, _ := c.Snapshot().State(rf)
+		tm, _ := c.Snapshot().Times(rf)
+		if st.Mode != cube.ModeBoost || tm.ModeBeforeBoost != want {
+			t.Errorf("%s: %s with %q before, want a boost with %q", rf, st.Mode, tm.ModeBeforeBoost, want)
+		}
+	}
+	set(polled, "auto")
+	set(greeted, "auto")
+	reconnect()
+	set(polled, "boost")
+	if _, err := c.Send(ctx, cube.CmdList); err != nil {
+		t.Fatal(err)
+	}
+	before(polled, "auto")
+	set(greeted, "boost")
+	reconnect()
+	before(greeted, "")
+	before(polled, "auto")
+}
+
 func TestConnectedFollowsTheConnection(t *testing.T) {
 	t.Parallel()
 	srv, addr := cubewatch.Start(t)
@@ -455,21 +504,20 @@ func TestForgetDeviceCarriesLastView(t *testing.T) {
 }
 
 // Send returns once an L or C reply is in the snapshot, also when the
-// reader is slow to apply it, so that a read right after sees the reply.
+// reader is slow to apply it, so that a read right after sees the reply:
+// each reply is held read and not yet applied, and Send waits.
 func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	t.Parallel()
 	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
-	// Every L and C line waits before it goes into the snapshot: a Send
-	// that returned before the apply would find its reply missing.
+	// An L or C line waits at the gate, while the test holds it, before it
+	// goes into the snapshot.
+	var gate testkit.Gate
 	c.beforeApply = func(m cube.Message) {
 		if m.Type == 'L' || m.Type == 'C' {
-			// Built by hand, not through Gate.Pass: the hook's pause stands in
-			// for a slow apply, and a stall of the runner only makes the test
-			// prove less, never fail.
-			time.Sleep(50 * time.Millisecond)
+			gate.Pass()
 		}
 	}
 	evs := events(t, c)
@@ -482,14 +530,28 @@ func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	if s.Config(rf) != nil {
 		t.Fatal("config kept after ForgetDevice")
 	}
-	if line, err := c.Send(ctx, cube.Message{Type: 'c', Data: rf.String()}); err != nil || line.Type != 'C' {
-		t.Fatalf("c: %s %v", line, err)
+	// send sends m and holds its reply unapplied: a Send that does not wait
+	// for the apply returns meanwhile, within the time given it from then.
+	send := func(m cube.Message) sent {
+		t.Helper()
+		release := gate.Hold()
+		t.Cleanup(release)
+		done := sendAsync(ctx, c, m)
+		gate.Held(t, "the reply read, not yet applied")
+		if testkit.Within(100*time.Millisecond, func() bool { return len(done) == 1 }) {
+			t.Fatalf("%c: Send returned before its reply was applied", m.Type)
+		}
+		release()
+		return outcome(t, string(m.Type), done)
+	}
+	if got := send(cube.Message{Type: 'c', Data: rf.String()}); got.err != nil || got.reply.Type != 'C' {
+		t.Fatalf("c: %s %v", got.reply, got.err)
 	}
 	if s.Config(rf) == nil {
 		t.Fatal("Send returned before its C reply was in the snapshot")
 	}
-	if _, err := c.Send(ctx, cube.CmdList); err != nil {
-		t.Fatal(err)
+	if got := send(cube.CmdList); got.err != nil {
+		t.Fatal(got.err)
 	}
 	if _, ok := s.State(rf); !ok {
 		t.Fatal("Send returned before its L reply was in the snapshot")
@@ -1445,6 +1507,30 @@ func TestAFailedWriteIsNotConnected(t *testing.T) {
 	}
 }
 
+// shortWrite is a connection whose Write fails after it took a byte.
+type shortWrite struct{ failingWrite }
+
+func (s shortWrite) Write(b []byte) (int, error) {
+	_, err := s.failingWrite.Write(b)
+	return 1, err
+}
+
+// A write that fails with no byte out marks its command as not written;
+// one that fails part way through does not.
+func TestAFailedWriteIsUnsentWithNoByteOut(t *testing.T) {
+	t.Parallel()
+	failing := failingWrite{cause: os.NewSyscallError("write", syscall.EPIPE)}
+	for conn, unsent := range map[net.Conn]bool{failing: true, shortWrite{failing}: false} {
+		c := New(Options{})
+		c.mu.Lock()
+		c.conn = conn
+		c.mu.Unlock()
+		if err := c.write(cube.CmdList); Unsent(err) != unsent || !errors.Is(err, ErrNotConnected) {
+			t.Errorf("%T: %v, unsent %v, want %v", conn, err, Unsent(err), unsent)
+		}
+	}
+}
+
 // pastDeadline is a connection whose write deadline has passed as soon as
 // it is set, whatever time it is given: its Write fails as one that ran
 // into its deadline.
@@ -1710,5 +1796,50 @@ func TestReplyTimeoutIsErrReplyTimeout(t *testing.T) {
 	}
 	if errors.Is(ErrBusy, ErrReplyTimeout) || errors.Is(err, ErrBusy) {
 		t.Error("ErrBusy and a reply timeout taken for each other")
+	}
+}
+
+// DialNow asks Run to end its wait before the next dial, and does not ask
+// for a Cube that is connected or whose connection is held. It can still
+// leave a wake behind: one sent while a dial that succeeds is under way
+// stays for the wait after the next loss.
+func TestDialNow(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name         string
+		online, held bool
+		woken        int
+	}{{"not connected", false, false, 1}, {"connected", true, false, 0}, {"held", false, true, 0}} {
+		cl := New(Options{})
+		cl.online.Store(c.online)
+		cl.held.Store(c.held)
+		cl.DialNow()
+		if got := len(cl.wake); got != c.woken {
+			t.Errorf("%s: %d wakes, want %d", c.name, got, c.woken)
+		}
+	}
+}
+
+// A wait that a wake ended does not double the backoff: searches asked for
+// one after another leave the next automatic dial where it was.
+func TestAWakeDoesNotDoubleTheBackoff(t *testing.T) {
+	t.Parallel()
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	// Past the test's end unscaled, under the minute where doubling stops.
+	const backoff = 50 * time.Second
+	c := New(Options{Addr: "192.0.2.1", Backoff: backoff, Logger: logger,
+		Dialer: func(context.Context, string) (net.Conn, error) { return nil, errors.New("refused") }})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); c.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	_, from := logs.Await(t, 0, "the loss", testkit.Contains("cube connection lost"))
+	var rec testkit.Record
+	for range 3 {
+		c.DialNow()
+		rec, from = logs.Await(t, from, "the attempt after the wake", testkit.Contains("cube connection attempt failed"))
+	}
+	if got := rec.Attrs["retry_in"]; got != backoff.String() {
+		t.Errorf("after three wakes the next dial is in %s, want %s", got, backoff)
 	}
 }

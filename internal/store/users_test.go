@@ -45,7 +45,7 @@ func TestUsers(t *testing.T) {
 	if _, err := s.AddUser(ctx, User{Name: "anna"}, "", 0); !errors.Is(err, ErrUserExists) {
 		t.Fatalf("add twice: %v", err)
 	}
-	for _, name := range []string{"", "Anna Smith", "-anna", strings.Repeat("a", 65)} {
+	for _, name := range []string{"", "Anna Smith", "-anna", strings.Repeat("a", MaxUserName+1)} {
 		if _, err := s.AddUser(ctx, User{Name: name}, "", 0); !errors.Is(err, ErrBadName) {
 			t.Fatalf("name %q: %v", name, err)
 		}

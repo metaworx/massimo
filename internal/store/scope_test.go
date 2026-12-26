@@ -445,7 +445,7 @@ func TestScopeCopyWhenTheLastRowGoes(t *testing.T) {
 	}
 	wantRooms(t, b, "dave follows mia to the empty set", b.scope(t, "dave"), "{}")
 	// the flag cleared: mia is unscoped, and dave has the copy of her last scope, the empty set
-	mia, err := b.s.ClearScoped(ctx, "mia", 0)
+	mia, err := b.s.ClearScoped(ctx, "mia", 0, nil)
 	if err != nil || mia.Scoped {
 		t.Fatalf("clear: %+v %v", mia, err)
 	}
@@ -522,7 +522,7 @@ func TestScopeSticky(t *testing.T) {
 		t.Fatal("rows gone by SQL: unscoped")
 	}
 	// cleared by the call alone
-	if u, err := b.s.ClearScoped(ctx, "mia", 0); err != nil || u.Scoped {
+	if u, err := b.s.ClearScoped(ctx, "mia", 0, nil); err != nil || u.Scoped {
 		t.Fatalf("clear: %+v %v", u, err)
 	}
 	if sc := b.scope(t, "mia"); sc != nil {
@@ -530,13 +530,13 @@ func TestScopeSticky(t *testing.T) {
 	}
 	// where a row or the guest flag scopes the user, the call clears the flag and no more
 	b.stay(t, "casa", "mia", lh(-1), "")
-	if _, err := b.s.ClearScoped(ctx, "mia", 0); err != nil || b.scope(t, "mia") == nil {
+	if _, err := b.s.ClearScoped(ctx, "mia", 0, nil); err != nil || b.scope(t, "mia") == nil {
 		t.Errorf("a row scopes mia still: %v", err)
 	}
-	if _, err := b.s.ClearScoped(ctx, "bob", 0); err != nil || b.scope(t, "bob") == nil {
+	if _, err := b.s.ClearScoped(ctx, "bob", 0, nil); err != nil || b.scope(t, "bob") == nil {
 		t.Errorf("a guest role scopes bob still: %v", err)
 	}
-	if _, err := b.s.ClearScoped(ctx, "nobody", 0); !errors.Is(err, ErrNoUser) {
+	if _, err := b.s.ClearScoped(ctx, "nobody", 0, nil); !errors.Is(err, ErrNoUser) {
 		t.Errorf("clear nobody: %v", err)
 	}
 }
@@ -775,7 +775,7 @@ func TestScopeClearScopedReplacesTheCopy(t *testing.T) {
 		t.Fatal(err, deleted)
 	}
 	wantRooms(t, b, "dave, mia flagged and empty", b.scope(t, "dave"), "{}")
-	if _, err := b.s.ClearScoped(ctx, "mia", 0); err != nil {
+	if _, err := b.s.ClearScoped(ctx, "mia", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := b.bounds(t, "dave"); len(got) != 0 {
@@ -872,7 +872,7 @@ func TestScopeClearBoundFreesTheUser(t *testing.T) {
 	if got := b.bounds(t, "dave"); len(got) != 1 {
 		t.Fatalf("copy: %v", got)
 	}
-	u, err := b.s.ClearBound(ctx, "dave", 0)
+	u, err := b.s.ClearBound(ctx, "dave", 0, nil)
 	if err != nil || u.BoundByMaker {
 		t.Fatalf("clear: %+v %v", u, err)
 	}
@@ -883,10 +883,10 @@ func TestScopeClearBoundFreesTheUser(t *testing.T) {
 		t.Errorf("dave, freed: %+v", sc)
 	}
 	// again is no change, and an unknown user is ErrNoUser
-	if _, err := b.s.ClearBound(ctx, "dave", 0); err != nil {
+	if _, err := b.s.ClearBound(ctx, "dave", 0, nil); err != nil {
 		t.Errorf("again: %v", err)
 	}
-	if _, err := b.s.ClearBound(ctx, "nobody", 0); !errors.Is(err, ErrNoUser) {
+	if _, err := b.s.ClearBound(ctx, "nobody", 0, nil); !errors.Is(err, ErrNoUser) {
 		t.Errorf("unknown: %v", err)
 	}
 }
@@ -903,7 +903,7 @@ func TestScopeClearBoundCopiesForTheUsersItBounds(t *testing.T) {
 	b.make(t, "xman", RoleManager, "mia")
 	b.make(t, "yman", RoleManager, "xman")
 	wantRooms(t, b, "yman bound twice", b.scope(t, "yman"), "{1}")
-	if _, err := b.s.ClearBound(ctx, "xman", 0); err != nil {
+	if _, err := b.s.ClearBound(ctx, "xman", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if sc := b.scope(t, "xman"); sc != nil {

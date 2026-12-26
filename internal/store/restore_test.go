@@ -76,7 +76,7 @@ func newRestoreBox(t *testing.T) restoreBox {
 	b.targetUID = tg.UUID
 	integrationOnly(t, s)
 	for i, sn := range []string{"KEQ0000000", "KEQ0000001"} {
-		c, err := s.AddCube(ctx, Cube{Serial: sn, Configured: true, Name: "cube " + sn})
+		c, err := s.AddCube(ctx, Cube{Serial: sn, Configured: true, Name: "cube " + sn}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -390,7 +390,7 @@ func TestRestoreSameBox(t *testing.T) {
 	s.Audit(ctx, AuditEntry{EffectiveUserID: dave.ID, Action: "login"})
 	anna, _, _ := s.User(ctx, "anna")
 	annaSession, annaSecret, _ := s.AddToken(ctx, anna.ID, "session", "anna's browser", time.Now().Add(time.Hour))
-	extra, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	extra, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	if _, err := s.UpdateCube(ctx, "KEQ0000000", func(c *Cube) error { c.Name = "renamed"; return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -1056,5 +1056,78 @@ func TestRestoreBackupKeys(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"SHA256:b", "SHA256:c"}) {
 		t.Errorf("a running box ends with the keys %v, not the one added since and the one it kept", got)
+	}
+}
+
+// The history restored without the Cubes keeps a line's room where this
+// store still has it, and clears it where it does not.
+func TestRestoreHistoryRoomMissing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	cube := a.cubes[0]
+	rooms, err := a.s.Rooms(ctx, cube.ID)
+	if err != nil || len(rooms) != 2 {
+		t.Fatalf("%+v %v", rooms, err)
+	}
+	for _, r := range rooms {
+		if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Data: []byte(`{}`), RoomID: r.ID, SetBy: "user"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	from := backupDir(t, a.s)
+	if _, err := a.s.db.Exec(`DELETE FROM rooms WHERE id = ?`, rooms[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeHistory}, Source: from})
+	if err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if want := (RestoreCount{Table: "log", Column: "room_id", Rows: 1}); !slices.Contains(rep.Cleared, want) {
+		t.Errorf("cleared %+v, want %+v", rep.Cleared, want)
+	}
+	page, err := a.s.Events(ctx, EventQuery{CubeID: cube.ID, Setpoints: true})
+	if err != nil || len(page) != 2 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	if page[0].RoomID != 0 || page[1].RoomID != rooms[0].ID {
+		t.Errorf("the rooms %d and %d, want 0 and %d", page[0].RoomID, page[1].RoomID, rooms[0].ID)
+	}
+}
+
+// The Cubes restored without the history leave a line of a room that the
+// backup does not hold without a room, and the line stays.
+func TestRestoreCubesClearsALinesRoom(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	cube := a.cubes[0]
+	before, err := a.s.Rooms(ctx, cube.ID)
+	if err != nil || len(before) != 2 {
+		t.Fatalf("%+v %v", before, err)
+	}
+	from := backupDir(t, a.s)
+	after, err := a.s.SyncRooms(ctx, cube.ID, []uint8{1, 2, 7})
+	if err != nil || len(after) != 3 {
+		t.Fatalf("%+v %v", after, err)
+	}
+	for _, r := range []Room{after[0], after[2]} {
+		if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Data: []byte(`{}`), RoomID: r.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeCubes}, Serials: []string{cube.Serial}, Source: from})
+	if err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if want := (RestoreCount{Table: "log", Column: "room_id", Rows: 1}); !slices.Contains(rep.Cleared, want) {
+		t.Errorf("cleared %+v, want %+v", rep.Cleared, want)
+	}
+	page, err := a.s.Events(ctx, EventQuery{CubeID: cube.ID})
+	if err != nil || len(page) != 2 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	if page[0].RoomID != 0 || page[1].RoomID != after[0].ID {
+		t.Errorf("the rooms %d and %d, want 0 and %d", page[0].RoomID, page[1].RoomID, after[0].ID)
 	}
 }

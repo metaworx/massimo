@@ -10,6 +10,7 @@ import (
 	"net"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
 
@@ -127,7 +128,7 @@ func firmwareString(v uint16) string {
 // routed to the right interface.
 func interfaceBroadcasts() []net.IP {
 	var out []net.IP
-	ifs, err := net.Interfaces()
+	ifs, err := netif.Interfaces()
 	if err != nil {
 		return nil
 	}
@@ -135,7 +136,7 @@ func interfaceBroadcasts() []net.IP {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagBroadcast == 0 {
 			continue
 		}
-		addrs, _ := ifc.Addrs()
+		addrs, _ := netif.Addrs(ifc)
 		for _, a := range addrs {
 			n, ok := a.(*net.IPNet)
 			if !ok || n.IP.To4() == nil {

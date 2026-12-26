@@ -20,7 +20,7 @@ func livesCube(t *testing.T) (*Store, int64, []DeviceInput) {
 	t.Helper()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestSetReplacesRules(t *testing.T) {
 	}
 
 	// Another Cube.
-	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv})
+	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +679,7 @@ func TestPredecessors(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, cubeID := typedCube(t)
-	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv})
+	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -751,7 +751,7 @@ func TestDeviceLives(t *testing.T) {
 	if _, _, err := s.SetReplaces(ctx, b.ID, a.UUID, ReplaceEnd{As: ReplacedEnded}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv})
+	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

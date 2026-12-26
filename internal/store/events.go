@@ -132,10 +132,10 @@ type Event struct {
 	// own event; 0 for none (migration 0300).
 	RoomID int64
 	// DeviceID is the device's life the row belongs to, the devices.id;
-	// 0 for none (migration 0300).
+	// 0 for none (migration 0400).
 	DeviceID int64
 	// UnitID is the unit the row belongs to, the units.id; 0 for none
-	// (migration 0306).
+	// (migration 0500).
 	UnitID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
@@ -143,12 +143,16 @@ type Event struct {
 	// RoomID but for a row written during a move (S3: effectiveRoom); 0 for
 	// none, and on any page without windows.
 	ReadRoomID int64
+	// SetBy is who or what changed a setpoint, on the row of a setpoint
+	// change alone; "" for any other row (migration 0300).
+	SetBy string
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
 // (CubeIDs), and with Server the server's as well: those after an id,
 // before an id or a time and at or after a time, of a kind, a source, a
-// device, a serial, a user and a command, at and above a level, of the
+// device, a serial, a room, a user and a command, the setpoint changes
+// alone, at and above a level, of the
 // read visibility and with Audit of the audit's too, at most Limit
 // (MaxEventsPage): the newest of them, or with Forward the oldest.
 type EventQuery struct {
@@ -185,6 +189,13 @@ type EventQuery struct {
 	// upTo is the newest row a walk reads, the page's bound (pageBound);
 	// 0 for none.
 	upTo int64
+
+	RoomID int64 // 0: any room's and none's; else a room's rows (rooms.id)
+	// Setpoints keeps the setpoint changes alone, the rows with a SetBy.
+	// NoProgram leaves out the week programme's ("program"), and with or
+	// without Setpoints every row that is no setpoint change.
+	Setpoints bool
+	NoProgram bool
 }
 
 // eventWriter is the state of the writer goroutine.
@@ -423,15 +434,16 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			return err
 		}
 		defer tx.Rollback()
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, unit_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, unit_id, set_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		insert := func(e Event) error {
 			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID), nullID(e.UnitID))
+				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID), nullID(e.UnitID),
+				sql.NullString{String: e.SetBy, Valid: e.SetBy != ""})
 			return err
 		}
 		for _, e := range batch {
@@ -865,6 +877,66 @@ func mergeWalks(walks [][]Event, limit int, forward bool) []Event {
 	return merged
 }
 
+// lastStateQuery is the state rows of one device of a Cube, newest first:
+// a walk of log_cube_serial from its end (+kind, so that SQLite does not
+// take log_cube_kind and read every state row of the Cube).
+const lastStateQuery = `SELECT data FROM log WHERE cube_id = ? AND serial = ? AND +kind = 'state' ORDER BY id DESC`
+
+// LastStates returns, per serial number of serials, the data of the
+// Cube's newest state row of that device with a valid state; a serial
+// without one has no entry. One indexed read each, which stops at that
+// row, so that its cost does not grow with the log.
+func (s *Store) LastStates(ctx context.Context, cubeID int64, serials []string) (map[string]json.RawMessage, error) {
+	if err := s.FlushEvents(ctx); err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	for _, serial := range serials {
+		data, err := s.lastState(ctx, cubeID, serial)
+		if err != nil {
+			return nil, fmt.Errorf("store: last states: %w", err)
+		}
+		if data != nil {
+			out[serial] = data
+		}
+	}
+	return out, nil
+}
+
+// lastState is LastStates of one device, nil for none. What the data
+// holds is looked at here and not in the query, which filters on no
+// content (TestNoFilterOnContent).
+func (s *Store) lastState(ctx context.Context, cubeID int64, serial string) (json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, lastStateQuery, cubeID, serial)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if holdsState(data) {
+			return json.RawMessage(data), nil
+		}
+	}
+	return nil, rows.Err()
+}
+
+// holdsState reports whether a state row's data holds a valid state: one
+// with a mode. Data that is no JSON holds none.
+func holdsState(data string) bool {
+	var row struct {
+		State struct {
+			State struct {
+				Mode *string `json:"mode"`
+			} `json:"state"`
+		} `json:"state"`
+	}
+	return json.Unmarshal([]byte(data), &row) == nil && row.State.State.Mode != nil
+}
+
 // eventsWalk reads one walk of a page: the rows of cube, the server's
 // for 0, newest first, or oldest first with q.Forward.
 func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {
@@ -878,14 +950,15 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 	for rows.Next() {
 		var e Event
 		var cubeID, userID, realID, commandID, roomID, deviceID, unitID, readRoom sql.NullInt64
-		var at sql.NullString
+		var at, setBy sql.NullString
 		var data string
-		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &deviceID, &unitID, &readRoom); err != nil {
+		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &setBy, &deviceID, &unitID, &readRoom); err != nil {
 			return nil, fmt.Errorf("store: events: %w", err)
 		}
 		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64
 		e.RoomID, e.DeviceID, e.ReadRoomID = roomID.Int64, deviceID.Int64, readRoom.Int64
 		e.UnitID = unitID.Int64
+		e.SetBy = setBy.String
 		e.Time, e.Data = parseTime(at), json.RawMessage(data)
 		out = append(out, e)
 	}
@@ -959,6 +1032,18 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Serial != "" {
 		where, args = append(where, "serial = ?"), append(args, q.Serial)
 	}
+	if q.RoomID != 0 {
+		where, args = append(where, "room_id = ?"), append(args, q.RoomID)
+	}
+	// The literal term: SQLite takes the partial indexes of the setpoint
+	// changes (migration 0300, log_set and log_set_room) only for terms
+	// that imply their WHERE.
+	if q.Setpoints || q.NoProgram {
+		where = append(where, "set_by IS NOT NULL")
+	}
+	if q.NoProgram {
+		where = append(where, "+set_by <> 'program'")
+	}
 	if q.UserID != 0 {
 		if q.byReal {
 			// The rows the user made acting as another: the first walk
@@ -974,6 +1059,9 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Windows != nil {
 		term, a := windowTerm(ws)
 		where, args = append(where, term), append(args, a...)
+		// A settings run is the house's: its lines name rooms, and none of
+		// them is a scoped reader's (AP HouseSettings).
+		where = append(where, "+kind NOT IN ('config_run', 'config_run_room')")
 	}
 	if !q.Audit {
 		// A filter, as the level: few rows are the audit's.
@@ -993,7 +1081,7 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Windows != nil {
 		read = effectiveRoom
 	}
-	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id,
+	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by,
 		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), unit_id, ` + read + ` FROM log WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
 }

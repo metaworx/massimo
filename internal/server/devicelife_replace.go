@@ -398,7 +398,7 @@ func (s *Server) offerApplied(ctx context.Context, rt *runtime, pred store.Devic
 	}
 	v.Applied = append(v.Applied, "room")
 	or := &offerRoom{Cube: rt.cubeSerial(), RoomID: room}
-	if rm, ok, err := rt.store.RoomByRowID(ctx, rt.roomRowID(room)); err != nil {
+	if rm, ok, err := rt.store.RoomByRowID(ctx, rt.roomRow(room)); err != nil {
 		s.log.Error("predecessor's room not read", "cube", rt.cubeSerial(), "error", err)
 	} else if ok {
 		or.UID = rm.UUID

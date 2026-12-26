@@ -288,6 +288,10 @@ var scopeTables = []scopeTable{
 	{table: "backup_pending"},
 	{table: "server_backups"},
 	{table: "server_backup_copies"},
+	// a settings run goes on over a restore of the server; its command and
+	// its Cube are cleared or kept by the schema
+	{table: "config_runs"},
+	{table: "config_run_values"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -895,8 +899,22 @@ func (r *restorer) run(ctx context.Context) error {
 	}
 	// A user flagged scoped stays so (D56-A), whichever scope the restore
 	// replaces: its stay rows are in one scope and its flag in another.
-	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] {
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] || r.scopes[ScopeIntegrations] {
 		if err := r.temp(ctx, "restore_scoped", `AS SELECT uuid FROM main.users WHERE scoped = 1`); err != nil {
+			return err
+		}
+	}
+	// The users and the roles of a guest role now, and the users who are
+	// here: the restore brings the backup's flags and roles, and keepScoped
+	// keeps who would lose a guest role's limit by them limited.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if err := r.temp(ctx, "restore_users_here", `AS SELECT uuid FROM main.users WHERE deleted_at IS NULL`); err != nil {
+			return err
+		}
+		if err := r.temp(ctx, "restore_guest_users", `AS SELECT u.uuid FROM main.users u JOIN main.roles r ON r.id = u.role_id WHERE r.guest = 1`); err != nil {
+			return err
+		}
+		if err := r.temp(ctx, "restore_guest_roles", `AS SELECT key FROM main.roles WHERE guest = 1 AND deleted_at IS NULL`); err != nil {
 			return err
 		}
 	}
@@ -948,6 +966,15 @@ func (r *restorer) run(ctx context.Context) error {
 	}
 	if err := r.cubes(ctx); err != nil {
 		return err
+	}
+	// A settings run goes on over a restore of other scopes. After one of
+	// users or integrations its user and key ids may be somebody else's, so
+	// a live run is over: it ends as one whose starter may not send.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if _, err := r.exec(ctx, `UPDATE main.config_runs SET state = ?, why = 'starter', ended = coalesce(ended, ?)
+			WHERE state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
+			return err
+		}
 	}
 	for i := len(r.temps) - 1; i >= 0; i-- {
 		if _, err := r.exec(ctx, `DROP TABLE temp.`+q(r.temps[i])); err != nil {
@@ -1415,19 +1442,53 @@ func (r *restorer) replace(ctx context.Context) error {
 }
 
 // keepScoped raises users.scoped (D56-A) for every user that was flagged
-// before the restore and is still there, and every user that holds a stay
-// row after it: a restore of the users brings the backup's flag, which may
-// be older than a stay row the apartments hold, and a restore of the
-// apartments brings stay rows for users whose flag it does not carry. The
-// flag is never lowered by a restore, so none widens a scope by accident.
+// before the restore and is still there, and, where the users or the
+// apartments are restored, every user that holds a stay row after it: a
+// restore of the users brings the backup's flag, which may be older than a
+// stay row the apartments hold, and a restore of the apartments brings stay
+// rows for users whose flag it does not carry. The flag is never lowered by
+// a restore, so none widens a scope by accident.
+// A guest role's flag limits its users without theirs: who was of such a
+// role before, or comes back into one that was such before, and is of none
+// after, the owner excepted, is flagged too, and one line says how many. The
+// users of integrations are restored with their scope, under the same rule.
 func (r *restorer) keepScoped(ctx context.Context) error {
-	if !r.scopes[ScopeUsers] && !r.scopes[ScopeApartments] {
+	users := r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations]
+	if !users && !r.scopes[ScopeApartments] {
 		return nil
 	}
-	_, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
-		AND (uuid IN (SELECT uuid FROM temp.restore_scoped)
-			OR uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL))`)
-	return err
+	if _, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0 AND uuid IN (SELECT uuid FROM temp.restore_scoped)`); err != nil {
+		return err
+	}
+	// The integrations bring neither a stay row nor a regular user, whose
+	// flag an administrator may have cleared.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] {
+		if _, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+			AND uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL)`); err != nil {
+			return err
+		}
+	}
+	if !users {
+		return nil
+	}
+	n, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+		AND role_id IN (SELECT id FROM main.roles WHERE guest = 0 AND key <> ?)
+		AND (uuid IN (SELECT uuid FROM temp.restore_guest_users)
+			OR uuid NOT IN (SELECT uuid FROM temp.restore_users_here)
+				AND role_id IN (SELECT id FROM main.roles WHERE key IN (SELECT key FROM temp.restore_guest_roles)))`, RoleOwner)
+	if err != nil {
+		return err
+	}
+	r.keptGuests(n)
+	return nil
+}
+
+// keptGuests logs the users a restore flagged because their guest role's
+// flag did not come with it.
+func (r *restorer) keptGuests(n int) {
+	if n > 0 && !r.sel.DryRun {
+		r.s.log.Warn("store: restore: users whose role is a guest role no longer stay limited to their apartments", "users", n)
+	}
 }
 
 // stripGuestCapabilities takes from every guest-flagged role the
@@ -1587,7 +1648,7 @@ func (r *restorer) resealOne(sc sealedColumn, key []byte, aad, kept string) (str
 		plain = text
 	}
 	if r.newKey == nil {
-		return "", false, errors.New("store: restore: no opaque.key to seal with")
+		return "", false, errors.New("store: restore: no identity.key to seal with")
 	}
 	box, err := sealBox(r.newKey, aad, plain)
 	if err != nil {

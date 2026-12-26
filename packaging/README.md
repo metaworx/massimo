@@ -76,7 +76,12 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `SHA256SUMS`, a signed manifest and the build record, `massimo-build.txt`;
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
-release workflow built it (README.md, "Installing").
+release workflow built it (`gh` 2.67.0 or newer; README.md, "Installing").
+A release carries the Android files too, where the app's signing keys are set:
+the app, `massimo-android.apk` (`massimo-android-play.aab` for Google Play),
+and the add-on that runs a server on the phone, Massimo Server,
+`massimo-server-android.apk` (arm64 only), signed with the app's key;
+the devel and the nightly builds name theirs `-devel` and `-nightly`.
 To build instead, pick the target for the board (all need a 32-bit or 64-bit
 Linux to match):
 
@@ -126,20 +131,23 @@ On the box, with the binary for it (from a release, or built and copied over),
 as root:
 
 ```bash
-curl -fLO https://github.com/metaworx/massimo/releases/latest/download/massimo-linux-armv6
+curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-linux-armv6
 chmod +x massimo-linux-armv6
 sudo ./massimo-linux-armv6 install -dry-run
 sudo ./massimo-linux-armv6 install
 ```
 
-(`releases/latest` skips pre-releases; while there are only alphas,
-take the URL from the releases page.)
+(`<tag>` is the release's tag, from the releases page;
+a `releases/latest/download/…` address skips pre-releases,
+so it finds nothing while there are only alphas.)
 It installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`, its state directory `/var/lib/massimo`
 and `/etc/massimo/env` (the commented template,
 or a copy of `-settings <.env>`), writes `massimo.service`,
-the update helper `massimo-update.path` and `.service` and the log rotation,
-and enables them.
+the update helper `massimo-update.path` and `.service`,
+and enables them;
+it removes the logrotate file an older install wrote,
+since `serve` rotates its log itself.
 An account `massimo` that an older release made,
 with the home `/var/lib/massimo`, is renamed `_massimo` in place:
 it keeps its ID, so its files and a running service follow.
@@ -417,6 +425,10 @@ for a year otherwise.
 `massimo install -remove` stops and removes the service,
 its units and the binary; `-purge` also removes the settings, the state,
 the logs and the user.
+The state, `/var/lib/massimo`,
+holds the store, the key file and the server's local backups:
+copy the backups you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 ## Debian package
 
@@ -453,7 +465,7 @@ It installs the release binary as `/usr/bin/massimo`,
 the unit as `/usr/lib/systemd/system/massimo.service` (the embedded one with that path),
 the update helper's `massimo-update.path` and the package's own `massimo-update.service`,
 enabled (see "Updates through apt" below),
-the log rotation and the marker `/usr/share/massimo/packaged`,
+the marker `/usr/share/massimo/packaged`,
 the DNS-01 hooks `/usr/share/massimo/acme-dns-hooks/infomaniak.sh`
 and `cloudflare.sh` (see `-acme-dns-hook` above;
 it suggests their `curl` and `jq`),
@@ -521,7 +533,9 @@ enabled or disabled,
 then a restart, by the rule of "Install with `massimo install`".
 `massimo install -remove` points at `apt remove massimo`;
 `apt purge massimo` takes the settings, the store, the logs and the user too,
-as `-remove -purge` does.
+as `-remove -purge` does,
+the key file and the server's local backups in `/var/lib/massimo` included;
+a local backup target in another directory is left alone.
 A box set up with `massimo install` keeps its own updater:
 the package refuses to install over it until `sudo massimo install -remove` has run,
 which keeps the settings and the store;
@@ -624,7 +638,7 @@ changelog is `CHANGELOG.md` on GitHub).
 
 The packages of the newest ten releases of every update channel are also in an
 apt repository on the project's site,
-<https://massimo.metaworx.ch/apt/>, one suite per channel (`alpha`;
+`https://massimo.metaworx.ch/apt/`, one suite per channel (`alpha`;
 later `beta` and `stable`; the rolling `devel` and `nightly` below),
 each holding its own channel's packages and those of every more stable one
 (`devel` < `nightly` < `alpha` < `beta` < `rc` < `stable`),
@@ -650,8 +664,31 @@ sudo apt update && sudo apt install massimo
 ```
 <!-- END GENERATED PARTIAL docs/fragments/_apt-sources.md -->
 
-`apt upgrade` then installs each release as it is published,
-and `apt install massimo=0.6.0~alpha.1` goes back to one still in the pool.
+`apt upgrade` then installs each release as it is published.
+`apt list -a massimo` lists the versions still in the pool,
+and `sudo apt install massimo=<version>` goes back to one of them.
+apt changes the program, not the store.
+An older release opens the store a newer one left,
+unless a migration of the newer one changed what the file means
+(raised its `min_reader`).
+Then the older one refuses to start, and `journalctl -u massimo` says why:
+`<N>` below is the version in "this one is for version N",
+the older release's own, not the one the file needs.
+Install the newer release again, take the file back with it,
+and go back once more:
+
+```bash
+sudo apt install massimo
+sudo systemctl stop massimo
+sudo -u _massimo massimo store downgrade -to <N>
+sudo apt install massimo=<version>
+sudo systemctl start massimo
+```
+
+What the newer schema added is lost;
+the file as it was stays as `massimo.db.before-downgrade-<version>`
+("The store").
+
 `unattended-upgrades` upgrades Debian's own origins only;
 `"origin=Massimo";` in its `Unattended-Upgrade::Origins-Pattern` adds this repository.
 The package `massimo-archive-keyring` carries the key as
@@ -817,15 +854,32 @@ release candidate above it to a user who turned on beta versions only,
 for the app or for all; it has the one channel, so they cannot be kept apart.
 The page says so before that release comes out.
 The script fails above 200 MB of APKs (`--max-size-mb`),
+the app's and the add-on's together,
 for a person to decide what goes.
 The nightly and the devel build have a repository of their own,
 the rolling one ("The rolling F-Droid repository", below).
+
+**The add-on, Massimo Server** (AP MobileApp v2.0, Block 7).
+The repository holds a second package,
+`ch.metaworx.massimo.server`, the add-on that runs the server on the phone,
+from the releases that carry `massimo-server-android.apk` beside the app
+(a release without the app gives no add-on).
+It is signed by the app's key, since the app and the add-on check each other's signature,
+and has the versionCode of its release's app.
+The rule above is run for each package on the releases that carry it,
+so that an add-on that the latest releases do not carry is not taken away:
+Android installs no older version over a newer one.
+Each package has its own suggested version, by the same rule.
+A release without the add-on is as good as one with it,
+and the repository of no add-on release is made as before there was one:
+the app is listed, the add-on begins with the first release that carries it.
 
 **How it is made**, by three scripts of `packaging/fdroid/`, so that no key runs
 beside a Python package:
 
 - `publish.sh`, without a key (modelled on `packaging/apt/publish.sh`):
-  lists the releases through `gh`, takes each chosen release's APK and its
+  lists the releases through `gh`, takes each chosen release's APK
+  (the app's and the add-on's) and its
   `SHA256SUMS` with the signature, and checks the signature against the release
   key, the APK's sum, its package, its one signer against
   `app/android/signing/app-cert.pem` and its v3 signature,
@@ -836,25 +890,30 @@ beside a Python package:
   `requirements.txt`, pinned by version and hash;
   the app's name and texts in English and German are kept once in
   `app/android/fastlane/metadata/android/`, in Fastlane's layout,
-  where `publish.sh` reads them (`--metadata` names another directory).
+  where `publish.sh` reads them (`--metadata` names another directory),
+  and the add-on's in `app/android/server/fastlane/metadata/android/`
+  (`--addon-metadata`), read only where a release carries the add-on.
   It writes `repo/`, unsigned, and `apks.tsv`.
 - `sign.sh`, with the key and without fdroidserver, which takes nothing on
   trust that the first job made:
   it refuses a keystore whose certificate is not the committed one before it
   makes anything;
-  it lists the releases itself, chooses among them by the rule above, and
-  requires `apks.tsv` to name exactly the chosen ones, each by the one address
-  a release's app has
-  (`https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`),
+  it lists the releases itself, chooses among them by the rule above for each
+  package, and requires `apks.tsv` to name exactly the chosen ones, each by the
+  one address a release's APK has
+  (`https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`,
+  the add-on's `massimo-server-android.apk`),
   so that the first job cannot leave the newest out or keep one the rule drops;
   it fetches every chosen release's `SHA256SUMS` and verifies it with the
-  release key, and holds each APK to the sum there, to the package, to the
+  release key, and holds each APK to the sum there, to its package, to the
   app's one signer and to its v3 signature;
+  a release's add-on has its app's versionCode;
   it reads each APK's versionCode and versionName, which the index must carry;
   and it holds the index to all of that with `check-index.py`:
-  the one package and exactly those APKs, each with its sum and the app's
-  signer, only the fields of a version that an APK alone gives, the newest
-  stable release as the suggested version, no mirror, no other address, no
+  the app's package and, where the list has an add-on, the add-on's and no other,
+  exactly those APKs, each with its sum and the app's
+  signer, only the fields of a version that an APK alone gives, each package's
+  newest stable release as its suggested version, no mirror, no other address, no
   request to install or uninstall, no link among the files, and timestamps at
   most 7 days in the past and 1 hour in the future.
   It passes on the three index files, the APKs of the list, and the icons and
@@ -872,7 +931,7 @@ beside a Python package:
 
 `publish.sh` and `sign.sh` take `--kind numbered|rolling`, numbered by default.
 `lib.sh`'s `fd_profile` sets what a kind has of its own:
-the package, the key's alias, the certificates, the address,
+the packages, the key's alias, the certificates, the address,
 the texts and the name of the index asset.
 The rolling repository is made by the same functions, not by copies of their checks.
 
@@ -881,6 +940,7 @@ APKs made and signed in the test and a `gh` of its own: the table of tags, the
 repository and its index, what each script refuses (an APK of another signer, a
 wrong sum, another package, a foreign key, an index that is not the releases',
 a timestamp outside its window, the size limit), the signed result read back,
+all of it for releases without an add-on and, at its end, for releases with one,
 the index asset, and the site built from it (below) with a `curl` of its own,
 and what that build refuses (a jar that does not verify or holds more than its
 JSON file, an index or a list that is not the signed index's, a file in the
@@ -1003,13 +1063,16 @@ What the build checks, with no key, before it serves anything:
 - the APK sums are the signed `index-v2.json`'s, by file name: `apks.tsv` names
   the same APKs, each once, with the same sums, and the APKs of a directory
   (`--fdroid`) are those the index names and no others;
-- `index-v2.json` and `index-v1.json` list the one package of the repository
-  and no other (`index_apks`),
-  `ch.metaworx.massimo` for this repository and `ch.metaworx.massimo.nightly`
+- `index-v2.json` and `index-v1.json` list the app's package of the repository,
+  and, or not, its add-on's, the same ones both, and no other (`index_apks`):
+  `ch.metaworx.massimo` and `ch.metaworx.massimo.server` for this repository,
+  `ch.metaworx.massimo.nightly` and `ch.metaworx.massimo.nightly.server`
   for the rolling one;
+  an index of one package is served too,
+  one made before there was an add-on or from releases that carry none;
 - a repository directory (`--fdroid`) is held to the same names as an index
-  asset: the five index files and the images (PNG and JPEG under `icons*/` and
-  `ch.metaworx.massimo/`), as plain files;
+  asset: the five index files and the images (PNG and JPEG under `icons*/`,
+  `ch.metaworx.massimo/` and `ch.metaworx.massimo.server/`), as plain files;
   the APKs of a directory are at its top and nowhere else, and the asset adds
   `apks.tsv` and holds no APK;
   a page, a status file or an APK in a subdirectory refuses;
@@ -1026,7 +1089,8 @@ What the build checks, with no key, before it serves anything:
   `sign.sh` passes on no file whose name has a `=` in it, as the names
   `fdroid update` makes from a hash have;
 - each APK is fetched, over https alone, from
-  `https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`,
+  `https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`
+  (the add-on's `massimo-server-android.apk`),
   with this repository and a numbered version tag, and has the sum the signed
   index names.
 
@@ -1047,6 +1111,9 @@ The repository's own address, `/fdroid/repo/`,
 shows a small page in place of a 404 (`packaging/site/fdroid-repo.html`,
 English and German,
 with no fingerprint: it points to `/fdroid/`);
+the app opens it to fetch the add-on.
+What both pages say of the add-on stands between `BEGIN ADDON` and `END ADDON`,
+and is kept only where the repository holds the add-on's APK;
 it is the site's file and none of the repository's,
 which `build.sh` writes after the checks above,
 so that a repository or an index that brings an `index.html` of its own is refused.
@@ -1071,6 +1138,24 @@ A certificate changed without a new picture,
 or a picture of another link, fails `go test`, in Vet and test.
 The rolling repository has a picture and a test of its own (below).
 
+**A release from a line without the add-on.**
+A release runs the scripts of its own tag,
+and those of a line before 0.20 know one package, the app.
+Where a newer version tag is on `origin`, of whatever flavour
+(`packaging/newer-release.sh`), such a release makes no F-Droid repository
+and deploys no site, so it takes nothing out of the repository.
+So a 0.19.x cut after a 0.20 pre-release is published with its app on GitHub,
+and the index made last stays the 0.20 release's, with the add-on.
+F-Droid's app offers that 0.19.x
+only once a later release of the newest line makes the repository again,
+which holds the newest version of every minor (above);
+until then a fix in it reaches nobody through F-Droid.
+A tag made before that check, such as `v0.18.0-alpha.4`, has none:
+a release run of it made again would index the app alone,
+and that index, the newest made,
+would take the add-on out until the next release of the newest line.
+The `maint/0.17` tree has no F-Droid repository at all.
+
 **What a thief of the key could do:** offer another app, or an old version of
 ours, to whoever uses the repository; not an update of the installed app,
 whose signature Android checks.
@@ -1087,9 +1172,10 @@ The files of `packaging/fdroid/`:
 | `choose-versions.sh` | which releases it holds, from the tags |
 | `choose-rolling.sh` | which of the rolling repository's two builds it holds, from their versionCodes |
 | `check-index.py` | the index held to the APK list (standard library only) |
-| `lib.sh` | the checks of a release's app that `publish.sh` and `sign.sh` share, and the two kinds' profiles |
+| `lib.sh` | the checks of a release's app and add-on that `publish.sh` and `sign.sh` share, and the two kinds' profiles |
 | `requirements.in`, `requirements.txt` | fdroidserver, and with its hashes what it needs |
 | `rolling/metadata/android/` | the nightly app's store texts, "Massimo nightly", English and German |
+| `rolling/server/metadata/android/` | the nightly add-on's store texts, "Massimo Server nightly", English and German |
 | `test.sh` | the test: `make fdroid-test` |
 | `test-rolling.sh` | the rolling repository's test: `make fdroid-rolling-test` |
 | `test-rolling-site.sh` | the site with both repositories: `make fdroid-rolling-site-test` |
@@ -1115,7 +1201,13 @@ since that page is where its address and fingerprints are:
 a site without the numbered repository has no rolling one either.
 
 **What it holds.**
-At most two APKs, one per build, each as `ch.metaworx.massimo.nightly_<versionCode>.apk`.
+At most two APKs of the app, one per build,
+each as `ch.metaworx.massimo.nightly_<versionCode>.apk`,
+and at most two of its add-on, `ch.metaworx.massimo.nightly.server_<versionCode>.apk`
+(`massimo-server-android-nightly.apk` and `-devel.apk` on the two releases,
+signed by the rolling app key, with the versionCode of its build's app).
+The add-on's builds are chosen by the same rule on their own versionCodes,
+and a build without the add-on leaves the add-on to the other.
 The nightly build's is always held, and is the suggested version (`CurrentVersionCode`).
 The devel build's is held only where its versionCode is above the nightly's
 (`choose-rolling.sh`),
@@ -1158,7 +1250,8 @@ which is made from the releases as they are.
 trusting nothing of the first job:
 its sum against the list, its package, its one signer against `rolling-cert.pem`,
 its versionCode and versionName, which the index must carry, its name,
-and the list against `choose-rolling.sh`'s rule,
+that a build's add-on has its app's versionCode,
+and the list against `choose-rolling.sh`'s rule for each package,
 and then the index as for the numbered repository.
 What fails the job is a TAMPER, which no honest run makes:
 an APK, a sum, a signer or a field that is not right,
@@ -1251,6 +1344,8 @@ with a page at its address (`packaging/site/fdroid-rolling-repo.html`,
 written after the checks, like the numbered one's)
 and its part of the page `/fdroid/`,
 between `BEGIN ROLLING` and `END ROLLING` in `packaging/site/fdroid.html`.
+What the pages say of the nightly add-on stands between `BEGIN NIGHTLY-ADDON` and `END NIGHTLY-ADDON`,
+and is kept only where the rolling repository holds the add-on's APK.
 Where the site has no rolling repository that part is dropped with its markers,
 so that `/fdroid/` and the repository's files are the numbered ones
 as they were, file for file.
@@ -1259,7 +1354,7 @@ it carries one sentence about the rolling repository's certificate
 (`docs/fragments/_trust.md`) even where the site has no rolling repository.
 The checks are the numbered repository's, the same functions under the rolling profile:
 the certificate for the two jars,
-the one package `ch.metaworx.massimo.nightly` in both indexes,
+the package `ch.metaworx.massimo.nightly`, and, or not, its add-on, in both indexes,
 the layout, the images and the links,
 and `apks.tsv` against the signed index, one for one,
 with the APKs inside the tarball, no network and no address.
@@ -1428,6 +1523,8 @@ It holds:
   its `docs/` still held the working documents.
 
 The build fails on a document under `docs/` missing from the list (for `main`),
+unless `site.py` names it as left unlisted on purpose
+(the test plans and their reports),
 on a link to a file the commit does not have,
 and on a link to a page or a heading that is not there.
 CI's `Site` job builds the pages and the docs of every pull request that way,
@@ -1484,7 +1581,8 @@ a link of a newer form or with no data as a message,
 and a button on Android that opens the app by an `intent:` link naming the
 release's package, `ch.metaworx.massimo`, and the scheme `massimo:`,
 with the data shown as its query, so that no other app takes it.
-Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`),
+Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`,
+and an invitation's `invite` and `user`),
 never an unknown one or a later `otp`,
 and a character outside the data's own alphabet is escaped there,
 so that nothing of a link can add a setting to the intent.
@@ -1497,6 +1595,17 @@ The nightly app has another package: it is in `assetlinks.json`,
 so that a link can be tried before a release,
 and the button, which names the release's package, does not reach it.
 The page points to the home for how to install the app.
+An invitation's link (docs/app.md, "An invitation's link") holds a login name
+besides, and a one-time code for a guest who has none yet:
+the page names who is invited, shows a malformed value nowhere,
+gives the code to the app in the `intent:` alone, never in a bare `massimo:`
+address, with all the data in that address's fragment in place of its query,
+which Android writes into the system's log,
+and has **Open in the browser**, naming the host it goes to,
+to the link's first public address with the invitation's fragment,
+or, with addresses of the home network alone, to the first of them,
+saying that the server is reached there only
+and that the browser will warn about its certificate.
 
 **`assetlinks.json`** names each package with the certificates it is signed with:
 
@@ -1569,28 +1678,27 @@ and `include-hidden-files` was not tried (it runs on GitHub's side).
 The page's button on a phone, the statement list tester and `pm get-app-links`
 are not tested by any of it: they are the owner's checks, below.
 
+**What is published** (looked at on 2026-12-25):
+the host answers `/add` and `/.well-known/assetlinks.json`
+with `200` and no redirect, over `https://`.
+Its `assetlinks.json` names the app key's and the rolling key's certificates,
+not Google Play's.
+
 **What is not done, and is the owner's:**
 
-- the repository `metaworx/massimo-app-host`,
-  with Pages' source "GitHub Actions",
-  the `github-pages` environment's deployment branches the default one,
-  and the custom domain with HTTPS enforced;
-- the DNS record `app.massimo`, a CNAME to `metaworx.github.io`;
 - the SHA-256 fingerprint of Google Play's app signing key,
-  as a `play` line of `fingerprints.txt`: until it is there,
-  the publishing build refuses, which is the intended state;
+  as a `play` line of `fingerprints.txt`:
+  until it is there, the publishing build refuses without `--without play`;
 - whether F-Droid signs with a key of its own (an `fdroid` line);
-- the workflow's first run, and its checks:
-  `curl -sI https://app.massimo.metaworx.ch/add`
-  and `…/.well-known/assetlinks.json` both answer `200` with no redirect
-  (GitHub Pages is expected to serve `/add` from `add.html`:
-  if it answers a redirect, the page moves to `add/index.html`),
+- the checks on a phone with the app:
   Google's Digital Asset Links statement list tester,
-  `adb shell pm get-app-links ch.metaworx.massimo` on a phone with the app,
-  and the button and a scanned code tried on the phone.
+  `adb shell pm get-app-links ch.metaworx.massimo`,
+  and the button and a scanned code tried there.
 
-Until the host serves `assetlinks.json`, the `https://` link does not open the
-app by itself, and a link is pasted into the app's Add form.
+Where a phone has not verified the host,
+as with an install from Google Play so far,
+the `https://` link does not open the app by itself,
+and a link is pasted into the app's Add form.
 
 ## Install by hand
 
@@ -1598,7 +1706,8 @@ From the build machine (here for a Pi 1 at `pi.local`, user `pi`):
 
 ```bash
 make linux-armv6
-scp dist/massimo-linux-armv6 packaging/systemd/massimo.service pi@pi.local:
+scp dist/massimo-linux-armv6 packaging/systemd/massimo.service \
+    packaging/systemd/massimo-update.path packaging/systemd/massimo-update.service pi@pi.local:
 ```
 
 On the Pi:
@@ -1609,8 +1718,12 @@ massimo version
 sudo useradd --system --user-group --home-dir /var/lib/massimo --no-create-home --shell /usr/sbin/nologin _massimo
 sudo install -d -m 0750 -o _massimo -g _massimo /etc/massimo
 sudo install -d -o _massimo -g adm /var/log/massimo && sudo chmod 2750 /var/log/massimo
-sudo install -m 0644 massimo.service /etc/systemd/system/massimo.service
+sudo install -m 0644 massimo.service massimo-update.path massimo-update.service /etc/systemd/system/
 ```
+
+`massimo-update.path` and `.service` are the update helper,
+which installs a release when the web UI asks;
+`massimo.service` expects it (`-update-request`).
 
 Then write `/etc/massimo/env` (same format as the `.env` described in the
 main README) and make it readable only by the service:
@@ -1658,12 +1771,14 @@ Start it and follow the log:
 
 ```bash
 sudo systemctl daemon-reload
+sudo systemctl enable --now massimo-update.path
 sudo systemctl enable --now massimo
 journalctl -u massimo -f
 ```
 
 From another machine, with the box's CA certificate
-(`massimo tls ca massimo-ca.crt` on the box, then copy the file):
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt` on the box,
+then copy the file):
 
 ```bash
 curl --cacert massimo-ca.crt -H "Authorization: Bearer <token>" https://<box>.local:8099/api/v1/cubes
@@ -1764,6 +1879,9 @@ Both run as `_massimo`, the owner of `massimo.db`:
 the helper, root, opens no store itself.
 The result is in the update's status and output,
 and the file as it was stays as `massimo.db.before-downgrade-<version>`.
+Massimo removes neither copy;
+delete one by hand once you will not need it
+(docs/store.md, "Migrations", says what each gives back).
 A binary up to v0.16 has no such rollback:
 after the update from it to one that raised `min_reader`, a failed health check
 leaves the service down, and the newer binary takes the store back by hand,
@@ -1777,7 +1895,9 @@ sudo -u _massimo /usr/local/bin/massimo.failed store downgrade -to <N>
 sudo systemctl start massimo.service
 ```
 
-`install -remove` keeps the data directory, `-purge` removes it with the store.
+`install -remove` keeps the data directory, `-purge` removes it
+with the store, the key file and the server's local backups in it;
+a local backup target in another directory is left alone.
 
 ## Moving to another network
 
@@ -1825,7 +1945,8 @@ a box on `alpha` takes a beta, rc or stable release too,
 one on `devel` everything.
 The channel is `MASSIMO_UPDATE_CHANNEL` where set,
 else the setting `update.channel` (`PUT /api/v1/settings`,
-`{"update.channel": "devel"}`; the web UI's selector is still to come),
+`{"update.channel": "devel"}`,
+or ☰ → Maintenance → Software update, **Update channel**),
 else the flavour of the running binary;
 `massimo update -channel <name>` uses another for one run,
 and `massimo update -check` shows the channel and where it came from.
@@ -1908,7 +2029,9 @@ The request carries nothing but the channel name,
 the helper reads nothing else the `_massimo` user can write (in particular
 not `/etc/massimo/env`),
 and the release must verify against the compiled-in key,
-so a compromised server can at most install the newest signed release.
+so a compromised server can at most install the newest signed release
+of any channel: the helper follows the channel the request names,
+`devel` and `nightly` included.
 Starting updates from the API needs a user created, or `MASSIMO_API_TOKEN` set.
 
 ```bash
@@ -1918,7 +2041,7 @@ sudo systemctl enable --now massimo-update.path
 ```
 
 `massimo.service` passes `-update-request /var/lib/massimo/update-request` to `serve`,
-which enables the button under System settings → Software.
+which enables the button under ☰ → Maintenance → Software update.
 The helper's log is in `journalctl -u massimo-update`,
 its last result in `/var/lib/massimo-update/status.json` and in the UI.
 On macOS the same request starts the LaunchDaemon `ch.metaworx.massimo-update`
@@ -1935,7 +2058,9 @@ The rolling key signs the `devel` and `nightly` builds:
 which only `main` can use;
 its public half is `internal/update/rolling-key.pem`,
 and a binary accepts it for those two flavours alone,
-so that a key `main` can reach signs nothing a box on `alpha` or above takes.
+so that a box that follows `alpha` or above takes nothing signed with it,
+unless it is switched to `devel` or `nightly`,
+which a request to the update helper can do ("From the web UI").
 `RELEASE_BRANCH_DEPLOY_KEY`, in `signing` too,
 is the private half of a deploy key with write access,
 with which the release fast-forwards `release/<flavour>`;
@@ -1951,7 +2076,7 @@ with it are accepted.
 
 ## Rebooting from the web UI
 
-The owner can reboot the computer from System settings → Maintenance
+The owner can reboot the computer from ☰ → Maintenance
 (`POST /api/v1/reboot`, for the capability `reboot`, which only `owner` has),
 60 seconds after asking or after the delay given there, 0 to 3600,
 and take the reboot back meanwhile.
@@ -2024,17 +2149,19 @@ needs someone at it: there is no rollback for a reboot.
 ## Windows
 
 From a command prompt opened with "Run as administrator", in the folder
-holding `massimo-windows-amd64.exe` from a release and your settings (a
-`.env` as described in the main README):
+holding `massimo-windows-amd64.exe` from a release:
 
 ```bat
-massimo-windows-amd64.exe install -dry-run -settings .env
-massimo-windows-amd64.exe install -settings .env
+massimo-windows-amd64.exe install -dry-run
+massimo-windows-amd64.exe install
 ```
 
+With your own settings (a `.env` as described in the main README),
+add `-settings .env` to both lines.
+
 It installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (without `-settings`,
-the template) with the log `serve.log` next to them,
+the settings as `C:\ProgramData\Massimo\env` (the commented template,
+or a copy of `-settings <.env>`) with the log `serve.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 since the settings hold the Cube keys.
 It creates the service `massimo` (Massimo in the Services console):
@@ -2055,9 +2182,12 @@ the helper's `-health` URL follows (`https://`).
 A restart from the API starts `massimo restart -service massimo` detached,
 which stops and starts the service through the service manager;
 `massimo restart` from an administrator prompt does the same.
-`sc start massimo`, `sc stop massimo` and `sc query massimo` control it;
+`sc.exe start massimo`, `sc.exe stop massimo` and `sc.exe query massimo` control it;
 `install -remove` deletes the service, the rule and the program folder,
-`-purge` the settings and the log too.
+`-purge` also the whole data folder `C:\ProgramData\Massimo`:
+the settings, the store, the key file, the logs
+and the server's local backups in it.
+A local backup target in another directory is left alone.
 
 Updates from an administrator prompt:
 
@@ -2074,7 +2204,7 @@ With `-health`, a release that cannot run as a service is given up after about
 one that runs but never reports the new version on `/healthz` after `-health-timeout`,
 two minutes.
 
-The web UI starts updates too (System settings → Software,
+The web UI starts updates too (☰ → Maintenance → Software update,
 or `POST /api/v1/update` with the API token).
 Nothing on Windows watches a file, and the service already runs as LocalSystem,
 so the server starts the helper itself:
@@ -2096,18 +2226,19 @@ the service stays stopped: `sc.exe start massimo` brings it back.
 
 ## macOS
 
-On a Mac (macOS on Apple silicon or Intel),
-with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release and your
-settings in the current folder:
+On a Mac (macOS 12 Monterey or newer, on Apple silicon or Intel),
+with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release
+(with your own settings, a `.env` in the current folder,
+add `-settings .env` to both `install` lines):
 
 ```sh
 chmod +x massimo-darwin-arm64
-sudo ./massimo-darwin-arm64 install -dry-run -settings .env
-sudo ./massimo-darwin-arm64 install -settings .env
+sudo ./massimo-darwin-arm64 install -dry-run
+sudo ./massimo-darwin-arm64 install
 ```
 
-The release binaries are ad-hoc signed (which Apple silicon requires),
-not notarized.
+The `arm64` release binary is ad-hoc signed (which Apple silicon requires),
+the `amd64` one is not signed, and neither is notarized.
 A download with `curl` runs as it is;
 one through a browser carries the quarantine attribute,
 and Gatekeeper refuses to start it until that is removed:
@@ -2124,11 +2255,13 @@ and in the update helper are the same everywhere:
 - the hidden system user and group `_massimo` (made with `dscl`,
   the first free ID from 400; it has no shell and no login),
   which runs the server;
-- the settings `/etc/massimo/env` (without `-settings`, the template),
+- the settings `/etc/massimo/env` (the template, or a copy of `-settings`),
   mode 0600, owned by `_massimo`;
   the service starts by the rule of "Install with `massimo install`",
   the owner made first with
-  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`;
+  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
+  then started with
+  `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
 - the state `/var/lib/massimo` and the helper's status
   `/var/lib/massimo-update/status.json`;
 - the log `/var/log/massimo/serve.log`:
@@ -2174,7 +2307,10 @@ launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist   # 
 Running `install` again replaces the binary and the property lists and restarts
 the server.
 `install -remove` unloads both LaunchDaemons and removes them and the binary;
-`-purge` also the settings, the state, the logs and the user.
+`-purge` also the settings, the logs, the user
+and the state directory with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
 Updates by hand:
 
 ```sh

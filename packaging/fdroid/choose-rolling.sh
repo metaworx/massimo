@@ -4,8 +4,9 @@
 #
 # Which builds the rolling F-Droid repository holds (AP MobileApp v2.0,
 # Block 24): a pure function of the versionCodes of the two rolling builds'
-# APKs, the nightly's and the devel's, each a number or `none` where its
-# release carries no APK. It prints one line for each build the repository
+# APKs of one package, the nightly's and the devel's, each a number or `none`
+# where its release carries no APK. It is run for the app and, where a release
+# carries it, for the add-on. It prints one line for each build the repository
 # holds, the nightly first: the flavour, a blank and its role:
 #
 #   nightly suggested     the nightly build, which is the suggested version

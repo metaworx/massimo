@@ -271,7 +271,8 @@ func replaceRoom0Case(t *testing.T, hide ...cube.RFAddress) {
 	if want := append(append(slices.Clone(out), in...), meta); !slices.Equal(stepLines(p), want) {
 		t.Fatalf("the preview's lines:\n%s\nwant\n%s", strings.Join(stepLines(p), "\n"), strings.Join(want, "\n"))
 	}
-	if p.Radiograms != radiograms || p.DutyCostPct != float64(radiograms)*radioCostPct || !p.Metadata || !p.Untested {
+	// three wakeups: room 2 before each step, and the new device
+	if p.Radiograms != radiograms || p.Wakeups != 3 || p.DutyCostPct != radioCostEstimate(3, radiograms) || !p.Metadata || !p.Untested {
 		t.Fatalf("the preview's cost: %+v", p)
 	}
 	offer, _ := p.Details["offer"].(map[string]any)

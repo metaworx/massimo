@@ -89,13 +89,15 @@ function linkWord(c) {
 // --- version ----------------------------------------------------------
 
 // somethingOpen reports whether a reload would interrupt the user: a
-// panel, a dialog, a device list, a stepper value not yet sent, or a
+// panel, a dialog, a device list, a stepper value not yet sent, an
+// invitation's card with its code, or a
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
   if (["me", "system", "maint", "cube"].some((v) => MassimoParts.pages.isShown(v))) return true;
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
+  if (MassimoParts.users.codeShown()) return true; // ui/src/admin/: an invitation's card
   for (const ui of Object.values(state.ui)) {
     if (ui.pending !== null || ui.vacation || ui.confirm || ui.open || ui.config) return true;
   }

@@ -26,11 +26,11 @@ func eventsStore(t *testing.T, dir string) (*Store, Cube, Cube) {
 	t.Helper()
 	s := open(t, dir)
 	ctx := context.Background()
-	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	startWriter(t, s)
 	return s, a, b
 }
@@ -162,7 +162,7 @@ func TestEventsDropped(t *testing.T) {
 	t.Cleanup(func() { eventBuffer = keep })
 	dir := t.TempDir()
 	s := open(t, dir)
-	a, _ := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, _ := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	for i := 0; i < 20; i++ {
 		s.AddEvent(ev(a.ID, time.Now(), "state", "", i))
 	}
@@ -208,7 +208,7 @@ func stopped(t *testing.T, done <-chan struct{}) {
 func TestEventsStartRegistersTheWriter(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestEventsStartRegistersTheWriter(t *testing.T) {
 func TestEventsRunBlocksUntilTheStop(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestEventsStartRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -845,11 +845,11 @@ func TestEventsStartAfterKeepDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	stop := startWriter(t, s)
 	newest := oldRows(t, s, a.ID, b.ID, then, 30)
 	before := logRows(t, s)
@@ -972,6 +972,7 @@ func TestEventsPageQuery(t *testing.T) {
 	fill(t, s, b.ID, n/9, start, 9*step)
 	fill(t, s, 0, n/30, start, 30*step)
 	mid := start.Add(14 * 24 * time.Hour)
+	room := setpointRows(t, s, a.ID)
 	anna, err := s.AddUser(ctx, User{Name: "anna", Role: RoleViewer}, "", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -1085,6 +1086,8 @@ func TestEventsPageQuery(t *testing.T) {
 		{"forward, a command, with the server's and the audit's", EventQuery{CubeID: a.ID, Server: true, Forward: true, AfterID: int64(n / 2), CommandID: cmd.ID, Audit: true, MinLevel: &info}},
 		{"forward, every Cube", EventQuery{CubeIDs: []int64{a.ID, b.ID}, Server: true, Forward: true, AfterID: int64(n / 2), MinLevel: &info}},
 	}
+	setpoint, setpointIndex := setpointShapes(a.ID, b.ID, room, n, start.Add(24*time.Hour), mid)
+	shapes = append(shapes, setpoint...)
 	// The shapes each walk of which reads migration 0011's index.
 	warnIndex := map[string]bool{"warnings": true, "errors": true, "warnings and id": true,
 		"warnings by time": true, "warnings, with the server's": true, "the server's warnings": true,
@@ -1093,6 +1096,7 @@ func TestEventsPageQuery(t *testing.T) {
 	// the page's bound, which is a filter and no range of the walk.
 	termIndex := map[string]string{"forward, a kind": "log_cube_kind", "forward, a source": "log_cube_source",
 		"forward, a serial": "log_cube_serial", "with the server's, a source": "log_cube_source", "forward, warnings of a kind": "log_cube_kind"}
+	maps.Copy(termIndex, setpointIndex)
 	// Each walk as Events sends it: bounded by the newest row where the
 	// page goes forward or has more than one walk.
 	newest, err := s.NewestEventID(ctx)
@@ -1163,6 +1167,7 @@ func TestEventsPageQuery(t *testing.T) {
 			if !slices.Contains(walks, e.CubeID) || (q.Kind != "" && e.Kind != q.Kind) || (q.Serial != "" && e.Serial != q.Serial) ||
 				(q.Device != "" && e.Device != q.Device) || (q.CommandID != 0 && e.CommandID != q.CommandID) ||
 				(q.Source != "" && e.Source != q.Source) || (q.UserID != 0 && e.EffectiveUserID != q.UserID && e.RealUserID != q.UserID) || (q.MinLevel != nil && e.Level < *q.MinLevel) ||
+				(q.RoomID != 0 && e.RoomID != q.RoomID) || (q.Setpoints && e.SetBy == "") || (q.NoProgram && e.SetBy == "program") ||
 				(q.BeforeID > 0 && e.ID >= q.BeforeID) || (!q.Before.IsZero() && !e.Time.Before(q.Before)) ||
 				(!q.Since.IsZero() && e.Time.Before(q.Since)) || (q.AfterID > 0 && e.ID <= q.AfterID) ||
 				(i > 0 && !q.Forward && e.ID >= page[i-1].ID) || (i > 0 && q.Forward && e.ID <= page[i-1].ID) {
@@ -1249,7 +1254,7 @@ func TestEventsPruneYields(t *testing.T) {
 	t.Cleanup(func() { pruneChunk, pruneStep = keep, nil })
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1295,7 +1300,7 @@ func TestEventsPruneStops(t *testing.T) {
 	pruneChunk = 10
 	t.Cleanup(func() { pruneChunk, pruneStep = keep, nil })
 	s := open(t, t.TempDir())
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1370,5 +1375,59 @@ func TestEventSize(t *testing.T) {
 	t.Logf("a state event of %d bytes of JSON takes %d bytes in the file, indexes included (%d events, %d bytes)", sample, per, n, grown)
 	if per > 1024 {
 		t.Fatalf("%d bytes per event, more than 1 KB", per)
+	}
+}
+
+// LastStates is the newest state row with a valid state of each serial
+// asked for, read through log_cube_serial without a sort: a row without a
+// state, of another kind, device or Cube is not it.
+func TestEventsLastStates(t *testing.T) {
+	t.Parallel()
+	s, a, b := eventsStore(t, t.TempDir())
+	ctx := context.Background()
+	row := func(cube int64, kind, serial, data string) {
+		if err := s.InsertEvent(ctx, Event{CubeID: cube, Kind: kind, Source: "device", Serial: serial, Data: json.RawMessage(data)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	valid := func(temp string) string { return `{"state":{"state":{"mode":"manual","setpoint":` + temp + `}}}` }
+	row(a.ID, "state", "MEQ0000001", valid("17"))
+	row(a.ID, "state", "MEQ0000001", valid("19"))
+	row(a.ID, "state", "MEQ0000001", `{"state":{"reported":false}}`)
+	row(a.ID, "battery", "MEQ0000001", valid("20"))
+	row(a.ID, "state", "MEQ0000002", valid("21"))
+	row(b.ID, "state", "MEQ0000001", valid("22"))
+	row(a.ID, "state", "MEQ0000003", `{"state":{}}`)
+	got, err := s.LastStates(ctx, a.ID, []string{"MEQ0000001", "MEQ0000002", "MEQ0000003", "MEQ0000004"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || string(got["MEQ0000001"]) != valid("19") || string(got["MEQ0000002"]) != valid("21") {
+		t.Errorf("last states: %s", got)
+	}
+	// A row whose data is broken is passed over, for the older one.
+	if _, err := s.db.Exec(`UPDATE log SET data = '{' WHERE data = ?`, valid("19")); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.LastStates(ctx, a.ID, []string{"MEQ0000001", "MEQ0000002"})
+	if err != nil || string(got["MEQ0000001"]) != valid("17") || string(got["MEQ0000002"]) != valid("21") {
+		t.Errorf("beside a broken row: %s %v", got, err)
+	}
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+lastStateQuery, a.ID, "MEQ0000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if p := strings.Join(plan, "; "); !strings.Contains(p, "log_cube_serial (cube_id=? AND serial=?)") || strings.Contains(p, "TEMP B-TREE") {
+		t.Errorf("the plan: %s", p)
 	}
 }

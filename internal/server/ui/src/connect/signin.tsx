@@ -56,6 +56,8 @@ export interface SignInView {
   /** A link's addresses, saved beside url. */
   addresses: string[];
   link: boolean;
+  /** The login name a link gave, filled into the form, none where it gave none. */
+  user?: string;
   /** For a server typed or found, what it showed: the fingerprint of its certificate and of the box CA's key, "" for none. */
   shows?: { fp: string; ca: string };
 }
@@ -490,7 +492,7 @@ export function SignInBody({ s }: { s: SignInState }) {
   const busy = s.busy.value;
   const address = hostOf(s.url);
   return (
-    <SignInForm hidden={false} busy={busy} off={false} said={s.said.value} reset={s.n} userRef={s.userRef} passRef={s.passRef}
+    <SignInForm hidden={false} busy={busy} off={false} said={s.said.value} reset={s.n} name={s.user} userRef={s.userRef} passRef={s.passRef}
       onSubmit={(user, password) => void submit(s, user, password)}
       lead={
         <>

@@ -1,0 +1,1 @@
+- The log in the store keeps the room of each line.

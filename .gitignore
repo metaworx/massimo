@@ -43,6 +43,7 @@ massimo.db
 massimo.db-*
 massimo.db.before-*
 node.key
+identity.key
 opaque.key
 # and serve's TLS certificates with their keys (internal/certs): the
 # self-signed pair and the ACME ones, in the data directory's tls/

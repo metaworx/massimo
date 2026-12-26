@@ -2,9 +2,11 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 13). The Android shell injects this script at the document's
+// version 14). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
-// and calls it with the page's kind, "connect" or "server". The calls go as messages over the
+// and calls it with the page's kind, "connect" or "server", and whether the app
+// can have the server on the phone, the add-on "Massimo Server" (the connect
+// page's core, which is not defined where it cannot). The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
 // the shell checks every message's origin, so this script only gives the
 // calls their shape: each returns a Promise, an error rejects with an
@@ -12,7 +14,7 @@
 // server's refusal where the shell passes one on (within version 7, AP
 // MobileApp D162-A), and an event the shell sends is a "massimo"
 // CustomEvent on window.
-(function (kind) {
+(function (kind, hasCore) {
   "use strict";
   if (window.massimo) return;
   let channel = null;
@@ -74,7 +76,7 @@
     });
   }
 
-  const api = { version: 13 };
+  const api = { version: 14 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -110,7 +112,8 @@
     // whether anything on the page is open that Back closes: the app's back callback is on while it is, and sends the event
     // back (version 10)
     api.backOpen = (open) => call("backOpen", open === true);
-    // the link that adds a server: a text read as one, an https address followed to one, and an intent's (version 12)
+    // the link that adds a server: a text read as one, an https address followed to one, and an intent's (version 12; an
+    // invitation's invite and user with it, version 14)
     api.readLink = (text) => call("readLink", String(text));
     api.followLink = (text) => call("followLink", String(text));
     api.takeLink = () => call("takeLink");
@@ -126,6 +129,25 @@
     api.signInDrop = (handle) => call("signInDrop", String(handle));
     api.signInSecond = (id, url, pending, code) => call("signInSecond", id, url, pending, code);
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
+    // the server on the phone, in the add-on "Massimo Server" (within version 13, AP MobileApp v2.0, Block 7): the mode, the two switches and
+    // the status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that
+    // is no boolean is refused as it is. users answers the names of the server's users, createOwner and setPassword the core's
+    // answer (refused, or the one-time code of a second factor turned off): a password goes to the add-on and nowhere else.
+    // install opens the page to get the add-on from, setup the add-on's own screen for what the mode Always lacks; both
+    // answer null
+    if (hasCore === true) {
+      api.core = Object.freeze({
+        status: () => call("core.status"),
+        setMode: (mode) => call("core.setMode", mode),
+        setLan: (on) => call("core.setLan", on),
+        setBoot: (on) => call("core.setBoot", on),
+        users: () => call("core.users"),
+        createOwner: (name, password) => call("core.createOwner", name, password),
+        setPassword: (name, password, secondFactorOff) => call("core.setPassword", name, password, secondFactorOff),
+        install: () => call("core.install"),
+        setup: () => call("core.setup"),
+      });
+    }
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);

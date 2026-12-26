@@ -79,6 +79,18 @@ export interface AskHost {
   providers?(user: string): Promise<AskProvider[]>;
   /** Starts a sign-in through a provider and answers where to go. */
   startProvider?(key: string): Promise<string>;
+  /**
+   * Starts a sign-in at a provider from the password step and answers where to go (POST api/v1/login/second with
+   * provider). Not given where the page cannot come back from a provider (the apps' connect page); the web page in
+   * the app offers none either (inApp).
+   */
+  startAtStep?(pending: string, key: string): Promise<string>;
+  /** Whether the browser can keep the step's id while the page is at the provider (boot.js). */
+  keepsStep?(): boolean;
+  /** Keeps the step's id and leaves for the provider; false where the browser would not keep it, and nothing left. */
+  leaveForStep?(pending: string, url: string): boolean;
+  /** Forgets the step's id kept, where its wait has ended. */
+  forgetStep?(): void;
 }
 
 let web: AskHost | null = null;

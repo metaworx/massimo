@@ -23,7 +23,7 @@ import { Select } from "../shared/field";
 import { FileInput } from "../shared/file";
 import { Icon, Sign } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
-import { ModeSelect } from "../shared/mode";
+import { ModeChoice } from "../shared/mode";
 import { useIcons, useLook } from "../shared/look";
 import { Editor } from "./Editor";
 import { ColumnGroup } from "../shared/column";
@@ -85,7 +85,7 @@ export function Appearance() {
         </>
       } />
       <DevRow setting="theme">
-        <ModeSelect id="theme-select" label={t("appearance.mode")} help="theme" />
+        <ModeChoice id="theme-select" label={t("appearance.mode")} help="theme" />
       </DevRow>
       <DevRow setting="scheme">
         <Select label={t("appearance.scheme")} id="scheme-select" wide help="scheme" value={s.scheme} options={schemeOptions()} onChange={(v) => {

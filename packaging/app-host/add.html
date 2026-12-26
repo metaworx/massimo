@@ -23,15 +23,32 @@
 </header>
 <main>
 <section id="server" hidden>
-<p lang="en">This link adds a server to the Massimo app. The app asks you before it adds anything. Add it only if the link comes from your own Massimo.</p>
-<p lang="de">Dieser Link fügt der Massimo-App einen Server hinzu. Die App fragt Sie, bevor sie etwas hinzufügt. Fügen Sie ihn nur hinzu, wenn der Link von Ihrem eigenen Massimo stammt.</p>
+<p id="intro-en" lang="en">This link adds a server to the Massimo app. The app asks you before it adds anything. Add it only if the link comes from your own Massimo.</p>
+<p id="intro-de" lang="de">Dieser Link fügt der Massimo-App einen Server hinzu. Die App fragt Sie, bevor sie etwas hinzufügt. Fügen Sie ihn nur hinzu, wenn der Link von Ihrem eigenen Massimo stammt.</p>
+<div id="invited-en" hidden lang="en">
+<p>You are invited as <strong id="invited-name-en"></strong>.</p>
+<p>The app asks you before it adds anything. Open this only if the link comes from the person who invited you.</p>
+</div>
+<div id="invited-de" hidden lang="de">
+<p>Sie sind als <strong id="invited-name-de"></strong> eingeladen.</p>
+<p>Die App fragt Sie, bevor sie etwas hinzufügt. Öffnen Sie den Link nur, wenn er von der Person stammt, die Sie eingeladen hat.</p>
+</div>
 <h2 id="name"></h2>
 <p lang="en">Addresses, as the link names them:</p>
 <p lang="de">Adressen, wie der Link sie nennt:</p>
 <ul id="addresses"></ul>
 <p id="open-line" hidden><a id="open" class="button" rel="noreferrer"><span lang="en">Open in the Massimo app</span><span lang="de">In der Massimo-App öffnen</span></a></p>
-<p id="not-android" hidden lang="en">The button works on an Android phone. Open this page there, or paste the link below into the app's Add form.</p>
-<p id="not-android-de" hidden lang="de">Die Schaltfläche funktioniert auf einem Android-Telefon. Öffnen Sie diese Seite dort, oder fügen Sie den Link unten in das Formular «Hinzufügen» der App ein.</p>
+<p id="not-android" hidden lang="en">The button for the Massimo app works on an Android phone. Open this page there, or paste the link below into the app's Add form.</p>
+<p id="not-android-de" hidden lang="de">Die Schaltfläche für die Massimo-App funktioniert auf einem Android-Telefon. Öffnen Sie diese Seite dort, oder fügen Sie den Link unten in das Formular «Hinzufügen» der App ein.</p>
+<div id="browser" hidden>
+<p lang="en">Without the app, on an iPhone for example:</p>
+<p lang="de">Ohne die App, zum Beispiel auf einem iPhone:</p>
+<p lang="en">The button below goes to <strong id="browser-host"></strong>.</p>
+<p lang="de">Die Schaltfläche unten führt zu <strong id="browser-host-de"></strong>.</p>
+<p id="browser-place" hidden lang="en">This server is reached at its place only: open this while your device is in its home network. Your browser will warn about its certificate.</p>
+<p id="browser-place-de" hidden lang="de">Dieser Server ist nur an seinem Ort erreichbar: Öffnen Sie dies, während Ihr Gerät in seinem Heimnetz ist. Ihr Browser wird vor seinem Zertifikat warnen.</p>
+<p><a id="browser-open" class="button" rel="noreferrer"><span lang="en">Open in the browser</span><span lang="de">Im Browser öffnen</span></a></p>
+</div>
 <p lang="en"><label for="link">The link, to paste into the app if the button does nothing:</label></p>
 <p lang="de"><label for="link">Der Link, zum Einfügen in die App, falls die Schaltfläche nichts tut:</label></p>
 <p><textarea id="link" readonly rows="4" spellcheck="false"></textarea></p>

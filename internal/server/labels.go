@@ -462,7 +462,7 @@ func (l *labelSet) labelChanges(rt *runtime, in []listChange, roomID, deviceID i
 		case "room_added", "room_deleted":
 			id := roomID
 			if id == 0 && stream {
-				id = rt.roomRowID(c.Room)
+				id = rt.roomRow(c.Room)
 			}
 			if id != 0 {
 				c.Name = l.roomRow(id, c.Name)

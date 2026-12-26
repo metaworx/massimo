@@ -604,7 +604,8 @@ const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"], s
 function refusalText(obj, serial, fallback) {
   const o = obj && typeof obj === "object" ? obj : {};
   if (typeof o.code === "string" && o.code) {
-    const key = "err." + o.code;
+    // a settings lock told to a user limited to apartments names no run
+    const key = "err." + o.code + (o.code === "config_locked" && !(o.params && o.params.run) ? ".unnamed" : "");
     if (t(key) !== key) {
       const params = refusalParams(o.params, serial, o.code);
       const durations = Object.prototype.hasOwnProperty.call(REFUSAL_DURATIONS, o.code) ? REFUSAL_DURATIONS[o.code] : [];
@@ -1695,6 +1696,7 @@ function selectApartment(uid, name) {
   state.apt = { uid, name };
   storeApartment(uid, name);
   renderHomeNotice(); // the Cube's notice is not the apartment's
+  MassimoParts.log.apartmentChosen(); // the view of setpoint changes is a Cube's alone
   state.details = {};
   for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
   state.ui = {};
@@ -2198,6 +2200,7 @@ async function init() {
     if (MassimoParts.pages.isShown("log") && !hadSerial && !cubeless()) MassimoParts.log.load(); // it had no Cube to load from yet (the log opened reads /log once for a user bounded)
     connectEvents();
   });
+  takeInvitation(); // login.js: an invitation the sign-in's card did not take, for a user signed in already
 }
 
 document.addEventListener("DOMContentLoaded", init);

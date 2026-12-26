@@ -227,18 +227,14 @@ export async function refresh(): Promise<void> {
   await loadSeen(false);
 }
 
-/** loadRequestsSwitch reads whether integrations may ask, for a holder of settings, who alone sees the switch. */
+/** loadRequestsSwitch reads whether integrations may ask, for a holder of settings, who alone sees the switch. A read that fails throws: the switch stays as it was, and the caller says why. */
 export async function loadRequestsSwitch(): Promise<void> {
   if (!can("settings")) return;
   const n = session();
-  try {
-    const all = (await api<Record<string, { value?: string }>>("GET", "api/v1/settings")) || {};
-    if (!stillSession(n)) return;
-    const v = all["integrations.requests"];
-    requestsOn.value = !v || v.value !== "false";
-  } catch {
-    // the switch stays as it was
-  }
+  const all = (await api<Record<string, { value?: string }>>("GET", "api/v1/settings")) || {};
+  if (!stillSession(n)) return;
+  const v = all["integrations.requests"];
+  requestsOn.value = !v || v.value !== "false";
 }
 
 /**

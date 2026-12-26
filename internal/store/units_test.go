@@ -559,14 +559,14 @@ func TestRestoreKeepsTheLineOfARemovedUnit(t *testing.T) {
 	}
 }
 
-// Migration 0306 is additive, and its down part drops the units table, the
+// Migration 0500 is additive, and its down part drops the units table, the
 // unit of a command and of a log row and the integrations' flag, taking the
-// file back to 305.
+// file back to 405.
 func TestAdditiveMigration0306Units(t *testing.T) {
 	t.Parallel()
 	clock := fixedClock()
 	at := formatTime(clock())
-	additiveMigration(t, 305, 306, "0306_units", func(ctx context.Context, db *sql.DB) {
+	additiveMigration(t, 405, 500, "0500_units", func(ctx context.Context, db *sql.DB) {
 		for _, q := range []string{
 			`INSERT INTO integrations (uuid, kind, created_at, updated_at) VALUES ('i-1', 'homeassistant', '` + at + `', '` + at + `')`,
 			`INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at)

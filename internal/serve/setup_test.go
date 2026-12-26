@@ -330,7 +330,7 @@ func TestServeRemovedCubeStaysRemoved(t *testing.T) {
 	ctx := context.Background()
 	st := storekit.Open(t, "")
 	for _, sn := range []string{"KEQ0000001", "KEQ0000002"} {
-		if _, err := st.AddCube(ctx, store.Cube{Serial: sn, Configured: false, Source: store.SourceUI}); err != nil {
+		if _, err := st.AddCube(ctx, store.Cube{Serial: sn, Configured: false, Source: store.SourceUI}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -508,7 +508,7 @@ func plainEnv(t *testing.T, cubeAddr, proxyAddr string) {
 // addUICube adds a Cube to the store as the web UI does.
 func addUICube(t *testing.T, st *store.Store, serial, addr string) {
 	t.Helper()
-	if _, err := st.AddCube(context.Background(), store.Cube{Serial: serial, Address: addr, Configured: true, Source: store.SourceUI}); err != nil {
+	if _, err := st.AddCube(context.Background(), store.Cube{Serial: serial, Address: addr, Configured: true, Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -793,7 +793,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 		t.Fatalf("the start: cubes %+v listeners %+v %v", su.cubes, su.listeners, err)
 	}
 	base, logs, _ := runSetup(t, st, su, &ports)
-	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr), listenWait)
+	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr, "row_addr", storedAddr), listenWait)
 	var c listedCube
 	var n int
 	var ok bool

@@ -118,8 +118,8 @@ HEX_LABEL = {"en": "Lines, hex", "de": "Linien, Hex"}
 HEX_BAD = {"en": "Lines: “nope” is not a colour. Write it as #rrggbb or #rgb, the # may be left out; Escape puts the colour back.",
            "de": "Linien: „nope“ ist keine Farbe. Als #rrggbb oder #rgb schreiben, das # darf fehlen; Escape stellt die Farbe wieder her."}
 PANEL_TEXTS = {"en": ["Address", "Hidden devices", "Save"], "de": ["Adresse", "Ausgeblendete Geräte", "Speichern"]}
-NAME_BAD = {"en": "Only the letters a to z, digits and . _ - @, without spaces, starting with a letter or a digit; at most 64 characters.",
-            "de": "Nur die Buchstaben a bis z, Ziffern und . _ - @, ohne Leerzeichen, am Anfang ein Buchstabe oder eine Ziffer; höchstens 64 Zeichen."}
+NAME_BAD = {"en": "Only the letters a to z, digits and . _ - @ + ', without spaces, starting with a letter or a digit; at most 254 characters.",
+            "de": "Nur die Buchstaben a bis z, Ziffern und . _ - @ + ', ohne Leerzeichen, am Anfang ein Buchstabe oder eine Ziffer; höchstens 254 Zeichen."}
 NAME_TAKEN = {"en": "There is already a user named {name}.", "de": "Es gibt schon einen Benutzer {name}."}
 KEY_COPY = {"en": "Copy the key", "de": "Den Schlüssel kopieren"}
 NOT_A_SCHEME = {"en": "Not a Massimo colour scheme: unknown format", "de": "Kein Massimo-Farbschema: unbekanntes Format"}
@@ -206,13 +206,33 @@ def gave_up(what, seconds, err):
     return LookThrew(f"{what}: its last look, after {scaled(seconds):g} s, threw: {err.message}")
 
 
+class NotHeld:
+    """What wait_until returns where it gave up: false, and its repr says
+    the last value the expression gave, cut at 150 characters, and the
+    wait's seconds (scaled), so that a failed assert shows what the page
+    showed; the expression is not in it, as pytest prints the call."""
+
+    def __init__(self, got, seconds):
+        self.got, self.seconds = got, seconds
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        shown = repr(self.got)
+        if len(shown) > 150:
+            shown = shown[:150] + "…"
+        return f"NotHeld: the last value, after {scaled(self.seconds):g} s, was {shown}"
+
+
 def wait_until(page, expr, seconds):
     """Polls a page expression from here, for seconds (scaled), and
-    returns whether it held: the page's CSP rules out wait_for_function
+    returns True where it held, else a NotHeld, which is false and says
+    the last value: the page's CSP rules out wait_for_function
     with a string. An expression that throws, as one that reads an
     element the page has not drawn yet does, is looked at again (looked);
     where its last look threw, the wait raises LookThrew with its error
-    rather than returning false."""
+    rather than returning a NotHeld."""
     end = time.time() + scaled(seconds)
     while True:
         got, err = looked(page, lambda: page.evaluate(expr))
@@ -222,7 +242,7 @@ def wait_until(page, expr, seconds):
             if err is not None:
                 shown = expr if len(expr) <= 200 else expr[:200] + "…"
                 raise gave_up(f"wait_until({shown!r})", seconds, err) from err
-            return False
+            return NotHeld(got, seconds)
         page.wait_for_timeout(200)
 
 
@@ -735,6 +755,37 @@ def scroll_width(page):
     """The page's width with what sticks out of it; more than the
     viewport's width is a horizontal scroll."""
     return page.evaluate("document.documentElement.scrollWidth")
+
+
+# A head row's boxes (a panel's head, a Cube's, a device's) against its ⋯: whether nothing of the row lies over ⋯, and, of its end (the badges, a Cube's
+# pill), its width, how far its right edge is from ⋯'s, its top from ⋯'s bottom and its right edge from ⋯'s left, whether it shares ⋯'s line, and the
+# row's gap.
+HEAD_ROW = """(row) => {
+  const box = row.matches('.list-row-head') ? row : row.parentElement;
+  const d = box.querySelector(':scope > details.dots').getBoundingClientRect();
+  const boxes = [...row.querySelectorAll('.panel-name, .mono, .cube-head-stats, .cube-pill, .panel-badges, .device-name, .device-badges')]
+    .map((e) => e.getBoundingClientRect()).filter((b) => b.width);
+  const end = row.querySelector('.panel-badges, .device-badges, .cube-pill').getBoundingClientRect();
+  return { clear: boxes.every((b) => b.right <= d.left + 0.5 || b.top >= d.bottom - 0.5),
+    under: end.top >= d.bottom - 0.5, gap: end.top - d.bottom, right: end.right - d.right, left: d.left - end.right, width: end.width,
+    line: end.top < d.bottom && end.bottom > d.top, rowGap: parseFloat(getComputedStyle(row).getPropertyValue('--hr-gap')) };
+}"""
+
+
+def ends_by_menu(page, row, what, under=None):
+    """The head row of the locator row (.panel-head, .cube-head-who or .device-head), with a ⋯ and badges: nothing of it lies over ⋯, and its end,
+    which has a width, is beside ⋯, on its line and no more than the row's gap (and 2 px) left of it, or under it, on the next line, and ends
+    where ⋯ does, to the pixel (AP HomePage v1.0, Block 2, D15-A). under says which of the two it is to be; None, either."""
+    def fits(g):
+        if not g["clear"] or not g["width"] or g["rowGap"] is None or (under is not None and g["under"] != under):
+            return False
+        if g["under"]:
+            return abs(g["right"]) <= 1 and g["gap"] >= -0.5
+        return g["line"] and -0.5 <= g["left"] <= g["rowGap"] + 2
+
+    ok, got = settled(page, lambda: row.evaluate(HEAD_ROW), fits)
+    assert ok, f"{what}: the badges beside or under ⋯, ending where it does: {got}"
+    return got
 
 
 def named_buttons(page, where):
@@ -2122,6 +2173,50 @@ def choose_dots(at, item, own=False):
     menu.locator(item).click()
 
 
+def slide_choice(group, value=None):
+    """The sliding switch group (a locator of its radio group, ui/src/shared/slide.tsx): with value, that option tapped, as a user does;
+    returns the value chosen."""
+    if value is not None:
+        group.locator(f"input[value='{value}']").check()
+    return group.locator("input:checked").get_attribute("value")
+
+
+# A sliding switch as it is drawn: whether its filled part is measured and glides, by how many pixels that part misses the chosen label,
+# the labels whose text or box leaves their own, the row's or the window's room, and the rows the labels take.
+_SLIDE_LOOK = r"""(el) => {
+  const box = (n) => n.getBoundingClientRect();
+  const within = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+  const group = box(el), row = box(el.closest('.field'));
+  const labels = [...el.querySelectorAll(':scope > .slide-opt')];
+  const cells = [...el.querySelectorAll('.slide-cell')];
+  const cut = labels.filter((label, i) => {
+    const words = document.createRange();
+    words.selectNodeContents(label.querySelector('span'));
+    const own = box(label), copy = box(cells[i]);
+    return ![...words.getClientRects()].every((r) => within(r, own)) || !within(own, group) || !within(group, row)
+      || group.right > innerWidth || Math.abs(own.width - copy.width) > 1 || Math.abs(own.height - copy.height) > 1;
+  }).map((label) => label.textContent);
+  const fill = el.querySelector('.slide-fill');
+  // the page's own inset(), its four sides written as CSS shortens them
+  const clip = /^inset\(([^)]*?)\s+round /.exec(fill.style.clipPath);
+  let off = null;
+  if (clip) {
+    const [top, right = top, bottom = top, left = right] = clip[1].split(' ').map(parseFloat);
+    const of = box(fill), on = box(el.querySelector(':scope > .slide-opt.on'));
+    off = Math.max(Math.abs(of.top + top - on.top), Math.abs(of.right - right - on.right), Math.abs(of.bottom - bottom - on.bottom),
+      Math.abs(of.left + left - on.left));
+  }
+  return { measured: el.classList.contains('measured'), glide: el.classList.contains('glide'), off, cut, shown: group.width > 0,
+    rows: new Set(labels.map((label) => label.offsetTop)).size };
+}"""
+
+
+def slide_look(group):
+    """The sliding switch group (a locator) as it is drawn: measured, glide, off (px between the filled part and the chosen label, None
+    before it is measured), cut (the labels not whole), shown and rows (_SLIDE_LOOK)."""
+    return group.evaluate(_SLIDE_LOOK)
+
+
 def card_dots(page, card, item=None):
     """The button ⋯ in the head of a section card (ui/src/chrome/Cards.tsx,
     shared/card.ts cardMenu; AP Dropdowns v1.4, Block 18), card its id
@@ -2425,15 +2520,15 @@ VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_pa
           "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications", "units.read"], "token": {"kind": "session"}}
 
 
-def stub_me(page, capabilities):
+def stub_me(page, capabilities, **more):
     """The page signed in with these capabilities: GET /api/v1/me answered
     as VIEWER's with them (safe_route), and read (loadMe()); the owner's
     token still answers the other reads. Its user, viewer1, is in the
     store (run.sh), so that the personal page, whose profile reads the
     user by name, reads it as a real one's (AP IntegrationLeftovers,
-    D38-A). The route as routed; a test takes it away with
+    D38-A). more are further fields of the answer (withheld). The route as routed; a test takes it away with
     page.unroute("**/api/v1/me")."""
-    me = dict(VIEWER, capabilities=capabilities)
+    me = dict(VIEWER, capabilities=capabilities, **more)
     routed = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")
     return routed
@@ -2928,6 +3023,16 @@ def boxes(page, *targets, seconds=5):
             raise AssertionError(f"the boxes at one moment: {', '.join(gone)} drawn anew at every read for {scaled(seconds):g} s")
 
 
+def assert_over_rooms(page, target, seconds=5):
+    """target, a selector or a Locator, lies over the rooms: its top above
+    the first room's, the two boxes read at one moment (boxes) and looked
+    at until they hold (settled, for seconds, scaled), since the page may
+    draw above them between two reads. For a notice at the top of the page,
+    which the rooms stand under."""
+    held, got = settled(page, lambda: boxes(page, target, page.locator(".room").first), lambda g: g[0]["y"] < g[1]["y"], seconds)
+    assert held, f"over the rooms: {got}"
+
+
 # --- a fold ---------------------------------------------------------------
 
 # A fold's summary clicked, and the fold's toggle event taken, in ms
@@ -3251,23 +3356,33 @@ def wrong_totp(secret):
     return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
 
 
+def confirm_factor(name, token, secret):
+    """The first code of a secret that name's session token asked for sent
+    (PUT api/v1/users/<name>/second-factor), as the step before now's, so
+    that the test has now's and the next left (totp_code, offsets 0 and 1);
+    the answer's JSON, with the recovery codes. That code is good only to
+    the end of now's step (the server takes the step before, now's and the
+    next), so where a step passed between its making and the server's check
+    (a 403) it is sent once more, made anew."""
+    from conftest import api_call  # conftest imports this file
+    path = f"api/v1/users/{name}/second-factor"
+    try:
+        return api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        return api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
+
+
 def enrol_factor(name, token, password=None, proof=None):
     """The second factor of user name turned on through its session token,
     as the user itself does it, by the API: the secret asked for (the
     change takes password, or proof, a proof of it, in its header), its
-    first code the step before now's, so that the test has now's and the
-    next left (totp_code, offsets 0 and 1), retried once where a step passed
-    meanwhile; (its secret, its recovery codes)."""
+    first code sent by confirm_factor (the step before now's, with the step
+    retry); (its secret, its recovery codes)."""
     from conftest import api_call  # conftest imports this file
-    path = f"api/v1/users/{name}/second-factor"
-    secret = api_call("POST", path, token=token, password=password, proof=proof)["secret"]
-    try:
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
-    except urllib.error.HTTPError as e:
-        if e.code != 403:
-            raise
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
-    return secret, done["recovery_codes"]
+    secret = api_call("POST", f"api/v1/users/{name}/second-factor", token=token, password=password, proof=proof)["secret"]
+    return secret, confirm_factor(name, token, secret)["recovery_codes"]
 
 
 def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
@@ -4582,7 +4697,12 @@ def saved_line(page, value):
 
 
 def row_top(page, sel):
-    """The top of the row of a list, from the page's top, in px."""
+    """The top of the row of a list, from the page's top, in px. A test
+    that compares it with a later one measures the first after
+    answered(page): Maintenance's Software update card, above the rows,
+    draws its channel and automatic rows only once its reads have
+    answered, the versions and then the settings, and they push every row
+    below them down by their height (test_limits.py)."""
     return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
 
 

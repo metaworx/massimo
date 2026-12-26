@@ -10,10 +10,10 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+from helpers import (ends_by_menu, TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
-                     sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     held_timers, open_system_panel, page_text, sign_out, stub_integration_users, stub_me, Refusal, released, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
@@ -55,16 +55,16 @@ PANEL_HEAD = """(sel) => {
     return {
         gap: key.left - name.right,
         sameLine: Math.abs(key.top - name.top) < 4,
-        // the badges end at the right edge of the head, which ⋯ (a role's menu, AP Dropdowns v1.3, Block 10) bounds where there is one
-        right: (head || s).getBoundingClientRect().right - badges.right,
+        // without a ⋯ the badges end at the right edge of the head; with one, null: ends_by_menu looks at them
+        right: s.querySelector(':scope > details.dots') ? null : (head || s).getBoundingClientRect().right - badges.right,
     };
 }"""
 
 
 def test_panel_heads(page, case):
     """A user's and a role's head (FoldHead of shared/fold.tsx): the name
-    and the login or key apart, the badges at the right edge (a role's, where
-    its ⋯ begins), and on the
+    and the login or key apart, the badges at the right edge (beside a ⋯
+    left of it, or under it and ending where it does), and on the
     signed-in owner's own panel the you badge first."""
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.user-panel').length >= 2 && "
@@ -72,7 +72,10 @@ def test_panel_heads(page, case):
     for sel in (".user-panel[data-name='operator']", ".role-panel[data-key='operator']", ".user-panel[data-name='owner']"):
         geo = page.evaluate(PANEL_HEAD, sel)
         assert geo["gap"] >= 6 or not geo["sameLine"], f"{sel}: the name and the key apart ({geo})"
-        assert geo["right"] <= 1, f"{sel}: the badges at the right edge ({geo})"
+        if geo["right"] is None:
+            ends_by_menu(page, page.locator(f"{sel} > summary > .panel-head"), sel)
+        else:
+            assert abs(geo["right"]) <= 1, f"{sel}: the badges at the right edge ({geo})"
     first = page.locator(".user-panel[data-name='owner'] .panel-badges > :first-child")
     assert "ok" in (first.get_attribute("class") or ""), "you is the first of the owner's badges"
     show_view(page, "tiles")
@@ -1813,6 +1816,70 @@ def test_restart_held_with_update_or_reboot(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
+def test_guest_role_switch(page, case, after_pages):
+    """A role's Guest role switch turns the capabilities a guest may not
+    hold off; Save asks first where the role has users, naming how many,
+    Cancel sends nothing, and Yes saves the flag with those left out; off
+    again it saves unasked by the page, and the new role's form makes a
+    guest role. The page holds a session of the owner's, its password just
+    entered (fresh_session), so that the server asks nothing."""
+    key, name, made = f"gst{case.width}{case.lang}", f"gsu{case.width}{case.lang}", f"gnw{case.width}{case.lang}"
+    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read", "configure"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": key})
+    try:
+        show_view(page, "system")
+        sel = f".role-panel[data-key='{key}']"
+        assert wait_until(page, f"!!document.querySelector(\"{sel}\")", 5), "the role is listed"
+        panel = page.locator(sel)
+        panel.locator("> summary").click()
+        open_fold(page, sel + " .role-caps-fold")
+        flag = panel.locator(".role-guest input")
+        configure = panel.locator(".cap-grid .switch[title^='configure'] input")
+        assert not flag.is_checked() and configure.is_checked(), "no guest role, configure on"
+        puts = []
+        page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and r.url.endswith("/api/v1/roles/" + key) else None)
+        panel.locator(".role-guest").click()
+        assert not configure.is_checked() and configure.is_disabled(), "configure off and unchangeable"
+        assert panel.locator(".role-guest-note").inner_text().strip() == page.evaluate("() => t('roles.guestNote')"), "with why"
+        panel.locator("form button[type=submit]").click()
+        question = page.locator(".confirm-box")
+        question.wait_for()
+        assert page.evaluate("(n) => tn('roles.guestAsk', 1, { role: n })", key) in question.inner_text(), f"asked: {question.inner_text()!r}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        question.locator(".confirm-no").click()
+        assert question.count() == 0 and puts == [], f"Cancel sends nothing: {puts}"
+        panel.locator("form button[type=submit]").click()
+        page.locator(".confirm-box .confirm-yes").click()
+        assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the role saved"
+        assert puts == [{"guest": True, "capabilities": ["read"]}], f"sent {puts}"
+        stored = [r for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == key][0]
+        assert stored["guest"] and stored["capabilities"] == ["read"], f"stored {stored}"
+        assert wait_until(page, f"document.querySelector(\"{sel} form button[type=submit]\").disabled", 5), "Save off as stored"
+        puts.clear()
+        panel.locator(".role-guest").click()
+        panel.locator("form button[type=submit]").click()
+        assert wait_until(page, f"!document.querySelector(\"{sel} .role-guest input\").checked && document.querySelector(\"{sel} form button[type=submit]\").disabled", 5), "saved off"
+        assert puts == [{"guest": False}] and page.locator(".confirm-box").count() == 0, f"sent unasked {puts}"
+
+        card_dots(page, "sys-roles", "#role-add")
+        form = page.locator("#role-new")
+        form.wait_for()
+        undo(f"the role {made}", lambda: api_call("DELETE", "api/v1/roles/" + made))
+        form.locator("#role-new-key").fill(made)
+        form.locator(".role-guest").click()
+        assert form.locator(".cap-grid .switch[title^='configure'] input").is_disabled(), "a new guest role takes no configure"
+        form.locator("button[type=submit]").click()
+        assert wait_until(page, f"!!document.querySelector(\".role-panel[data-key='{made}']\")", 5), "the role made"
+        assert [r["guest"] for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == made] == [True], "made a guest role"
+    finally:
+        after_pages(lambda: remove_user(name))
+        for role in (key, made):
+            after_pages(lambda role=role: undo(f"the role {role}", lambda: api_call("DELETE", "api/v1/roles/" + role)))
+    show_view(page, "tiles")
+
+
 def name_msg(page, selector):
     """The name check's message under a field: its text, or None while
     hidden."""
@@ -2320,3 +2387,152 @@ def test_a_holder_of_passwords_resets_second_factors(new_context, case, watch, g
     finally:
         after_pages(lambda: remove_user(keeper), lambda: remove_user(with_factor), lambda: remove_user(without),
                     lambda: remove_role(role), lambda: remove_role(lowly))
+
+
+# the longest login name, with the signs a name may hold, and a second
+# factor's push that names it
+def long_name(case, at):
+    head = f"o'b+{case.width}{case.lang}."
+    return head + "a" * (254 - len(head) - len(at)) + at
+
+
+@pytest.mark.fresh_session
+def test_long_login_names(page, case, after_pages):
+    """A login name of 254 characters with + and ' (AP Apartments v1.6,
+    Block 14) at every width: the users list and its open panel, the log
+    under user= of the address, which keeps it, with its sign-in line, and
+    a notification that names it; nothing overflows."""
+    name = long_name(case, "@example.invalid")
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "own-secret-1"})
+    try:
+        raw_call("POST", "api/v1/login", {"user": name, "password": "own-secret-1"})
+        panel = open_system_panel(page, f'.user-panel[data-name="{name}"]')
+        assert panel.locator("> summary .mono").inner_text() == name, "the whole name in the panel's head"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll in the users list: {scroll_width(page)}"
+        address = page.evaluate("(n) => '#log?user=' + encodeURIComponent(n)", name)
+        page.evaluate("(h) => { location.hash = h; }", address)
+        assert wait_until(page, "MassimoParts.log.state.user === %s && !MassimoParts.log.state.loading" % json.dumps(name), 5), \
+            "the log takes the name from its address"
+        assert wait_until(page, "document.body.innerText.includes(%s)" % json.dumps(name), 5), "a line names the user"
+        kept = page.evaluate("new URLSearchParams(location.hash.slice(location.hash.indexOf('?'))).get('user')")
+        assert kept == name, "the address keeps the name"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll in the log: {scroll_width(page)}"
+        n = {"kind": "second_factor", "values": {"event": "code", "by": name}, "time": "2026-11-09T06:42:00Z", "url": "/"}
+        with held_timers(page, "toast"):
+            page.evaluate("""(n) => state.events.dispatchEvent(new MessageEvent("notification", { data: JSON.stringify({ kind: "notification", notification: n }) }))""", n)
+            want = page_text(page, "notify.second_factor.code", by=name)
+            assert wait_toast(page, want).text == want, "the notification names the whole name"
+            assert scroll_width(page) <= case.width, f"no horizontal scroll with the notification: {scroll_width(page)}"
+            page.locator(TOAST).locator(".toast-close").click()
+            assert toast_gone(page)
+    finally:
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_login_names_setting(page, case, watch, after_pages):
+    """System settings → Users, Login names of new users (auth.user_names,
+    AP Apartments v1.6, Block 14): Any name by default, saved at once; with
+    an e-mail address asked, a user whose name is none carries a badge, and
+    Add a user says the server's refusal under the name."""
+    old = f"plain-{case.width}-{case.lang}"
+    api_call("POST", "api/v1/users", {"name": old, "role": "viewer"})
+    select = "#user-names"
+    badge = f'.user-panel[data-name="{old}"] > summary .panel-badges'
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "document.querySelector(%r)?.value === 'any' && !document.querySelector(%r).disabled" % (select, select), 5), "any by default"
+        marked = page.evaluate("t('users.nameNoAddress')")
+        assert marked not in page.locator(badge).inner_text()
+        page.locator(select).select_option("email")
+        assert wait_until(page, "document.querySelector(%r)?.textContent.includes(t('users.nameNoAddress'))" % badge, 5), "the name is marked"
+        assert api_call("GET", "api/v1/settings")["auth.user_names"]["value"] == "email", "stored"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll: {scroll_width(page)}"
+        open_add_user(page)
+        watch.expected.append(("/api/v1/users", 400))
+        page.locator("#user-new-name").fill("another")
+        fill_pair(page, "user-new-password", "own-secret-1")
+        page.locator("#user-new button[type=submit]").click()
+        msg = "#user-new-name-msg"
+        assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % msg, 5), "the refusal is said"
+        assert name_msg(page, msg) == page.evaluate("t('err.user_name_not_email')"), "in the page's words"
+        page.locator("#user-new .form-cancel").click()
+    finally:
+        after_pages(lambda: api_call("PUT", "api/v1/settings", {"auth.user_names": None}))
+        after_pages(lambda: remove_user(old))
+
+
+def test_a_failed_read_of_the_settings_is_said(page, case, watch):
+    """System settings → Users where the settings cannot be read: the card's
+    line says why, and the switch stays disabled, so that nothing is changed
+    from a position the server did not give (AP PageLeftovers, Block 6)."""
+    Refusal(page, "**/api/v1/settings", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('maint.cannotAsk', {error: 'disk full'})")
+    assert wait_until(page, f"document.querySelector('#users-msg')?.textContent === {json.dumps(want)}", 5), \
+        f"the users' line says why: {page.locator('#users-msg').text_content()!r}"
+    assert page.locator("#password-login").is_disabled(), "the switch stays disabled until read"
+    show_view(page, "tiles")
+
+
+def test_the_settings_are_read_where_the_users_cannot_be(page, case, watch):
+    """System settings → Users where the users cannot be read: their line
+    stands, and the card's settings are read all the same, so that the switch
+    is as stored and can be used (AP PageLeftovers, Block 6)."""
+    stored = api_call("GET", "api/v1/settings").get("auth.password_login", {}).get("value") != "false"
+    Refusal(page, "**/api/v1/users", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('users.failed', {name: '', error: 'disk full'})")
+    switch = page.locator("#password-login")
+    assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "the switch is read and enabled"
+    assert switch.is_checked() == stored, "as stored"
+    assert page.locator("#users-msg").text_content() == want, "the users' line stands"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_of_an_earlier_showing_says_nothing(page, case, watch):
+    """System settings shown twice, the second showing's read of the settings
+    answered and the first's failing after it: no line, under switches that
+    work (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    show_view(page, "system")
+    assert wait_held(page, held, n=3), "the first showing's reads held: the users' card's, the integrations' and the proxy switch's"
+    show_view(page, "tiles")
+    show_view(page, "system")
+    assert wait_held(page, held, n=6), "the second showing's reads held"
+    for route in held[3:]:
+        released(page, route)
+    assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "read by the second showing"
+    for route in held[:3]:
+        released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+    frames(page)
+    assert page.locator("#users-msg").text_content() == "", "the first showing's failure says nothing"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_leaves_a_changes_line(page, case, watch):
+    """A change made while the settings are read again, then the read failing:
+    the change's line stays (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "!document.querySelector('#password-reveal')?.disabled", 5), "read at the first showing"
+        show_view(page, "tiles")
+        hold(page, "**/api/v1/settings", "GET", held, [])
+        show_view(page, "system")
+        assert wait_held(page, held, n=2), "the second showing's reads held"
+        page.locator("#password-reveal").uncheck(force=True)
+        want = page.evaluate("t('users.passwordRevealOff')")
+        assert wait_until(page, f"document.querySelector('#users-msg').textContent === {json.dumps(want)}", 5), "the change said"
+        for route in held:
+            released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+        frames(page)
+        assert page.locator("#users-msg").text_content() == want, "the change's line stays"
+    finally:
+        page.unroute("**/api/v1/settings")
+        api_call("PUT", "api/v1/settings", {"auth.password_reveal": None})
+    show_view(page, "tiles")

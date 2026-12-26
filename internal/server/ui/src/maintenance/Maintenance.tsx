@@ -27,6 +27,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Refusal, Setting } from "../api";
 import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { durationLabel, parseGoDuration } from "../shared/duration";
+import { BY_APP } from "../shared/fixedby";
 import { NumberField, Select } from "../shared/field";
 import { Choices } from "../shared/choices";
 import { BusyButton, busyProps, Question, useAsk, useSetRow } from "../shared/question";
@@ -61,7 +62,8 @@ function Announce() {
   let text = t("maint.announceHint");
   if (v) {
     const now = t(v.in_effect === "on" ? "maint.announceNowOn" : "maint.announceNowOff");
-    text = v.fixed_by ? t("maint.announceFixed", { by: v.fixed_by }) + " " + now : text + " " + (announceWaits(v) ? t("maint.announceWaits") : now);
+    const by = v.fixed_by === BY_APP ? t("maint.announceFixedByApp") : t("maint.announceFixed", { by: v.fixed_by || "" });
+    text = v.fixed_by ? by + " " + now : text + " " + (announceWaits(v) ? t("maint.announceWaits") : now);
   }
   return (
     <div class="announce-row needs-settings">

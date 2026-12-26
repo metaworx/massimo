@@ -101,7 +101,9 @@ var (
 	code2FACodeWrong   = errorCode("2fa_code_wrong", "code is wrong")
 	code2FACodesClosed = errorCode("2fa_codes_closed", "too many wrong codes in a row: use a recovery code")
 	code2FAFactorLost  = errorCode("2fa_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
-	code2FAOnNoSession = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+	// code2FAProviderStarts is the sixth sign-in at a provider of one step
+	code2FAProviderStarts = errorCode("2fa_provider_starts", "too many sign-ins at a provider were started here: choose a password, or start again with your code")
+	code2FAOnNoSession    = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
 	// one refusal for a wrong, expired or void one-time code and for none,
 	// so that it says nothing about the user
 	code2FASetupCodeNeeded = errorCode("2fa_setup_code_needed", "give your one-time code to set a second factor up: ask whoever manages the users for one")
@@ -150,6 +152,9 @@ var (
 	codeUserNoStore                = errorCode("user_no_store", "this server has no store, so no users: it takes the API token")
 	codeUserUnknown                = errorCode("user_unknown", "no user %q", "user")
 	codeUserNameBad                = errorCode("user_name_bad", "bad user name")
+	codeUserNameNotEmail           = errorCode("user_name_not_email", "the setting auth.user_names asks for an e-mail address as the name")
+	codeUserNameNoMail             = errorCode("user_name_no_mail_domain", "the domain %s takes no mail", "domain")
+	codeUserNameUnanswered         = errorCode("user_name_lookup_unanswered", "the domain %s could not be looked up now: try again", "domain")
 	codeUserDisplayNameLong        = errorCode("user_display_name_long", "display_name: at most %d bytes", "max")
 	codeUserIntegrationNoWayIn     = errorCode("user_integration_no_way_in", "the user %s is an integration's: it acts through its integration alone, with no key, password or sign-in of its own", "user")
 	codeUserIntegrationGuest       = errorCode("user_integration_guest", "the user %s is an integration's: its own integration, a holder of integrations or of users changes it", "user")

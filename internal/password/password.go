@@ -92,7 +92,9 @@ var Always = []string{"massimo", "maxcube"}
 // their combining marks: "Anna Berg" gives "Anna Berg", "Anna" and
 // "Berg", "anna2026" gives "anna2026" and "anna"). A word is taken where
 // it has MinWord letters or more, so that an empty or a short name, or
-// one of digits, is none; pw is refused where it contains a word, each
+// one of digits, is none; a name of the form of an e-mail address (an @
+// after something, a domain with a dot, no space) gives the whole of it
+// and the words of the part before the @; pw is refused where it contains a word, each
 // lower-cased a code point at a time by Unicode's simple mapping
 // (unicode.ToLower), which the page's check does alike: "İ" is "i", and
 // "Σ" is "σ" wherever it stands.
@@ -130,8 +132,18 @@ func words(names []string) []string {
 			out = append(out, fold(w))
 		}
 	}
+	trim := func(name string) string {
+		return strings.TrimFunc(name, func(r rune) bool { return !inWord(r) && !unicode.IsDigit(r) })
+	}
 	for _, name := range append(append([]string{}, Always...), names...) {
-		add(strings.TrimFunc(name, func(r rune) bool { return !inWord(r) && !unicode.IsDigit(r) }))
+		// Of an e-mail address, the whole of it and the part before its @
+		// give words: its domain's words are no name of the user's (AP
+		// Apartments v1.6, Block 14).
+		if local, domain, _ := strings.Cut(name, "@"); local != "" && strings.Contains(domain, ".") && !strings.ContainsFunc(name, unicode.IsSpace) {
+			add(trim(name))
+			name = local
+		}
+		add(trim(name))
 		for _, run := range strings.FieldsFunc(name, func(r rune) bool { return !inWord(r) }) {
 			add(run)
 		}

@@ -19,8 +19,8 @@
  * settings, its appearance; a server's settings or App settings open at the start where a server's ☰ asked for them; a
  * server whose page failed to load said not to answer; Back, which the app sends as an event while the page has told it
  * that something is open, and which closes the layers in turn, the topmost first (syncBack, closeTop of
- * src/connect/back.ts); a pull down in the app, which checks every server again as ↻ does; the server on the phone
- * where the app has it built in; what an action came to, as a message at the page's foot. Everything goes through the
+ * src/connect/back.ts); a pull down in the app, which checks every server again as ↻ does; the server on the phone,
+ * in the add-on "Massimo Server", where the app has `core`; what an action came to, as a message at the page's foot. Everything goes through the
  * app's bridge, window.massimo, whose calls answer with promises and whose events arrive as "massimo" events on
  * window; a browser has no bridge and sees a line saying that the page is the app's. connect.html loads i18n.js and
  * components.js, then this bundle, without app.js; the page starts (init of src/connect/start.ts) as the document is
@@ -68,6 +68,10 @@
  *
  * A server's sheet that others wait behind says so with frames and a line (shared/sheetwait.tsx, AP AppPages v2.2,
  * Block 33), which the sheets' part draws into each sheet (src/connect/sheets.tsx).
+ *
+ * The server on the phone (AP MobileApp v2.0, Block 7) has its card (src/connect/corecard.tsx, its state and its calls in
+ * core.ts) and its two dialogs, MassimoParts.phoneOwner and MassimoParts.phonePassword (src/connect/coredialogs.tsx): the
+ * first owner made in the app (D205-C), and a forgotten password set (D206-C), drawn into #phone-ask.
  */
 
 "use strict";
@@ -87,6 +91,7 @@ import "./connect/back";
 import "./connect/cards";
 import "./connect/core";
 import "./connect/corecard";
+import "./connect/coredialogs";
 import "./connect/fragment";
 import "./connect/found";
 import "./connect/foundlist";

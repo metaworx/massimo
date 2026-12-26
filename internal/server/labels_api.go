@@ -72,7 +72,7 @@ func (s *Server) roomLabelTarget(r *http.Request) (labelTarget, error) {
 	if err != nil {
 		return labelTarget{}, err
 	}
-	id := rt.roomRowID(room.ID)
+	id := rt.roomRow(room.ID)
 	if id == 0 {
 		return labelTarget{}, refuse(http.StatusNotFound, codeRoomUnknown, int(room.ID))
 	}

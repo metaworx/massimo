@@ -80,14 +80,27 @@ func marshal(t *testing.T, f *backup.File) []byte {
 // route reads (a YAML file is told by it).
 func postBackup(t *testing.T, ts *httptest.Server, path, contentType string, body []byte) (int, map[string]any) {
 	t.Helper()
+	resp, text := testkit.Request(t, ts.URL, "POST", path, "", string(body), backupOptions(contentType)...)
+	return resp.StatusCode, answerMap(text)
+}
+
+// backupOptions are the options of postBackup and tryPostBackup.
+func backupOptions(contentType string) []testkit.RequestOption {
 	opts := []testkit.RequestOption{testkit.Raw()}
 	if contentType != "" {
 		opts = append(opts, testkit.WithHeaders(map[string]string{"Content-Type": contentType}))
 	}
-	resp, text := testkit.Request(t, ts.URL, "POST", path, "", string(body), opts...)
-	var out map[string]any
-	json.NewDecoder(strings.NewReader(text)).Decode(&out)
-	return resp.StatusCode, out
+	return opts
+}
+
+// tryPostBackup is postBackup for a goroutine other than the test's: it
+// returns the error where postBackup fails the test.
+func tryPostBackup(ts *httptest.Server, path, contentType string, body []byte) reply {
+	resp, text, err := testkit.TryRequest(ts.URL, "POST", path, "", string(body), backupOptions(contentType)...)
+	if err != nil {
+		return reply{err: err}
+	}
+	return reply{code: resp.StatusCode, out: answerMap(text)}
 }
 
 // plan asks for the plan of f and returns it, failing unless it is 200.
@@ -129,7 +142,7 @@ func TestRestorePlan(t *testing.T) {
 	backupWithEco(f, 17)
 	p = plan(t, ts, "", f)
 	steps := p["steps"].([]any)
-	if len(steps) != 1 || p["radio_commands"] != 1.0 || p["duty_cost_pct"] != 1.25 {
+	if len(steps) != 1 || p["radio_commands"] != 1.0 || p["duty_cost_pct"] != 4.25 {
 		t.Fatalf("plan with one change %v", p)
 	}
 	st := steps[0].(map[string]any)
@@ -454,15 +467,16 @@ func TestRestoreHoldsTheStructureLockWhileItRuns(t *testing.T) {
 		t.Fatalf("structure lock while the restore runs: %v", err)
 	}
 	// A rename asked for meanwhile waits for the restore's end.
-	renamed := make(chan int, 1)
+	renamed := make(chan reply, 1)
 	go func() {
-		code, _ := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6", `{"name":"Renamed"}`)
-		renamed <- code
+		renamed <- tryDo(ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6", `{"name":"Renamed"}`)
 	}()
 	release()
-	testkit.Eventually(t, "the rename's answer", func() bool { return len(renamed) == 1 })
-	if code := <-renamed; code != 200 {
-		t.Fatalf("rename after the restore: %d", code)
+	testkit.Eventually(t, "the rename's answer", func() bool { return len(renamed) == 1 }, testkit.For(30*time.Second))
+	if a := <-renamed; a.err != nil {
+		t.Fatal(a.err)
+	} else if a.code != 200 {
+		t.Fatalf("rename after the restore: %d %v", a.code, a.out)
 	}
 	// The rename could only write once the run gave the lock back.
 	if _, st := do(t, ts, "GET", restoreBase, ""); st["state"] != "done" {
@@ -511,20 +525,21 @@ func TestRestoreWaitsForTheStructureLock(t *testing.T) {
 	// The lock is held as by a restore in its plan; a second restore
 	// waits, and that one's start makes the second a running restore's.
 	from := r.log.Mark()
-	answered := make(chan map[string]any, 1)
-	codes := make(chan int, 1)
+	answered := make(chan reply, 1)
+	sentBody := marshal(t, f)
 	go func() {
-		code, out := postBackup(t, ts, restoreBase+"?plan="+hash, "application/json", marshal(t, f))
-		codes <- code
-		answered <- out
+		answered <- tryPostBackup(ts, restoreBase+"?plan="+hash, "application/json", sentBody)
 	}()
 	r.log.Await(t, from, "the restore's wait for the lock", testkit.Msg("restore waits for the structure lock"))
 	first := &restoreRun{ID: "0123456789abcdef", State: "running"}
 	if !rt.startRestore(first) {
 		t.Fatal("a restore runs")
 	}
-	if code, out := <-codes, <-answered; code != http.StatusConflict || !refusalHas(t, out, "restore_running", "null") {
-		t.Fatalf("restore while another started: %d %v", code, out)
+	testkit.Eventually(t, "the second restore's answer", func() bool { return len(answered) == 1 }, testkit.For(30*time.Second))
+	if a := <-answered; a.err != nil {
+		t.Fatal(a.err)
+	} else if a.code != http.StatusConflict || !refusalHas(t, a.out, "restore_running", "null") {
+		t.Fatalf("restore while another started: %d %v", a.code, a.out)
 	}
 	rt.restoreMu.Lock()
 	first.State = "done"

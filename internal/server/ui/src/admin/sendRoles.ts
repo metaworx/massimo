@@ -113,7 +113,7 @@ export function removeRole(r: Role): Promise<boolean> {
 }
 
 /** createRole adds a role (POST): its key, its set and, where given, its name. */
-export function createRole(body: { key: string; capabilities: string[]; name?: string }): Promise<boolean> {
+export function createRole(body: { key: string; capabilities: string[]; name?: string; guest?: boolean }): Promise<boolean> {
   return run(body.key, () => api("POST", "api/v1/roles", body), t("roles.created", { role: body.key }));
 }
 

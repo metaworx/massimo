@@ -155,5 +155,8 @@ Install it with `adb install -r <apk>`.
 Type the whole URL, with `https://`:
 the app probes one connection with it;
 `host:port` makes it probe two, by HTTPS and by HTTP (`docs/app.md`).
-Adding a server shows its fingerprint sheet on the phone;
-the server's log (`<s>.log`) names the fingerprint of the certificate it made.
+Adding a server asks for a user's name and password on the phone,
+which confirm it.
+A server without users, as each of a fresh rig is, has no password to check:
+touch "I sign in another way" and give a fingerprint;
+the server's log (`<s>.log`) names the one of the certificate it made.

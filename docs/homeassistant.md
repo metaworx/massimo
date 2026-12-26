@@ -50,7 +50,7 @@ maxcube:
 
 A repository of its own,
 `metaworx/massimo-homeassistant` (the integration and its card, Apache-2.0),
-not published yet.
+public, with no release yet.
 It talks to Massimo's HTTP API, signed in with an API key:
 
 - a `climate` entity per room, as the web UI's tiles are,
@@ -63,9 +63,19 @@ It talks to Massimo's HTTP API, signed in with an API key:
 
 What Massimo provides for it, and for every other integration:
 
-- **An API key under the role `integration`**, which reads, sets,
-  locks and configures ([store.md](store.md) section 6; [api-v1.md](api-v1.md),
-  "Authentication").
+- **An API key under the role `integration`**
+  ([store.md](store.md) section 6; [api-v1.md](api-v1.md), "Authentication").
+  An owner's approval of a new integration gives it,
+  unless the owner takes some out,
+  every capability of that role:
+  `read`, `preferences`, `notifications`, `setpoint`, `lock`, `configure`,
+  `rename`, `structure`, `pair`, `discover`, `backup`, `restore`, `repair`,
+  `guests`, `cubes`, `cubes.reboot`, `settings`, `update`, `restart`,
+  `reboot` and `audit`.
+  So it can pair devices, restore a Cube from a backup,
+  change the system settings, update the server and reboot the computer.
+  It never manages users and passwords (`guests` covers its own guests alone),
+  roles, sign-in, integrations or the server's backups.
   The owner does not create that user or its key by hand:
   the API refuses a user of this role made directly
   (`403 role_integration_only`).
@@ -91,6 +101,15 @@ What Massimo provides for it, and for every other integration:
   (`internal/server/ui/week-program.js`; [ui.md](ui.md)),
   which builds its controls with a kit its host gives it,
   so that the card shows Massimo's editor in Home Assistant's look.
+
+A user of the integration that is linked to a Massimo user limited to
+apartments (a guest, say) is limited as that user is:
+the call reaches only what the integration and that user both may,
+and every route under `/api/v1/cubes` answers `404`,
+so such a user finds no Cube
+([api-v1.md](api-v1.md), "A scoped user").
+Its rooms are reached through its apartments' routes alone
+([api-v1.md](api-v1.md), "The apartment's view").
 
 Until it exists, the MAX! integration above covers daily control,
 and Massimo's own web UI the week programmes.

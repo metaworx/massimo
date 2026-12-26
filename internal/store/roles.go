@@ -113,7 +113,7 @@ type Role struct {
 	Name     string // display name; "" shows the key's translated default
 	Builtin  bool
 	Disabled bool
-	// Guest is the guest flag (D42-A, migration 0305): a user of this role
+	// Guest is the guest flag (D42-A, migration 0405): a user of this role
 	// is always scoped, the empty set where it has no stay (Store.ScopeOf).
 	// owner and integration never carry it (ErrGuestFlag).
 	Guest        bool
