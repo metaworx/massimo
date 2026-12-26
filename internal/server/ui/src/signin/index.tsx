@@ -108,8 +108,9 @@ const signIn = register("signIn", {
     settled();
   },
   /** providers takes the enabled providers for their buttons (login.js renderLoginProviders); none in the app. */
-  providers(list: LoginProvider[]): void {
+  providers(list: LoginProvider[], removed: string): void {
     card.providers = list;
+    card.removed = removed;
   },
   /** readApp asks the app for its status of the login by fingerprint (login.js askLogin, not awaited). */
   readApp(): Promise<void> {

@@ -660,6 +660,16 @@ With it you are in as the user it was made for,
 under a banner **Maintenance mode.**;
 **Switch off** on the banner ends the mode.
 
+## When all passwords were removed
+
+After an incident whoever runs the server can remove every password.
+For 14 days the sign-in says so:
+**All passwords were removed on <day>. Ask for a one-time code.**
+Ask an owner or a manager for one,
+sign in with it under **OTP** and choose a new password.
+A second factor you had stays.
+An account linked at a sign-in provider signs in as before.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

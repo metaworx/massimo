@@ -1623,6 +1623,9 @@
   "log.action.token.revoke_code": "odwołano token jego kodem",
   "log.action.maintenance.on": "włączono tryb konserwacji",
   "log.action.maintenance.off": "wyłączono tryb konserwacji",
+  "log.action.auth.end_sessions": "zakończono wszystkie sesje",
+  "log.action.auth.remove_passwords": "usunięto wszystkie hasła",
+  "log.action.auth.end_keys": "zakończono wszystkie klucze API",
   "log.action.role.add": "dodano rolę",
   "log.action.role.update": "zmieniono rolę",
   "log.action.role.remove": "usunięto rolę",
@@ -1747,6 +1750,7 @@
   "log.kind.second_factor_reset": "reset drugiego składnika",
   "log.kind.locked_out": "zablokowano",
   "log.kind.maintenance": "tryb konserwacji",
+  "log.kind.invalidated": "zakończono dostępy wszystkich",
   "log.src.queue": "kolejka",
   "log.src.server": "serwer",
   "log.sum.command": "polecenie {state}",
@@ -1878,6 +1882,9 @@
   "log.sum.maintenanceOn": "tryb konserwacji jest włączony",
   "log.sum.maintenanceOff": "tryb konserwacji wyłączony",
   "log.sum.maintenanceOffBy": "tryb konserwacji wyłączony przez: {by}",
+  "log.sum.invalidated.sessions": "zakończono wszystkie sesje: {sessions}",
+  "log.sum.invalidated.passwords": "usunięto wszystkie hasła: {passwords}; zakończono sesje: {sessions}",
+  "log.sum.invalidated.keys": "zakończono wszystkie klucze: {keys}; usunięte hasła: {passwords}, zakończone sesje: {sessions}",
   "log.lockedAfter.logins": "logowaniach",
   "log.lockedAfter.tokens": "sprawdzeniach tokenu",
   "log.cmd.open": "polecenie {id}",
@@ -2272,6 +2279,7 @@
   "copy.programDiscarded": "program odrzucony",
 
   "login.title": "Logowanie",
+  "login.passwordsRemoved": "Wszystkie hasła usunięto {day}. Poproś o kod jednorazowy.",
 
   "login.menu": "Język i wygląd",
 

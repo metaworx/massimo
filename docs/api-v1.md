@@ -2808,6 +2808,10 @@ None of the four routes needs a token.
 
 `GET /api/v1/login/providers` lists the enabled providers for the sign-in's buttons,
 `[{"key": "cloud", "name": "Nextcloud"}]`, empty on a server without users.
+For 14 days after every password was removed
+(`massimo user remove-passwords -all` or `end-keys -all`)
+the answer has the header `X-Massimo-Passwords-Removed`,
+the RFC 3339 time of it, the same for every caller.
 
 `POST /api/v1/login/oidc/{key}` with `{"redirect": "https://massimo.example.com/"}`,
 the page's own address, starts a sign-in:

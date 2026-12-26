@@ -92,6 +92,7 @@ import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, splitVersion, version } from "../shared/server";
 import { SignInForm } from "../shared/signinform";
+import { fmtDate } from "../shared/time";
 import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
@@ -344,6 +345,9 @@ export function Card() {
       {appOld.value && <Notice id="login-app-old" cls="app-old small" role="note" text={t("notice.appOld")} />}
       <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
+      <p id="login-passwords-removed" class={"notice small" + hid(owner || !card.removed)} role="note">
+        {card.removed && t("login.passwordsRemoved", { day: fmtDate(card.removed) })}
+      </p>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">
           {card.providers.map((p) => (

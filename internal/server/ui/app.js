@@ -607,7 +607,7 @@ async function firstStillRuns(status, data, tries) {
 // its limit (waitOf), and fails as no answer (noAnswer). api() adds the
 // sign-in on a 401; the sign-in itself and the last preferences sent as
 // the page is left use it as it is (login.js).
-async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0 } = {}) {
+async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0, answered = null } = {}) {
   const headers = { ...extra };
   if (method !== "GET" && !headers[IDEMPOTENCY_HEADER]) headers[IDEMPOTENCY_HEADER] = idempotencyKey();
   const bearer = token || (auth && state.token);
@@ -634,6 +634,7 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     if (timer) clearTimeout(timer);
   }
   noteServerClock(resp);
+  if (answered) answered(resp); // for a caller that reads a header
   state.repliedAt = Date.now();
   let data = null;
   if (text) {

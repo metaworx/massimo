@@ -2780,6 +2780,19 @@ it goes on where the record still names the old key,
 and is refused where the record names the new one,
 until the server's next start has finished it.
 
+**`new-key` or invalidating for all?**
+`new-key` is for a key file that may be in other hands:
+it replaces the box's keys, needs the service stopped,
+removes every password and ends every session, and keeps the API keys.
+`massimo user end-sessions`, `remove-passwords` and `end-keys`, each with `-all`
+(docs/server.md, "Invalidating for all";
+`internal/store/invalidate.go`; AP IncidentTools v1.0, Block 4),
+are for credentials that may be in other hands:
+they run beside the running server, keep the box's keys, CA and push key,
+and `end-keys` ends the API keys as well.
+They write the times `auth.invalidated_at` and `auth.keys_invalidated_at`,
+which no API takes and no restore brings or removes.
+
 ### The box's certificate authority
 
 The box's CA signs the box's own certificate,

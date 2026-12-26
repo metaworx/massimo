@@ -396,8 +396,8 @@ async function takeHandover() {
 // a button each (ui/src/signin/Card.tsx); none in the app, whose WebView
 // the providers refuse.
 async function renderLoginProviders() {
-  const list = appBridge() ? [] : await loadLoginProviders(); // providers.js
-  MassimoParts.signIn.providers(list);
+  const list = await loadLoginProviders(); // providers.js
+  MassimoParts.signIn.providers(appBridge() ? [] : list, providersUI.removed);
 }
 
 // startProvider starts a sign-in through a provider and answers the

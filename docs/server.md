@@ -279,6 +279,57 @@ A pairing already running at the switch is not stopped:
 the Cube stays in pairing until its own timer ends.
 No restore of a backup switches the mode on or off.
 
+## Invalidating for all
+
+Where somebody may hold credentials of the server,
+three commands end them for everybody (AP IncidentTools),
+each with the ones before it.
+On the server, as the server's user, beside the running server,
+in maintenance mode or not:
+
+    sudo -u _massimo massimo user end-sessions -all
+    sudo -u _massimo massimo user remove-passwords -all
+    sudo -u _massimo massimo user end-keys -all
+
+| Command | Ends | Keeps |
+|---------|------|-------|
+| `end-sessions` | every session, its notification subscription, every handover | passwords, API keys |
+| `remove-passwords` | the same, every password, every open one-time code | API keys |
+| `end-keys` | the same, every API key and every integration's open request | the settings file's key |
+
+Second factors, recovery codes and linked accounts stay.
+Each command says what stops working and how many enabled users have which
+way back, and asks once (`-yes` skips the question);
+it is all or nothing.
+`remove-passwords` and `end-keys` print a one-time code for each enabled owner,
+once: with it an owner signs in and chooses a new password,
+a second factor still asked where one is on,
+and gives codes to the others.
+For 14 days the sign-in card says when the passwords were removed.
+A running server refuses the ended sessions and keys at once
+and ends their event streams within 30 seconds.
+
+`end-keys` cannot end the settings file's `MASSIMO_API_TOKEN`,
+which the next start would not bring back:
+change that line in the settings file and reload or restart the server.
+It reads the line from the settings file of the command (`-env`),
+which must be the server's:
+where the store holds a key of that name and the line read is not it,
+the command refuses and changes nothing.
+
+What was added since the trouble began, `added` lists and does not remove:
+
+    sudo -u _massimo massimo user added -since 2026-01-02
+
+It takes a date, from its local midnight, or an RFC 3339 time
+(`2026-01-02T15:04:05Z`), and lists the users, API keys, linked accounts and
+second factors added or changed since,
+and the changes of who gets in from the audit log,
+as far back as the log is kept.
+
+A restore of users and sign-in from a backup made before brings that backup's
+passwords and keys again.
+
 ## One name at home and away
 
 A box with a public address, behind a reverse proxy or with a public

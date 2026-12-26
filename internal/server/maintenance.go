@@ -344,3 +344,15 @@ func maintenanceEvent(on bool, summary map[string]any) event {
 func CommandLineMaintenanceOff() store.Event {
 	return storedEvent(0, maintenanceEvent(false, map[string]any{"via": "cli"}))
 }
+
+// CommandLineInvalidated is the log's line of a step of the invalidation
+// run on the server's command line (massimo user end-sessions,
+// remove-passwords, end-keys), at warn and an alert until a person settles
+// it (logalerts.go): counts, no names. The command writes it into the
+// store.
+func CommandLineInvalidated(step string, sessions, passwords, keys int) store.Event {
+	// the kind as a literal, which TestWrittenKindsAreListed reads
+	ev := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,
+		Summary: map[string]any{"step": step, "via": "cli", "sessions": sessions, "passwords": passwords, "keys": keys}}
+	return storedEvent(0, ev)
+}

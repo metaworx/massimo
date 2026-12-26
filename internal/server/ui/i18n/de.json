@@ -1562,6 +1562,9 @@
   "log.action.token.revoke_code": "Token mit seinem Code widerrufen",
   "log.action.maintenance.on": "Wartungsmodus eingeschaltet",
   "log.action.maintenance.off": "Wartungsmodus ausgeschaltet",
+  "log.action.auth.end_sessions": "alle Sitzungen beendet",
+  "log.action.auth.remove_passwords": "alle Passwörter entfernt",
+  "log.action.auth.end_keys": "alle API-Schlüssel beendet",
   "log.action.role.add": "Rolle hinzugefügt",
   "log.action.role.update": "Rolle geändert",
   "log.action.role.remove": "Rolle entfernt",
@@ -1686,6 +1689,7 @@
   "log.kind.second_factor_reset": "zweiter Faktor zurückgesetzt",
   "log.kind.locked_out": "gesperrt",
   "log.kind.maintenance": "Wartungsmodus",
+  "log.kind.invalidated": "Zugänge aller beendet",
   "log.src.queue": "die Warteschlange",
   "log.src.server": "der Server",
   "log.sum.command": "Befehl {state}",
@@ -1817,6 +1821,9 @@
   "log.sum.maintenanceOn": "Wartungsmodus ist eingeschaltet",
   "log.sum.maintenanceOff": "Wartungsmodus aus",
   "log.sum.maintenanceOffBy": "Wartungsmodus aus, durch {by}",
+  "log.sum.invalidated.sessions": "alle Sitzungen beendet: {sessions}",
+  "log.sum.invalidated.passwords": "alle Passwörter entfernt: {passwords}; {sessions} Sitzungen beendet",
+  "log.sum.invalidated.keys": "alle Schlüssel beendet: {keys}; {passwords} Passwörter entfernt, {sessions} Sitzungen beendet",
   "log.lockedAfter.logins": "Anmeldungen",
   "log.lockedAfter.tokens": "Token-Prüfungen",
   "log.cmd.open": "Befehl {id}",
@@ -2205,6 +2212,7 @@
   "copy.programDiscarded": "Programm verworfen",
 
   "login.title": "Anmelden",
+  "login.passwordsRemoved": "Alle Passwörter wurden am {day} entfernt. Bitte um einen Einmalcode.",
 
   "login.menu": "Sprache und Darstellung",
 

@@ -1562,6 +1562,9 @@
   "log.action.token.revoke_code": "token revoked by its code",
   "log.action.maintenance.on": "maintenance mode switched on",
   "log.action.maintenance.off": "maintenance mode switched off",
+  "log.action.auth.end_sessions": "all sessions ended",
+  "log.action.auth.remove_passwords": "all passwords removed",
+  "log.action.auth.end_keys": "all API keys ended",
   "log.action.role.add": "role added",
   "log.action.role.update": "role changed",
   "log.action.role.remove": "role removed",
@@ -1686,6 +1689,7 @@
   "log.kind.second_factor_reset": "second factor reset",
   "log.kind.locked_out": "locked out",
   "log.kind.maintenance": "maintenance mode",
+  "log.kind.invalidated": "credentials ended for all",
   "log.src.queue": "the queue",
   "log.src.server": "the server",
   "log.sum.command": "command {state}",
@@ -1817,6 +1821,9 @@
   "log.sum.maintenanceOn": "maintenance mode is on",
   "log.sum.maintenanceOff": "maintenance mode off",
   "log.sum.maintenanceOffBy": "maintenance mode off, by {by}",
+  "log.sum.invalidated.sessions": "all sessions ended, {sessions}",
+  "log.sum.invalidated.passwords": "all passwords removed, {passwords}; {sessions} sessions ended",
+  "log.sum.invalidated.keys": "all keys ended, {keys}; {passwords} passwords removed, {sessions} sessions ended",
   "log.lockedAfter.logins": "sign-ins",
   "log.lockedAfter.tokens": "token checks",
   "log.cmd.open": "command {id}",
@@ -2205,6 +2212,7 @@
   "copy.programDiscarded": "programme discarded",
 
   "login.title": "Sign in",
+  "login.passwordsRemoved": "All passwords were removed on {day}. Ask for a one-time code.",
 
   "login.menu": "Language and appearance",
 

@@ -1563,6 +1563,9 @@
   "log.action.token.revoke_code": "token ingetrokken met zijn code",
   "log.action.maintenance.on": "onderhoudsmodus ingeschakeld",
   "log.action.maintenance.off": "onderhoudsmodus uitgeschakeld",
+  "log.action.auth.end_sessions": "alle sessies beëindigd",
+  "log.action.auth.remove_passwords": "alle wachtwoorden verwijderd",
+  "log.action.auth.end_keys": "alle API-sleutels beëindigd",
   "log.action.role.add": "rol toegevoegd",
   "log.action.role.update": "rol gewijzigd",
   "log.action.role.remove": "rol verwijderd",
@@ -1687,6 +1690,7 @@
   "log.kind.second_factor_reset": "tweede factor gereset",
   "log.kind.locked_out": "geblokkeerd",
   "log.kind.maintenance": "onderhoudsmodus",
+  "log.kind.invalidated": "toegang van iedereen beëindigd",
   "log.src.queue": "de wachtrij",
   "log.src.server": "de server",
   "log.sum.command": "opdracht {state}",
@@ -1818,6 +1822,9 @@
   "log.sum.maintenanceOn": "de onderhoudsmodus staat aan",
   "log.sum.maintenanceOff": "onderhoudsmodus uit",
   "log.sum.maintenanceOffBy": "onderhoudsmodus uit, door {by}",
+  "log.sum.invalidated.sessions": "alle sessies beëindigd: {sessions}",
+  "log.sum.invalidated.passwords": "alle wachtwoorden verwijderd: {passwords}; {sessions} sessies beëindigd",
+  "log.sum.invalidated.keys": "alle sleutels beëindigd: {keys}; {passwords} wachtwoorden verwijderd, {sessions} sessies beëindigd",
   "log.lockedAfter.logins": "aanmeldingen",
   "log.lockedAfter.tokens": "tokencontroles",
   "log.cmd.open": "opdracht {id}",
@@ -2206,6 +2213,7 @@
   "copy.programDiscarded": "programma verworpen",
 
   "login.title": "Aanmelden",
+  "login.passwordsRemoved": "Alle wachtwoorden zijn verwijderd op {day}. Vraag om een eenmalige code.",
 
   "login.menu": "Taal en weergave",
 

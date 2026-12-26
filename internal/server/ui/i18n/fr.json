@@ -1564,6 +1564,9 @@
   "log.action.token.revoke_code": "jeton révoqué par son code",
   "log.action.maintenance.on": "mode maintenance activé",
   "log.action.maintenance.off": "mode maintenance désactivé",
+  "log.action.auth.end_sessions": "toutes les sessions terminées",
+  "log.action.auth.remove_passwords": "tous les mots de passe supprimés",
+  "log.action.auth.end_keys": "toutes les clés d’API terminées",
   "log.action.role.add": "rôle ajouté",
   "log.action.role.update": "rôle modifié",
   "log.action.role.remove": "rôle retiré",
@@ -1688,6 +1691,7 @@
   "log.kind.second_factor_reset": "second facteur réinitialisé",
   "log.kind.locked_out": "bloqué",
   "log.kind.maintenance": "mode maintenance",
+  "log.kind.invalidated": "accès de tous terminés",
   "log.src.queue": "la file d'attente",
   "log.src.server": "le serveur",
   "log.sum.command": "commande {state}",
@@ -1819,6 +1823,9 @@
   "log.sum.maintenanceOn": "le mode maintenance est activé",
   "log.sum.maintenanceOff": "mode maintenance désactivé",
   "log.sum.maintenanceOffBy": "mode maintenance désactivé par {by}",
+  "log.sum.invalidated.sessions": "toutes les sessions terminées : {sessions}",
+  "log.sum.invalidated.passwords": "tous les mots de passe supprimés : {passwords} ; {sessions} sessions terminées",
+  "log.sum.invalidated.keys": "toutes les clés terminées : {keys} ; {passwords} mots de passe supprimés, {sessions} sessions terminées",
   "log.lockedAfter.logins": "connexions",
   "log.lockedAfter.tokens": "vérifications de jeton",
   "log.cmd.open": "commande {id}",
@@ -2207,6 +2214,7 @@
   "copy.programDiscarded": "programme rejeté",
 
   "login.title": "Connexion",
+  "login.passwordsRemoved": "Tous les mots de passe ont été supprimés le {day}. Demandez un code à usage unique.",
 
   "login.menu": "Langue et apparence",
 

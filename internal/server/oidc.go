@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -357,9 +358,27 @@ func (s *Server) loginProviders(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+	// The day every password was removed, for the sign-in card's line, the
+	// same for every caller: nothing of any account.
+	if st := s.opts.Store; st != nil {
+		at, recent, err := st.PasswordsRemovedWithin(r.Context(), passwordsRemovedShown)
+		if err != nil {
+			logFailed(r.Context(), s.log, slog.LevelWarn, "api: when the passwords were removed not read", err)
+		} else if recent {
+			w.Header().Set(PasswordsRemovedHeader, at.UTC().Format(time.RFC3339))
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
+
+const (
+	// PasswordsRemovedHeader is on GET /api/v1/login/providers for
+	// passwordsRemovedShown after every password was removed (AP
+	// IncidentTools v1.0, Block 4): the time of it.
+	PasswordsRemovedHeader = "X-Massimo-Passwords-Removed"
+	passwordsRemovedShown  = 14 * 24 * time.Hour
+)
 
 // cmpOr is the first of the strings that is not empty.
 func cmpOr(a, b string) string {
