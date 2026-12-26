@@ -6138,6 +6138,11 @@ They are for display alone: values and keys stay the source's.
   an error's `item` repeats the path's segment percent-decoded,
   cut after at most 64 bytes with `…`.
 
+A `PUT` or `DELETE` that changes a label sends `unit`
+on the units' stream ("GET /api/v1/units/events", below)
+to each subscriber who sees the unit, named in its language;
+one that changes nothing sends nothing.
+
 All need `rename` and a unit the caller sees ("Who sees a unit"), not `units.control`;
 any other unit, a deleted one among them, is `404` `unit_unknown`.
 The bodies, answers and languages are those of the other labels ("Labels", below);

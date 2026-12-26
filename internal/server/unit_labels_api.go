@@ -15,6 +15,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -98,11 +99,12 @@ func unitLabelFail(err error, r *http.Request) error {
 	return fail(http.StatusInternalServerError, "%v", err)
 }
 
-// unitLabelChanged is what follows a label of the unit u that changed.
-func (s *Server) unitLabelChanged(u store.Unit) {
-	labelsChanged()
-	// The units' stream (AP HeatSource v1.3, Block 4) is to send its "unit"
-	// event of u from here: added once both blocks are merged.
+// unitLabelChanged is what follows a label of the unit u that changed: the
+// label sets read the labels again, and then the units' stream sends u to
+// each subscriber who sees it, named in that one's language.
+func (s *Server) unitLabelChanged(ctx context.Context, u store.Unit) {
+	labelsChanged() // first: the streams name u as they are told of it
+	s.unitChanged(ctx, u.UUID)
 }
 
 // getUnitLabels handles GET …/labels of a unit and of an item of it:
@@ -155,7 +157,7 @@ func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
 		return unitLabelFail(err, r)
 	}
 	if stored != before {
-		s.unitLabelChanged(u)
+		s.unitLabelChanged(r.Context(), u)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"language": languageName(lang), "label": stored})
 	return nil
@@ -178,7 +180,7 @@ func (s *Server) deleteUnitLabel(w http.ResponseWriter, r *http.Request) error {
 		return unitLabelFail(err, r)
 	}
 	if before != "" {
-		s.unitLabelChanged(u)
+		s.unitLabelChanged(r.Context(), u)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil

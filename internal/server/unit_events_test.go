@@ -1134,3 +1134,90 @@ func TestUnitStreamResyncCutOff(t *testing.T) {
 		}
 	}
 }
+
+// A label of a unit, or of an item of it, set or removed sends the unit to
+// the subscribers who see it, named in the language of each; one that does
+// not see it is sent nothing, and a write that changes nothing nothing.
+func TestUnitStreamOfALabel(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	barrierI, barrier := registerHAAt(t, r.st, strings.Repeat("8", 32), integrationCeiling)
+	// The third integration's unit, shown to the others: a change of it
+	// that a stream has says that it has had the changes before it.
+	mark := writtenUnit(t, r, "PUT", unitPath, barrier, `{"kind":"heat_source","lang":"de"}`)
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+barrierI.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
+		t.Fatalf("the flag: %d %s", code, text)
+	}
+	label := func(method, path, body string) {
+		t.Helper()
+		if code, text := callAPI(t, r.ts, method, path, owner, body); code != 200 {
+			t.Fatalf("%s %s: %d %s", method, path, code, text)
+		}
+	}
+	// a label set before the streams open, so that each reads the labels
+	// once before the writes
+	label("PUT", itemLabels(u.ID, "group:circuit")+"/default", `{"label":"Kreis"}`)
+	// no keep-alive reads the labels again
+	r.keepAliveByTest()
+	de := openUnits(t, r, "?lang=de", owner, nil)
+	en := openUnits(t, r, "?lang=en", owner, nil)
+	source := openUnits(t, r, "", key, nil)
+	hidden := openUnits(t, r, "", other, nil)
+	for _, w := range []eventStream{de, en} {
+		unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+	}
+	for _, w := range []eventStream{source, hidden} {
+		unitEventOf(t, w, testkit.Cursor(0), "unit", mark.ID)
+	}
+	name := func(data map[string]any, item string) any {
+		if item == "" {
+			return data["label"]
+		}
+		return data["fields"].([]any)[0].(map[string]any)["label"]
+	}
+	// told waits for the unit on both streams that see it, each with its name.
+	told := func(item string, from []testkit.Cursor, inDE, inEN string) {
+		t.Helper()
+		for i, c := range []struct {
+			w    eventStream
+			want string
+		}{{de, inDE}, {en, inEN}} {
+			_, data, _ := unitEventOf(t, c.w, from[i], "unit", u.ID)
+			if name(data, item) != c.want {
+				t.Errorf("%q: %v, want %q", item, name(data, item), c.want)
+			}
+		}
+	}
+	marks := func() []testkit.Cursor { return []testkit.Cursor{de.Mark(), en.Mark()} }
+	for _, c := range []struct{ item, sourceDE, sourceEN string }{
+		{"", "Pelletsheizung", "Pellet boiler"},
+		{"field:mode", "Betriebswahl", "Mode"},
+	} {
+		path := itemLabels(u.ID, c.item) + "/de"
+		at := marks()
+		label("PUT", path, `{"label":"Mein Name"}`)
+		told(c.item, at, "Mein Name", c.sourceEN)
+		at = marks()
+		label("DELETE", path, "")
+		told(c.item, at, c.sourceDE, c.sourceEN)
+	}
+	// The same label again, and one not there removed: nothing.
+	label("PUT", itemLabels(u.ID, "group:circuit")+"/default", `{"label":"Kreis"}`)
+	label("DELETE", itemLabels(u.ID, "")+"/de", "")
+	quiet := marks()
+	label("PUT", itemLabels(u.ID, "group:circuit")+"/default", `{"label":"Kreis"}`)
+	label("DELETE", itemLabels(u.ID, "")+"/de", "")
+	writtenUnit(t, r, "PATCH", unitPath+"/state", barrier, `{"available":false}`)
+	for i, w := range []eventStream{de, en} {
+		unitEventOf(t, w, quiet[i], "unit_state", mark.ID)
+		w.HasNot(t, quiet[i], "a unit of a write that changed nothing", func(e testkit.Event) bool {
+			return strings.Contains(e.Data, u.ID)
+		})
+	}
+	for _, w := range []eventStream{source, hidden} {
+		unitEventOf(t, w, testkit.Cursor(0), "unit_state", mark.ID)
+		noUnitEvents(t, w, testkit.Cursor(0), "one who does not see it", u.ID)
+	}
+}
