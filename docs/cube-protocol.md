@@ -632,8 +632,8 @@ duty cycle +3 % for 0x11/0x12, +8 % for one day of 0x10.
 ### Pairing a device, as the original software does it
 
 Log of pairing a wall thermostat (NEQ…, rf 0a010e, fw 16) into room 4,
-which held a radiator thermostat (0a0103) and two shutter contacts (005447,
-1570d3):
+which held a radiator thermostat (0a0103) and two shutter contacts (0a0104,
+0a0106):
 
 1. `n:` inclusion mode; the Cube answers `N:<type><rf><serial>ff` when a device joins.
    Devices paired earlier but never put into a room are listed as new devices
@@ -641,9 +641,9 @@ which held a radiator thermostat (0a0103) and two shutter contacts (005447,
 2. `z:1e,G,04` wakeup, then one 0x20 (add link partner) radiogram per pair in
    both directions:
    to the radiator thermostat with the room flag (`00 04 20 … 0a0103 04 0a010e 03`),
-   to each shutter contact (`00 00 20 … 005447 00 0a010e 03`),
+   to each shutter contact (`00 00 20 … 0a0104 00 0a010e 03`),
    and to the new device for each partner (`00 00 20 … 0a010e 00 0a0103 01`,
-   `… 005447 04`, `… 1570d3 04`);
+   `… 0a0104 04`, `… 0a0106 04`);
    then 0x22 set group (`00 00 22 … 0a010e 00 04`).
 3. `c:0a010e` to fetch the new device's configuration.
 4. 0x40 set temperature, auto, temp 0 (`… 40 … 0a010e 00 00`).
