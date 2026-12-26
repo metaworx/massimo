@@ -1,8 +1,8 @@
 # Updates from the web UI on Windows
 
 The design for starting a software update of the Windows service from
-the web UI (System settings → Software, the Update button) and from the API
-(`POST /api/v1/update`), the way it works on Linux and macOS.
+the web UI (☰ → Maintenance → Software update, the Update button)
+and from the API (`POST /api/v1/update`), the way it works on Linux and macOS.
 This is the design's record, written on 2026-11-06, before it was built;
 how to update a Windows service is in packaging/README.md,
 "Updating" and "Windows".

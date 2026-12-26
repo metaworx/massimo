@@ -15,7 +15,7 @@ import pytest
 from conftest import api_call, case_ended, raw_call
 from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, choose_dots, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
                      reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
-                     sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
+                     sign_out_asked, is_read, Refusal, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
 
 
 @pytest.mark.fresh_session
@@ -778,3 +778,78 @@ def test_a_sign_out_during_the_reload_reads_no_users(new_context, case, watch, g
     assert reads.answered(10), f"the operator's reads answered: {reads.open}"
     assert users[mark:] == [], f"none after the operator's sign-in: {users[mark:]}"
 
+
+
+def test_a_failed_read_of_whether_integrations_may_ask_is_said(page, case, watch):
+    """System settings → Integrations where the settings cannot be read: the
+    card's line says why, and the switch stays disabled (AP PageLeftovers,
+    Block 6)."""
+    Refusal(page, "**/api/v1/settings", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('maint.cannotAsk', {error: 'disk full'})")
+    assert wait_until(page, f"document.querySelector('#integrations-msg')?.textContent === {json.dumps(want)}", 5), \
+        f"the card's line says why: {page.locator('#integrations-msg').text_content()!r}"
+    assert page.locator("#integration-requests").is_disabled(), "the switch stays disabled until read"
+    show_view(page, "tiles")
+
+
+def test_whether_integrations_may_ask_is_read_where_the_list_cannot_be(page, case, watch):
+    """System settings → Integrations where the list cannot be read: the
+    list's line stands, and the switch is read all the same, as stored and
+    enabled (AP PageLeftovers, Block 6)."""
+    stored = api_call("GET", "api/v1/settings").get("integrations.requests", {}).get("value") != "false"
+    Refusal(page, "**/api/v1/integrations", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('integrations.failed', {name: '', error: 'disk full'})")
+    switch = page.locator("#integration-requests")
+    assert wait_until(page, "!document.querySelector('#integration-requests')?.disabled", 5), "the switch is read and enabled"
+    assert switch.is_checked() == stored, "as stored"
+    assert page.locator("#integrations-msg").text_content() == want, "the list's line stands"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_of_an_earlier_showing_says_nothing(page, case, watch):
+    """System settings shown twice, the second showing's read of the settings
+    answered and the first's failing after it: no line on **Integrations**,
+    under a switch that works (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    show_view(page, "system")
+    assert wait_held(page, held, n=2), "the first showing's reads held: the users' card's and the integrations'"
+    show_view(page, "tiles")
+    show_view(page, "system")
+    assert wait_held(page, held, n=4), "the second showing's reads held"
+    for route in held[2:]:
+        released(page, route)
+    assert wait_until(page, "!document.querySelector('#integration-requests')?.disabled", 5), "read by the second showing"
+    for route in held[:2]:
+        released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+    frames(page)
+    assert page.locator("#integrations-msg").text_content() == "", "the first showing's failure says nothing"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_leaves_a_changes_line(page, case, watch):
+    """A change made while the settings are read again, then the read failing:
+    the change's line stays (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "!document.querySelector('#integration-requests')?.disabled", 5), "read at the first showing"
+        show_view(page, "tiles")
+        hold(page, "**/api/v1/settings", "GET", held, [])
+        show_view(page, "system")
+        assert wait_held(page, held, n=2), "the second showing's reads held"
+        page.locator("#integration-requests").uncheck(force=True)
+        want = page.evaluate("t('integrations.requestsOff')")
+        assert wait_until(page, f"document.querySelector('#integrations-msg').textContent === {json.dumps(want)}", 5), "the change said"
+        for route in held:
+            released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+        frames(page)
+        assert page.locator("#integrations-msg").text_content() == want, "the change's line stays"
+    finally:
+        page.unroute("**/api/v1/settings")
+        api_call("PUT", "api/v1/settings", {"integrations.requests": None})
+    show_view(page, "tiles")

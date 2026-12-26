@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.1: small faults of the page
+# AP PageLeftovers v1.3: small faults of the page
 
 ## TL;DR
 
@@ -13,7 +13,9 @@ each with the test that shows it.
 - unread switch: silent → line said; read even where the list fails
 - leftovers: a declaration, two ids, a comment, `hideToast()`,
   a field's place
-- Blocks 1 to 6 on `maint/0.19` → `maint/0.20` → `main`; Block 7 on `main`
+- personal page's title on a phone: cut beside **Forget key** → whole
+- Blocks 1 to 6 and 8 on `maint/0.19` → `maint/0.20` → `main`;
+  Block 7 on `main`
 
 ### Blocks
 
@@ -24,6 +26,7 @@ each with the test that shows it.
 5. A tooltip stays while the mouse is on it
 6. A settings read that fails is said
 7. Leftovers of the page
+8. The personal page's title is not cut
 
 ## Discussion
 
@@ -100,6 +103,15 @@ In this plan `ui/` is `internal/server/ui/`.
   - A (not taken): `maint/0.20`, merged into `main`:
     one merge less, but 0.19 keeps switches that stay disabled
     without saying why.
+- **D10-A.** The personal page's cut title, found by AP TestLeftovers
+  and put to the owner as TestLeftovers.D12
+  (the owner, 2026-12-25).
+  - A (taken): a new block of this plan, Block 8, on the lowest of
+    `maint/0.19`, `maint/0.20` and `main` that shows the fault,
+    AP TestLeftovers' Block 5 landing after it.
+  - B (not taken): that block lands the headings walk with this case
+    under Known gaps of `docs/ui.md`, and the fix goes on the roadmap.
+  - C (not taken): the long-heading check is dropped from that block.
 
 ### Not in this plan
 
@@ -108,6 +120,17 @@ In this plan `ui/` is `internal/server/ui/`.
   (**Notifications**, not **My settings**):
   they are written over only where a sign-in held changes of them.
 - A settings push that was already sent before the settings' read began.
+- A read of the settings begun between the two `PUT`s of
+  `pushPreferences`: it writes the server's schemes over a change that
+  still waits, and that change is lost.
+  The path: the first `PUT` is slow, another request's `401` opens the
+  card, the same user signs in, and the sign-in starts a read.
+- Another tab of the same browser that reads the settings while this
+  tab's change still waits.
+- The newer of two reads fails and the older succeeds:
+  the older takes nothing, so the settings are not read.
+- A read fails, and a push then meets a `401`: the page says the change
+  was not saved, and the next sign-in still sends it.
 - A tooltip shown by the keyboard's focus or a held finger:
   no pointer is involved.
 
@@ -252,6 +275,31 @@ All items were read in the code; none was tried in a browser.
   Where the list failed too, the list's line stays.
 - The **Maintenance** card does this already for its own settings.
 
+### The personal page's title
+
+Found by AP TestLeftovers' headings walk (its Block 5, on `main`,
+`test_long_headings_fit_at_390` of `tools/ui-test/test_headings.py`):
+on the personal page in German at 390 px, signed in by an API key,
+**Persönliche Einstellungen** is cut in both words:
+the title's column is 92 px wide and the title needs 137 px.
+French and Polish were clean.
+A user's session, whose button says the shorter **Abmelden**,
+was not checked.
+
+By reading (no UI run):
+`ui/src/chrome/Bar.tsx` draws the row `.page-bar`, a flex row that does not
+wrap, with `.page-title` (the `h2` and `#me-line`), the button
+`#logout-btn` and the sections menu.
+`ui/style.css` lets `.page-title` shrink to nothing (`min-width: 0`),
+keeps the button at its full width (`flex: none`), and gives every
+`.page-bar h2` `overflow: hidden` and `text-overflow: ellipsis`;
+on the personal page the title may wrap (`white-space: normal`),
+but a word wider than its column is then cut.
+The markup, these styles and the two German texts are the same on
+`maint/0.19`, `maint/0.20` and `main`,
+so the lowest line with the fault is `maint/0.19` (D1-B);
+there the fault is read, not seen.
+
 ### The leftovers
 
 - `serverSkew` is defined in `ui/header.js:58` and declared in
@@ -287,10 +335,12 @@ All items were read in the code; none was tried in a browser.
   and asks the session "RELEASES" where it is unsure.
 - 0.17 and 0.18 were checked and are left, as the owner decided (D1-B).
   Each pull request says which lines were checked.
-- Every commit cites `AP PageLeftovers v1.1, Block <n>`, is signed,
+- Every commit cites `AP PageLeftovers v1.2, Block <n>`
+  (before this revision, `v1.1`), is signed,
   ends with `Assisted-by: claude-code:<model-id>`
   and has no `Co-Authored-By`.
-  This revision's commit rides with Block 1's pull request.
+  v1.1's commit rode with Block 1's pull request,
+  v1.2's rides with Block 4's.
 - Nothing is sent to a real Cube; tests use the fake Cube.
 - Focused tests run locally at `nice -n 10`, the suites on CI.
 - UI tests go into the existing file of their area in `tools/ui-test/`,
@@ -410,15 +460,42 @@ All items were read in the code; none was tried in a browser.
   - `noteMade(key, name)` adds `name` to `key` of every read under way;
   - `holdPushes` empties the noted names of every read under way:
     what the card holds is judged after the sign-in (`judgeHeld`),
-    never laid over;
+    not scheduled by that read;
+  - a read under way, then a change, then a `401` of another request
+    whose card takes the push, then the read's answer (sent while the
+    token was good) while the card is open: the answer would write the
+    server's value over the browser's, the sign-in would find nothing
+    changed, and the change would be lost without a word.
+    `maint/0.19` has this today.
+    The rule: what the open card holds is kept in the browser by a read
+    that answers meanwhile, neither judged nor scheduled by that read;
+    the sign-in then judges the change by its age and the server's value
+    as before.
+    So `holdPushes` gives every read under way the names it holds
+    (`settingChanges`, `heldSchemeChanges`), which the read takes out of
+    its mark and lays over its answer;
+  - what the card holds: the scheduled preferences, and each preference
+    of which a read under way notes a change or has a mark, such as a
+    held one that no push waits for. `holdPushes` returns these as
+    `prefs`, so that the sign-in judges them; a preference that the card
+    does not hold stays the read's;
+  - for the names the card holds, the value that held before the answer
+    stays in `prefsSync.held`, so that the sign-in judges the change
+    against what it replaced and finds it superseded where the server
+    holds another value by then;
+  - the read is over once its answer is taken, before a language's table
+    is fetched, which has no time limit;
   - `loadPreferences`: after its early return, add a read
     before `await api("GET", "api/v1/me/preferences")`.
     It starts with the noted names of the reads under way,
     and its `mark` is theirs joined with its own (`joinMarks`, its own last),
     so that nothing an older read holds is lost;
+    it clears the mark of the reads that it takes over from,
+    which write nothing of it then;
     take it away and resolve `done` in a `finally` around the whole rest,
     so that the failed read and the ended session do so too.
-    The resolve comes after the values are laid over;
+    The resolve comes after the values are laid over,
+    and before a language's table is fetched;
   - after the answer or its failure: a read that a newer read of the same
     session has followed takes nothing of it and writes nothing,
     `HELD_KEY` neither;
@@ -432,7 +509,8 @@ All items were read in the code; none was tried in a browser.
   - after the server's values and the judged changes are taken,
     lay them over (`takeSettings`, `takeSchemeChanges`)
     and `schedulePreferences` for each of `ui` and `schemes` that had one;
-    `prefsSync.held` stays the server's, set before;
+    `prefsSync.held` stays the server's, set before,
+    but for the names the card holds;
   - `pushPreferences`: while a read is under way, await the `done` of all
     of them and look again (a loop, not one wait),
     then `takeScheduled()`.
@@ -467,6 +545,35 @@ All items were read in the code; none was tried in a browser.
   both reads then held answered:
   the server's value stays, and no `PUT` carries the change.
   It fails where `holdPushes` leaves the noted names.
+- Test, `tools/ui-test/test_preferences.py`,
+  `test_a_newer_read_takes_over_what_the_older_held`:
+  a change held from before and two reads held, the older answered first:
+  no `PUT` while the newer is out, and the older's held change is sent.
+  It fails where the newer read does not take over the marks.
+- Test, `tools/ui-test/test_preferences.py`,
+  `test_a_change_a_newer_read_took_over_is_judged_once`:
+  with the older read still out, the newer finds the held change superseded;
+  the notice is closed and a third read does not show it again.
+  It fails where the newer read leaves the older one's mark.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  `test_a_change_the_card_holds_survives_a_read_answered_meanwhile`,
+  the poll and a colour scheme: the read answered while the card is open
+  and the same user signs in (both reach the server);
+  the read answered while the card is open and the card dismissed, and
+  answered after the card is dismissed (both changes are sent with the
+  browser's values; without a session the server refuses them and the
+  page says so).
+  It fails where `holdPushes` gives the reads nothing.
+  Its ending with both values changed on another device expects both told
+  as superseded and neither sent; it fails where the held values are the
+  answer's.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  `test_a_held_change_a_read_is_judging_stays_with_the_card`:
+  a sign-in's read out with a held poll, a `401`, the answer while the
+  card is open, the sign-in: the server gets the poll.
+- Tests, `tools/ui-test/test_preferences.py`:
+  `test_a_failed_read_keeps_no_value_that_was_changed_again` and
+  `test_a_language_table_that_does_not_come_holds_no_push`.
   The file's other tests must stay green: they cover the held changes.
 - Docs: `docs/ui.md`, "Personal settings", beside the sign-in's judging:
   a change made while the settings are being read is kept and sent after.
@@ -635,13 +742,57 @@ All items were read in the code; none was tried in a browser.
   the `TestUI` run and the guards of Block 1; `gofmt -l .`;
   `go vet` for linux, windows and darwin. The whole suite is CI's.
 
+### Block 8: The personal page's title is not cut
+
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
+- `ui/style.css`, the personal page's row only: the button gives way,
+  the title keeps its longest word.
+  - `.page-title`: `flex: 1 1 0; min-width: min-content;`
+    in place of `min-width: 0`
+    (`#me-line` breaks anywhere, so the title's words alone set it);
+  - `.logout-btn`: `flex: 0 1 auto; height: auto; min-height: 36px;`
+    so that **Schlüssel vergessen** takes two lines where the row is too
+    narrow.
+  The title is then never cut and never ends in an ellipsis,
+  and the button and the sections menu stay on the title's row.
+  This is by reading, not tried. Where it does not hold at 390 px,
+  stop and hand back; do not move the button to a row of its own unasked.
+- Test, `tools/ui-test/test_header.py`,
+  `test_the_personal_pages_title_is_whole_beside_the_button`, at 390 px in
+  German, with the API key's session and with a user's session:
+  `#me-title` holds its text (`scrollWidth <= clientWidth`), and the title,
+  the button and the sections menu follow one another within the window.
+  It fails without the fix with the key's session.
+  `test_personal_page_says_who_is_in` compares the tops of the button and
+  of the sections menu: with a button of two lines it compares their
+  middles.
+- On `main`, the headings walk of AP TestLeftovers, Block 5, guards it
+  once both have landed; that block's branch lands after this block has
+  reached `main`.
+- Docs: `docs/ui.md`, the personal page's row: where the row is narrow,
+  the button's words wrap and the title stays whole.
+- CHANGELOG: `CHANGELOG.d/0.19/Fixed/claude-pageleftovers-title.md`,
+  "- The title of **Personal settings** is no longer cut off on a narrow
+  phone."
+- **Verification:**
+  `tools/ui-test/run.sh smoke test_header.py` in the four cases;
+  a screenshot of the row at 390 px in German, both sessions, in the pull
+  request; `make ui-check`; the `TestUI` run and the guards of Block 1;
+  `gofmt -l .`; `go vet` for linux, windows and darwin.
+  The whole suite is CI's.
+
 ## Proposed commit message
 
 Registration, made:
 `chore(aps): +PageLeftovers v1.0`.
-This revision:
+Revision v1.1, made:
 `chore(aps): PageLeftovers v1.1` -
 "The lines are 0.19, 0.20 and main, and every decision is taken."
+Revision v1.2, made:
+`chore(aps): +PageLeftovers v1.2`.
+This revision:
+`chore(aps): PageLeftovers v1.3` -
+"What the sign-in card holds beside a read, and D10's options."
 
 One per block:
 
@@ -654,9 +805,19 @@ One per block:
 7. `refactor(ui): The page's leftovers are gone`
    - and, only where the look shows the fault,
      `fix(ui): The virtual WT's address field stays in its row`
+8. `fix(ui): The personal page's title is not cut beside Forget key`
 
 ## Change History
 
+- v1.3 (2026-12-26): from Block 4's review: what `holdPushes` returns, the held
+  values of what the card holds, the read's end, their tests,
+  and the holes that stay, the window between the two `PUT`s with its path.
+  D10 has its options.
+- v1.2 (2026-12-26): Block 4 keeps what the sign-in card holds when a read
+  answers meanwhile, and a newer read clears the mark it takes over,
+  with their tests.
+  New Block 8, the personal page's cut title (D10).
+  The window between the two `PUT`s joins "Not in this plan".
 - v1.1 (2026-12-25): the owner's PLAN++.
   Every decision is taken, D6 as D6-D and the new D9 as D9-B.
   0.20 is frozen: Block 6 moves to `maint/0.19` (D9-B),
