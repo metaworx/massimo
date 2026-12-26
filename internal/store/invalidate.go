@@ -3,7 +3,7 @@
 
 package store
 
-// Invalidating for all (AP IncidentTools v1.0, Block 4; docs/store.md,
+// Invalidating for all (AP IncidentTools v1.0, Block 4; docs/server.md,
 // "Invalidating for all"): three steps, each with the one before, run by
 // massimo user end-sessions, remove-passwords and end-keys beside a
 // running server, each one transaction. Second factors, recovery codes
