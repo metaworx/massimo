@@ -151,7 +151,7 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 	if req.ReplacesPassword {
 		cause = causeReplacesPass
 	}
-	s.tellFactor(u.ID, factorCode, toldBy{cause: cause, from: s.clientIP(r), actor: actorName(p)}, by)
+	s.tellFactor(u.ID, factorCode, toldBy{cause: cause, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, by)
 	writeJSON(w, http.StatusOK, codeAnswer(code, c))
 	return nil
 }

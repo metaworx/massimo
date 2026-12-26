@@ -360,32 +360,56 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 // again, and every identity at it deleted, so that no user signs in
 // through it any more.
 func (s *Store) DeleteProvider(ctx context.Context, key string, by int64) error {
+	_, _, err := s.RemoveProvider(ctx, key, by)
+	return err
+}
+
+// RemoveProvider is DeleteProvider, and returns the name the provider had
+// and the users, not removed, whose accounts at it went with it.
+func (s *Store) RemoveProvider(ctx context.Context, key string, by int64) (string, []int64, error) {
 	if err := s.writable(); err != nil {
-		return err
+		return "", nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: provider %s: %w", key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", key, err)
 	}
 	defer tx.Rollback()
 	p, ok, err := s.provider(ctx, tx, key)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if !ok {
-		return fmt.Errorf("%w: %s", ErrNoProvider, key)
+		return "", nil, fmt.Errorf("%w: %s", ErrNoProvider, key)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.id FROM user_identities i JOIN users u ON u.id = i.effective_user_id
+		WHERE i.provider_id = ? AND i.deleted_at IS NULL AND u.deleted_at IS NULL ORDER BY u.id`, p.ID)
+	if err != nil {
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	defer rows.Close()
+	var users []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+		}
+		users = append(users, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	now := s.nowText()
 	if _, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1 WHERE provider_id = ? AND deleted_at IS NULL`,
 		now, now, s.nodeID, p.ID); err != nil {
-		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE auth_providers SET deleted_at = ?, client_secret = '', updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		now, now, nullID(by), s.nodeID, p.ID); err != nil {
-		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
-	return nil
+	return p.Name, users, nil
 }

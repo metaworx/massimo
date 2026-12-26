@@ -219,7 +219,7 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 		sent, _ = s.sendVerification(ctx, u, e.Pending)
 	}
 	if was.Verified() != "" && e.Verified() == "" {
-		s.tellAddress(u.ID, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p)})
+		s.tellAddress(u.ID, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)})
 	}
 	// what changed, without the address: whether one waits, and whether one
 	// is in effect

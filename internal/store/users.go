@@ -609,7 +609,7 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 		return User{}, err
 	}
 	if u.Disabled && !was.Disabled {
-		if err := s.cancelUserMail(ctx, tx, u.ID); err != nil {
+		if err := s.cancelUserMail(ctx, tx, u.ID, false); err != nil {
 			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 		}
 		if err := dropMailLinks(ctx, tx, u.ID); err != nil {
@@ -994,7 +994,7 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	if _, err := dropFactor(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
-	if err := s.cancelUserMail(ctx, tx, u.ID); err != nil {
+	if err := s.cancelUserMail(ctx, tx, u.ID, true); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	if err := s.forgetRecipients(ctx, tx, u.ID); err != nil {

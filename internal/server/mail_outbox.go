@@ -105,6 +105,9 @@ type mailKind struct {
 	// address, which stays whole. Nothing a user typed may go here: a
 	// name a user set goes into names alone.
 	serverValues []string
+	// logins are those of serverValues that are login names, shown so that
+	// no mail program makes a link of one (unlinked).
+	logins []string
 	// names are set by a user, such as a display name: a mail shows them as
 	// plain words (mailName).
 	names []string
@@ -248,7 +251,9 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	if err != nil {
 		return mailOff, err
 	}
-	if !on || s.opts.Store.ReadOnly() {
+	// a security notice waits while mail is set up and off, as the rows
+	// queued before it was switched off do
+	if !on && !(class == store.MailNotice && m.Ready()) || s.opts.Store.ReadOnly() {
 		return mailOff, nil
 	}
 	if k.link && s.mailPublicURL() == "" {
@@ -288,7 +293,7 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		add = s.opts.Store.NewMail
 	}
 	_, err = add(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
-		if queueFull(rows, class, m.PerDay) {
+		if q.Kind != store.NoticeMore && queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
 		if overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q) {
@@ -298,10 +303,10 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	})
 	switch {
 	case errors.Is(err, errMailLimit):
-		s.log.Warn("mail not queued: the recipient's limit", "mail", q.Kind, "to", mail.Mask(q.To))
+		s.log.Warn("mail not queued: the recipient's limit", "mail", q.Kind, "user", q.UserID, "to", mail.Mask(q.To))
 		return mailLimited, nil
 	case errors.Is(err, errMailFull):
-		s.log.Warn("mail not queued: too many mails wait", "mail", q.Kind, "to", mail.Mask(q.To))
+		s.log.Warn("mail not queued: too many mails wait", "mail", q.Kind, "user", q.UserID, "to", mail.Mask(q.To))
 		return mailFull, nil
 	case err != nil:
 		return mailOff, err
@@ -355,7 +360,7 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 		return true
 	}
 	if class == store.MailNotice {
-		return notices >= mailNoticesPerRecipient
+		return st.NoticeFull(rows, since, q.Kind, q.To)
 	}
 	return others >= mailPerRecipient || class == store.MailReset && resets >= mailResetsPerRecipient
 }
@@ -420,6 +425,38 @@ func budgetFree(class store.MailClass, sent []store.OutboxMail, m store.Mail, no
 		}
 	}
 	return slices.MaxFunc(free, time.Time.Compare)
+}
+
+// shareFree is when row's user may send a security notice again, the mails
+// sent within a day in sent; the zero time where it may now. One user's
+// notices take at most a third of the server's hourly and daily budget of
+// them, over all their recipients, so that no user holds the others'. The
+// one that says that more were dropped is outside it.
+func shareFree(row store.OutboxMail, sent []store.OutboxMail, now time.Time) time.Time {
+	if row.Class != store.MailNotice || row.UserID == 0 || row.Kind == store.NoticeMore {
+		return time.Time{}
+	}
+	var own []time.Time
+	for _, o := range sent {
+		if o.Class == store.MailNotice && o.UserID == row.UserID && o.Kind != store.NoticeMore {
+			own = append(own, o.SentAt)
+		}
+	}
+	slices.SortFunc(own, time.Time.Compare)
+	a := windowFree(own, now, time.Hour, mailNoticesPerHour/3)
+	if b := windowFree(own, now, 24*time.Hour, mailNoticesPerDay/3); b.After(a) {
+		return b
+	}
+	return a
+}
+
+// turnOf is a mail's place among those of its class: the security notices
+// that tell of a takeover go first.
+func turnOf(m store.OutboxMail) int {
+	if m.Class == store.MailNotice && store.NoticeReserved(m.Kind) {
+		return 0
+	}
+	return 1
 }
 
 // earlierOf is the earlier of two times, the zero time counting as none.
@@ -520,6 +557,11 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				return time.Time{}, err
 			}
 		}
+		// a restore gave the store another key: the rows are sealed with it
+		// and wait for the restart, whose worker sends them
+		if w.st.KeyReplaced() {
+			return time.Time{}, nil
+		}
 		rows, err := w.st.QueuedMail(ctx)
 		if err != nil {
 			return time.Time{}, err
@@ -570,7 +612,9 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				return time.Time{}, err
 			}
 		} else {
-			slices.SortStableFunc(live, func(a, b store.OutboxMail) int { return cmp.Compare(a.Class, b.Class) })
+			slices.SortStableFunc(live, func(a, b store.OutboxMail) int {
+				return cmp.Or(cmp.Compare(a.Class, b.Class), cmp.Compare(turnOf(a), turnOf(b)))
+			})
 		}
 		sent, err := w.st.SentMailSince(ctx, now.Add(-24*time.Hour))
 		if err != nil {
@@ -582,7 +626,11 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				next = earlierOf(next, row.NextTry)
 				continue
 			}
-			if free := budgetFree(row.Class, sent, m, now); !free.IsZero() {
+			free := budgetFree(row.Class, sent, m, now)
+			if share := shareFree(row, sent, now); share.After(free) {
+				free = share
+			}
+			if !free.IsZero() {
 				if err := w.st.HoldMail(ctx, row.ID, now); err != nil {
 					return time.Time{}, err
 				}
@@ -611,7 +659,12 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 	keep := context.WithoutCancel(ctx)
 	now := s.mailClock().Now()
 	if row.UserID != 0 {
-		gone, err := st.MailUserGone(ctx, row.UserID)
+		// a disabled user is still told what changed on the account
+		userGone := st.MailUserGone
+		if row.Class == store.MailNotice {
+			userGone = st.MailUserRemoved
+		}
+		gone, err := userGone(ctx, row.UserID)
 		if err != nil {
 			return err
 		}
@@ -626,6 +679,9 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 	row.Body = sealed
 	var held sealedMail
 	body, lost := st.OpenMailBody(row)
+	if lost && st.KeyReplaced() {
+		return nil // the restore came between: the next start's
+	}
 	if lost || json.Unmarshal([]byte(body), &held) != nil {
 		s.log.Warn("mail given up: its sealed body does not open", "mail", row.Kind, "to", mail.Mask(row.Recipient))
 		return st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now)

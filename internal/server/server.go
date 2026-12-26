@@ -481,7 +481,10 @@ type Options struct {
 	// mailCrash, where it says so, ends a send before it is written as
 	// sent, as a server that stops then does.
 	mailClock notify.Clock
-	mailCrash func() bool
+	// noticeQueuing runs in the goroutine that queues a security notice,
+	// before it does (a test's).
+	noticeQueuing func(ctx context.Context, kind string)
+	mailCrash     func() bool
 	// mailKinds are further kinds of mail, for the tests (mailKinds).
 	mailKinds map[string]mailKind
 	// linkKinds are kinds of link in place of linkKinds' own, for the tests.

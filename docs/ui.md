@@ -4471,10 +4471,15 @@ when the password is set, changed or removed, a one-time code is given,
 the second factor is turned on or off, reset, its recovery codes renewed,
 one of them used, the code entry closed or a session unlocked by a one-time code,
 an API key is made or given a new secret,
-a provider's account linked or removed,
+a provider's account linked or removed (by removing the provider too),
 or the address changed or removed.
-It names the account, the time, the client's address and who acted,
-in the recipient's language, and holds no secret and no link.
+It names the account, the time in the server's zone, the client's address
+and who acted (a login name, an API key of one, or a sign-in to the account),
+in the recipient's language, and holds no secret, no link
+and no text a key's maker chose.
+A login name stands in quotation marks, with a word joiner
+after each dot and `@`, so that no mail program makes a link of it.
+A disabled user is told too.
 One wrong code sends none, and a mail that cannot go changes nothing
 of what it reports.
 

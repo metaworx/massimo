@@ -80,6 +80,11 @@ func (s *Store) markKey() []byte {
 	return s.mark
 }
 
+// KeyReplaced reports whether a restore gave the store another key than the
+// one this process holds: what the store keeps is sealed with a key read
+// only at the next start, and nothing that does not open now is given up.
+func (s *Store) KeyReplaced() bool { return s.keyReplaced.Load() }
+
 // sealKey is the sealing key, derived when opaque.key was read; nil in a
 // store opened read-only that could not read it.
 func (s *Store) sealKey() []byte {

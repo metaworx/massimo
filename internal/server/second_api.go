@@ -465,7 +465,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	}
 	p.passedBy = "code"
 	if recovery != "" {
-		s.recoveryUsed(ctx, u, ip)
+		s.recoveryUsed(ctx, u, toldBy{cause: causeSignIn, from: ip, actor: u.Name})
 		p.passedBy = "recovery"
 	}
 	p.factorCode = true
@@ -559,7 +559,8 @@ func (s *Server) countWrongCode(ctx context.Context, u store.User, ip string, fa
 }
 
 // recoveryUsed logs and tells a recovery code taken.
-func (s *Server) recoveryUsed(ctx context.Context, u store.User, ip string) {
+func (s *Server) recoveryUsed(ctx context.Context, u store.User, by toldBy) {
+	ip := by.from
 	values := map[string]any{"address": ip}
 	if left, err := s.opts.Store.RecoveryLeft(ctx, u.ID); err != nil {
 		s.log.Warn("api: recovery codes not counted", "user", u.Name, "error", err)
@@ -567,7 +568,7 @@ func (s *Server) recoveryUsed(ctx context.Context, u store.User, ip string) {
 		values["left"] = left
 	}
 	s.log.Info("recovery code used", "user", u.Name, "remote", ip)
-	s.tellFactor(u.ID, factorRecoveryUsed, toldBy{cause: causeSignIn, from: ip, actor: u.Name}, values)
+	s.tellFactor(u.ID, factorRecoveryUsed, by, values)
 }
 
 // factorNotices are the mails of the events of tellFactor; a wrong code
@@ -973,7 +974,7 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	answer["recovery_codes"] = codes
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned on", "user", u.Name, "others_ended", req.EndOthers, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorOn, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, nil)
+	s.tellFactor(u.ID, factorOn, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name, viaKey: keyActs(principalOf(r))}, nil)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
@@ -1076,7 +1077,7 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 	s.streamNudge.nudge() // every session of the user lost its mark
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned off", "user", u.Name, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorOff, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, nil)
+	s.tellFactor(u.ID, factorOff, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name, viaKey: keyActs(principalOf(r))}, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
 }
@@ -1128,7 +1129,7 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	auditSubject(r, userSubject(u))
 	s.logFactorReset(u.Name, p.user, s.clientIP(r))
 	tellSessions()
-	s.tellFactor(u.ID, factorReset, toldBy{cause: causeAdminReset, from: s.clientIP(r), actor: actorName(p)}, values)
+	s.tellFactor(u.ID, factorReset, toldBy{cause: causeAdminReset, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, values)
 	answer := codeAnswer(code, c)
 	answer["ok"] = true
 	if revoke {
@@ -1177,7 +1178,7 @@ func (s *Server) renewRecovery(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditSubject(r, userSubject(u))
 	s.log.Info("recovery codes renewed", "user", u.Name, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorRenewed, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name}, nil)
+	s.tellFactor(u.ID, factorRenewed, toldBy{cause: causeSession, from: s.clientIP(r), actor: u.Name, viaKey: keyActs(principalOf(r))}, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
 	return nil
 }

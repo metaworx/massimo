@@ -7,6 +7,7 @@ package server
 // each event, against the fake smarthost, with its address and its actor.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"mime"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -96,6 +98,9 @@ func (n *noticeRig) told(t *testing.T, do func()) []noticed {
 	return out
 }
 
+// atSignIn is want's by for a change made at a sign-in.
+const atSignIn = "@sign-in"
+
 // want holds the notices to these kinds, each sent to to, saying who did it
 // (by; "" for a kind that does not) from the loopback address and naming the
 // account ann, with no link and none of the secrets.
@@ -111,9 +116,14 @@ func (n *noticeRig) want(t *testing.T, got []noticed, to, by string, secrets []s
 		if m.to != to {
 			t.Errorf("to %s, want %s", m.to, to)
 		}
-		lines := []string{"The account's login name: ann\r\n", "When: 2026-", "From the address: 127.0.0.1\r\n"}
-		if by != "" {
-			lines = append(lines, "Done by: "+by+"\r\n")
+		lines := []string{"The account's login name: “ann”\r\n", "When: 2026-", "From the address: 127.0.0.1\r\n",
+			"Massimo never asks you by mail"}
+		switch by {
+		case "":
+		case atSignIn:
+			lines = append(lines, "Done at a sign-in to this account.\r\n")
+		default:
+			lines = append(lines, "Done by: “"+by+"”\r\n")
 		}
 		for _, l := range lines {
 			if !strings.Contains(m.body, l) {
@@ -201,7 +211,7 @@ func TestMailNoticeOneTimeCode(t *testing.T) {
 			t.Fatalf("the new password: %d %s", done.status, done.text)
 		}
 	})
-	n.want(t, got, "ann@example.org", "ann", []string{"new-placeholder-3", shown.Code}, noticePasswordSet)
+	n.want(t, got, "ann@example.org", atSignIn, []string{"new-placeholder-3", shown.Code}, noticePasswordSet)
 }
 
 // The factor turned on, its recovery codes renewed, turned off, and reset
@@ -260,7 +270,7 @@ func TestMailNoticeSignInCodes(t *testing.T) {
 			t.Fatalf("a recovery code: %d %s", a.status, a.text)
 		}
 	})
-	n.want(t, got, "ann@example.org", "ann", codes, noticeRecoveryUsed)
+	n.want(t, got, "ann@example.org", atSignIn, codes, noticeRecoveryUsed)
 	if _, err := storekit.Raw(t, n.st).Exec(`UPDATE user_factors SET failures = ? WHERE user_id = ?`, store.FactorMaxFailures-1, n.ann.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +283,22 @@ func TestMailNoticeSignInCodes(t *testing.T) {
 	if len(got) == 1 && strings.Contains(got[0].body, "Done by:") {
 		t.Errorf("somebody named: %q", got[0].body)
 	}
+}
+
+// A recovery code taken from a signed-in session is told as the user's own
+// act, not as one at a sign-in.
+func TestMailNoticeRecoveryFromSession(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	codes := n.factor(t)
+	n.askAt = n.askAt.Add(passwordFresh + time.Second)
+	got := n.told(t, func() {
+		n.ok(t, 200, "POST", "/api/v1/users/ann/second-factor/recovery", n.annSession, `{"code":"`+codes[0]+`"}`, n.annProof(t))
+	})
+	if len(got) != 2 {
+		t.Fatalf("%v", got)
+	}
+	n.want(t, got, "ann@example.org", "ann", codes, noticeRecoveryUsed, noticeFactorRenewed)
 }
 
 // A session unlocked by a one-time code is told.
@@ -303,8 +329,8 @@ func TestMailNoticeKey(t *testing.T) {
 	got := n.told(t, func() {
 		json.Unmarshal([]byte(n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", n.annSession, `{"label":"heating script"}`, n.annProof(t))), &key)
 	})
-	n.want(t, got, "ann@example.org", "ann", []string{key.Token}, noticeKeyMade)
-	if len(got) == 1 && !strings.Contains(got[0].body, "Key: heating script\r\n") {
+	n.want(t, got, "ann@example.org", "ann", []string{key.Token, "heating script"}, noticeKeyMade)
+	if len(got) == 1 && !strings.Contains(got[0].body, "Key: ID "+strconv.FormatInt(key.ID, 10)+", created 2026-") {
 		t.Errorf("no label: %q", got[0].body)
 	}
 	got = n.told(t, func() {
@@ -378,7 +404,10 @@ func TestMailNoticeAddress(t *testing.T) {
 	got = n.told(t, func() {
 		n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", n.annSession, `{"label":"a"}`, n.annProof(t))
 	})
-	if to := []string{got[0].to, got[1].to}; len(got) != 2 || !slices.Contains(to, "ann@example.org") || !slices.Contains(to, "new@example.org") {
+	if len(got) != 2 {
+		t.Fatalf("a notice within seven days: %v", got)
+	}
+	if to := []string{got[0].to, got[1].to}; !slices.Contains(to, "ann@example.org") || !slices.Contains(to, "new@example.org") {
 		t.Errorf("a notice within seven days: %v", to)
 	}
 	// removed: in effect, and the only one that receives, for seven days
@@ -400,7 +429,7 @@ func TestMailNoticeAddressByProvider(t *testing.T) {
 	var to []string
 	for _, m := range got {
 		to = append(to, m.to)
-		if m.subject != mailTables(t)["en"]["mail."+noticeAddressChanged+".subject"] || !strings.Contains(m.body, "Done by: bob\r\n") {
+		if m.subject != mailTables(t)["en"]["mail."+noticeAddressChanged+".subject"] || !strings.Contains(m.body, "Done at a sign-in to this account.\r\n") {
 			t.Errorf("%q %q", m.subject, m.body)
 		}
 	}
@@ -438,29 +467,317 @@ func TestMailNoticeNeverFailsTheChange(t *testing.T) {
 	key := func() {
 		n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", n.annSession, `{"label":"a"}`, n.annProof(t))
 	}
-	for i := range store.MailNoticesPerKind + 1 {
-		got := n.told(t, key)
-		if want := 1; i == store.MailNoticesPerKind {
-			want = 0
-			if len(got) != want {
-				t.Errorf("over the limit: %v", got)
-			}
-		} else if len(got) != want {
+	for i := range store.MailNoticesPerKind {
+		if got := n.told(t, key); len(got) != 1 {
 			t.Fatalf("key %d: %v", i, got)
 		}
 	}
+	// over the limit: one mail a day says that more followed
+	got := n.told(t, key)
+	more := mailTables(t)["en"]["mail."+noticeMore+".subject"]
+	if len(got) != 1 || got[0].subject != more || !strings.Contains(got[0].body, "Check the account now.") {
+		t.Errorf("over the limit: %v", got)
+	}
+	if got := n.told(t, key); len(got) != 0 {
+		t.Errorf("a second one: %v", got)
+	}
 	// the limit is the kind's alone
-	got := n.told(t, func() {
+	got = n.told(t, func() {
 		n.ok(t, 200, "PUT", ownRoute, n.annSession, `{"password":"new-placeholder-1","current_password":"`+annPassword+`"}`, "")
 	})
 	n.want(t, got, "ann@example.org", "ann", nil, noticePasswordChanged)
-	// a smarthost that refuses, and mail switched off
+	// a smarthost that refuses: the change stands, the mail waits
 	n.fake.SetReply(smtpfake.MAIL, "451 4.3.0 try later")
 	n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":""}`, n.olgaProof(t))
 	n.s.notices.Wait()
+}
+
+// Twenty notices of other kinds do not silence one that tells of a
+// takeover, and the first dropped of the others says that more followed.
+func TestMailNoticeReserve(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.factor(t)
+	others := []string{noticeKeyMade, noticeKeyRekeyed, noticeFactorOn, noticeFactorRenewed}
+	tell := func(kind string) []noticed {
+		return n.told(t, func() {
+			n.s.tellAccount(n.ann.ID, kind, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"},
+				map[string]string{"key": "1", "created": n.clock.Now().Format(time.RFC3339)})
+		})
+	}
+	for _, kind := range others {
+		for range store.MailNoticesPerKind {
+			// the clock moves so that the user's share of the hour is free
+			n.clock.Add(7 * time.Minute)
+			if got := tell(kind); len(got) != 1 {
+				t.Fatalf("%s: %v", kind, got)
+			}
+		}
+	}
+	n.clock.Add(time.Hour)
+	got := tell(noticeUnlocked)
+	if len(got) != 1 || got[0].subject != mailTables(t)["en"]["mail."+noticeMore+".subject"] {
+		t.Errorf("the 21st: %v", got)
+	}
+	if got := tell(noticeRecoveryUsed); len(got) != 0 {
+		t.Errorf("the 22nd: %v", got)
+	}
+	got = n.told(t, func() {
+		n.ok(t, 200, "PUT", ownRoute, n.annSession, `{"password":"new-placeholder-1","current_password":"`+annPassword+`","code":"`+n.code()+`"}`, "")
+	})
+	n.want(t, got, "ann@example.org", "ann", nil, noticePasswordChanged)
+}
+
+// A disabled user is told what changed, whether disabled before the change,
+// with it, or while the notice waits.
+func TestMailNoticeDisabledUser(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]func(n *noticeRig){
+		"before": func(n *noticeRig) {
+			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"disabled":true}`, n.olgaProof(t))
+			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":"new-placeholder-1"}`, n.olgaProof(t))
+		},
+		"with it": func(n *noticeRig) {
+			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":"new-placeholder-1","disabled":true}`, n.olgaProof(t))
+		},
+		"after": func(n *noticeRig) {
+			n.fake.SetReply(smtpfake.MAIL, "451 4.3.0 try later")
+			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":"new-placeholder-1"}`, n.olgaProof(t))
+			n.s.notices.Wait()
+			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"disabled":true}`, n.olgaProof(t))
+			n.fake.SetReply(smtpfake.MAIL, "")
+		},
+	} {
+		n := startNotices(t)
+		c(n)
+		n.s.notices.Wait()
+		n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"disabled":false}`, n.olgaProof(t))
+		n.clock.Add(time.Minute)
+		n.s.wakeMail()
+		subject := mailTables(t)["en"]["mail."+noticePasswordChanged+".subject"]
+		testkit.Eventually(t, name+": the notice", func() bool { return len(n.fake.Messages()) >= 1 })
+		testkit.Eventually(t, name+": the outbox", func() bool { return n.states(t) == store.MailSent })
+		got := n.fake.Messages()
+		if msg, err := netmail.ReadMessage(strings.NewReader(got[len(got)-1].Data)); err != nil || msg.Header.Get("Subject") != subject || len(got) != 1 {
+			t.Errorf("%s: %d mails, %v", name, len(got), err)
+		}
+	}
+}
+
+// Mail switched off keeps the notice until it is on again.
+func TestMailNoticeWhileMailIsOff(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
 	n.put(t, `{"on":false}`)
 	n.ok(t, 201, "POST", "/api/v1/users/ann/tokens", n.olgaSession, `{"label":"b"}`, n.olgaProof(t))
 	n.s.notices.Wait()
+	if len(n.fake.Messages()) != 0 || n.states(t) != store.MailQueued {
+		t.Fatalf("while off: %d mails, %s", len(n.fake.Messages()), n.states(t))
+	}
+	n.put(t, `{"on":true}`)
+	testkit.Eventually(t, "the notice", func() bool { return len(n.fake.Messages()) == 1 })
+
+	// nothing set up: a line with the kind and the user, and no row
+	n.put(t, `{"on":false,"host":""}`)
+	rows := len(n.rows(t))
+	n.ok(t, 201, "POST", "/api/v1/users/ann/tokens", n.olgaSession, `{"label":"c"}`, n.olgaProof(t))
+	n.s.notices.Wait()
+	n.log.Await(t, 0, "the line of a notice not queued", func(rec testkit.Record) bool {
+		return strings.Contains(rec.Line, "mail is not set up") && strings.Contains(rec.Line, "mail="+noticeKeyMade) &&
+			strings.Contains(rec.Line, "user="+strconv.FormatInt(n.ann.ID, 10))
+	})
+	if len(n.rows(t)) != rows {
+		t.Error("a row where mail is not set up")
+	}
+}
+
+// One user's notices take at most a third of the server's budget, so that
+// another's goes at once.
+func TestMailNoticeShareOfTheBudget(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.confirmed(t, n.olga, "olga@example.org")
+	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	for _, kind := range slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) }) {
+		for range store.MailNoticesPerKind {
+			n.add(t, outgoingMail{Kind: kind, To: "ann@example.org", UserID: n.ann.ID, Subject: "s", Body: "b\n"}, mailQueued)
+		}
+	}
+	n.add(t, outgoingMail{Kind: noticeKeyMade, To: "olga@example.org", UserID: n.olga.ID, Subject: "victim", Body: "b\n"}, mailQueued)
+	n.fake.SetReply(smtpfake.AUTH, "")
+	n.s.mailChanged()
+	testkit.Eventually(t, "the victim's mail", func() bool {
+		for _, m := range n.fake.Messages() {
+			if m.To[0] == "olga@example.org" {
+				return true
+			}
+		}
+		return false
+	})
+	testkit.Eventually(t, "a third of the hour", func() bool { return len(n.fake.Messages()) == mailNoticesPerHour/3+1 })
+}
+
+// A key that acts is said to be one.
+func TestMailNoticeByAPIKey(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	got := n.told(t, func() {
+		n.ok(t, 201, "POST", "/api/v1/users/ann/tokens", n.olgaKey, `{"label":"a"}`, n.olgaProof(t))
+	})
+	if len(got) != 1 || !strings.Contains(got[0].body, "Done by: an API key of “olga”\r\n") {
+		t.Errorf("%v", got)
+	}
+}
+
+// A key's label and a login name that reads as a link stand in no mail as
+// they are, and a login name is shown whole.
+func TestMailNoticeHoldsNoForeignText(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	evil, err := n.st.AddUser(t.Context(), store.User{Name: "www.evil-example.com", Role: store.RoleViewer}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.confirmed(t, evil, "evil@example.org")
+	got := n.told(t, func() {
+		n.ok(t, 201, "POST", "/api/v1/users/www.evil-example.com/tokens", n.olgaSession, `{"label":"Call +41 900 123 456 to restore access!"}`, n.olgaProof(t))
+		n.s.tellAccount(n.ann.ID, noticeUnlocked, toldBy{cause: causeSession, from: "127.0.0.1", actor: "j.doe@www.evil-example.com"}, nil)
+	})
+	if len(got) != 2 {
+		t.Fatalf("%v", got)
+	}
+	for _, m := range got {
+		for _, s := range []string{"+41 900", "www.evil-example.com", "@www"} {
+			if strings.Contains(m.body, s) {
+				t.Errorf("%q holds %q", m.body, s)
+			}
+		}
+		if !strings.Contains(strings.ReplaceAll(m.body, "\u2060", ""), "www.evil-example.com") {
+			t.Errorf("the login name not whole: %q", m.body)
+		}
+	}
+}
+
+// The time is the server's zone's.
+func TestMailNoticeServerZone(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	if err := n.st.SetSetting(t.Context(), store.TimeZoneKey, "Asia/Kolkata"); err != nil {
+		t.Fatal(err)
+	}
+	got := n.told(t, func() {
+		n.ok(t, 201, "POST", "/api/v1/users/ann/tokens", n.olgaSession, `{"label":"a"}`, n.olgaProof(t))
+	})
+	if len(got) != 1 || !strings.Contains(got[0].body, " IST\r\n") || strings.Count(got[0].body, " IST") != 2 {
+		t.Errorf("%v", got)
+	}
+}
+
+// A version 1 password moved to version 2 is told: the server cannot know
+// that the record is of the same one.
+func TestMailNoticePasswordUpgrade(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	u, err := n.st.AddUser(t.Context(), store.User{Name: "vera", Role: store.RoleViewer}, "pw", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.confirmed(t, u, "vera@example.org")
+	ke1, _ := opaqueClient(t).GenerateKE1([]byte("pw"))
+	_, body := callAPI(t, n.ts, "POST", "/api/v1/login/start", "", `{"user":"vera","ke1":"`+opaqueB64.EncodeToString(ke1.Serialize())+`"}`)
+	var started loginStarted
+	json.Unmarshal([]byte(body), &started)
+	_, body = callAPI(t, n.ts, "POST", "/api/v1/login", "", `{"user":"vera","password":"pw","login":"`+started.Login+`"}`)
+	var sess struct{ Token, Upgrade string }
+	json.Unmarshal([]byte(body), &sess)
+	if sess.Upgrade == "" {
+		t.Fatalf("no proof: %s", body)
+	}
+	got := n.told(t, func() {
+		rec := opaqueRecord(t, n.ts, sess.Token, "vera", "pw")
+		n.ok(t, 200, "PUT", "/api/v1/users/vera", sess.Token, `{"record":"`+rec+`","ksf":"`+store.OpaqueKSF+`","proof":"`+sess.Upgrade+`"}`, "")
+	})
+	if len(got) != 1 || got[0].subject != mailTables(t)["en"]["mail."+noticePasswordChanged+".subject"] || !strings.Contains(got[0].body, "Done at a sign-in") {
+		t.Errorf("%v", got)
+	}
+}
+
+// Deleting a provider tells each user whose account went with it.
+func TestMailNoticeProviderDeleted(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.sec.withProvider(t, "bob", store.RoleViewer)
+	bob, _, err := n.st.User(t.Context(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.confirmed(t, bob, "bob@example.org")
+	got := n.told(t, func() {
+		n.ok(t, 200, "DELETE", "/api/v1/providers/idp-bob", n.olgaSession, "", n.olgaProof(t))
+	})
+	if len(got) != 1 || got[0].to != "bob@example.org" || got[0].subject != mailTables(t)["en"]["mail."+noticeAccountRemoved+".subject"] {
+		t.Errorf("%v", got)
+	}
+}
+
+// A notice goes on where the server stops right after the change, one that
+// panics ends nothing, and a failure for one address does not keep it from
+// the other.
+func TestMailNoticeGoroutine(t *testing.T) {
+	t.Parallel()
+	stopped, held := make(chan struct{}), make(chan error, 1)
+	a := startAddress(t, func(o *Options) {
+		o.noticeQueuing = func(ctx context.Context, kind string) {
+			switch kind {
+			case noticeFactorOn:
+				panic("a test's")
+			case noticeUnlocked:
+				<-stopped
+				held <- ctx.Err()
+			}
+		}
+	})
+	n := &noticeRig{addressRig: a}
+	n.confirmed(t, a.ann, "ann@example.org")
+	n.confirmed(t, a.olga, "olga@example.org")
+	tell := func(kind string) {
+		a.s.tellAccount(a.ann.ID, kind, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"}, nil)
+	}
+	tell(noticeFactorOn) // logged, not a crash
+	a.s.notices.Wait()
+
+	// the first address fails in the store, the second still gets its mail
+	if _, err := n.st.SetEmail(t.Context(), a.ann.ID, "new@example.org", n.clock.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	n.confirmed(t, a.ann, "new@example.org")
+	if _, err := storekit.Raw(t, a.st).Exec(`CREATE TRIGGER fail_one BEFORE INSERT ON mail_outbox WHEN NEW.recipient = 'new@example.org'
+		BEGIN SELECT RAISE(ABORT, 'a test''s'); END`); err != nil {
+		t.Fatal(err)
+	}
+	got := n.told(t, func() { tell(noticeFactorRenewed) })
+	if len(got) != 1 || got[0].to != "ann@example.org" {
+		t.Errorf("the other address: %v", got)
+	}
+
+	tell(noticeUnlocked)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.stop()
+	}()
+	testkit.Eventually(t, "the server stopping", func() bool {
+		if a.s.track() == nil {
+			return true
+		}
+		a.s.wg.Done()
+		return false
+	})
+	close(stopped)
+	if err := <-held; err != nil {
+		t.Errorf("the notice's context ended with the server: %v", err)
+	}
+	<-done
 }
 
 // A notice is in its recipient's language, and no address in it or in a log
@@ -474,7 +791,7 @@ func TestMailNoticeLanguage(t *testing.T) {
 	got := n.told(t, func() {
 		n.ok(t, 201, "POST", "/api/v1/users/ann/tokens", n.olgaSession, `{"label":"a"}`, n.olgaProof(t))
 	})
-	if len(got) != 1 || got[0].subject != mailTables(t)["de"]["mail."+noticeKeyMade+".subject"] || !strings.Contains(got[0].body, "Anmeldename des Kontos: ann\r\n") {
+	if len(got) != 1 || got[0].subject != mailTables(t)["de"]["mail."+noticeKeyMade+".subject"] || !strings.Contains(got[0].body, "Anmeldename des Kontos: „ann“\r\n") {
 		t.Errorf("%v", got)
 	}
 	n.noAddress(t)

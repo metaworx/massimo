@@ -156,6 +156,9 @@ func fillMail(log *slog.Logger, kind string, k mailKind, layout string, texts ma
 			return "", "", fmt.Errorf("mail %s: value %s of %d characters, at most %d", kind, name, n, mailValueRunes)
 		}
 		clean[name] = mail.OneLine(v, mailValueRunes)
+		if slices.Contains(k.logins, name) {
+			clean[name] = unlinked(clean[name])
+		}
 	}
 	for _, name := range k.names {
 		v, ok := values[name]
@@ -205,6 +208,13 @@ func fillMail(log *slog.Logger, kind string, k mailKind, layout string, texts ma
 		return "", "", fmt.Errorf("mail %s: an empty body", kind)
 	}
 	return subject, body.String(), nil
+}
+
+// unlinked is a login name, shown whole, that no mail program reads as a
+// link or an address: a word joiner, which shows nothing, stands after each
+// dot and @ (a login name holds no other sign a link is made of).
+func unlinked(login string) string {
+	return strings.NewReplacer(".", ".\u2060", "@", "@\u2060").Replace(login)
 }
 
 // mailName makes of a name a user set plain words: letters, digits and
