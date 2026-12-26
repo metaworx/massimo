@@ -2430,7 +2430,10 @@ paths:
         A user removes its own too, but not the last way it signs in: a
         bound identity where the user has no password and no other bound
         one (409). A manager removes any.
+        Where a verified address goes with the identity, the removal asks what a
+        removal of the address asks (403 password_needed, email_needs_password).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
@@ -3234,7 +3237,10 @@ paths:
         or a call through an integration, is refused as that route refuses it.
         Its answers, its asks and its audit row are that route's (AP Apartments
         v1.5, Block 10, part 10b).
+        Where a verified address goes with the identity, the removal asks what a
+        removal of the address asks (403 password_needed, email_needs_password).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
       responses:

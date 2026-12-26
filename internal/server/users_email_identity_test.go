@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// What a change of an identity asks where an address stands on it
+// (providers_api.go; AP Mail v1.0, Block 6).
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+// An unlink that takes a verified address asks what a removal of the address
+// asks; one that takes none asks nothing.
+func TestEmailUnlinkAsksAsARemoval(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	a.roles(t)
+	clerkKey, _ := keyWithPassword(t, a.st, "clerk", "clerk", "clerk's password 1")
+	clerk := signedIn(t, a.st, "clerk")
+	bob, _ := keyWithPassword(t, a.st, "bob", store.RoleViewer, "bob's password 1")
+	const v = "v@example.org"
+	vouching := mailIdentityOf(t, a.st, a.ann.ID)
+	if ok, err := a.st.ProviderEmail(t.Context(), a.ann.ID, vouching, v, a.clock.Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	other, err := a.st.AddSubjectIdentity(t.Context(), a.ann.ID, "idp", "another", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := "/api/v1/me/profile/identities/"
+	theirs := "/api/v1/users/ann/identities/"
+	id := strconv.FormatInt(vouching, 10)
+
+	if got := a.call(t, "DELETE", own+strconv.FormatInt(other.ID, 10), a.annSession, "", ""); got.status != 200 {
+		t.Errorf("an identity no address stands on: %d %s", got.status, got.text)
+	}
+	for what, c := range map[string]struct{ path, bearer, code string }{
+		"one's own, a session alone":   {own + id, a.annSession, "password_needed"},
+		"one's own, a key alone":       {own + id, a.annKey, "password_needed"},
+		"a holder of users":            {theirs + id, clerk, "password_needed"},
+		"a holder of users, a key":     {theirs + id, clerkKey, "password_needed"},
+		"another viewer":               {theirs + id, bob, "capability_required"},
+		"the owner's session unproved": {theirs + id, a.olgaSession, "password_needed"},
+	} {
+		if got := a.call(t, "DELETE", c.path, c.bearer, "", ""); got.status != http.StatusForbidden || !strings.HasPrefix(got.code, c.code) {
+			t.Errorf("%s: %d %s", what, got.status, got.text)
+		}
+		if e := a.stored(t, a.ann); e.Verified() != v {
+			t.Fatalf("%s took the address: %+v", what, e)
+		}
+	}
+	if got := a.call(t, "DELETE", own+id, a.annSession, "", proofFor(t, a.s, a.ann.ID)); got.status != 200 {
+		t.Fatalf("with the password: %d %s", got.status, got.text)
+	}
+	if e := a.stored(t, a.ann); e.Verified() != "" {
+		t.Errorf("after the unlink: %+v", e)
+	}
+}
+
+// A link confirmed in place of the identity an address stands on takes it,
+// and asks for the password; a session that owes its factor makes neither.
+func TestEmailLinkInItsPlaceAsksThePassword(t *testing.T) {
+	t.Parallel()
+	r := limitedRig(t, func(o *Options) { o.AuthFailures = 100 })
+	p := r.withProvider(t, "ben", store.RoleViewer)
+	p.signIn(t, "ben@example.org")
+	session := r.session(t, p.user, false)
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/users/ben/identities/link/idp-ben", session, `{"redirect": "`+r.ts.URL+`/"}`)
+	if code != 200 {
+		t.Fatalf("link start: %d %s", code, text)
+	}
+	run := p.f.grant(t, r.ts, text, map[string]any{"sub": "another"})
+	pending, ok := strings.CutPrefix(run.fragment, "oidc-link-confirm=")
+	if !ok {
+		t.Fatalf("no confirmation: %+v", run)
+	}
+	path := "/api/v1/users/ben/identities/link/pending/" + pending
+	if code, text := callAPI(t, r.ts, "POST", path, session, ""); code != 403 || answerCode(text) != "password_needed" {
+		t.Fatalf("a session alone: %d %s", code, text)
+	}
+	if e := p.address(t); e.Verified() != "ben@example.org" {
+		t.Fatalf("after the refusal: %+v", e)
+	}
+	resp, text := callWith(t, r.ts, "POST", path, session, "", map[string]string{ProofHeader: proofFor(t, r.s, p.user.ID)})
+	if resp.StatusCode != 200 {
+		t.Fatalf("with the password: %d %s", resp.StatusCode, text)
+	}
+	if e := p.address(t); e.Verified() != "" {
+		t.Errorf("after the link: %+v", e)
+	}
+
+	olaf, _ := r.withSecond(t, "olaf", store.RoleOwner)
+	identity := mailIdentityOf(t, r.st, olaf.ID)
+	if ok, err := r.st.ProviderEmail(t.Context(), olaf.ID, identity, "olaf@example.org", r.s.mailClock().Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	code, text = callAPI(t, r.ts, "DELETE", "/api/v1/me/profile/identities/"+strconv.FormatInt(identity, 10), r.session(t, olaf, false), "")
+	if code != 403 || answerCode(text) != "2fa_full_session" {
+		t.Errorf("a session that owes its factor: %d %s", code, text)
+	}
+}

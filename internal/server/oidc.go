@@ -942,13 +942,35 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) error {
 	// the link looked at, then asked, and taken only then: an ask keeps it
 	// waiting under its code for the request sent again with the proof
-	if _, _, err := s.pendingLink(r, false); err != nil {
+	u, p, err := s.pendingLink(r, false)
+	if err != nil {
 		return err
 	}
-	if err := s.asksWayIn(r, askGive); err != nil {
+	// where the link replaces the identity an address stands on, it takes
+	// the address, and asks for that in the other's place: the password
+	list, err := s.opts.Store.Identities(r.Context(), u.ID)
+	if err != nil {
+		return providerFail(err)
+	}
+	var replaced []int64
+	for _, i := range list {
+		if i.ProviderID == p.providerID && i.Subject != p.subject {
+			replaced = append(replaced, i.ID)
+		}
+	}
+	drops, err := s.vouchesFor(r.Context(), s.opts.Store, u.ID, replaced...)
+	if err != nil {
+		return userFail(err)
+	}
+	if drops {
+		err = s.asksAddressDrop(w, r, s.opts.Store, u, access{self: true})
+	} else {
+		err = s.asksWayIn(r, askGive)
+	}
+	if err != nil {
 		return err
 	}
-	u, p, err := s.pendingLink(r, true)
+	u, p, err = s.pendingLink(r, true)
 	if err != nil {
 		return err
 	}

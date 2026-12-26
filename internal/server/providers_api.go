@@ -21,9 +21,11 @@ package server
 // issuer's discovery document is reached and names it (checkIssuer).
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -501,6 +503,15 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 			return refuse(http.StatusConflict, codeIdentityLastWayIn)
 		}
 	}
+	// the address the identity's provider verified goes with it, so that the
+	// unlink asks what a removal of the address asks
+	if drops, err := s.vouchesFor(r.Context(), st, u.ID, id); err != nil {
+		return userFail(err)
+	} else if drops {
+		if err := s.asksAddressDrop(w, r, st, u, a); err != nil {
+			return err
+		}
+	}
 	if err := st.DeleteIdentity(r.Context(), u.ID, id); err != nil {
 		return providerFail(err)
 	}
@@ -509,4 +520,32 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 	return nil
+}
+
+// vouchesFor reports whether an address of the user stands on one of the
+// identities ids, and so goes with it.
+func (s *Server) vouchesFor(ctx context.Context, st *store.Store, userID int64, ids ...int64) (bool, error) {
+	e, _, err := st.UserEmail(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return e.Identity != 0 && slices.Contains(ids, e.Identity), nil
+}
+
+// asksAddressDrop asks, of a change that takes a verified address of u with
+// an identity, what a removal of the address asks (putUserEmail): one's own
+// with the password, never on a session's mark; another's by one who may set
+// it, asked as any change that gives. A limited session makes neither.
+func (s *Server) asksAddressDrop(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access) error {
+	if principalOf(r).limited {
+		return refuse(http.StatusForbidden, code2FAFullSession)
+	}
+	if a.self {
+		_, err := s.provesOwn(w, r, st, u, userRequest{})
+		return err
+	}
+	if !a.mayEmail(u, false) {
+		return a.manageFail(u, "passwords")
+	}
+	return s.asks(r, askGive)
 }

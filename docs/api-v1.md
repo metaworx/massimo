@@ -819,7 +819,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
 | `POST /api/v1/users/{name}/identities` | always | – |
 | `PUT /api/v1/users/{name}/identities/{id}` | always | – |
-| `DELETE /api/v1/users/{name}/identities/{id}` | – | always |
+| `DELETE /api/v1/users/{name}/identities/{id}` | where an address goes with it, as for a removal of the address | else |
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
@@ -838,7 +838,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/me/profile/tokens/{id}` | – | always |
 | `POST /api/v1/me/profile/identities` | always | – |
 | `PUT /api/v1/me/profile/identities/{id}` | always | – |
-| `DELETE /api/v1/me/profile/identities/{id}` | – | always |
+| `DELETE /api/v1/me/profile/identities/{id}` | where an address goes with it, as for a removal of the address | else |
 | `POST /api/v1/me/profile/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/me/profile/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/me/profile/identities/link/pending/{code}` | – | always |
@@ -4491,6 +4491,14 @@ one a sign-in used is `409`: it is removed and assigned again.
 `DELETE` removes one: no sign-in finds the user by it any more.
 A user removing its own last way in,
 a bound identity where it has no password and no other bound one, is `409`.
+Where an address of the user was verified by that identity's provider,
+it goes with the identity ("The e-mail address", above),
+and the removal asks what a removal of the address asks:
+one's own with the password
+(`password_needed`, or `email_needs_password` for a user without one),
+another's by a caller who may set it, asked as any change that gives;
+a session that still owes its second factor makes neither.
+A link confirmed in place of that identity asks the same.
 
 `POST /api/v1/users/{name}/identities/link/{key}` with `{"redirect": …}`,
 the user's own only (`403` for another's),
