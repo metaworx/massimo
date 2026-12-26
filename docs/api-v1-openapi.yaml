@@ -1190,7 +1190,7 @@ paths:
         none but the last. A client that reconnects with the last id it read,
         in Last-Event-ID or last_event_id, gets one event for each unit that
         changed since, not every one with an id; an id the
-        server no longer holds gets a resync event, then the units. The
+        server no longer holds, or one from before the key's first stream, gets a resync event, then the units. The
         stream asks units.read, not read, at each keep-alive comment (every
         30 seconds).
       security:

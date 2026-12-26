@@ -6144,6 +6144,10 @@ that changed since, with the unit as it is now;
 not every one of these carries an id;
 an id the server no longer holds gets a `resync` event,
 then the units it sees, and the client drops any other.
+So does an id from before the first stream that the same key,
+for the same user it acts for, opened:
+a new key starts over.
+A `unit_gone` comes only for a unit that the stream sent that key.
 Another installation id accepted for an integration,
 and a restore of a server backup, end every units stream,
 and its client gets `resync`.

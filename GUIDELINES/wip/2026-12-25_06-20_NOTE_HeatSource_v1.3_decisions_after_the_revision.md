@@ -77,6 +77,9 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
     so that nothing a caller has since lost is sent again
     and a reconnect does not repeat one unit for every change.
     Not every replayed event carries an id.
+  - An id is resumed only from a key's first stream on,
+    and `unit_gone` goes only for a unit sent to that key,
+    so that a made-up id gives away no unit's uuid.
 - **A condition for Block 9:**
   event ids count the changes of hidden units too,
   so their gaps tell how much those change.

@@ -16,6 +16,11 @@ package server
 // unit_gone and one who gains it unit, live and in a replay alike, and
 // nothing a caller may no longer see is replayed. A replay tells each unit
 // once, however often it changed (collapseUnitChanges).
+//
+// An id is a number a client can make up, so the stream keeps for each
+// key, and each user a key acts for, the number it first subscribed at and
+// the units it was sent: it resumes no id from before that, and tells no
+// unit_gone of a unit it did not send it, whose uuid it would give away.
 
 import (
 	"cmp"
@@ -141,6 +146,29 @@ type unitStream struct {
 	eventRing[unitChange]
 	known map[string]*unitSnap // by uuid; nil until loaded
 	subs  map[chan unitChange]chan struct{}
+	told  map[unitCaller]*unitTold
+}
+
+// unitCaller is who a units stream sends to: a key, by its uuid, and the
+// integration's user it acts for, by the identity's, "" for itself. Both
+// are "" on a server without users.
+type unitCaller struct{ token, actsFor string }
+
+// unitCallerOf is p as the stream remembers it.
+func unitCallerOf(p *principal) unitCaller {
+	c := unitCaller{token: p.token.UUID}
+	if p.actsFor != nil {
+		c.actsFor = p.actsFor.UUID
+	}
+	return c
+}
+
+// unitTold is what the ring has sent a caller: first is the number of the
+// newest change at its first subscription, before which no id is one it
+// read, and units the uuids it was sent. Under the stream's mu.
+type unitTold struct {
+	first uint64
+	units map[string]bool
 }
 
 // publish numbers a change, keeps it and hands it to the subscribers. One
@@ -166,7 +194,7 @@ func (h *unitStream) reset() {
 		delete(h.subs, ch)
 		close(gone)
 	}
-	h.eventRing, h.known = eventRing[unitChange]{}, nil
+	h.eventRing, h.known, h.told = eventRing[unitChange]{}, nil, nil
 }
 
 // readUnit reads the snapshot of a unit, nil where no read shows it.
@@ -307,6 +335,7 @@ type unitSubscription struct {
 	resumed bool
 	units   []*unitSnap // where not resumed, the oldest first
 	head    string      // the id of the newest change so far
+	told    *unitTold
 }
 
 // id is the stream id of a change of the subscription.
@@ -314,10 +343,11 @@ func (u *unitSubscription) id(c unitChange) string {
 	return (&eventRing[unitChange]{epoch: u.epoch}).streamID(c.seq)
 }
 
-// subscribeUnits subscribes to the units' stream after the id last, "" for
-// none, under one lock, so that no change falls between what is returned
-// and what comes.
-func (s *Server) subscribeUnits(ctx context.Context, last string) (*unitSubscription, error) {
+// subscribeUnits subscribes p to the units' stream after the id last, ""
+// for none, under one lock, so that no change falls between what is
+// returned and what comes. An id from before p's first subscription is not
+// resumed.
+func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) (*unitSubscription, error) {
 	h := &s.unitStream
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -329,7 +359,19 @@ func (s *Server) subscribeUnits(ctx context.Context, last string) (*unitSubscrip
 		h.eventRing, h.known = eventRing[unitChange]{epoch: "u" + newEpoch()}, known
 	}
 	sub := &unitSubscription{ch: make(chan unitChange, unitSubscriberBuffer), gone: make(chan struct{}), epoch: h.epoch, head: h.streamID(h.seq)}
-	if kept, ok := h.after(last); ok {
+	caller := unitCallerOf(p)
+	told := h.told[caller]
+	first := told == nil
+	if first {
+		// Forgetting all costs each caller one resync.
+		if h.told == nil || len(h.told) >= maxTracked {
+			h.told = map[unitCaller]*unitTold{}
+		}
+		told = &unitTold{first: h.seq, units: map[string]bool{}}
+		h.told[caller] = told
+	}
+	sub.told = told
+	if kept, ok := h.after(last); ok && !first && h.seq-uint64(len(kept)) >= told.first {
 		sub.replay, sub.resumed = slices.Clone(kept), true
 	} else {
 		sub.units = slices.SortedFunc(maps.Values(h.known), func(a, b *unitSnap) int { return cmp.Compare(a.unit.ID, b.unit.ID) })
@@ -346,6 +388,19 @@ func (s *Server) unsubscribeUnits(sub *unitSubscription) {
 	s.unitStream.mu.Lock()
 	defer s.unitStream.mu.Unlock()
 	delete(s.unitStream.subs, sub.ch)
+}
+
+// tellUnit says whether the event kind of the unit uuid may go to the
+// caller of sub, and remembers a unit it is sent: unit_gone goes only for
+// one it was sent.
+func (s *Server) tellUnit(sub *unitSubscription, kind, uuid string) bool {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	if kind == unitGoneEvent {
+		return sub.told.units[uuid]
+	}
+	sub.told.units[uuid] = true
+	return true
 }
 
 // currentUnit is the unit as last announced, nil for one gone; false where
@@ -451,7 +506,7 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Taken before the answer's headers, as for a Cube's stream.
 	nudged := s.streamNudge.wait()
-	sub, err := s.subscribeUnits(ctx, last)
+	sub, err := s.subscribeUnits(ctx, p, last)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -475,7 +530,7 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not judged", err, "unit", c.id)
 			return false
 		}
-		if kind != "" {
+		if kind != "" && s.tellUnit(sub, kind, c.id) {
 			id := ""
 			if !c.noID {
 				id = sub.id(c)
@@ -517,6 +572,7 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			if i == len(views)-1 {
 				id = sub.head
 			}
+			s.tellUnit(sub, unitEvent, view.ID)
 			writeUnitEvent(w, unitEvent, view, id)
 		}
 	}

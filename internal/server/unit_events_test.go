@@ -412,27 +412,62 @@ func TestCollapseUnitChangesIDs(t *testing.T) {
 	}
 }
 
-// An integration that could not see a unit while its flag was on learns
-// nothing of it from a replay of the flag's changes, not even its uuid.
-func TestUnitStreamReplayOfALaterIntegration(t *testing.T) {
+// Ids can be made up, and one between the flag's two changes names a change
+// that says the unit was seen: no caller is told of it that was not sent it.
+// One whose first stream is newer than the id starts over, and one that
+// streamed before is resumed and told nothing of the unit.
+func TestUnitStreamMadeUpID(t *testing.T) {
 	t.Parallel()
 	r, i, _, u := unitRig(t)
 	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	_, before := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
 	r.keepAliveByTest()
 	epoch := epochOf(t, r, owner)
-	for _, on := range []string{"true", "false"} {
+	away := openUnits(t, r, "", before, nil)
+	// ended as a stream that fell behind is, so that it is sent nothing more
+	h := &r.s.unitStream
+	h.mu.Lock()
+	for ch, gone := range h.subs {
+		delete(h.subs, ch)
+		close(gone)
+	}
+	h.mu.Unlock()
+	testkit.Eventually(t, "the end of the stream that goes away", away.Ended)
+	// An integration that is sent the unit while the flag is on is told,
+	// at its reconnection, that it is gone.
+	_, saw := registerHAAt(t, r.st, strings.Repeat("7", 32), integrationCeiling)
+	watching := openUnits(t, r, "", saw, nil)
+	flag := func(on string) {
+		t.Helper()
 		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":`+on+`}`); code != 200 {
 			t.Fatalf("the flag: %d %s", code, text)
 		}
 	}
-	_, later := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
-	_, got := replayed(t, r, epoch+"-0", later, nil)
-	if len(got) != 0 {
-		t.Errorf("a later integration was told: %+v", got)
+	flag("true")
+	shown, _, _ := unitEventOf(t, watching, testkit.Cursor(0), "unit", u.ID)
+	flag("false")
+	_, later := registerHAAt(t, r.st, strings.Repeat("8", 32), integrationCeiling)
+	_, fresh := registerHAAt(t, r.st, strings.Repeat("6", 32), integrationCeiling)
+	openUnits(t, r, "", later, nil) // its first stream is after both changes
+	for _, c := range []struct {
+		who, key string
+		resync   bool
+	}{
+		{"an integration that never streamed", fresh, true},
+		{"one whose first stream is after the id", later, true},
+		{"one that streamed before the flag and was away", before, false},
+	} {
+		_, got := replayed(t, r, epoch+"-1", c.key, nil)
+		want := 0
+		if c.resync {
+			want = 1
+		}
+		if len(got) != want || c.resync && got[0].Kind != "resync" || slices.ContainsFunc(got, func(e testkit.Event) bool { return strings.Contains(e.Data, u.ID) }) {
+			t.Errorf("%s was told: %+v", c.who, got)
+		}
 	}
-	// the owner, who saw it throughout, is told it once
-	if _, got := replayed(t, r, epoch+"-0", owner, nil); len(got) != 1 || !strings.Contains(got[0].Data, u.ID) {
-		t.Errorf("the owner was told: %+v", got)
+	if _, got := replayed(t, r, shown.ID, saw, nil); len(got) != 1 || got[0].Kind != "unit_gone" || !strings.Contains(got[0].Data, u.ID) {
+		t.Errorf("the one that was sent the unit: %+v", got)
 	}
 }
 
