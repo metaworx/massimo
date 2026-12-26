@@ -11,8 +11,9 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
 
 - [Features](#features)
 - [Documentation](#documentation)
-- [Installing](#installing): [Linux](#linux), [Windows](#windows),
-  [macOS](#macos), [Android](#android), [From source](#from-source)
+- [Installing](#installing): [Linux](docs/install/linux.md),
+  [Windows](docs/install/windows.md), [macOS](docs/install/macos.md),
+  [Android](docs/install/android.md), [From source](docs/install/source.md)
 - [Server](#server), with [Moving to a new box](#moving-to-a-new-box) and
   [Screenshots](#screenshots)
 - [Command line](#command-line), with the [Cube variables](#cube-variables)
@@ -61,6 +62,18 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 - [README.md](README.md): what Massimo is, installing it, the server,
   the command line, the versions and channels
+- [docs/install/overview.md](docs/install/overview.md):
+  installing: which binary, what its checks prove, the first settings
+- [docs/install/linux.md](docs/install/linux.md):
+  installing on Linux and a Raspberry Pi
+- [docs/install/windows.md](docs/install/windows.md):
+  installing and updating on Windows
+- [docs/install/macos.md](docs/install/macos.md):
+  installing on macOS, Homebrew included
+- [docs/install/android.md](docs/install/android.md):
+  installing the Android app
+- [docs/install/source.md](docs/install/source.md):
+  building from source
 - [packaging/README.md](packaging/README.md): the packages and services,
   the apt repository, Homebrew, updates
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
@@ -118,567 +131,40 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ## Installing
 
-Massimo is one binary per platform with the web UI inside;
-there is nothing else to install.
-Every [release](https://github.com/metaworx/massimo/releases) carries the binaries below,
-`SHA256SUMS`, the signed manifest that `massimo update` verifies,
-and the build record, `massimo-build.txt`.
-Every release so far is a pre-release of the flavour `alpha` (see [Versions](#versions)),
-which `releases/latest` skips,
-so take the newest release from the page and put its tag in place of `<tag>` below.
+Massimo is one binary per platform with the web UI inside.
+[docs/install/overview.md](docs/install/overview.md) says which binary fits which box,
+what a download's checks prove and the first settings.
+One command per platform, and its page:
 
-| Asset | For |
-|---|---|
-| `massimo-linux-amd64` | PC or NAS with a 64-bit Linux |
-| `massimo-linux-arm64` | Raspberry Pi 3, 4, 5 and Zero 2 W with a 64-bit OS (`uname -m` says `aarch64`) |
-| `massimo-linux-armv7` | Raspberry Pi 2, 3, 4 and Zero 2 W with a 32-bit OS (`armv7l`) |
-| `massimo-linux-armv6` | Raspberry Pi 1 (A, B, B+), Zero and Zero W (`armv6l`; the armv7 build dies there with "illegal instruction") |
-| `massimo-windows-amd64.exe` | Windows PC, 64-bit |
-| `massimo-darwin-arm64` | Mac with Apple silicon |
-| `massimo-darwin-amd64` | Mac with an Intel processor |
-| `massimo_<version>_<arch>.deb` | the Linux binary as a Debian package: `amd64`, `arm64`, `armhf` (every 32-bit Raspberry Pi OS), see [Linux](#linux) |
-| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](app/README.md), and [Android](#android) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it |
-| `massimo-android-play.aab` | the same app as Google Play takes it, signed with the upload key; not for a phone |
-| `massimo-server-android.apk` | Massimo Server, the add-on to the app above that runs the server on the phone, for 64-bit ARM phones ([docs/user-manual.md](docs/user-manual.md#the-server-on-the-phone)); the nightly build's is `massimo-server-android-nightly.apk` and the devel build's `massimo-server-android-devel.apk`, beside the nightly app |
-
-<!-- BEGIN GENERATED PARTIAL docs/fragments/_trust.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-**A binary is only as trustworthy as the place it came from.**
-Massimo runs as a service on your network and controls your heating,
-so take it from the project's [releases](https://github.com/metaworx/massimo/releases),
-its apt repository, its F-Droid repository or its Homebrew tap,
-and never from a copy elsewhere:
-a mirror, a forum post or a prepared image may carry a changed binary,
-and no check of the project's can tell.
-`SHA256SUMS` proves that a download arrived as the release has it,
-not who built it:
-it sits on the same page as the binaries,
-and whoever could replace one could replace the other.
-Once a binary runs,
-`massimo update` checks every later release against the release key compiled into it,
-and apt against the repository's key,
-so what is left to trust is the first install.
-The F-Droid repository's first install is the adding of the repository:
-the fingerprint F-Droid's app shows for it must be the SHA-256
-of the certificate `app/android/signing/fdroid-cert.pem`,
-which the page `/fdroid/` of the site shows too;
-the rolling repository of the nightly app has a key and a certificate of its own,
-`app/android/signing/fdroid-rolling-cert.pem`, whose fingerprint that page shows
-where the site has the repository.
-Android takes an update of the app only from the signer of the app installed.
-To trust no build but your own, build it from the signed source:
-[From source](https://github.com/metaworx/massimo#from-source).
-<!-- END GENERATED PARTIAL docs/fragments/_trust.md -->
-
-The build record says how a release was built:
-the runner,
-the Go version and every library of each binary with its checksum (`go version -m`,
-which also reads a downloaded binary),
-and the build's whole log;
-`SHA256SUMS` and the signed manifest list it.
-GitHub's build provenance says who built each file,
-the record and `SHA256SUMS` included:
-the project's release workflow, at which commit, on a GitHub runner,
-signed through Sigstore rather than with the project's keys
-(GitHub CLI `gh` 2.67.0 or newer: an older one can report success without a match):
-
-```bash
-gh attestation verify massimo-linux-amd64 -R metaworx/massimo
-```
-
-`SHA256SUMS.sig` is `SHA256SUMS` signed with the release key,
-whose public half is `internal/update/release-key.pem` in the source,
-the key `massimo update` checks against
-(a `devel` or `nightly` build's with the rolling key, `rolling-key.pem`);
-take the key from a checkout of the signed source, not from the release page:
-
-```bash
-base64 -d SHA256SUMS.sig > SHA256SUMS.sig.bin
-openssl pkeyutl -verify -pubin -inkey internal/update/release-key.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin
-```
-
-`serve` reads its settings from the environment or from a `.env` in the
-directory it is started from (see [Cube variables](#cube-variables)).
-<!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-On the Cubes' LAN the server needs no settings to begin with:
-while there are no users,
-the web UI, `https://<the box>:8099/`
-(the browser warns once about the box's own certificate:
-compare its fingerprint with the one in the server's log),
-asks whoever opens it from the local network to create the first owner,
-in its sign-in card at each load:
-**Skip for now** shows the page without an owner until the next load,
-and **Keep it open…**, once the page's address is entered there,
-stops the asking and leaves the server open to the local network;
-an open server answers only its own addresses and names (its host name,
-alone or under a private suffix such as `massimo.lan` or the router's `massimo.fritz.box`:
-docs/api-v1.md, "Authentication"),
-and another name the page is opened by goes into `MASSIMO_ALLOWED_HOSTS`;
-and System settings → Cubes lists the Cubes the server finds,
-each added with **Add**.
-The settings take what discovery and the web UI cannot give:
-the address of a Cube that discovery does not reach,
-on another subnet or behind a VPN (`massimo discover` lists the Cubes it hears,
-with serial and address),
-and a token that becomes the owner's key at the first start,
-which the API and the web UI then ask for,
-so that the web UI asks nobody on the LAN for the first owner:
-
-```
-MASSIMO_CUBE_KEQ0000000_ADDRESS=192.168.1.10
-MASSIMO_API_TOKEN=choose-a-long-random-string
-```
-<!-- END GENERATED PARTIAL docs/fragments/_first-settings.md -->
-
-Each Cube accepts a single TCP client,
-so close the original MAX! software and stop any other server before `serve` connects;
-from then on they connect to the server's proxy instead of the Cube,
-see [Server](#server).
-The proxy needs TCP port 62910 and discovery UDP port 23272 open to the LAN,
-the announcement UDP port 5353,
-and the API its port (8099 below) when it listens on a LAN address;
-each subsection says what that means for the firewall.
-WSL 2 in its default network mode has no LAN broadcast and takes no inbound LAN
-connections, so a `serve` there can neither find Cubes nor answer as one,
-and `massimo discover` finds nothing (mirrored networking mode on Windows 11 lifts that);
-the service belongs on a Linux box or a Raspberry Pi,
-a Windows PC or a Mac on the Cube's LAN.
+- Linux, as a service: `sudo ./massimo-linux-arm64 install`
+  ([Linux](docs/install/linux.md));
+- Windows, as a service: `.\massimo-windows-amd64.exe install`
+  ([Windows](docs/install/windows.md));
+- macOS, as a service: `sudo ./massimo-darwin-arm64 install`
+  ([macOS](docs/install/macos.md));
+- Android: add the repository `massimo.metaworx.ch` in F-Droid's app
+  ([Android](docs/install/android.md));
+- from source: `make` ([From source](docs/install/source.md)).
 
 ### Linux
 
-A Raspberry Pi is enough, a Pi 1 included
-([resource use](packaging/README.md#resource-use));
-[Preparing a Raspberry Pi 1](packaging/README.md#preparing-a-raspberry-pi-1)
-sets one up without a screen.
-
-**Try it.**
-On the box, with the asset for it from the table (here the arm64 one):
-
-```bash
-curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-linux-arm64
-curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/SHA256SUMS
-sha256sum -c SHA256SUMS --ignore-missing
-chmod +x massimo-linux-arm64
-./massimo-linux-arm64 serve -listen 127.0.0.1:8099
-```
-
-with the `.env` from above in the same directory, if any,
-then open http://127.0.0.1:8099/ and enter the token or create the first owner;
-`-listen :8099` serves the page to the LAN as well,
-`-proxy off` leaves the proxy out for a first run.
-A firewall on the box must allow incoming 62910/tcp, 23272/udp and 5353/udp,
-and 8099/tcp for the page on the LAN (with ufw:
-`sudo ufw allow 62910/tcp && sudo ufw allow 23272/udp && sudo ufw allow 5353/udp && sudo ufw allow 8099/tcp`).
-
-**As a service.**
-On a Linux with systemd, as root (`-dry-run` only shows what would be done):
-
-```bash
-sudo ./massimo-linux-arm64 install -dry-run
-sudo ./massimo-linux-arm64 install
-```
-
-installs the binary as `/usr/local/bin/massimo`,
-creates the system user `_massimo`,
-writes the commented template as `/etc/massimo/env`,
-which is all a first start needs
-(with `-settings .env` on both lines, it copies your `.env` there instead,
-and stops where that file is missing),
-writes `massimo.service`,
-the update helper `massimo-update.path` and `.service`,
-and enables them;
-it removes the logrotate file an older install wrote,
-since `serve` rotates its log itself.
-On the template's settings it does not start a new service:
-a server without users answers every device on the local network (see "Server"),
-so the first start is the owner's:
-
-```bash
-sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner
-sudo systemctl start massimo
-```
-
-or start it and create the owner in the web UI.
-With `-settings .env` it starts the service at once;
-a service that runs is restarted in any case.
-It listens on `:8099` on every interface.
-It warns when `MASSIMO_API_TOKEN` is missing,
-and refuses a `.env` that `serve` cannot read before it writes anything
-([Cube variables](#cube-variables)).
-`-listen :80` moves the API and web UI to another address (kept by later installs),
-`-no-update-helper` leaves the helper out,
-and removes it where an earlier install put it,
-`-no-start` only enables.
-With several Cubes each needs its own `MASSIMO_CUBE_<SERIAL>_PROXY` address on the box,
-see [Install by hand](packaging/README.md#install-by-hand).
-Afterwards the settings are in `/etc/massimo/env` (readable by `_massimo` only),
-the state in `/var/lib/massimo`, the log in `/var/log/massimo/serve.log` (JSON,
-rotated by `serve` itself, readable by the group `adm`) and in the journal:
-
-```bash
-sudo systemctl start massimo
-sudo systemctl stop massimo
-sudo systemctl status massimo
-journalctl -u massimo -f                  # or: tail -f /var/log/massimo/serve.log
-sudo massimo update -restart massimo.service -health http://127.0.0.1:8099/healthz
-sudo massimo install -remove              # -purge: settings, data, logs and user too
-```
-
-`-purge` deletes the store, the key file
-and the server's local backups in `/var/lib/massimo`:
-copy those you want to keep off the box first.
-A local backup target in another directory is left alone.
-
-`update` installs the newest signed release the box's update channel takes
-([Versions](#versions)) and puts the old
-binary back when the restarted server does not report the new version
-(`-rollback` goes back by hand);
-before it installs, the running server takes a backup of itself, kept 30 days,
-asked with the key of the service's settings file ([docs/store.md](docs/store.md),
-"Before an update"):
-without a key for the server's backups it goes on,
-where the backup fails it stops, and `-no-backup` installs without one;
-the button under ☰ → Maintenance → Software update in the web UI
-asks the helper to do the same,
-which needs a user created, or `MASSIMO_API_TOKEN` set.
-Running `install` again from a newer binary replaces the binary and the units
-and keeps the settings.
-Details: [Install with
-`massimo install`](packaging/README.md#install-with-massimo-install),
-[Moving to another network](packaging/README.md#moving-to-another-network),
-[Updating](packaging/README.md#updating).
-
-**As a package.**
-On Debian, Ubuntu, Raspberry Pi OS or LoxBerry the release's `.deb` does the
-same install through apt:
-
-```bash
-curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo_<version>_arm64.deb
-sudo apt install ./massimo_<version>_arm64.deb
-```
-
-`<version>` is the tag without its `v`, with a dot for the `-`
-(`0.19.0.alpha.2` for `v0.19.0-alpha.2`);
-take `_armhf` for a 32-bit Raspberry Pi OS, the Pi 1 included,
-and `_amd64` for a PC.
-The package creates the user and `/etc/massimo/env` to fill in,
-and owns the binary from then on:
-`massimo update` says when a release is out and leaves the install to apt,
-the web UI's Update has the package's helper run apt for the project's source,
-`apt purge massimo` removes it all,
-`/var/lib/massimo` with the store, the key file
-and the server's local backups in it;
-a local backup target in another directory is left alone.
-The project's apt repository, `https://massimo.metaworx.ch/apt/`,
-makes that an `apt upgrade`:
-one suite per flavour, `devel` and `nightly` signed with a key of their own,
-the snippet in [The apt repository](packaging/README.md#the-apt-repository),
-and each channel's page on the site names its own suite.
-The update channel chosen in the web UI switches the suite at the next update.
-Details: [Debian package](packaging/README.md#debian-package).
+Moved to [docs/install/linux.md](docs/install/linux.md).
 
 ### Windows
 
-**Try it.**
-In PowerShell, in a folder of your choice (`curl.exe` comes with Windows 10 and 11):
-
-```powershell
-curl.exe -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-windows-amd64.exe
-curl.exe -fLO https://github.com/metaworx/massimo/releases/download/<tag>/SHA256SUMS
-(Get-FileHash massimo-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
-Select-String massimo-windows-amd64.exe SHA256SUMS
-.\massimo-windows-amd64.exe serve -listen 127.0.0.1:8099
-```
-
-The two hashes must match.
-With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
-The binary is not code-signed.
-A download with `curl.exe` starts without a word;
-one made with a browser carries the mark of the web,
-and a double-click on it in Explorer meets SmartScreen's "Windows protected your
-PC" dialog with "Unknown publisher"
-([screenshot](docs/images/windows-smartscreen-unknown-publisher.png)):
-"Run anyway" runs it, and starting it from a console shows no dialog at all.
-The installed service and `massimo update` are not affected ([the test
-report](docs/reports/windows-test-2026-11-05.md), observation 8).
-For the proxy and discovery,
-Windows Defender Firewall must let the program receive on TCP 62910, UDP
-23272 and UDP 5353 on the private network (the installed service gets a rule for that,
-a `serve` started by hand does not),
-and the original MAX! software must not be running.
-
-**As a service.**
-In PowerShell opened with "Run as administrator", in that folder:
-
-```powershell
-.\massimo-windows-amd64.exe install -dry-run
-.\massimo-windows-amd64.exe install
-```
-
-installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (the commented template,
-and the first start is then the owner's, as on Linux:
-`& "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add <name> -role owner`,
-then `sc.exe start massimo`;
-with `-settings .env` on both lines, a copy of your `.env`)
-with the logs `serve.log` and `service.log` next to them,
-in a folder only SYSTEM and the Administrators can read,
-the service `massimo` ("Massimo" in the Services console: automatic start,
-LocalSystem, restarted after 10 s on failure, listening on `:8099`;
-`-listen` changes that and later installs keep it) and the firewall rule
-"Massimo" for the program on private and domain networks.
-On a network Windows classes as public the rule does not apply and other devices
-get no answer: `Get-NetConnectionProfile` shows the profile,
-`Set-NetConnectionProfile` makes a home network private;
-check it again after a reboot, which can match the network to another,
-public profile.
-
-```powershell
-sc.exe start massimo
-sc.exe stop massimo
-sc.exe query massimo
-Get-Content C:\ProgramData\Massimo\serve.log -Tail 20
-.\massimo-windows-amd64.exe install -remove          # -purge: the whole data folder too
-```
-
-`-purge` deletes `C:\ProgramData\Massimo` whole:
-the settings, the store, the key file, the logs
-and the server's local backups in it,
-so copy those you want to keep off the box first.
-A local backup target in another directory is left alone.
-
-Details: [Windows](packaging/README.md#windows), and the test on a real
-PC in [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md).
-
-**Update.**
-An installed service is updated with the installed binary,
-again in PowerShell opened with "Run as administrator":
-
-```powershell
-& "C:\Program Files\Massimo\massimo.exe" update -check
-& "C:\Program Files\Massimo\massimo.exe" update -restart massimo -health http://127.0.0.1:8099/healthz
-```
-
-`-check` only says whether a newer signed release is out on the update channel.
-Without it, `update` asks before replacing anything (`-yes` skips the question),
-downloads the release's Windows binary and verifies it against the signed manifest,
-test-runs it,
-renames the running `C:\Program Files\Massimo\massimo.exe` to `massimo.exe.prev`,
-puts the new one in its place,
-and stops and starts the service `massimo` through the service manager.
-With `-health` it then waits up to two minutes (`-health-timeout`) until
-`/healthz` reports the new version,
-and otherwise puts `massimo.exe.prev` back and keeps the failed binary as
-`massimo.exe.failed`;
-a binary that cannot run as a service is given up by the service manager after 30 s,
-so that case ends after about 35 s.
-With another `-listen` address give it in `-health`;
-over `https://` the certificate is verified unless the host is the loopback
-or one of the box's own addresses.
-`-version <tag>` installs a given release, older ones too.
-
-```powershell
-& "C:\Program Files\Massimo\massimo.exe" update -rollback -restart massimo
-Get-Content C:\ProgramData\Massimo\service.log -Tail 10
-sc.exe query massimo
-```
-
-`-rollback` swaps `massimo.exe` and `massimo.exe.prev` back and restarts the
-service (once more goes forward again).
-The result is in the command's own output,
-in `C:\ProgramData\Massimo\service.log` ("stop requested", "serve stopped",
-"stopped", "started as a service", "running",
-and any error that ended `serve`), and,
-for the service manager's view,
-in
-`Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 10`.
-Running `install` again from a newer downloaded binary also replaces the binary
-and keeps the settings.
-The Update button under ☰ → Maintenance → Software update
-works as on Linux (with
-a user created or `MASSIMO_API_TOKEN` set):
-the server starts the same `update` in the background,
-which stops and starts the service,
-rolls back when the new version does not come up,
-and logs to `C:\ProgramData\Massimo\update.log`.
-Details: [Windows](packaging/README.md#windows)
-and [Updating](packaging/README.md#updating) in packaging/README.md.
+Moved to [docs/install/windows.md](docs/install/windows.md).
 
 ### macOS
 
-**Try it.**
-On macOS 12 Monterey or newer,
-in Terminal, with `massimo-darwin-arm64` on Apple silicon
-or `massimo-darwin-amd64` on an Intel Mac:
-
-```sh
-curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-darwin-arm64
-curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/SHA256SUMS
-shasum -a 256 massimo-darwin-arm64 && grep massimo-darwin-arm64 SHA256SUMS
-chmod +x massimo-darwin-arm64
-./massimo-darwin-arm64 serve -listen 127.0.0.1:8099
-```
-
-The two hashes must match.
-With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
-The `arm64` binary is ad-hoc signed, the `amd64` one not signed,
-and neither is notarized:
-a download with `curl` runs as it is,
-one through a browser carries the quarantine attribute and Gatekeeper refuses it
-until `xattr -d com.apple.quarantine massimo-darwin-arm64`.
-With the application firewall on,
-the binary must be allowed to accept incoming connections for the proxy
-and discovery (install does that for the service).
-
-**As a service.**
-As root, in that folder:
-
-```sh
-sudo ./massimo-darwin-arm64 install -dry-run
-sudo ./massimo-darwin-arm64 install
-```
-
-installs the Linux layout: the binary `/usr/local/bin/massimo`,
-the hidden user `_massimo`,
-the settings `/etc/massimo/env` (the commented template,
-and the first start is then the owner's, as on Linux:
-`sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
-then `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
-with `-settings .env` on both lines, a copy of your `.env`),
-the state `/var/lib/massimo`,
-the log `/var/log/massimo/serve.log` (JSON, rotated by `serve`,
-readable by the group `admin`),
-and in `/Library/LaunchDaemons` the daemon `ch.metaworx.massimo` (started at
-boot without a login, restarted 10 s after a failure, listening on `:8099`;
-`-listen` changes that and later installs keep it) and the update helper
-`ch.metaworx.massimo-update`.
-With the application firewall on, install allows the binary.
-Control it with `launchctl`, all with `sudo`:
-
-```sh
-launchctl print system/ch.metaworx.massimo                                   # state, PID, last exit
-launchctl kickstart -k system/ch.metaworx.massimo                            # restart
-launchctl bootout system/ch.metaworx.massimo                                 # stop until the next boot
-launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist  # start again
-tail -f /var/log/massimo/serve.log
-massimo update -restart ch.metaworx.massimo -health http://127.0.0.1:8099/healthz
-massimo install -remove                                                      # -purge: settings, data, logs and user too
-```
-
-`-purge` deletes the store, the key file
-and the server's local backups in `/var/lib/massimo`:
-copy those you want to keep off the Mac first.
-A local backup target in another directory is left alone.
-
-The button under ☰ → Maintenance → Software update in the web UI
-works as on Linux,
-through the helper (its log is `/var/log/massimo-update.log`).
-Details: [macOS](packaging/README.md#macos).
-
-**With Homebrew.**
-`brew install metaworx/massimo/massimo-alpha` builds the release from source
-(nothing needs notarization),
-`brew services start massimo-alpha` runs it as you (`sudo` for a daemon at boot),
-and the settings are in `$(brew --prefix)/etc/massimo/env`;
-brew then owns the binary and `brew upgrade` updates it,
-which the web UI's Update runs as you under `brew services` (by hand,
-`brew services restart massimo-alpha` then runs the new one),
-while `massimo update` says when a release is out.
-The rolling channels' formulae are in a tap of their own,
-`brew install metaworx/massimo-rolling/massimo-devel` or `massimo-nightly`.
-Details: [Homebrew](packaging/README.md#homebrew).
+Moved to [docs/install/macos.md](docs/install/macos.md).
 
 ### Android
 
-The Android app, a client of a server on your network,
-installs and updates through F-Droid's app from the project's own repository,
-`https://massimo.metaworx.ch/fdroid/repo`.
-In F-Droid's app add a repository and type `massimo.metaworx.ch`,
-then compare the fingerprint it shows with the one on the page
-<https://massimo.metaworx.ch/fdroid/>,
-which also has a link and a QR code that add the repository.
-A second repository, for testing, has the nightly app, `ch.metaworx.massimo.nightly`,
-beside this one: its address, `https://massimo.metaworx.ch/fdroid/rolling/repo`,
-is not reached by the host, so type it in full; its fingerprint, its link and its QR code
-are on the same page, in a part of their own.
-It holds the newest version of every minor line (0.17, 0.18 and so on)
-of the current major version, and the newest version of every other major version,
-so that a phone with an older Android still finds the last version it can run.
-The current major version is that of the newest stable release,
-or the highest one while no release is stable.
-A pre-release (alpha, beta or release candidate)
-older than the newest stable release is left out.
-Every version is signed with the app's key, the same as the release's APK:
-someone who installed the APK from the release is updated from the repository.
-Until the first stable release the newest alpha is offered;
-from then on the page says how to turn on beta versions in F-Droid's app,
-which the pre-releases need.
-The address and the repository's key are for good.
-Details: [The F-Droid repository](packaging/README.md#the-f-droid-repository),
-and [app/README.md](app/README.md) for building the app.
+Moved to [docs/install/android.md](docs/install/android.md).
 
 ### From source
 
-<!-- BEGIN GENERATED PARTIAL docs/fragments/_build.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-Every release can be built from its signed tag,
-with git, make and Go 1.26 or later (<https://go.dev/dl/>):
-
-```bash
-git clone https://github.com/metaworx/massimo.git
-cd massimo
-git -c gpg.ssh.allowedSignersFile=/dev/null verify-tag <tag>
-git checkout <tag>
-make
-```
-
-`verify-tag` checks the tag's signature.
-With no signer it trusts (`/dev/null`), git prints the key's fingerprint,
-then `No principal matched.`, and exits 1;
-the fingerprint must be `SHA256:R3Ihevc2jMppLJtKIhmpfRmulpf7DXuWBFbCjaU3qcs`,
-which the guidelines' README names as well, under "Verifying a release",
-<https://gitlab.com/metaworx/open-source/mwx-guidelines>,
-on a host this repository does not control.
-The key itself is deliberately not given here:
-whoever could change the tags could change the line naming it.
-
-`make` runs the tests and builds `./massimo` for this machine,
-`make build` without the tests;
-`make linux-armv6` builds for a Raspberry Pi 1, `make linux-arm64` for a 64-bit
-Raspberry Pi OS, `make windows` for Windows,
-and `make cross` every release binary, all into `dist/`.
-Each of them bundles the web UI's parts first, `make ui`,
-with esbuild from its Go module, which the first build downloads
-as it does the other modules;
-`go build ./cmd/massimo` alone stops at the missing
-`internal/server/ui/parts.js` until `make ui` has made it.
-The binary goes in as a release's does,
-`sudo ./massimo install -dry-run`, then without `-dry-run`
-(`-settings .env` on both copies your `.env` as the settings).
-It follows the tag's flavour, `alpha` for an `-alpha.N` tag,
-so the web UI and `massimo update` say when a release is out,
-and they install the project's binary, checked against its signed manifest;
-to stay on your own builds, build the next tag and run `install` again,
-which replaces the binary and keeps the settings.
-A tag up to v0.12.0-alpha.1 follows `HEAD` instead, which has no releases,
-unless built with `make CHANNEL=alpha`;
-a build of anything but a release tag is `devel`,
-and follows the `devel` builds.
-<!-- END GENERATED PARTIAL docs/fragments/_build.md -->
-
-The other targets: `make linux`,
-`make linux-armv7` and `make darwin` (both Mac architectures) build one more
-release binary each; `make build-release` adds the build record,
-`SHA256SUMS` and the release manifest; `make vet`,
-`make test` and `make clean` do what they say;
-`make clean-tests` removes what the test suites leave in the checkout,
-their results and caches,
-and `make distclean` both and what make installed into it, never `.env`,
-a store or a cache that every checkout shares;
-`make race` runs the race detector on the packages whose goroutines meet,
-and `make fuzz` each fuzz target for `FUZZTIME` (10 s).
-A build from `main`, or any other branch, is of the flavour `devel`
-and follows the `devel` builds,
-unless `MASSIMO_UPDATE_CHANNEL` or the setting `update.channel` names another channel,
-see [packaging/README.md](packaging/README.md#updating).
+Moved to [docs/install/source.md](docs/install/source.md).
 
 ## Server
 
