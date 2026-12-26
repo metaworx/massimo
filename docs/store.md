@@ -3923,6 +3923,51 @@ whose fingerprint the store holds now, and keeps those added since:
 a key deleted since stays deleted.
 A new box (one started from a backup) holds no key and takes the backup's.
 
+A restore of users and sign-in judges the second factor of each user
+who is there before it and in the backup under the same uuid,
+and not removed in the backup:
+
+- The same factor on both:
+  the higher last step of an app's code and the box's count of wrong codes stay.
+  Of one set of recovery codes, a code spent on either side is spent.
+  Of two sets nobody can say which is the newer, so every code is spent.
+- Wherever every recovery code is spent so, or by the last rule below,
+  the count of wrong codes starts at none,
+  so that the app's codes go on working, a factor closed to them too.
+- A reset's one-time code, on either side,
+  made after the other side's factor: the reset stands, with that code.
+- Two different factors: the newer one stays.
+  A factor on the box that the backup lacks stays, with its codes,
+  also where the backup's user was made key only.
+- No factor on the box, one in the backup: the backup's comes back.
+  Its recovery codes are spent where the box had a factor or a one-time code
+  for the user at some time, or had removed the user,
+  so the password alone is never left where the backup had a factor.
+
+A code kept from the box never stands in the place of a password
+that the user then has;
+it does where there is none and the backup's code did.
+Whether a sign-in through a provider asks a factor that both have
+is as the backup has it.
+Any other user's factor comes back as the backup has it,
+and a user removed in the backup has none.
+The report counts the rows the restore takes, not those the box keeps.
+
+What this leaves open:
+
+- After a restore over renewed recovery codes, on either side,
+  the user has none left and makes new ones;
+  one who has also lost the phone needs a reset.
+- A reset whose new factor was turned off again leaves no mark:
+  the backup's older factor comes back, its recovery codes spent;
+  where that happened in the backup and the box is behind,
+  the box's older factor stays, its codes good.
+- "Newer" and "after" compare times: a clock that went back misleads them.
+- A user who turned the factor off since the backup
+  and deleted the app's entry gets the factor back with every code spent,
+  and needs a reset; for an only owner that is
+  `massimo user totp <name> off` on the box.
+
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:
 the env file goes where this server reads its own,
