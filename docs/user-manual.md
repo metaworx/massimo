@@ -772,6 +772,10 @@ which passes it on and signs it with DKIM.
   and can answer for the server's name reads the password and every link.
 - **Send test mail** sends one message by the saved settings,
   at most five in ten minutes.
+  It is written in your language.
+- A mail from Massimo is written in the recipient's language:
+  the one chosen under **My settings**,
+  else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
 
 ## At home, in a browser

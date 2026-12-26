@@ -414,7 +414,8 @@ CREATE TABLE users (
     factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
     password_changed_at TEXT,                    -- migration 0203: when the password was last set; NULL for none, or one set before 0203
     bound_by_maker INTEGER NOT NULL DEFAULT 0,   -- migration 0305: 1, made by a scoped user; the maker's scope bounds this one's (P4)
-    scoped        INTEGER NOT NULL DEFAULT 0     -- migration 0305: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
+    scoped        INTEGER NOT NULL DEFAULT 0,    -- migration 0305: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
+    lang_seen     TEXT    NOT NULL DEFAULT ''    -- migration 0307: the language the last sign-in asked for; '' for none
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -2137,6 +2138,16 @@ Rules:
 `0306_mail_outbox.sql` (AP Mail v1.0, Block 3) adds the table `mail_outbox`
 (section 5), and keeps `min_reader` 305: a binary for 305 does not know it.
 Its down part drops the table, with the mails waiting in it.
+
+`0307_users_lang_seen.sql` (AP Mail v1.0, Block 4) adds `users.lang_seen`,
+the first range of a sign-in's `Accept-Language`
+that is one of the six UI languages,
+and keeps `min_reader` 305: a binary for 305 writes users without it.
+It is written as the last login is, with no new version of the row,
+and by a sign-in that ends in a session alone.
+A mail to the user is written in it
+where the user's `ui` preference names no language (docs/ui.md, "My settings").
+Its down part drops the column.
 
 #### Two lines of releases
 

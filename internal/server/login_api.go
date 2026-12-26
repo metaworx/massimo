@@ -773,6 +773,13 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	} else if again, ok, err := st.User(ctx, u.Name); err == nil && ok {
 		u = again
 	}
+	// the language of this user's mails where its preference names none
+	// (mail_texts.go): a sign-in that ends in a session alone records it
+	if lang := acceptedLanguage(r.Header.Get("Accept-Language")); lang != "" {
+		if err := st.NoteLanguage(ctx, u.ID, lang); err != nil {
+			logFailed(ctx, s.log, slog.LevelWarn, "api: language not noted", err)
+		}
+	}
 	if in.attempt != nil {
 		s.cleared(ctx, in.attempt)
 	}

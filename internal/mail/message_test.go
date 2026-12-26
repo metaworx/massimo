@@ -123,7 +123,7 @@ func TestMessageIDGiven(t *testing.T) {
 // A name, a subject and a line of a reply lose the characters that reorder
 // or hide text.
 func TestNoFormatCharacters(t *testing.T) {
-	if got := oneLine("a\u202eb\u200bc\ufeffd", 100); got != "abcd" {
+	if got := OneLine("a\u202eb\u200bc\ufeffd", 100); got != "abcd" {
 		t.Errorf("%q", got)
 	}
 }

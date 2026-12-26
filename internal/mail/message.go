@@ -112,10 +112,10 @@ func NewMessageID(sender string) (string, error) {
 // domainOf is what follows the last at sign of an address.
 func domainOf(addr string) string { return addr[strings.LastIndexByte(addr, '@')+1:] }
 
-// oneLine makes a header's value of s: a CR, an LF or a tab is a space,
+// OneLine makes a header's value of s, and a name in a body's: a CR, an LF or a tab is a space,
 // other control and format characters (U+202E among them) and bytes that are
 // not UTF-8 are dropped, and what is past most characters is cut.
-func oneLine(s string, most int) string {
+func OneLine(s string, most int) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == '\r' || r == '\n' || r == '\t' || r == '\u2028' || r == '\u2029':
@@ -146,7 +146,7 @@ func header(w *bytes.Buffer, name, value string) {
 
 // address is a header's address: the name encoded as needed, or none.
 func address(name, addr string) string {
-	if name = oneLine(name, maxName); name == "" {
+	if name = OneLine(name, maxName); name == "" {
 		return "<" + addr + ">"
 	}
 	return (&mail.Address{Name: name, Address: addr}).String()
@@ -184,7 +184,7 @@ func (m Message) bytes() ([]byte, error) {
 	if m.ReplyTo != "" {
 		header(&w, "Reply-To", address("", m.ReplyTo))
 	}
-	header(&w, "Subject", mime.QEncoding.Encode("utf-8", oneLine(m.Subject, maxSubject)))
+	header(&w, "Subject", mime.QEncoding.Encode("utf-8", OneLine(m.Subject, maxSubject)))
 	header(&w, "Message-ID", id)
 	header(&w, "Auto-Submitted", "auto-generated")
 	header(&w, "MIME-Version", "1.0")

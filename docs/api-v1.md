@@ -5345,6 +5345,11 @@ as `massimo mail off` does on the box.
 `POST /api/v1/mail/test`, `{"to": "user@example.org"}`,
 sends one mail by the stored settings alone, switched on or off:
 no request names a server.
+It is written in the asking user's language,
+by the `ui` preference's `lang`,
+else by what the user's last sign-in asked for, else English;
+the request's `Accept-Language` chooses nothing,
+and a request with the server's token is sent in English.
 It takes at most 5 sends in 10 minutes,
 and a send ends within 60 seconds.
 The answer is `{"ok": true}`, or `ok` false with the `stage` of the exchange
