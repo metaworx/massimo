@@ -1264,8 +1264,8 @@ func TestMailNoticeAddressGoesWithItsIdentity(t *testing.T) {
 			t.Parallel()
 			n := startNotices(t)
 			// the store drops an address at its own time, which is the
-			// host's: the rig's clock is brought beyond it
-			n.clock.Add(time.Since(n.clock.Now()) + time.Minute)
+			// host's: the rig's clock is brought up to it
+			n.clock.Add(time.Since(n.clock.Now()))
 			bobUser := n.sec.withProvider(t, "bob", store.RoleViewer)
 			i, err := n.st.AddSubjectIdentity(t.Context(), bobUser.user.ID, "idp", "sub-other", 0)
 			if err != nil {
@@ -1317,7 +1317,7 @@ func TestMailNoticeAddressGoesWithItsIdentity(t *testing.T) {
 func TestMailNoticeAddressUntiedByTheServer(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
-	n.clock.Add(time.Since(n.clock.Now()) + time.Minute)
+	n.clock.Add(time.Since(n.clock.Now()))
 	identity := mailIdentityOf(t, n.st, n.ann.ID)
 	got := n.told(t, func() {
 		dropped := n.s.watchProviderAddresses(t.Context())
@@ -1341,7 +1341,7 @@ func TestMailNoticeAddressUntiedByTheServer(t *testing.T) {
 func TestMailNoticeAddressUntiedByARestore(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
-	n.clock.Add(time.Since(n.clock.Now()) + time.Minute)
+	n.clock.Add(time.Since(n.clock.Now()))
 	was := n.stored(t, n.ann)
 	if err := n.st.DeleteIdentity(t.Context(), n.ann.ID, was.Identity, store.AddressRemove); err != nil {
 		t.Fatal(err)
@@ -1399,7 +1399,7 @@ func TestMailNoticeAddressDroppedInBetween(t *testing.T) {
 func TestMailNoticeKindsReachTheAddressBefore(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
-	n.clock.Add(time.Since(n.clock.Now()) + time.Minute)
+	n.clock.Add(time.Since(n.clock.Now()))
 	if _, err := n.st.SetEmail(t.Context(), n.ann.ID, "new@example.org", n.clock.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
