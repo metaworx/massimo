@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.0: Log and command rates
+# AP ProxyLimits v1.1: Log and command rates
 
 ## TL;DR
 
@@ -11,12 +11,14 @@ and each client address gets a limit on what it may ask.
 - `s:`/`r:` → discarded from 80 % duty (now 95 %), and above 30 a minute
 - other commands, `l:`, `c:`, greeting → delayed, never refused
 - connections per address → 8
+- `a:` from a client → refused, unless an owner has opened a window
 - log limit: fix, `maint/0.17`, merged up; command limits: `main`, 0.21
 
 ### Blocks
 
 1. The log counts a proxy's repeated lines (`maint/0.17`)
 2. Command, read and connection limits (`main`)
+3. `a:` is refused, with an owner's window (D12)
 
 ## Discussion
 
@@ -33,6 +35,11 @@ and each client address gets a limit on what it may ask.
   different for radio commands (tied to the remaining budget),
   for writes and the rest, and for reading the device list and configurations;
   a maximum of connections per address.
+- **D8-A, `a:`:**
+  the proxy refuses a client's `a:` and logs a warning;
+  an owner can allow it for a time window of so many seconds,
+  as pairing mode is opened.
+  Rejected: B, pass and warn; C, leave it as it is.
 
 ### Open decisions
 
@@ -94,6 +101,34 @@ and each client address gets a limit on what it may ask.
     six languages and tests.
   - B.
     Settings, with these values as defaults.
+- **D9.
+  Who opens the window.**
+  - **A (recommended).**
+    The owner role only, as said.
+    With sign-in off, everyone on the LAN counts as owner.
+  - B. Whoever holds `repair`: more people, no new check.
+  - C. A capability of its own: grantable, with role and UI work.
+- **D10.
+  What the window lets through.**
+  - **A (recommended).**
+    One `a:` line for that Cube, from any address; then it closes.
+  - B. Every `a:` until the time is up, as pairing mode admits devices.
+  - C. As A, from one named address only: the owner has to know it.
+- **D11.
+  Where it is opened.**
+  - **A (recommended).**
+    API, and a button with a countdown in the Cube's settings,
+    in expert view.
+  - B. API only: no UI or translation work.
+  - C. A, and a `massimo` command.
+- **D12.
+  Which line.**
+  - **A (recommended).**
+    Refusal and window together on `main`, 0.21:
+    nobody is refused without a way to allow it.
+  - B.
+    The refusal as a fix from `maint/0.17`, merged up;
+    the window on `main` only: 0.17 to 0.20 cannot allow `a:` at all.
 
 ## Analysis
 
@@ -231,6 +266,32 @@ What the two clients we know send:
   `go test ./...`, `make race`; then, on the owner's go,
   the original software through the proxy: connect, a week programme, a discard.
 
+### Block 3: `a:` needs an owner's window
+
+- [ ] After Block 2; D9 to D12 first.
+- **Proxy:**
+  a client's `a:` is not passed on while no window is open:
+  a warning (`proxy_reset_refused`), counted by Block 1, and no reply,
+  since an invented `A:` would claim success.
+- **Server:**
+  `POST`, `GET` and `DELETE /api/v1/cubes/{sn}/proxy/reset-window`,
+  `{"seconds": N}`, 60 by default, 1 to 300.
+  Kept in memory: a restart closes it.
+  Opening, closing and the passed line are logged, with the user.
+- **UI:**
+  D11; the texts in the six languages.
+- **Tests:**
+  refused without a window; passed within it and once (D10);
+  refused after it ends; another Cube unaffected; who may open it (D9);
+  a UI test in the four cases.
+- **Docs:**
+  `docs/proxy.md`, `docs/api-v1.md`, the OpenAPI file.
+- **CHANGELOG:**
+  `CHANGELOG.d/0.21/Changed/`: `a:` is refused unless an owner allows it.
+- **Unverified:**
+  what `a:` does in the Cube (never tried on one),
+  and how a client bears the missing reply.
+
 ## Proposed commit message
 
 The plan: `chore(aps): +ProxyLimits v1.0`
@@ -239,9 +300,13 @@ The plan: `chore(aps): +ProxyLimits v1.0`
   `fix(server/log): A proxy client's repeated lines are counted, not written one each`
 - Block 2:
   `feat(proxy): Each client address has limits on commands, reads and connections`
+- Block 3:
+  `feat(proxy): A client's a: command passes only in a window an owner opens`
 
 ## Change History
 
 - v1.0 (2026-12-26): the first revision,
   from the owner's words on AP AlertsStored's D10 and on a command rate limit.
   D1 to D7 asked.
+- v1.1 (2026-12-26): D8-A, with an owner's time window (the owner's words);
+  Block 3 added; D9 to D12 asked.
