@@ -819,7 +819,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
 | `POST /api/v1/users/{name}/identities` | always | – |
 | `PUT /api/v1/users/{name}/identities/{id}` | always | – |
-| `DELETE /api/v1/users/{name}/identities/{id}` | where an address stands on it, as for a removal of the address | else |
+| `DELETE /api/v1/users/{name}/identities/{id}` | where an address goes with it, as for a removal of the address | else |
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
@@ -838,7 +838,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/me/profile/tokens/{id}` | – | always |
 | `POST /api/v1/me/profile/identities` | always | – |
 | `PUT /api/v1/me/profile/identities/{id}` | always | – |
-| `DELETE /api/v1/me/profile/identities/{id}` | where an address stands on it, as for a removal of the address | else |
+| `DELETE /api/v1/me/profile/identities/{id}` | where an address goes with it, as for a removal of the address | else |
 | `POST /api/v1/me/profile/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/me/profile/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/me/profile/identities/link/pending/{code}` | – | always |
