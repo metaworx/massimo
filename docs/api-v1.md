@@ -27,6 +27,8 @@ which the Cube refreshes on every change and which the server polls every 10 sec
 Writes go through the queue, which serialises commands,
 respects the radio duty cycle and the Cube's memory slots (a command of `r:` lines alone,
 which take neither, does not wait for them),
+sends radio commands no faster than a LAN proxy takes them
+(30 at once, then one each two seconds; docs/proxy.md, "Limits"),
 and resets a device's communication error (`error`) before a command that reaches it:
 one `r:`, which costs no radio time,
 for each device whose flag is set that a command names or sends a radiogram to directly,
@@ -8555,10 +8557,13 @@ and nothing where the sign-in failed before the provider named an account.
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
 the Cube lost for two minutes),
-`proxy_refused` at `warn` (the Cube is not connected),
-`proxy_discarded` at `warn` (a radio command answered as discarded and not sent,
-the duty cycle at `duty_pct`; `why`: `locked` where the settings are locked
-for a settings run), `proxy_deleted` (the `devices` a client deleted),
+`proxy_refused` at `warn` (`why`: `cube not connected`,
+or `connections` where the client's address holds eight already),
+`proxy_discarded` at `warn` (a radio command answered as discarded and not sent:
+the duty cycle at `duty_pct`,
+`why`: `rate`, more than 30 radio commands a minute,
+or `why`: `locked` where the settings are locked for a settings run),
+`proxy_deleted` (the `devices` a client deleted),
 `proxy_delete_refused` at `warn` (`why`: `hidden`, with the `devices`,
 or `not_understood`), `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,

@@ -1777,3 +1777,29 @@ def test_log_proxy_repeated_lines(page, case, reads):
     assert first.is_visible(), "the id in expert mode"
     expert(page, False)
     show_view(page, "tiles")
+
+PROXY_LIMIT_SAYS = {
+    "en": ["client 192.0.2.1 turned away: its address has too many connections",
+           "a radio command of 192.0.2.1 answered as discarded, not sent: too many radio commands a minute"],
+    "de": ["Client 192.0.2.1 abgewiesen: zu viele Verbindungen von seiner Adresse",
+           "ein Funkbefehl von 192.0.2.1 als verworfen beantwortet, nicht gesendet: zu viele Funkbefehle pro Minute"],
+}
+
+
+def test_log_proxy_limit_lines(page, case, reads):
+    """A connection refused and a radio command discarded for the address's
+    limit say so (AP ProxyLimits, Block 2)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const send = (kind, id, summary) => state.events.dispatchEvent(new MessageEvent(kind, { data: JSON.stringify(
+        { kind, source: "proxy", level: "warn", time: new Date().toISOString(), id, summary }) }));
+      send("proxy_refused", 4721, { remote: "192.0.2.1", why: "connections" });
+      send("proxy_discarded", 4722, { remote: "192.0.2.1", line: "s", why: "rate" });
+    }""")
+    for kind, says in zip(("proxy_refused", "proxy_discarded"), PROXY_LIMIT_SAYS[case.lang]):
+        line = page.locator(f"#log-lines .log-line.kind-{kind}")
+        line.first.wait_for()
+        assert line.first.locator(".log-text").inner_text() == says
+    show_view(page, "tiles")

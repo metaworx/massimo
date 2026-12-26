@@ -60,8 +60,7 @@ func ofKind(k string) func(Event) bool {
 
 // greetedClient dials the proxy listening on ln, reads its greeting
 // through L, and waits until p holds the client among its connected
-// ones, which it adds once the greeting is written: a client closed
-// with them (watchLost) is one of them by then.
+// ones: a client closed with them (watchLost) is one of them by then.
 func greetedClient(t *testing.T, p *Proxy, ln net.Listener) (net.Conn, *cube.Reader) {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
