@@ -7,6 +7,7 @@ package server
 // docs/api-v1.md, "The e-mail address").
 //
 //	PUT  /api/v1/users/{name}               {email}  → the address set, pending, or removed with ""
+//	PUT  /api/v1/users/{name}        {drop_pending}  → the address that waits given up, named
 //	POST /api/v1/users/{name}/email/verify           → the verification mail again
 //
 // and their twins under /api/v1/me/profile. An address set is stored as the
@@ -85,6 +86,10 @@ func (a access) mayEmail(u store.User, self bool) bool {
 // no mail can go to it now, where none can.
 func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
 	v.Email, v.EmailVerified, v.EmailPending = e.Email, e.Verified() != "", e.Pending
+	// removed, and still in effect for its seven days
+	if now := s.mailClock().Now(); e.Verified() == "" && e.InEffect(now) != "" {
+		v.EmailKept, v.EmailKeptUntil = e.InEffect(now), e.OldUntil.UTC().Format(time.RFC3339)
+	}
 	if e.Pending == "" {
 		return
 	}
@@ -148,18 +153,21 @@ func (req userRequest) emailAlone() bool {
 }
 
 // putUserEmail is putUser for a request that sets or removes the address
-// of u (req.Email), which the caller may see and change as targetUser
+// of u (req.Email, or req.DropPending), which the caller may see and change as targetUser
 // found.
 func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access, req userRequest) error {
 	ctx := r.Context()
 	p := principalOf(r)
-	if !req.emailAlone() {
+	if !req.emailAlone() || req.Email != nil && req.DropPending != nil {
 		return refuse(http.StatusBadRequest, codeEmailAlone)
 	}
 	if u.IntegrationID != 0 {
 		return refuse(http.StatusForbidden, codeEmailIntegrationUser, u.Name)
 	}
-	address := strings.ToLower(strings.TrimSpace(*req.Email))
+	var address string
+	if req.Email != nil {
+		address = strings.ToLower(strings.TrimSpace(*req.Email))
+	}
 	if address != "" && mail.CheckUserAddress(address) != nil {
 		return refuse(http.StatusBadRequest, codeMailAddressBad)
 	}
@@ -199,8 +207,15 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	// The address is proved or asked: it is written whether or not the client
 	// still waits, and its mail follows.
 	ctx = context.WithoutCancel(ctx)
-	e, err := st.SetEmailIf(ctx, u.ID, address, now, by, checked)
+	var e store.UserEmail
+	if req.DropPending != nil {
+		e, err = st.DropPendingEmail(ctx, u.ID, strings.TrimSpace(*req.DropPending), now, by, checked)
+	} else {
+		e, err = st.SetEmailIf(ctx, u.ID, address, now, by, checked)
+	}
 	switch {
+	case errors.Is(err, store.ErrEmailChanged):
+		return refuse(http.StatusConflict, codeEmailPendingChanged)
 	case errors.Is(err, store.ErrPasswordChanged):
 		// a mark this request made was by a password that is gone
 		if p.named() && p.token.Kind == store.TokenSession {
@@ -227,7 +242,8 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	if (was.Email != "") != (e.Email != "") {
 		auditChange(r, "email", was.Email != "", e.Email != "")
 	}
-	s.log.Info("address changed", "user", u.Name, "by_self", a.self, "pending", mail.Mask(e.Pending), "removed", address == "", "mail", sent, "remote", s.clientIP(r))
+	s.wakeMail() // for the release link of a change
+	s.log.Info("address changed", "user", u.Name, "by_self", a.self, "pending", mail.Mask(e.Pending), "removed", e.Email == "" && e.Pending == "", "dropped", req.DropPending != nil, "mail", sent, "remote", s.clientIP(r))
 	if u, _, err = st.User(ctx, u.Name); err != nil {
 		return userFail(err)
 	}
@@ -390,6 +406,7 @@ func verifyLink(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) er
 // verifiedByLink logs a verification that is written and tells the change it
 // made, where it replaced an address.
 func verifiedByLink(s *Server, r *http.Request, l store.MailLink) {
+	s.wakeMail()
 	s.log.Info("address verified by its link", "user", l.UserName, "address", mail.Mask(l.Address))
 	s.tellAddress(l.UserID, l.Address, toldBy{cause: causeSession, from: s.clientIP(r), actor: l.UserName})
 }
@@ -398,13 +415,14 @@ func verifiedByLink(s *Server, r *http.Request, l store.MailLink) {
 // from the provider's callback until the sign-in's session is made in full.
 type vouchedAddress struct {
 	provider string // its key
+	identity int64  // the user's, which the address is recorded with
 	address  string
 }
 
 // vouchedBy is the address of the claims that provider p vouches for and
 // Massimo takes, nil for none: where the provider's switch is on and the
 // claim says the address is verified (D6-A).
-func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress {
+func vouchedBy(p store.AuthProvider, u store.User, identity int64, c oidcClaims) *vouchedAddress {
 	if p.EmailNotCounted || !c.verified() || u.IntegrationID != 0 {
 		return nil
 	}
@@ -412,7 +430,7 @@ func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress
 	if address == "" || mail.CheckUserAddress(address) != nil {
 		return nil
 	}
-	return &vouchedAddress{provider: p.Key, address: address}
+	return &vouchedAddress{provider: p.Key, identity: identity, address: address}
 }
 
 // takeVouched takes the provider's address for u once its sign-in opened the
@@ -420,7 +438,8 @@ func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress
 // where its user needs one, takes none, and so does a session without the
 // factor's mark of a user who has a factor: the provider's account alone
 // sets no address of theirs. It fills an empty address or verifies the same
-// one (store.ProviderEmail), and never replaces one the user set. A failure
+// one (store.ProviderEmail), never replaces one the user set, and fills none
+// that was removed. A failure
 // is logged and fails no sign-in.
 func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vouchedAddress) {
 	ctx := context.WithoutCancel(r.Context())
@@ -434,12 +453,13 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 			return
 		}
 	}
-	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.address, s.mailClock().Now())
+	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.identity, v.address, s.mailClock().Now())
 	if err != nil {
 		s.log.Warn("api: a provider's address not taken", "provider", v.provider, "user", u.Name, "error", err)
 		return
 	}
 	if took {
+		s.wakeMail()
 		s.log.Info("address verified by a provider", "provider", v.provider, "user", u.Name, "address", mail.Mask(v.address))
 		s.tellAddress(u.ID, v.address, toldBy{cause: causeSignIn, from: s.clientIP(r), actor: u.Name})
 	}

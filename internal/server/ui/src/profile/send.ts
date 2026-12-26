@@ -24,7 +24,7 @@
 import { effect, signal, type Signal } from "@preact/signals";
 import type { EmailMail, PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
 import { type Run, accountPath } from "../shared/account";
-import { emailResent, emailSaid, emailsMoved } from "../shared/email";
+import { emailResent, emailSaid } from "../shared/email";
 import { actionRunner, type Outcome } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
@@ -177,14 +177,11 @@ export function saveName(name: string, display: string): Promise<boolean> {
  */
 export function saveEmail(u: User, address: string, current: string, drop = false): Promise<boolean> {
   let got: User | null = null;
-  let stale = false;
   return run(u.name, async () => {
-    stale = drop && emailsMoved(u, await api<User>("GET", accountPath(u.name)));
-    if (stale) return; // nothing sent: the read that follows shows what holds
     const body: Record<string, unknown> = await currentPassword(u, current);
-    body.email = address;
+    body[drop ? "drop_pending" : "email"] = address;
     got = await api<User>("PUT", accountPath(u.name), body);
-  }, () => (stale ? t("email.stale") : emailSaid(address, got)));
+  }, () => emailSaid(drop ? u.email || "" : address, got));
 }
 
 /** resendEmail mails the link of the own address that waits again (POST …/email/verify). */

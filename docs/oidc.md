@@ -97,6 +97,14 @@ At each sign-in, an e-mail the provider says is verified
 also becomes the user's confirmed e-mail address where the user has none,
 and confirms the same address where it waits (AP Mail v1.0, Block 6);
 it never replaces an address the user has.
+An address that was removed, by the user or by a manager, stays removed:
+the provider fills in nothing until one is set again in Massimo,
+and then confirms that one where it is the same.
+An address confirmed by a provider goes again, at once,
+when the linked account it came through is unlinked,
+when its provider is removed, or when the switch below is turned off.
+It stays where the user has since confirmed it by a mailed link
+or set it again with the password.
 The provider's switch **Its confirmed e-mail address counts as the user's**
 (`email_counts`) turns that off, for a provider whose word on addresses is not trusted.
 It is on for a new provider and, at the upgrade that brings it,

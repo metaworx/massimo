@@ -349,6 +349,10 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, !p.EmailNotCounted, s.nowText(), nullID(by), s.nodeID, p.ID); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
+	// an e-mail that no longer counts takes the addresses it verified
+	if err := s.dropUnvouched(ctx, tx, by); err != nil {
+		return AuthProvider{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
 	}
@@ -427,6 +431,9 @@ func (s *Store) RemoveProvider(ctx context.Context, key string, by int64) (strin
 	if _, err := tx.ExecContext(ctx, `UPDATE auth_providers SET deleted_at = ?, client_secret = '', updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		now, now, nullID(by), s.nodeID, p.ID); err != nil {
 		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	if err := s.dropUnvouched(ctx, tx, by); err != nil {
+		return "", nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", nil, fmt.Errorf("store: provider %s: %w", p.Key, err)

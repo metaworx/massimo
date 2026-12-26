@@ -110,16 +110,32 @@ def test_own_address_set_sent_again_and_removed(new_context, case, watch, guard,
         assert wait_until(page, f"!document.querySelector('{FOLD}-title .flag')", 10), "no badge"
         got = api_call("GET", f"api/v1/users/{name}")
         assert "email_pending" not in got and "email" not in got, f"no address on the server: {got}"
+
+        # a confirmed address removed: the server's answer as it is within its seven days, shown with its end
+        until = "2026-12-08T10:00:00Z"
+        kept = dict(got, email_kept=address, email_kept_until=until)
+
+        def removed(route):
+            if route.request.method != "GET":
+                return route.continue_()
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(kept))
+
+        safe_route(page, "**/api/v1/me/profile", removed)
+        page.evaluate("document.dispatchEvent(new Event('emailverified'))")
+        assert wait_until(page, f"!!document.querySelector('{FOLD} .email-kept')", 10), "the address still in effect"
+        line = page.locator(FOLD + " .email-kept").inner_text()
+        assert address in line and "2026" in line and "{" not in line, line
+        assert page.locator(FOLD + " .email-in-effect").count() == 0, "not as the confirmed one"
+        page.unroute("**/api/v1/me/profile")
     finally:
         after_pages(lambda: remove_user(name))
 
 
 def test_a_waiting_address_beside_the_confirmed_one(new_context, case, watch, guard, after_pages):
     """With a confirmed address and another that waits, the waiting one is
-    dropped by itself, by setting the confirmed one again, and Remove address
-    asks first, naming both. A page whose addresses another page changed
-    meanwhile drops nothing: it sends nothing and shows what holds. The two
-    are the server's answer stubbed."""
+    dropped by itself, and Remove address asks first, naming both.
+    The waiting one is dropped by name, which the server refuses where
+    another waits by now. The two are the server's answer stubbed."""
     name = f"email-both-{case.width}-{case.lang}"
     address, waiting = f"{name}@example.org", f"new-{name}@example.org"
     password_user(name)
@@ -142,21 +158,12 @@ def test_a_waiting_address_beside_the_confirmed_one(new_context, case, watch, gu
         page.locator(FOLD + "-title").wait_for()
         open_fold(page, FOLD)
         current = page.locator(FOLD + "-current")
+        assert page.locator(FOLD + " .email-limit").inner_text() == page_text(page, "email.limit"), "the limit, always said"
 
-        # confirmed elsewhere since the page was drawn: the one it holds is stale
-        address = f"elsewhere-{name}@example.org"
-        user.update(email=address)
-        current.fill(FACTOR_PASSWORD)
-        page.locator(FOLD + " .email-drop").click()
-        assert line_says(page, "#profile-msg", ["email.stale"]), "the line says nothing was done"
-        assert wait_until(page, f"document.querySelector('{FOLD} .email-in-effect')?.textContent.includes('{address}')", 10), "what holds is shown"
-        assert sent == [], f"nothing sent: {[s['email'] for s in sent]}"
-
-        assert wait_until(page, f"document.querySelector('{FOLD}-current').value === ''", 10), "the form is reset"
         current.fill(FACTOR_PASSWORD)
         page.locator(FOLD + " .email-drop").click()
         assert settled(page, lambda: len(sent), lambda n: n == 1)[0], "one write"
-        assert sent[0]["email"] == address, f"the confirmed address set again: {sent[0]['email']!r}"
+        assert sent[0].get("drop_pending") == waiting and "email" not in sent[0], f"the waiting one named: {sorted(sent[0])}"
 
         assert wait_until(page, f"document.querySelector('{FOLD}-current').value === ''", 10), "the form is reset"
         current.fill(FACTOR_PASSWORD)

@@ -423,7 +423,7 @@ func TestMailNoticeRestoredOnANewBox(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if took, err := old.ProviderEmail(t.Context(), olga.ID, "olga@example.org", time.Now()); err != nil || !took {
+		if took, err := old.ProviderEmail(t.Context(), olga.ID, mailIdentityOf(t, old, olga.ID), "olga@example.org", time.Now()); err != nil || !took {
 			t.Fatal(took, err)
 		}
 	})

@@ -299,6 +299,9 @@ type OutboxMail struct {
 	NextTry   time.Time
 	SentAt    time.Time
 	Created   time.Time
+	// Reset says that the recipient was confirmed since the mail was
+	// queued: it counts into no limit of the address (NewMail's admit).
+	Reset bool
 }
 
 const outboxColumns = `id, uuid, message_id, kind, class, recipient, user_id, body, state, tries, reply_code, expires_at, give_up_at, held_since, next_try, sent_at, created_at`
@@ -395,7 +398,11 @@ func insertMail(ctx context.Context, tx *sql.Tx, uuid, sealed string, m OutboxMa
 
 // recentMail are the rows NewMail's admit is given.
 func (s *Store) recentMail(ctx context.Context, tx *sql.Tx, since time.Time) ([]OutboxMail, error) {
-	return s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
+	mails, err := s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
+	if err != nil {
+		return nil, err
+	}
+	return mails, s.markReset(ctx, tx, mails)
 }
 
 // SentMail records a mail that was sent outside the outbox, the test mail,

@@ -74,7 +74,7 @@ func TestEmailSetVerifyChange(t *testing.T) {
 	}
 	verifyBy(t, s, ann.ID, "ann@example.org", now)
 	e = emailNow(t, s, ann.ID)
-	if e.Verified() != "ann@example.org" || e.Pending != "" || !e.VerifiedAt.Equal(now) || e.Old != "" || !e.ChangedSince(now).IsZero() {
+	if e.Verified() != "ann@example.org" || e.Pending != "" || !e.VerifiedAt.Equal(now) || e.Old != "" || !e.ChangedSince().Equal(now) {
 		t.Fatalf("verified: %+v", e)
 	}
 	if !e.Holds("ANN@example.org", now) {
@@ -91,14 +91,14 @@ func TestEmailSetVerifyChange(t *testing.T) {
 	}
 	verifyBy(t, s, ann.ID, "new@example.org", later)
 	e = emailNow(t, s, ann.ID)
-	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.OldUntil.Equal(later.Add(7*24*time.Hour)) || !e.ChangedSince(later).Equal(later) {
+	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.OldUntil.Equal(later.Add(7*24*time.Hour)) || !e.ChangedSince().Equal(later) {
 		t.Fatalf("the new one verified: %+v", e)
 	}
 	if got := e.Receives(later.Add(6 * 24 * time.Hour)); !slices.Equal(got, []string{"new@example.org", "ann@example.org"}) {
 		t.Errorf("within seven days notices go to %v", got)
 	}
 	after := later.Add(7 * 24 * time.Hour)
-	if got := e.Receives(after); !slices.Equal(got, []string{"new@example.org"}) || e.Holds("ann@example.org", after) || !e.ChangedSince(after).IsZero() {
+	if got := e.Receives(after); !slices.Equal(got, []string{"new@example.org"}) || e.Holds("ann@example.org", after) || !e.ChangedSince().Equal(later) {
 		t.Errorf("after seven days notices go to %v", got)
 	}
 	if err := s.PruneEmailOld(ctx, after); err != nil {
@@ -128,7 +128,7 @@ func TestEmailRemove(t *testing.T) {
 	if _, err := s.SetEmail(ctx, ann.ID, "ann@example.org", now, ann.ID); err != nil {
 		t.Fatal(err)
 	}
-	if e, err := s.SetEmail(ctx, ann.ID, "", now, ann.ID); err != nil || e != (UserEmail{}) {
+	if e, err := s.SetEmail(ctx, ann.ID, "", now, ann.ID); err != nil || e != (UserEmail{Removed: true}) {
 		t.Fatalf("a pending one removed: %+v %v", e, err)
 	}
 	verifyBy(t, s, ann.ID, "ann@example.org", now)
@@ -266,7 +266,7 @@ func TestProviderEmail(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		took, err := s.ProviderEmail(ctx, u.ID, c.provider, now)
+		took, err := s.ProviderEmail(ctx, u.ID, mailIdentityOf(t, s, u.ID), c.provider, now)
 		if err != nil || took != c.takes {
 			t.Errorf("%s: took %v %v, want %v", c.name, took, err, c.takes)
 		}

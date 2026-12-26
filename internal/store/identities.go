@@ -235,14 +235,27 @@ func (s *Store) DeleteIdentity(ctx context.Context, userID, id int64) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
+	failed := func(err error) error { return fmt.Errorf("store: identity %d: %w", id, err) }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
 	now := s.nowText()
-	res, err := s.db.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
+	res, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
 		WHERE id = ? AND effective_user_id = ? AND deleted_at IS NULL`, now, now, s.nodeID, id, userID)
 	if err != nil {
-		return fmt.Errorf("store: identity %d: %w", id, err)
+		return failed(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%w: %d", ErrNoIdentity, id)
+	}
+	// the address its provider verified goes with it
+	if err := s.dropUnvouched(ctx, tx, 0); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
 	}
 	return nil
 }
@@ -450,8 +463,9 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
 	now := s.nowText()
-	if _, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
-		WHERE effective_user_id = ? AND provider_id = ? AND id != ? AND deleted_at IS NULL`, now, now, s.nodeID, userID, providerID, id); err != nil {
+	replaced, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
+		WHERE effective_user_id = ? AND provider_id = ? AND id != ? AND deleted_at IS NULL`, now, now, s.nodeID, userID, providerID, id)
+	if err != nil {
 		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
 	if id == 0 {
@@ -470,6 +484,12 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 	i, err := s.identity(ctx, tx, id)
 	if err != nil {
 		return Identity{}, err
+	}
+	// a link in place of another at the provider takes that one's address
+	if n, _ := replaced.RowsAffected(); n > 0 {
+		if err := s.dropUnvouched(ctx, tx, userID); err != nil {
+			return Identity{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Identity{}, fmt.Errorf("store: link: %w", err)

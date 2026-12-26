@@ -287,6 +287,8 @@ var scopeTables = []scopeTable{
 	{table: "mail_outbox"},
 	// the links mailed: a restore must not make one valid again
 	{table: "mail_links"},
+	// the confirmations of the last day, as the outbox they count
+	{table: "mail_address_resets"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -1730,6 +1732,14 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 		WHERE state IN (?, ?) AND user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main.users WHERE deleted_at IS NULL AND (disabled = 0 OR mail_outbox.class = ?))`,
 		MailCancelled, r.s.nowText(), MailQueued, MailSending, MailNotice); err != nil {
 		return err
+	}
+	// a restore mails no release link
+	if _, err := r.exec(ctx, `UPDATE main.users SET email_release_due = 0`); err != nil {
+		return err
+	}
+	// a provider's address whose identity or provider did not come with it
+	if err := r.s.dropUnvouched(ctx, r.tx, 0); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
 	}
 	rows, err := r.tx.QueryContext(ctx, `SELECT DISTINCT user_id FROM main.mail_outbox WHERE user_id IS NOT NULL`)
 	if err != nil {

@@ -42,9 +42,33 @@ func startNotices(t *testing.T) *noticeRig {
 // confirmed gives u a verified address, as a provider's counts.
 func (n *noticeRig) confirmed(t *testing.T, u store.User, address string) {
 	t.Helper()
-	if took, err := n.st.ProviderEmail(t.Context(), u.ID, address, n.clock.Now()); err != nil || !took {
+	n.confirmedBy(t, u, mailIdentityOf(t, n.st, u.ID), address)
+}
+
+// confirmedBy is confirmed by the identity's word. A change leaves a release
+// mail to the address before; it is sent when this returns.
+func (n *noticeRig) confirmedBy(t *testing.T, u store.User, identity int64, address string) {
+	t.Helper()
+	if took, err := n.st.ProviderEmail(t.Context(), u.ID, identity, address, n.clock.Now()); err != nil || !took {
 		t.Fatal(took, err)
 	}
+	e := n.stored(t, u)
+	if e.OldAt(n.clock.Now()) == "" {
+		return
+	}
+	n.s.wakeMail()
+	testkit.Eventually(t, "the release mail sent", func() bool {
+		due, err := n.st.ReleaseDue(t.Context())
+		if err != nil || len(due) > 0 {
+			return false
+		}
+		for _, m := range n.rows(t) {
+			if m.State == store.MailQueued || m.State == store.MailSending {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // code is the code of secondSecret at the rig's ask clock.
@@ -81,6 +105,11 @@ func (n *noticeRig) told(t *testing.T, do func()) []noticed {
 	rows, sent := len(n.rows(t)), len(n.fake.Messages())
 	do()
 	n.s.notices.Wait()
+	// the release mail to an address before is queued by the worker
+	testkit.Eventually(t, "the release mails queued", func() bool {
+		due, err := n.st.ReleaseDue(t.Context())
+		return err == nil && len(due) == 0
+	})
 	want := sent + len(n.rows(t)) - rows
 	testkit.Eventually(t, "the notices sent", func() bool { return len(n.fake.Messages()) >= want })
 	n.written(t)
@@ -97,6 +126,21 @@ func (n *noticeRig) told(t *testing.T, do func()) []noticed {
 		out = append(out, noticed{m.To[0], subject, mailBodyText(t, m)})
 	}
 	return out
+}
+
+// releasesApart splits got into the notices and the addresses that got the
+// mail with the link to drop an old address.
+func releasesApart(t *testing.T, got []noticed) (notices []noticed, released []string) {
+	t.Helper()
+	subject := mailTables(t)["en"]["mail.release.subject"]
+	for _, m := range got {
+		if m.subject == subject {
+			released = append(released, m.to)
+			continue
+		}
+		notices = append(notices, m)
+	}
+	return notices, released
 }
 
 // atSignIn is want's by for a change made at a sign-in.
@@ -392,8 +436,9 @@ func TestMailNoticeProviderAccount(t *testing.T) {
 }
 
 // A change of the address is told to the one before (and the new one, which
-// every notice goes to while the one before lasts), a removal to the one
-// removed; a first address is no change.
+// every notice goes to while the one before lasts), a removal to whatever
+// still receives; a first address is no change. Each change or removal also
+// sends the release mail, whose "a separate mail told you so" the notice is.
 func TestMailNoticeAddress(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
@@ -404,7 +449,11 @@ func TestMailNoticeAddress(t *testing.T) {
 			t.Fatalf("redeem: %d %s", code, why)
 		}
 	})
+	got, released := releasesApart(t, got)
 	slices.SortFunc(got, func(a, b noticed) int { return strings.Compare(a.to, b.to) })
+	if !slices.Equal(released, []string{"ann@example.org"}) {
+		t.Errorf("the release mail: to %v", released)
+	}
 	if len(got) != 2 {
 		t.Fatalf("notices: %v", got)
 	}
@@ -420,9 +469,13 @@ func TestMailNoticeAddress(t *testing.T) {
 	if to := []string{got[0].to, got[1].to}; !slices.Contains(to, "ann@example.org") || !slices.Contains(to, "new@example.org") {
 		t.Errorf("a notice within seven days: %v", to)
 	}
-	// removed: in effect, and the only one that receives, for seven days
-	got = n.told(t, func() { n.own(t, "") })
-	n.want(t, got, "new@example.org", "ann", nil, noticeAddressRemoved)
+	// removed within seven days of the change: the oldest address keeps its
+	// time and is told, the one in between goes with no notice
+	got, released = releasesApart(t, n.told(t, func() { n.own(t, "") }))
+	n.want(t, got, "ann@example.org", "ann", nil, noticeAddressRemoved)
+	if !slices.Equal(released, []string{"ann@example.org"}) {
+		t.Errorf("the release mail after a removal: to %v", released)
+	}
 }
 
 // A provider that vouches for the address that waits puts it in effect, and
@@ -435,7 +488,10 @@ func TestMailNoticeAddressByProvider(t *testing.T) {
 	if _, err := n.st.SetEmail(t.Context(), bob.user.ID, "robert@example.org", n.clock.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
-	got := n.told(t, func() { bob.signIn(t, "robert@example.org") })
+	got, released := releasesApart(t, n.told(t, func() { bob.signIn(t, "robert@example.org") }))
+	if !slices.Equal(released, []string{"bob@example.org"}) {
+		t.Errorf("the release mail: to %v", released)
+	}
 	var to []string
 	for _, m := range got {
 		to = append(to, m.to)
@@ -746,7 +802,15 @@ func TestMailNoticeProviderDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n.confirmed(t, bob, "bob@example.org")
+	// confirmed by another provider's account, which stays
+	if _, ok, err := n.st.Provider(t.Context(), "idp"); err != nil || !ok {
+		t.Fatal("the rig's provider", ok, err)
+	}
+	other, err := n.st.AddSubjectIdentity(t.Context(), bob.ID, "idp", "sub-other", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.confirmedBy(t, bob, other.ID, "bob@example.org")
 	got := n.told(t, func() {
 		n.ok(t, 200, "DELETE", "/api/v1/providers/idp-bob", n.olgaSession, "", n.olgaProof(t))
 	})
@@ -1126,5 +1190,112 @@ func TestMailNoticeClosings(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, the texts %q", got, want)
+	}
+}
+
+// A removed address is told at itself, beside the mail with the link to drop
+// it, which says that a separate mail told it so.
+func TestMailNoticeAddressRemovedBesideItsRelease(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	got, released := releasesApart(t, n.told(t, func() { n.own(t, "") }))
+	n.want(t, got, "ann@example.org", "ann", nil, noticeAddressRemoved)
+	if !slices.Equal(released, []string{"ann@example.org"}) {
+		t.Errorf("the release mail: to %v", released)
+	}
+}
+
+// An address that a provider's account confirmed goes with that account. The
+// user is told at the address before, where one lasts; the one that went is
+// no confirmed address any more and gets nothing.
+func TestMailNoticeAddressGoesWithItsIdentity(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"unlinked", "provider deleted", "address no longer counts"} {
+		for _, before := range []string{"bob@example.org", ""} {
+			t.Run(how+" "+before, func(t *testing.T) {
+				t.Parallel()
+				n := startNotices(t)
+				// the store drops an address at its own time, which is the
+				// host's: the rig's clock is brought up to it
+				n.clock.Add(time.Since(n.clock.Now()))
+				bob := n.sec.withProvider(t, "bob", store.RoleViewer)
+				i, err := n.st.AddSubjectIdentity(t.Context(), bob.user.ID, "idp", "sub-other", 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if before != "" {
+					n.confirmed(t, bob.user, before)
+				}
+				// the address waits, then the provider vouches for it
+				if before != "" {
+					if _, err := n.st.SetEmail(t.Context(), bob.user.ID, "robert@example.org", n.clock.Now(), 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+				n.confirmedBy(t, bob.user, i.ID, "robert@example.org")
+				got := n.told(t, func() {
+					switch how {
+					case "unlinked":
+						n.ok(t, 200, "DELETE", "/api/v1/users/bob/identities/"+strconv.FormatInt(i.ID, 10), n.olgaSession, "", n.olgaProof(t))
+					case "provider deleted":
+						n.ok(t, 200, "DELETE", "/api/v1/providers/idp", n.olgaSession, "", n.olgaProof(t))
+					default:
+						n.ok(t, 200, "PUT", "/api/v1/providers/idp", n.olgaSession, `{"email_counts":false}`, n.olgaProof(t))
+					}
+				})
+				e := n.stored(t, bob.user)
+				if e.Verified() != "" {
+					t.Fatalf("still in effect: %+v", e)
+				}
+				var removed []noticed
+				for _, m := range got {
+					if m.to == "robert@example.org" {
+						t.Errorf("mailed to the address that went: %q", m.subject)
+					}
+					if m.subject == mailTables(t)["en"]["mail."+noticeAddressRemoved+".subject"] {
+						removed = append(removed, m)
+					}
+				}
+				if before == "" {
+					if len(removed) != 0 {
+						t.Errorf("nowhere to tell: %v", removed)
+					}
+					return
+				}
+				why := mailTables(t)["en"]["mail.notice_address_unvouched.intro"]
+				if len(removed) != 1 || removed[0].to != before || !strings.Contains(removed[0].body, why) {
+					t.Errorf("notices: %v", got)
+				}
+			})
+		}
+	}
+}
+
+// An old address dropped by its link is told to the address in effect alone;
+// where a removal left none, nobody is told.
+func TestMailNoticeAddressReleased(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	token := n.mailed(t, "new@example.org", func() { n.own(t, "new@example.org") })
+	release := n.mailed(t, "ann@example.org", func() {
+		if code, why := n.redeem(t, n.annSession, token); code != 204 {
+			t.Fatalf("redeem: %d %s", code, why)
+		}
+	})
+	got := n.told(t, func() {
+		if code, why := n.releaseCall(t, redeemRoute, n.annSession, release); code != 204 {
+			t.Fatalf("release: %d %s", code, why)
+		}
+	})
+	n.want(t, got, "new@example.org", "ann", []string{release, "ann@example.org"}, noticeAddressReleased)
+
+	release = n.mailed(t, "new@example.org", func() { n.own(t, "") })
+	got = n.told(t, func() {
+		if code, why := n.releaseCall(t, redeemRoute, n.annSession, release); code != 204 {
+			t.Fatalf("release after a removal: %d %s", code, why)
+		}
+	})
+	if len(got) != 0 {
+		t.Errorf("no address in effect: %v", got)
 	}
 }

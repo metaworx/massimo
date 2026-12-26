@@ -46,6 +46,7 @@ const (
 	NoticeUserEndLater      = "notice_user_end_later"
 	NoticeScopeCleared      = "notice_scope_cleared"
 	NoticeBoundCleared      = "notice_bound_cleared"
+	NoticeAddressReleased   = "notice_address_released"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -57,7 +58,7 @@ func NoticeKinds() []string {
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
 		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
-		NoticeBoundCleared, NoticeMore}
+		NoticeBoundCleared, NoticeAddressReleased, NoticeMore}
 }
 
 // NoticeReserved reports whether a kind of notice tells of a takeover: it
@@ -68,7 +69,7 @@ func NoticeReserved(kind string) bool {
 	case NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeAddressChanged, NoticeAddressRemoved,
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
-		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared:
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased:
 		return true
 	}
 	return false
@@ -89,7 +90,7 @@ func (s *Store) NoticeFull(rows []OutboxMail, since time.Time, kind, to string) 
 	}
 	n := 0
 	for _, m := range rows {
-		counts := m.Class == MailNotice && !NoticeReserved(m.Kind) && (m.Kind == NoticeMore) == (kind == NoticeMore)
+		counts := !m.Reset && m.Class == MailNotice && !NoticeReserved(m.Kind) && (m.Kind == NoticeMore) == (kind == NoticeMore)
 		if counts && m.State != MailCancelled && m.Created.After(since) && s.SentTo(m, to) {
 			n++
 		}

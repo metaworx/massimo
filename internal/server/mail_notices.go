@@ -69,6 +69,7 @@ const (
 	noticeUserEndLater      = store.NoticeUserEndLater
 	noticeScopeCleared      = store.NoticeScopeCleared
 	noticeBoundCleared      = store.NoticeBoundCleared
+	noticeAddressReleased   = store.NoticeAddressReleased
 )
 
 // noticeTimeout bounds the queueing of a notice, which goes on although the
@@ -129,6 +130,9 @@ type toldBy struct {
 	actor string
 	// viaKey says that an API key of the actor's acted.
 	viaKey bool
+	// unvouched says that an address went because the sign-in provider's
+	// account that confirmed it vouches for it no longer.
+	unvouched bool
 }
 
 // actorName is the login name of the principal as a notice names it. A
@@ -352,6 +356,9 @@ func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by t
 		text = strings.Replace(text, `"`+kind+`.intro"`, `"notice_upgrade.intro"`, 1)
 		text = strings.Replace(text, "{{t \"notice.check\"}}\n", "", 1)
 	}
+	if by.unvouched && kind == noticeAddressRemoved {
+		text = strings.Replace(text, `"`+kind+`.intro"`, `"notice_address_unvouched.intro"`, 1)
+	}
 	subject, body, err := fillMail(s.log, kind, mailKinds[kind], text, texts, lang, values)
 	if err != nil || !upgrade {
 		return subject, body, err
@@ -505,4 +512,36 @@ func (s *Server) tellRestored(r *http.Request, res serverbackup.Restored) {
 		ids = append(ids, u.ID)
 	}
 	s.tellUsers(ids, noticeRestored, s.requestBy(r), map[string]string{"backup": res.BackupTime.Format(time.RFC3339)}, restoreNoticesMax)
+}
+
+// watchProviderAddresses reads the addresses that a sign-in provider's
+// account confirmed, before a change of accounts or providers, and returns
+// what tells their users, after it, of those that went with it. The notice
+// goes where notices go then: to the address before, where one lasts, and
+// never to the one that went, which is no confirmed address any more.
+func (s *Server) watchProviderAddresses(ctx context.Context) func(r *http.Request) {
+	st := s.opts.Store
+	ctx = context.WithoutCancel(ctx)
+	before, err := st.UserEmails(ctx)
+	if err != nil {
+		s.log.Warn("mail: security notices not queued: the addresses not read", "error", err)
+		return func(*http.Request) {}
+	}
+	return func(r *http.Request) {
+		for id, was := range before {
+			if was.Identity == 0 || was.Verified() == "" {
+				continue
+			}
+			now, ok, err := st.UserEmail(ctx, id)
+			if err != nil {
+				s.log.Warn("mail: a security notice not queued: the address not read", "mail", noticeAddressRemoved, "user", id, "error", err)
+				continue
+			}
+			if ok && now.Verified() == "" && !now.Removed {
+				by := s.requestBy(r)
+				by.unvouched = true
+				s.tellAccount(id, noticeAddressRemoved, by, nil)
+			}
+		}
+	}
 }
