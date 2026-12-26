@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -103,5 +104,25 @@ func TestEmailLinkInItsPlaceAsksThePassword(t *testing.T) {
 	code, text = callAPI(t, r.ts, "DELETE", "/api/v1/me/profile/identities/"+strconv.FormatInt(identity, 10), r.session(t, olaf, false), "")
 	if code != 403 || answerCode(text) != "2fa_full_session" {
 		t.Errorf("a session that owes its factor: %d %s", code, text)
+	}
+}
+
+// A link that confirms an address takes a session that gave the code, of a
+// user who has a second factor, whatever their role needs.
+func TestEmailVerifyNeedsTheFactor(t *testing.T) {
+	t.Parallel()
+	r := limitedRig(t, func(o *Options) { o.PublicURL, o.AuthFailures = linkPublic, 100 })
+	u, _ := r.withSecond(t, "vic", store.RoleViewer)
+	link, err := r.s.newMailLink(t.Context(), store.LinkVerify, u.ID, "vic@example.org", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"token":"` + strings.TrimPrefix(link, linkPublic+"#mail=") + `","purpose":"verify"}`
+	if code, text := callAPI(t, r.ts, "POST", redeemRoute, r.session(t, u, false), body); code != 403 || answerCode(text) != "2fa_full_session" {
+		t.Errorf("without the code: %d %s", code, text)
+	}
+	// with it, let through to the act: that address does not wait
+	if code, text := callAPI(t, r.ts, "POST", redeemRoute, r.session(t, u, true), body); code != 404 {
+		t.Errorf("with the code: %d %s", code, text)
 	}
 }

@@ -3578,7 +3578,9 @@ an address that waits receives the mail with its link and nothing else.
   The address is stored as `email_pending` and mailed a link, good for 24 hours.
   The link is redeemed by `POST /api/v1/mail-links/redeem` with the purpose `verify`,
   with a full session of the user's own:
-  not without one, not with another user's, the setter's among them, not with an API key.
+  not without one, not with another user's, the setter's among them,
+  not with an API key or a session made from one;
+  of a user who has a second factor, a session that has given it.
   The server checks again, in the write that confirms it,
   that the link's address is the one that waits.
   Nothing else confirms an address but a provider's verified one (below).
@@ -5572,12 +5574,11 @@ The three routes are public and take the token in the body:
   and an address makes 10 in 10 minutes, whatever the link.
 - `POST /api/v1/mail-links/redeem`, `{"token", "purpose"}`,
   does what the link permits, once, and answers `204`.
-  A link that confirms an address takes the user's own session
+  A `verify` and a `release` link take the user's own session
+  from a sign-in, not one made from an API key
   (`403 mail_link_sign_in`; `403 2fa_full_session` for a session
-  that has given no second factor where its user needs one).
-  A `release` link takes that session too,
-  and of a user who has a second factor a session that has given it,
-  whatever their role needs.
+  that has given no second factor
+  where its user needs one or, whatever their role needs, has one).
   It signs nobody in.
   What the act refuses keeps the link.
 

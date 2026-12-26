@@ -3832,8 +3832,9 @@ paths:
       x-capability: none
       x-mode: public
       description: |
-        Without a sign-in, but a link that confirms an address needs the
-        user's own session (403 mail_link_sign_in). Consumes the link in
+        Without a sign-in, but a link that confirms or releases an address
+        needs the user's own session, not one made from an API key (403
+        mail_link_sign_in; 403 2fa_full_session). Consumes the link in
         one transaction with what it does, and signs nobody in.
       security: []
       requestBody:

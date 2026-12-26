@@ -83,7 +83,7 @@ type linkKind struct {
 // link's act is Block 6's (verifyLink); Blocks 9 and 10 give the others
 // theirs.
 var linkKinds = map[string]linkKind{
-	store.LinkVerify:  {life: verifyLife, session: true, act: verifyLink, done: verifiedByLink},
+	store.LinkVerify:  {life: verifyLife, session: true, factor: true, act: verifyLink, done: verifiedByLink},
 	store.LinkReset:   {life: 30 * time.Minute, register: true},
 	store.LinkRelease: {life: releaseLife, session: true, factor: true, act: releaseLink, done: releasedByLink},
 	store.LinkInvite:  {life: 7 * 24 * time.Hour},
@@ -434,7 +434,7 @@ func (s *Server) ownSession(r *http.Request, userID int64, factor bool) error {
 	}
 	proof, _ := readKeyProof(r)
 	p, err := s.resolve(r.Context(), modeUsers, secret, s.fromOf(r), proof)
-	if err != nil || p == nil || p.userID() != userID || p.token.Kind != store.TokenSession {
+	if err != nil || p == nil || p.userID() != userID || p.token.Kind != store.TokenSession || p.token.ParentID != 0 {
 		return refuse(http.StatusForbidden, codeMailLinkSignIn)
 	}
 	if p.limited {

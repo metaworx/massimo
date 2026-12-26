@@ -133,6 +133,16 @@ func (a *addressRig) mailed(t *testing.T, address string, do func()) string {
 
 var linkToken = regexp.MustCompile(regexp.QuoteMeta(linkPublic) + `#mail=([A-Za-z0-9_-]+)`)
 
+// keySession is a session made from the API key secret, as a phone's is.
+func (a *addressRig) keySession(t *testing.T, secret string) string {
+	t.Helper()
+	key, ok, err := a.st.TokenByHash(t.Context(), store.HashToken(secret))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	return keySession(t, a.st, key.ID)
+}
+
 // mailBodyText is the text of a mail the fake smarthost took.
 func mailBodyText(t *testing.T, m smtpfake.Message) string {
 	t.Helper()
@@ -372,7 +382,7 @@ func TestEmailVerifyNeedsOwnSession(t *testing.T) {
 			t.Fatalf("the owner's set: %d %s", got.status, got.text)
 		}
 	})
-	for what, bearer := range map[string]string{"no session": "", "the setter's": a.olgaSession, "an API key": a.annKey, "the setter's key": a.olgaKey} {
+	for what, bearer := range map[string]string{"no session": "", "the setter's": a.olgaSession, "an API key": a.annKey, "the setter's key": a.olgaKey, "a key's session": a.keySession(t, a.annKey)} {
 		if code, why := a.redeem(t, bearer, token); code != 403 || why != "mail_link_sign_in" {
 			t.Errorf("%s: %d %s", what, code, why)
 		}

@@ -81,7 +81,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 			t.Fatalf("open: %d %s", code, body)
 		}
 	}
-	for what, bearer := range map[string]string{"no session": "", "an API key": a.annKey, "a manager's key": a.olgaKey, "a manager's session": a.olgaSession} {
+	for what, bearer := range map[string]string{"no session": "", "an API key": a.annKey, "a manager's key": a.olgaKey, "a manager's session": a.olgaSession, "a key's session": a.keySession(t, a.annKey)} {
 		if code, body := a.releaseCall(t, redeemRoute, bearer, second); code != 403 {
 			t.Errorf("%s: %d %s", what, code, body)
 		}
