@@ -158,7 +158,7 @@
   "err.backup_target_no_copy": "cette cible ne détient plus de copie de cette sauvegarde",
   "err.backup_target_not_found": "la cible n'existe pas, ou elle est désactivée",
   "err.backup_target_secret_again": "ces réglages disent où va le secret de la cible : saisissez à nouveau le secret avec la modification",
-  "err.backup_target_secret_lost": "le secret de la cible {target} ne s'ouvre pas, car opaque.key a changé : saisissez-le à nouveau",
+  "err.backup_target_secret_lost": "le secret de la cible {target} ne s'ouvre pas, car identity.key a changé : saisissez-le à nouveau",
   "err.backup_target_settings_bad": "les réglages de la cible ne sont pas acceptés : {reason}",
   "err.backup_target_unknown": "il n'y a pas de cible {target} : elle a sans doute été retirée entre-temps",
   "err.backup_unknown": "le Cube {cube} n'a pas de sauvegarde {backup} : elle a peut-être été supprimée entre-temps",
@@ -1278,7 +1278,7 @@
   "discover.failed": "Échec de la recherche : {error}",
   "discover.show": "Afficher",
   "discover.hint": "« Ajouter » prend en charge un Cube aussitôt, ici. Un proxy Massimo appartient à un autre serveur : il figure ici pour que son Cube ne soit pas ajouté deux fois. L'autre voie est le fichier de réglages du serveur, avec un redémarrage :",
-  "discover.hintFile": "Le fichier de réglages est /etc/massimo/env pour un serveur installé avec « massimo install », sinon .env dans le répertoire de travail du serveur ou le fichier indiqué avec -env. Avec plusieurs Cubes, chacun a aussi besoin d'une adresse _PROXY ; README.md décrit les variables.",
+  "discover.hintFile": "Le fichier de réglages est /etc/massimo/env pour un serveur installé avec « massimo install » ou le paquet Debian (sous Windows C:\\ProgramData\\Massimo\\env), sinon .env dans le répertoire de travail du serveur ou le fichier indiqué avec -env. Avec plusieurs Cubes, chacun a aussi besoin d'une adresse _PROXY ; les variables sont décrites sur https://massimo.metaworx.ch/docs/, dans le README sous « Cube variables ».",
   "discover.log": "Cube {serial} à {address}, non configuré",
 
   "cubes.title": "Cubes",
@@ -1751,6 +1751,7 @@
   "log.disagree.before.wall_thermostat": "ce que montrait son thermostat mural",
   "log.disagree.before.radiator_thermostat": "ce que montrait son premier thermostat de radiateur ayant un état",
   "log.disagree.why.today": "une fois par jour au plus, et c’était aujourd’hui",
+  "log.disagree.why.superseded": "une consigne plus récente pour la pièce ou l’un de ses thermostats est arrivée depuis",
   "log.disagree.why.no_state": "aucune consigne récente de Massimo, aucun état que la plupart de ses thermostats montrent, ni thermostat mural d’où la prendre",
   "log.disagree.program": "selon le programme hebdomadaire",
   "log.sum.driftNot": "ne suit pas son programme hebdomadaire : {setpoint} au lieu de {expected} depuis le point de commutation de {at}, alors que les autres thermostats de la pièce suivent le leur ; son horloge ou son programme est suspect",
@@ -2241,7 +2242,7 @@
 
   "providers.secretNone": "Aucun pour l'instant.",
 
-  "providers.secretLost": "Défini, mais il ne s'ouvre plus : opaque.key à côté du stockage manque ou en est un autre. Saisissez à nouveau le secret.",
+  "providers.secretLost": "Défini, mais il ne s'ouvre plus : identity.key à côté du stockage manque ou en est un autre. Saisissez à nouveau le secret.",
 
   "providers.scopes": "Portées (scopes)",
 
@@ -3100,7 +3101,7 @@
   "serverbackup.target.warned": "Vérifiez cette valeur : le serveur avertit à son sujet.",
   "serverbackup.target.kindUnknown": "Cette page ne connaît pas le type {kind} : ses champs restent tels quels. Rechargez la page pour les modifier.",
 
-  "connect.noBridge": "Cette page appartient à l'application Massimo pour Android et iOS. Dans un navigateur, Massimo est l'interface web à l'adresse du serveur.",
+  "connect.noBridge": "Cette page appartient à l'application Massimo pour Android. Dans un navigateur, Massimo est l'interface web à l'adresse du serveur.",
   "connect.toWebUI": "Ouvrir l'interface web",
   "connect.servers": "Serveurs",
   "connect.pageAdd": "Ajouter un serveur",

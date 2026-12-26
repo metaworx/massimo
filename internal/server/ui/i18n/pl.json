@@ -163,7 +163,7 @@
   "err.backup_target_no_copy": "to miejsce docelowe nie ma już kopii tej kopii zapasowej",
   "err.backup_target_not_found": "tego miejsca docelowego nie ma albo jest wyłączone",
   "err.backup_target_secret_again": "te ustawienia mówią, dokąd trafia sekret miejsca docelowego: wpisz sekret ponownie razem ze zmianą",
-  "err.backup_target_secret_lost": "nie można otworzyć sekretu miejsca docelowego {target}, bo opaque.key się zmienił: wpisz go ponownie",
+  "err.backup_target_secret_lost": "nie można otworzyć sekretu miejsca docelowego {target}, bo identity.key się zmienił: wpisz go ponownie",
   "err.backup_target_settings_bad": "ustawienia miejsca docelowego nie zostały przyjęte: {reason}",
   "err.backup_target_unknown": "nie ma miejsca docelowego {target}: zapewne usunięto je w międzyczasie",
   "err.backup_unknown": "Cube {cube} nie ma kopii {backup}: być może została w międzyczasie usunięta",
@@ -1303,7 +1303,7 @@
   "discover.failed": "Wyszukiwanie nie powiodło się: {error}",
   "discover.show": "Pokaż",
   "discover.hint": "„Dodaj” od razu obsługuje Cube, tutaj. Proxy Massimo należy do innego serwera: jest na liście, aby jego Cube nie został dodany dwa razy. Inną drogą jest plik ustawień serwera, z ponownym uruchomieniem:",
-  "discover.hintFile": "Plik ustawień to /etc/massimo/env dla serwera zainstalowanego poleceniem „massimo install”, w przeciwnym razie .env w katalogu roboczym serwera lub plik podany przez -env. Przy kilku Cube każdy potrzebuje też adresu _PROXY; README.md opisuje zmienne.",
+  "discover.hintFile": "Plik ustawień to /etc/massimo/env dla serwera zainstalowanego poleceniem „massimo install” lub z pakietu Debiana (w systemie Windows C:\\ProgramData\\Massimo\\env), w przeciwnym razie .env w katalogu roboczym serwera lub plik podany przez -env. Przy kilku Cube każdy potrzebuje też adresu _PROXY; zmienne opisuje https://massimo.metaworx.ch/docs/, w README pod nagłówkiem „Cube variables”.",
   "discover.log": "Cube {serial} pod adresem {address}, nieskonfigurowany",
 
   "cubes.title": "Cube",
@@ -1810,6 +1810,7 @@
   "log.disagree.before.wall_thermostat": "to, co pokazywał termostat ścienny",
   "log.disagree.before.radiator_thermostat": "to, co pokazywał pierwszy termostat grzejnikowy ze stanem",
   "log.disagree.why.today": "najwyżej raz dziennie, a dziś już to zrobiono",
+  "log.disagree.why.superseded": "od tego czasu przyszła nowsza temperatura zadana dla pomieszczenia lub jednego z jego termostatów",
   "log.disagree.why.no_state": "brak niedawnego ustawienia Massimo, stanu, który pokazuje większość termostatów, i termostatu ściennego, z którego można je wziąć",
   "log.disagree.program": "według programu tygodniowego",
   "log.sum.driftNot": "nie podąża za swoim programem tygodniowym: {setpoint} zamiast {expected} od punktu przełączenia o {at}, podczas gdy pozostałe termostaty pomieszczenia podążają za swoimi; podejrzany jest jego zegar lub program",
@@ -2310,7 +2311,7 @@
 
   "providers.secretNone": "Jeszcze brak.",
 
-  "providers.secretLost": "Ustawiony, ale już się nie otwiera: opaque.key obok magazynu brakuje lub jest inny. Wpisz sekret ponownie.",
+  "providers.secretLost": "Ustawiony, ale już się nie otwiera: identity.key obok magazynu brakuje lub jest inny. Wpisz sekret ponownie.",
 
   "providers.scopes": "Zakresy (scopes)",
 
@@ -3199,7 +3200,7 @@
   "serverbackup.target.warned": "Sprawdź tę wartość: serwer ostrzega przed nią.",
   "serverbackup.target.kindUnknown": "Ta strona nie zna rodzaju {kind}: jego pola pozostają bez zmian. Wczytaj stronę ponownie, aby je zmienić.",
 
-  "connect.noBridge": "Ta strona należy do aplikacji Massimo na Androida i iOS. W przeglądarce Massimo to interfejs WWW pod adresem serwera.",
+  "connect.noBridge": "Ta strona należy do aplikacji Massimo na Androida. W przeglądarce Massimo to interfejs WWW pod adresem serwera.",
   "connect.toWebUI": "Otwórz interfejs WWW",
   "connect.servers": "Serwery",
   "connect.pageAdd": "Dodaj serwer",

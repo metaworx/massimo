@@ -158,7 +158,7 @@
   "err.backup_target_no_copy": "questa destinazione non ha più una copia di questo backup",
   "err.backup_target_not_found": "la destinazione non c'è, oppure è disattivata",
   "err.backup_target_secret_again": "queste impostazioni dicono dove va il segreto della destinazione: inserisci di nuovo il segreto con la modifica",
-  "err.backup_target_secret_lost": "il segreto della destinazione {target} non si apre, perché opaque.key è cambiato: inseriscilo di nuovo",
+  "err.backup_target_secret_lost": "il segreto della destinazione {target} non si apre, perché identity.key è cambiato: inseriscilo di nuovo",
   "err.backup_target_settings_bad": "le impostazioni della destinazione non sono accettate: {reason}",
   "err.backup_target_unknown": "non c'è alcuna destinazione {target}: forse è stata rimossa nel frattempo",
   "err.backup_unknown": "il Cube {cube} non ha alcun backup {backup}: forse è stato eliminato nel frattempo",
@@ -1278,7 +1278,7 @@
   "discover.failed": "Ricerca non riuscita: {error}",
   "discover.show": "Mostra",
   "discover.hint": "«Aggiungi» gestisce subito un Cube, qui. Un proxy Massimo appartiene a un altro server: è elencato perché il suo Cube non venga aggiunto due volte. L'altra via è il file delle impostazioni del server, con un riavvio:",
-  "discover.hintFile": "Il file delle impostazioni è /etc/massimo/env per un server installato con «massimo install», altrimenti .env nella directory di lavoro del server o il file indicato con -env. Con più Cube ognuno ha bisogno anche di un indirizzo _PROXY; README.md descrive le variabili.",
+  "discover.hintFile": "Il file delle impostazioni è /etc/massimo/env per un server installato con «massimo install» o con il pacchetto Debian (su Windows C:\\ProgramData\\Massimo\\env), altrimenti .env nella directory di lavoro del server o il file indicato con -env. Con più Cube ognuno ha bisogno anche di un indirizzo _PROXY; le variabili sono descritte su https://massimo.metaworx.ch/docs/, nel README sotto «Cube variables».",
   "discover.log": "Cube {serial} a {address}, non configurato",
 
   "cubes.title": "Cube",
@@ -1751,6 +1751,7 @@
   "log.disagree.before.wall_thermostat": "ciò che mostrava il suo termostato a parete",
   "log.disagree.before.radiator_thermostat": "ciò che mostrava il suo primo termostato per radiatori con uno stato",
   "log.disagree.why.today": "al massimo una volta al giorno, ed è già successo oggi",
+  "log.disagree.why.superseded": "nel frattempo è arrivata una temperatura impostata più recente per la stanza o uno dei suoi termostati",
   "log.disagree.why.no_state": "nessuna impostazione recente di Massimo, nessuno stato mostrato dalla maggior parte dei suoi termostati né termostato a parete da cui prenderla",
   "log.disagree.program": "secondo il programma settimanale",
   "log.sum.driftNot": "non segue il suo programma settimanale: {setpoint} invece di {expected} dal punto di commutazione delle {at}, mentre gli altri termostati della stanza seguono il loro; il suo orologio o il suo programma è sospetto",
@@ -2241,7 +2242,7 @@
 
   "providers.secretNone": "Ancora nessuno.",
 
-  "providers.secretLost": "Impostato, ma non si apre più: opaque.key accanto all'archivio manca o è un altro. Inserisci di nuovo il segreto.",
+  "providers.secretLost": "Impostato, ma non si apre più: identity.key accanto all'archivio manca o è un altro. Inserisci di nuovo il segreto.",
 
   "providers.scopes": "Scope",
 
@@ -3100,7 +3101,7 @@
   "serverbackup.target.warned": "Controlla questo valore: il server avverte al riguardo.",
   "serverbackup.target.kindUnknown": "Questa pagina non conosce il tipo {kind}: i suoi campi restano come sono. Ricarica la pagina per modificarli.",
 
-  "connect.noBridge": "Questa pagina appartiene all'app Massimo per Android e iOS. In un browser, Massimo è l'interfaccia web all'indirizzo del server.",
+  "connect.noBridge": "Questa pagina appartiene all'app Massimo per Android. In un browser, Massimo è l'interfaccia web all'indirizzo del server.",
   "connect.toWebUI": "Apri l'interfaccia web",
   "connect.servers": "Server",
   "connect.pageAdd": "Aggiungi server",

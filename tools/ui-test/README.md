@@ -1324,7 +1324,7 @@ hence `failed_checks_forgotten`.
   Import reads it back with a missing token filled from the default
   and an unknown one dropped,
   and a file that is not a scheme shows a message.
-- `test_update.py`, System settings → Software:
+- `test_update.py`, ☰ → Maintenance → Software update:
   both buttons are greyed while the update helper installs (a stubbed
   `GET /api/v1/update`) and come back when it is done;
   Update asks in the page with the version,
