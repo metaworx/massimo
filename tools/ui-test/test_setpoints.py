@@ -60,13 +60,13 @@ class SetpointLog(StubLog):
 
 def changes(a, b):
     """A room's day: a command to both, a switch of the programme, a turn at
-    the first that the second follows, and a boost whose mode comes later."""
+    the first that the second follows, and a command whose mode comes later."""
     anna = {"name": "anna", "display_name": "Anna"}
     return [
         row(1, a, 0, 21.0, "user", by=anna), row(2, b, 2, 21.0, "user", by=anna),
         row(3, a, 3600, 17.0, "program", frm=21.0), row(4, b, 3610, 17.0, "program", frm=21.0),
         row(5, a, 7200, 22.5, "device"), row(6, b, 7380, 22.5, "device"),
-        row(7, a, 10800, 30.5, "user", frm=22.5), row(8, a, 10845, 30.5, "user", frm=None, mode="boost"),
+        row(7, a, 10800, 30.5, "user", frm=22.5), row(8, a, 10845, 30.5, "user", frm=None, mode="manual"),
     ]
 
 
@@ -112,7 +112,7 @@ def test_the_fold(page):
     assert folded(row(1, a, 0, 21, "user"), row(2, b, 1, 21, "device")) == [[1, 17, 21, ""], [1, 17, 21, ""]], "another source"
     assert folded(row(1, a, 0, 21, "user", by={"name": "anna"}), row(2, b, 1, 21, "user", by={"name": "ben"})) == \
         [[1, 17, 21, ""], [1, 17, 21, ""]], "another asker"
-    assert folded(row(1, a, 0, 21, "device"), row(2, a, 45, 21, "device", frm=None, mode="boost")) == [[2, 17, 21, "boost"]], \
+    assert folded(row(1, a, 0, 21, "device"), row(2, a, 45, 21, "device", frm=None, mode="manual")) == [[2, 17, 21, "manual"]], \
         "the mode's row of the device"
     assert folded(row(1, a, 0, 21, "device"), row(2, a, 60, 19, "device", frm=21), row(3, a, 120, 21, "device", frm=19)) == \
         [[1, 19, 21, ""], [1, 21, 19, ""], [1, 17, 21, ""]], "a change undone is three"
@@ -132,8 +132,17 @@ def test_the_fold(page):
     assert folded(row(1, a, 0, 21, "user", mode="manual"), mode(2, a, 120, "auto")) == [[1, None, 21, "auto"], [1, 17, 21, "manual"]], \
         "a mode after a setpoint with its mode"
     assert folded(mode(1, a, 0, "boost"), mode(2, b, 1, "auto")) == [[1, None, 21, "auto"], [1, None, 21, "boost"]], "two modes in a room"
-    assert folded(row(1, a, 0, 21, "user"), row(2, b, 2, 21, "user"), mode(3, a, 45, "boost"), mode(4, b, 47, "boost")) == \
-        [[4, 17, 21, "boost"]], "a room's boost, its modes later"
+    assert folded(row(1, a, 0, 21, "user"), row(2, b, 2, 21, "user"), mode(3, a, 45, "manual"), mode(4, b, 47, "manual")) == \
+        [[4, 17, 21, "manual"]], "a room's command, its modes later"
+    assert folded(row(1, a, 0, 21, "user"), mode(2, a, 180, "boost")) == [[1, None, 21, "boost"], [1, 17, 21, ""]], \
+        "a boost after a setpoint"
+    assert folded(mode(1, a, 0, "boost"), row(2, b, 180, 21, "user")) == [[1, 17, 21, ""], [1, None, 21, "boost"]], \
+        "a setpoint after a boost"
+    assert folded(row(1, a, 0, 21, "user", mode="boost"), mode(2, b, 2, "boost")) == [[2, 17, 21, "boost"]], \
+        "a boost that moved a setpoint itself"
+    # B's mode arrives, its setpoint still the old one, before its own setpoint
+    assert folded(row(1, a, 40, 21, "user"), mode(2, b, 42, "manual", to=17), row(3, b, 43, 21, "user")) == \
+        [[2, 17, 21, ""], [1, None, 17, "manual"]], "a row of a mode alone leaves no setpoint"
     # A leaves 21 and comes back; B shows 21 once: B stays with A's first
     times = """(evs) => { const s = MassimoParts.log.setpoints;
       return s.fold(evs.map(s.row), () => 'one room').map((e) => e.rows.map((r) => r.id)); }"""
@@ -171,7 +180,7 @@ def test_the_fold(page):
 
 def test_a_rooms_changes_by_the_address(page, case):
     """The view of a room by its address: one entry for the command to both,
-    the programme's switch, the followed turn and the boost, each with from,
+    the programme's switch, the followed turn and the command, each with from,
     to, the mode where it changed and the source; the room in the title; the
     help of "At the device"; a reload shows the same; the programme's switch
     takes its entries out, and the whole log leaves the view, Back returns."""
@@ -184,7 +193,7 @@ def test_a_rooms_changes_by_the_address(page, case):
     at_device = page_text(page, "setpoints.by.device", device=kind + a["name"])
     num = (lambda s: s) if case.lang == "en" else (lambda s: s.replace(".", ","))
     assert seen == [
-        [num("22.5 → 30.5 °C"), page_text(page, "log.mode.boost"), page_text(page, "setpoints.byMassimo")],
+        [num("22.5 → 30.5 °C"), page_text(page, "log.mode.manual"), page_text(page, "setpoints.byMassimo")],
         [num("17.0 → 22.5 °C"), at_device],
         [num("21.0 → 17.0 °C"), page_text(page, "setpoints.by.program")],
         [num("17.0 → 21.0 °C"), "Anna"],
@@ -311,11 +320,11 @@ def test_live_lines_beside_the_stored(page):
     wait_log_live(page)
     isolate_log(page)
     now = since_base()
-    send(page, rows[-1])  # the boost's mode, which a second time would be an entry of its own
+    send(page, rows[-1])  # the command's mode, which a second time would be an entry of its own
     send(page, row(20, b, now, 24.0, "device"))
     send(page, row(21, a, now, 23.0, "user"))
     seen = entries(page, 5)
-    assert [e for e in seen if page_text(page, "log.mode.boost") in e] == [seen[1]], seen
+    assert [e for e in seen if page_text(page, "log.mode.manual") in e] == [seen[1]], seen
 
     log.all = []
     open_view(page, "setpoints=all&room=" + room["uid"])

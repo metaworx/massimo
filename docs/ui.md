@@ -2630,7 +2630,11 @@ where they are of one room, one source, one asker and one new setpoint
 and lie at most five minutes before the newest of them,
 where none of their devices changed to another setpoint in between.
 A second change of a device's mode or holiday's end,
-or another one than the entry's, starts an entry of its own.
+or another one than the entry's, starts an entry of its own,
+and a boost, which asks for no setpoint, is never one with a setpoint change.
+An accepted limit: a setpoint,
+then **Auto** at the same setpoint by the same person within five minutes,
+is one entry.
 So it is one entry for
 a command to a room, a switch of the week programme,
 devices that follow a turn at one of them,

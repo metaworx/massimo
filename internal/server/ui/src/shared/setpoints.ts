@@ -123,7 +123,13 @@ interface Group {
   until: string;
   modes: Set<string>;
   untils: Set<string>;
+  /** Whether it holds a row of a boost alone, and one whose setpoint moved without a boost. */
+  boost: boolean;
+  set: boolean;
 }
+
+/** boostAlone reports whether r is a boost that asked for no setpoint. */
+const boostAlone = (r: SetpointRow) => r.mode === "boost" && !r.moved;
 
 /**
  * foldSetpoints makes the entries of rows (in any order), the entry with
@@ -131,14 +137,15 @@ interface Group {
  * source, asker and new setpoint where that entry's newest row is at most
  * the window after it; unless it, or a device of the entry, changed to
  * another setpoint in between; unless it changes the mode or a holiday's
- * end a second time for its device, or to another one than the entry's.
+ * end a second time for its device, or to another one than the entry's. A
+ * boost that moved no setpoint is never one with a setpoint that was moved.
  * Only newer rows decide, so that older rows read later never regroup them.
  */
 export function foldSetpoints(rows: SetpointRow[], roomOf: (r: SetpointRow) => string, windowMs = FOLD_WINDOW_MS): SetpointEntry[] {
   const newestFirst = [...rows].sort((a, b) => a.time - b.time || a.id - b.id).reverse();
   const groups: Group[] = [];
   const open = new Map<string, Group>();
-  /** Each device's rows read so far, all newer than the one in hand: their places and setpoints. */
+  /** Each device's rows read so far that moved its setpoint, all newer than the one in hand: their places and setpoints. */
   const read = new Map<string, { place: number; setpoint: number | null }[]>();
   /** Whether the device left the setpoint after (read after) the place since. */
   const left = (rf: string, since: number, setpoint: number | null) => {
@@ -152,13 +159,14 @@ export function foldSetpoints(rows: SetpointRow[], roomOf: (r: SetpointRow) => s
     g.rows[0].time - r.time <= windowMs &&
     !(r.mode && (g.modes.has(r.rf) || (g.mode && g.mode !== r.mode))) &&
     !(r.until && (g.untils.has(r.rf) || (g.until && g.until !== r.until))) &&
+    !(boostAlone(r) ? g.set : g.boost && r.moved && r.mode !== "boost") &&
     !left(r.rf, g.devices.get(r.rf) ?? g.place, r.setpoint) &&
     ![...g.devices].some(([rf, place]) => left(rf, place, r.setpoint));
   newestFirst.forEach((r, place) => {
     const key = JSON.stringify([roomOf(r), r.setBy, r.who, r.remote, r.setpoint]);
     let g = open.get(key);
     if (!g || !joins(g, r)) {
-      g = { rows: [], place, devices: new Map(), mode: "", until: "", modes: new Set(), untils: new Set() };
+      g = { rows: [], place, devices: new Map(), mode: "", until: "", modes: new Set(), untils: new Set(), boost: false, set: false };
       groups.push(g);
       open.set(key, g);
     }
@@ -172,6 +180,9 @@ export function foldSetpoints(rows: SetpointRow[], roomOf: (r: SetpointRow) => s
       g.until = r.until;
       g.untils.add(r.rf);
     }
+    g.boost ||= boostAlone(r);
+    g.set ||= r.moved && r.mode !== "boost";
+    if (!r.moved) return; // a row of a mode alone says nothing of leaving a setpoint
     const seen = read.get(r.rf);
     if (seen) seen.push({ place, setpoint: r.setpoint });
     else read.set(r.rf, [{ place, setpoint: r.setpoint }]);
