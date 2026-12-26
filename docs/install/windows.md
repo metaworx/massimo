@@ -136,8 +136,7 @@ deletes the service, the firewall rule "Massimo"
 and the program folder `C:\Program Files\Massimo`,
 and keeps the data folder `C:\ProgramData\Massimo`.
 `-purge` deletes `C:\ProgramData\Massimo` whole:
-the settings, the store, the key file, the logs
-and the server's local backups in it.
+the settings, the store, the key file, the logs and the server's local backups in it.
 Before `-purge`, copy the backups you want to keep off the box first,
 **and the key file `identity.key` with them**:
 without it a restore brings back no users and no sign-in

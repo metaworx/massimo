@@ -152,8 +152,7 @@ A local backup target in another directory is left alone.
 The package is removed by apt:
 `apt remove massimo` keeps the settings, the store, the logs and the user,
 and `apt purge massimo` removes it all,
-`/var/lib/massimo` with the store, the key file
-and the server's local backups in it;
+`/var/lib/massimo` with the store, the key file and the server's local backups in it;
 a local backup target in another directory is left alone.
 Before `apt purge`, copy the backups you want to keep off the box first,
 **and the key file `identity.key` with them**:
