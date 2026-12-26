@@ -172,7 +172,7 @@ func InstallWindows(o Options) error {
 
 	switch {
 	case in.NoStart:
-		fmt.Fprintln(in.Out, "not started; start it with: sc start massimo")
+		fmt.Fprintln(in.Out, "not started; start it with: sc.exe start massimo")
 	case !startable && !running:
 		in.notStarted(winCommand(p.Bin, "-data", `"`+p.DataDir+`"`, "user", "add", "<name>", "-role", "owner"), "sc.exe start massimo")
 	default:

@@ -76,7 +76,7 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `SHA256SUMS`, a signed manifest and the build record, `massimo-build.txt`;
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
-release workflow built it (README.md, "Installing").
+release workflow built it (`gh` 2.67.0 or newer; README.md, "Installing").
 To build instead, pick the target for the board (all need a 32-bit or 64-bit
 Linux to match):
 
@@ -126,20 +126,23 @@ On the box, with the binary for it (from a release, or built and copied over),
 as root:
 
 ```bash
-curl -fLO https://github.com/metaworx/massimo/releases/latest/download/massimo-linux-armv6
+curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-linux-armv6
 chmod +x massimo-linux-armv6
 sudo ./massimo-linux-armv6 install -dry-run
 sudo ./massimo-linux-armv6 install
 ```
 
-(`releases/latest` skips pre-releases; while there are only alphas,
-take the URL from the releases page.)
+(`<tag>` is the release's tag, from the releases page;
+a `releases/latest/download/…` address skips pre-releases,
+so it finds nothing while there are only alphas.)
 It installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`, its state directory `/var/lib/massimo`
 and `/etc/massimo/env` (the commented template,
 or a copy of `-settings <.env>`), writes `massimo.service`,
-the update helper `massimo-update.path` and `.service` and the log rotation,
-and enables them.
+the update helper `massimo-update.path` and `.service`,
+and enables them;
+it removes the logrotate file an older install wrote,
+since `serve` rotates its log itself.
 An account `massimo` that an older release made,
 with the home `/var/lib/massimo`, is renamed `_massimo` in place:
 it keeps its ID, so its files and a running service follow.
@@ -417,6 +420,10 @@ for a year otherwise.
 `massimo install -remove` stops and removes the service,
 its units and the binary; `-purge` also removes the settings, the state,
 the logs and the user.
+The state, `/var/lib/massimo`,
+holds the store, the key file and the server's local backups:
+copy the backups you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 ## Debian package
 
@@ -453,7 +460,7 @@ It installs the release binary as `/usr/bin/massimo`,
 the unit as `/usr/lib/systemd/system/massimo.service` (the embedded one with that path),
 the update helper's `massimo-update.path` and the package's own `massimo-update.service`,
 enabled (see "Updates through apt" below),
-the log rotation and the marker `/usr/share/massimo/packaged`,
+the marker `/usr/share/massimo/packaged`,
 the DNS-01 hooks `/usr/share/massimo/acme-dns-hooks/infomaniak.sh`
 and `cloudflare.sh` (see `-acme-dns-hook` above;
 it suggests their `curl` and `jq`),
@@ -521,7 +528,9 @@ enabled or disabled,
 then a restart, by the rule of "Install with `massimo install`".
 `massimo install -remove` points at `apt remove massimo`;
 `apt purge massimo` takes the settings, the store, the logs and the user too,
-as `-remove -purge` does.
+as `-remove -purge` does,
+the key file and the server's local backups in `/var/lib/massimo` included;
+a local backup target in another directory is left alone.
 A box set up with `massimo install` keeps its own updater:
 the package refuses to install over it until `sudo massimo install -remove` has run,
 which keeps the settings and the store;
@@ -624,7 +633,7 @@ changelog is `CHANGELOG.md` on GitHub).
 
 The packages of the newest ten releases of every update channel are also in an
 apt repository on the project's site,
-<https://massimo.metaworx.ch/apt/>, one suite per channel (`alpha`;
+`https://massimo.metaworx.ch/apt/`, one suite per channel (`alpha`;
 later `beta` and `stable`; the rolling `devel` and `nightly` below),
 each holding its own channel's packages and those of every more stable one
 (`devel` < `nightly` < `alpha` < `beta` < `rc` < `stable`),
@@ -650,8 +659,31 @@ sudo apt update && sudo apt install massimo
 ```
 <!-- END GENERATED PARTIAL docs/fragments/_apt-sources.md -->
 
-`apt upgrade` then installs each release as it is published,
-and `apt install massimo=0.6.0~alpha.1` goes back to one still in the pool.
+`apt upgrade` then installs each release as it is published.
+`apt list -a massimo` lists the versions still in the pool,
+and `sudo apt install massimo=<version>` goes back to one of them.
+apt changes the program, not the store.
+An older release opens the store a newer one left,
+unless a migration of the newer one changed what the file means
+(raised its `min_reader`).
+Then the older one refuses to start, and `journalctl -u massimo` says why:
+`<N>` below is the version in "this one is for version N",
+the older release's own, not the one the file needs.
+Install the newer release again, take the file back with it,
+and go back once more:
+
+```bash
+sudo apt install massimo
+sudo systemctl stop massimo
+sudo -u _massimo massimo store downgrade -to <N>
+sudo apt install massimo=<version>
+sudo systemctl start massimo
+```
+
+What the newer schema added is lost;
+the file as it was stays as `massimo.db.before-downgrade-<version>`
+("The store").
+
 `unattended-upgrades` upgrades Debian's own origins only;
 `"origin=Massimo";` in its `Unattended-Upgrade::Origins-Pattern` adds this repository.
 The package `massimo-archive-keyring` carries the key as
@@ -1428,6 +1460,8 @@ It holds:
   its `docs/` still held the working documents.
 
 The build fails on a document under `docs/` missing from the list (for `main`),
+unless `site.py` names it as left unlisted on purpose
+(the test plans and their reports),
 on a link to a file the commit does not have,
 and on a link to a page or a heading that is not there.
 CI's `Site` job builds the pages and the docs of every pull request that way,
@@ -1569,28 +1603,27 @@ and `include-hidden-files` was not tried (it runs on GitHub's side).
 The page's button on a phone, the statement list tester and `pm get-app-links`
 are not tested by any of it: they are the owner's checks, below.
 
+**What is published** (looked at on 2026-12-25):
+the host answers `/add` and `/.well-known/assetlinks.json`
+with `200` and no redirect, over `https://`.
+Its `assetlinks.json` names the app key's and the rolling key's certificates,
+not Google Play's.
+
 **What is not done, and is the owner's:**
 
-- the repository `metaworx/massimo-app-host`,
-  with Pages' source "GitHub Actions",
-  the `github-pages` environment's deployment branches the default one,
-  and the custom domain with HTTPS enforced;
-- the DNS record `app.massimo`, a CNAME to `metaworx.github.io`;
 - the SHA-256 fingerprint of Google Play's app signing key,
-  as a `play` line of `fingerprints.txt`: until it is there,
-  the publishing build refuses, which is the intended state;
+  as a `play` line of `fingerprints.txt`:
+  until it is there, the publishing build refuses without `--without play`;
 - whether F-Droid signs with a key of its own (an `fdroid` line);
-- the workflow's first run, and its checks:
-  `curl -sI https://app.massimo.metaworx.ch/add`
-  and `…/.well-known/assetlinks.json` both answer `200` with no redirect
-  (GitHub Pages is expected to serve `/add` from `add.html`:
-  if it answers a redirect, the page moves to `add/index.html`),
+- the checks on a phone with the app:
   Google's Digital Asset Links statement list tester,
-  `adb shell pm get-app-links ch.metaworx.massimo` on a phone with the app,
-  and the button and a scanned code tried on the phone.
+  `adb shell pm get-app-links ch.metaworx.massimo`,
+  and the button and a scanned code tried there.
 
-Until the host serves `assetlinks.json`, the `https://` link does not open the
-app by itself, and a link is pasted into the app's Add form.
+Where a phone has not verified the host,
+as with an install from Google Play so far,
+the `https://` link does not open the app by itself,
+and a link is pasted into the app's Add form.
 
 ## Install by hand
 
@@ -1598,7 +1631,8 @@ From the build machine (here for a Pi 1 at `pi.local`, user `pi`):
 
 ```bash
 make linux-armv6
-scp dist/massimo-linux-armv6 packaging/systemd/massimo.service pi@pi.local:
+scp dist/massimo-linux-armv6 packaging/systemd/massimo.service \
+    packaging/systemd/massimo-update.path packaging/systemd/massimo-update.service pi@pi.local:
 ```
 
 On the Pi:
@@ -1609,8 +1643,12 @@ massimo version
 sudo useradd --system --user-group --home-dir /var/lib/massimo --no-create-home --shell /usr/sbin/nologin _massimo
 sudo install -d -m 0750 -o _massimo -g _massimo /etc/massimo
 sudo install -d -o _massimo -g adm /var/log/massimo && sudo chmod 2750 /var/log/massimo
-sudo install -m 0644 massimo.service /etc/systemd/system/massimo.service
+sudo install -m 0644 massimo.service massimo-update.path massimo-update.service /etc/systemd/system/
 ```
+
+`massimo-update.path` and `.service` are the update helper,
+which installs a release when the web UI asks;
+`massimo.service` expects it (`-update-request`).
 
 Then write `/etc/massimo/env` (same format as the `.env` described in the
 main README) and make it readable only by the service:
@@ -1658,12 +1696,14 @@ Start it and follow the log:
 
 ```bash
 sudo systemctl daemon-reload
+sudo systemctl enable --now massimo-update.path
 sudo systemctl enable --now massimo
 journalctl -u massimo -f
 ```
 
 From another machine, with the box's CA certificate
-(`massimo tls ca massimo-ca.crt` on the box, then copy the file):
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt` on the box,
+then copy the file):
 
 ```bash
 curl --cacert massimo-ca.crt -H "Authorization: Bearer <token>" https://<box>.local:8099/api/v1/cubes
@@ -1780,7 +1820,9 @@ sudo -u _massimo /usr/local/bin/massimo.failed store downgrade -to <N>
 sudo systemctl start massimo.service
 ```
 
-`install -remove` keeps the data directory, `-purge` removes it with the store.
+`install -remove` keeps the data directory, `-purge` removes it
+with the store, the key file and the server's local backups in it;
+a local backup target in another directory is left alone.
 
 ## Moving to another network
 
@@ -1828,7 +1870,8 @@ a box on `alpha` takes a beta, rc or stable release too,
 one on `devel` everything.
 The channel is `MASSIMO_UPDATE_CHANNEL` where set,
 else the setting `update.channel` (`PUT /api/v1/settings`,
-`{"update.channel": "devel"}`; the web UI's selector is still to come),
+`{"update.channel": "devel"}`,
+or ☰ → Maintenance → Software update, **Update channel**),
 else the flavour of the running binary;
 `massimo update -channel <name>` uses another for one run,
 and `massimo update -check` shows the channel and where it came from.
@@ -1911,7 +1954,9 @@ The request carries nothing but the channel name,
 the helper reads nothing else the `_massimo` user can write (in particular
 not `/etc/massimo/env`),
 and the release must verify against the compiled-in key,
-so a compromised server can at most install the newest signed release.
+so a compromised server can at most install the newest signed release
+of any channel: the helper follows the channel the request names,
+`devel` and `nightly` included.
 Starting updates from the API needs a user created, or `MASSIMO_API_TOKEN` set.
 
 ```bash
@@ -1921,7 +1966,7 @@ sudo systemctl enable --now massimo-update.path
 ```
 
 `massimo.service` passes `-update-request /var/lib/massimo/update-request` to `serve`,
-which enables the button under System settings → Software.
+which enables the button under ☰ → Maintenance → Software update.
 The helper's log is in `journalctl -u massimo-update`,
 its last result in `/var/lib/massimo-update/status.json` and in the UI.
 On macOS the same request starts the LaunchDaemon `ch.metaworx.massimo-update`
@@ -1938,7 +1983,9 @@ The rolling key signs the `devel` and `nightly` builds:
 which only `main` can use;
 its public half is `internal/update/rolling-key.pem`,
 and a binary accepts it for those two flavours alone,
-so that a key `main` can reach signs nothing a box on `alpha` or above takes.
+so that a box that follows `alpha` or above takes nothing signed with it,
+unless it is switched to `devel` or `nightly`,
+which a request to the update helper can do ("From the web UI").
 `RELEASE_BRANCH_DEPLOY_KEY`, in `signing` too,
 is the private half of a deploy key with write access,
 with which the release fast-forwards `release/<flavour>`;
@@ -1954,7 +2001,7 @@ with it are accepted.
 
 ## Rebooting from the web UI
 
-The owner can reboot the computer from System settings → Maintenance
+The owner can reboot the computer from ☰ → Maintenance
 (`POST /api/v1/reboot`, for the capability `reboot`, which only `owner` has),
 60 seconds after asking or after the delay given there, 0 to 3600,
 and take the reboot back meanwhile.
@@ -2027,17 +2074,19 @@ needs someone at it: there is no rollback for a reboot.
 ## Windows
 
 From a command prompt opened with "Run as administrator", in the folder
-holding `massimo-windows-amd64.exe` from a release and your settings (a
-`.env` as described in the main README):
+holding `massimo-windows-amd64.exe` from a release:
 
 ```bat
-massimo-windows-amd64.exe install -dry-run -settings .env
-massimo-windows-amd64.exe install -settings .env
+massimo-windows-amd64.exe install -dry-run
+massimo-windows-amd64.exe install
 ```
 
+With your own settings (a `.env` as described in the main README),
+add `-settings .env` to both lines.
+
 It installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (without `-settings`,
-the template) with the log `serve.log` next to them,
+the settings as `C:\ProgramData\Massimo\env` (the commented template,
+or a copy of `-settings <.env>`) with the log `serve.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 since the settings hold the Cube keys.
 It creates the service `massimo` (Massimo in the Services console):
@@ -2058,9 +2107,12 @@ the helper's `-health` URL follows (`https://`).
 A restart from the API starts `massimo restart -service massimo` detached,
 which stops and starts the service through the service manager;
 `massimo restart` from an administrator prompt does the same.
-`sc start massimo`, `sc stop massimo` and `sc query massimo` control it;
+`sc.exe start massimo`, `sc.exe stop massimo` and `sc.exe query massimo` control it;
 `install -remove` deletes the service, the rule and the program folder,
-`-purge` the settings and the log too.
+`-purge` also the whole data folder `C:\ProgramData\Massimo`:
+the settings, the store, the key file, the logs
+and the server's local backups in it.
+A local backup target in another directory is left alone.
 
 Updates from an administrator prompt:
 
@@ -2077,7 +2129,7 @@ With `-health`, a release that cannot run as a service is given up after about
 one that runs but never reports the new version on `/healthz` after `-health-timeout`,
 two minutes.
 
-The web UI starts updates too (System settings → Software,
+The web UI starts updates too (☰ → Maintenance → Software update,
 or `POST /api/v1/update` with the API token).
 Nothing on Windows watches a file, and the service already runs as LocalSystem,
 so the server starts the helper itself:
@@ -2099,18 +2151,19 @@ the service stays stopped: `sc.exe start massimo` brings it back.
 
 ## macOS
 
-On a Mac (macOS on Apple silicon or Intel),
-with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release and your
-settings in the current folder:
+On a Mac (macOS 12 Monterey or newer, on Apple silicon or Intel),
+with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release
+(with your own settings, a `.env` in the current folder,
+add `-settings .env` to both `install` lines):
 
 ```sh
 chmod +x massimo-darwin-arm64
-sudo ./massimo-darwin-arm64 install -dry-run -settings .env
-sudo ./massimo-darwin-arm64 install -settings .env
+sudo ./massimo-darwin-arm64 install -dry-run
+sudo ./massimo-darwin-arm64 install
 ```
 
-The release binaries are ad-hoc signed (which Apple silicon requires),
-not notarized.
+The `arm64` release binary is ad-hoc signed (which Apple silicon requires),
+the `amd64` one is not signed, and neither is notarized.
 A download with `curl` runs as it is;
 one through a browser carries the quarantine attribute,
 and Gatekeeper refuses to start it until that is removed:
@@ -2127,11 +2180,13 @@ and in the update helper are the same everywhere:
 - the hidden system user and group `_massimo` (made with `dscl`,
   the first free ID from 400; it has no shell and no login),
   which runs the server;
-- the settings `/etc/massimo/env` (without `-settings`, the template),
+- the settings `/etc/massimo/env` (the template, or a copy of `-settings`),
   mode 0600, owned by `_massimo`;
   the service starts by the rule of "Install with `massimo install`",
   the owner made first with
-  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`;
+  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
+  then started with
+  `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
 - the state `/var/lib/massimo` and the helper's status
   `/var/lib/massimo-update/status.json`;
 - the log `/var/log/massimo/serve.log`:
@@ -2177,7 +2232,10 @@ launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist   # 
 Running `install` again replaces the binary and the property lists and restarts
 the server.
 `install -remove` unloads both LaunchDaemons and removes them and the binary;
-`-purge` also the settings, the state, the logs and the user.
+`-purge` also the settings, the logs, the user
+and the state directory with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
 Updates by hand:
 
 ```sh
