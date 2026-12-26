@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Software: the server's restart. GET and POST
+"""☰ → Maintenance: the server's restart. GET and POST
 /api/v1/restart are stubbed, and /healthz once the restart is asked for,
 so the test server never restarts."""
 import json
@@ -25,7 +25,7 @@ def test_restart_not_offered(page):
 
 
 def test_restart_asks_in_the_page(page):
-    """The button asks in System settings → Maintenance, staying where it
+    """The button asks in ☰ → Maintenance, staying where it
     is, and Cancel takes the question back without a request."""
     posts = []
     stub_restart(page, RESTART_AVAILABLE, posts)

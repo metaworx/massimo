@@ -64,11 +64,12 @@ func MoveCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType
 }
 
 // unlinkFromRoom is the unlink half of a removal and of a move: one r:
-// for each other member of room whose error flag is set (D161-B), then,
-// for a move, 0x23 for the device naming group, the room its C line
-// names, where it names one, then the 0x21s that unlink it from its
-// partners (linkLines), for a move on its own side too. The members are
-// the metadata's, the devices in skip left out.
+// for each other member of room whose error flag is set
+// (DeviceUnPairingFix.D161-B), then, for a move, 0x23 for the device naming
+// group, the room its C line names, where it names one,
+// then the 0x21s that unlink it from its partners (linkLines),
+// for a move on its own side too. The members are the metadata's,
+// the devices in skip left out.
 func unlinkFromRoom(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType, room, group uint8, skip view.Hidden, move bool) []cube.Message {
 	members := RoomMembers(snap, room, skip)
 	lines := flaggedResets(snap, members, rf)

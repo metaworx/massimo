@@ -6,24 +6,32 @@
  *
  * The times and sizes of the messages at the page's foot, and of the result
  * lines that stay their text's time (AP UiCleanup, D68-J), in one place:
- * named constants, not settings, but for the three settings of D75-E and the
- * two fractions of D81-A (FRACTIONS, which a test may set).
+ * named constants, not settings, but for the three settings of UiCleanup.D75-E
+ * and the two fractions of UiCleanup.D81-A (FRACTIONS, which a test may set).
  */
 
 /** The characters a second each reading speed reads (My settings, "Reading speed"). */
 export const CHARS_PER_SECOND = { fast: 18, medium: 12, slow: 8 } as const;
 
-/** The most a resting pointer or focus holds a message's time, in ms since it last moved (D115-A). */
+/**
+ * The most a resting pointer or focus holds a message's time,
+ * in ms since it last moved (UiCleanup.D115-A).
+ */
 export const HOLD_MOST_MS = 30000;
 
 /** The least and the most a text's reading time is, in ms. */
 export const READING_LEAST_MS = 2000;
 export const READING_MOST_MS = 15000;
 
-/** How much of the window's height the messages above the pile may take, in percent (My settings, "Shown in full"; D75-E). */
+/**
+ * How much of the window's height the messages above the pile may take,
+ * in percent (My settings, "Shown in full"; UiCleanup.D75-E).
+ */
 export const SHOWN_PERCENTS = [25, 40, 60] as const;
 export type ToastShown = (typeof SHOWN_PERCENTS)[number];
-/** What the apps' connect page, which has no settings, takes (D106-A). */
+/**
+ * What the apps' connect page, which has no settings, takes (UiCleanup.D106-A).
+ */
 export const SHOWN_DEFAULT: ToastShown = 40;
 
 /** The time a preview that is bound for the pile counts from its arrival, in ms. */
@@ -65,7 +73,10 @@ export const CROSS_MS = 250;
 /** A card's text is shrunk to no less than this high, in px: a line and a half, so that it shows there is more. */
 export const LEAST_TEXT = 35;
 
-/** The room above the bar, in px, under which the help takes the whole window instead of the room above its button (D94-A). */
+/**
+ * The room above the bar, in px, under which the help takes the whole window
+ * instead of the room above its button (UiCleanup.D94-A).
+ */
 export const HELP_ROOM = 240;
 
 /** The gap between two cards of the column, in px. */
@@ -84,9 +95,9 @@ export const BUTTON = { fine: 36, coarse: 44 } as const;
 export const BAR_EXTRA = 6;
 
 /**
- * The fractions of D81-A, in one object so that a test can set others: the
- * ladder falls once the leaving card has gone this part of its way (0: at
- * once), and a swipe closes a card at this part of its width (Block 11).
+ * The fractions of UiCleanup.D81-A, in one object so that a test can set
+ * others: the ladder falls once the leaving card has gone this part of its way
+ * (0: at once), and a swipe closes a card at this part of its width (Block 11).
  */
 export const FRACTIONS = {
   LADDER_FALL_FRACTION: 1 / 3,

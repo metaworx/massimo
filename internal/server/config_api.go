@@ -39,6 +39,10 @@ func (s *Server) configRoutes(api func(pattern, capability string, h func(http.R
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}", "rename", s.updateDevice)
 	api("DELETE /api/v1/cubes/{sn}/devices/{rf}", "structure", s.removeDevice)
 	api("GET /api/v1/cubes/{sn}/config", "read", s.getConfigOverview)
+	api("POST /api/v1/cubes/{sn}/config/plan", "configure", s.planConfigRun)
+	api("POST /api/v1/cubes/{sn}/config/run", "configure", s.startConfigRun)
+	api("GET /api/v1/cubes/{sn}/config/run", "read", s.getConfigRun)
+	api("DELETE /api/v1/cubes/{sn}/config/run", "configure", s.abortConfigRun)
 	api("GET /api/v1/cubes/{sn}/rooms/{id}/config", "read", s.getRoomConfig)
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}/config", "configure", s.setRoomConfig)
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/config", "configure", s.setDeviceConfig)
@@ -331,6 +335,14 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		roomID = &id
 	}
 	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat() && made == 0
+	// A move that would copy the room's settings writes settings, which a
+	// run locks; asked under the structure lock, which a run's
+	// registration takes too.
+	if withCopy && roomID != nil && (idx < 0 || int(md.Devices[idx].RoomID) != *roomID) {
+		if err := s.checkUnlocked(ctx, rt); err != nil {
+			return err
+		}
+	}
 	if withCopy && req.RoomID != nil {
 		// From before the change until the copy is sent: the room's
 		// members are on their way (congruence.go).
@@ -345,6 +357,17 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// A copy takes the config lock before the structure is released, so
+	// that nothing that holds both, such as a settings run's next command,
+	// comes between.
+	copies := at.room != 0 && withCopy
+	var lockErr error
+	if copies {
+		var unlockConfig func()
+		if unlockConfig, lockErr = rt.lockConfig(ctx); lockErr == nil {
+			defer unlockConfig()
+		}
+	}
 	unlock()
 	locked = false
 	answer := map[string]any{"ok": true}
@@ -352,8 +375,8 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("room made", "cube", rt.cubeSerial(), "room", made, "remote", s.clientIP(r))
 		answer["room_id"] = made
 	}
-	if at.room != 0 && withCopy {
-		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at))
+	if copies {
+		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at), lockErr)
 		if err != nil {
 			return err
 		}
@@ -480,13 +503,13 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 // it. The copy runs as one of the Cube's configuration writes
 // (lockConfig), built over those still on their way (written), and what
 // it sent is held for the next (noteSent).
-func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddress, typ cube.DeviceType, room uint8, state *cubeio.RoomState) (cubeio.Copied, error) {
-	unlock, err := rt.lockConfig(ctx)
+func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddress, typ cube.DeviceType, room uint8, state *cubeio.RoomState, err error) (cubeio.Copied, error) {
+	// err is why the caller did not get the config lock, which it holds
+	// otherwise.
 	if err != nil {
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings were not copied: %v", rf, room, err)
 		return cubeio.Copied{Temperatures: []cube.RFAddress{}}, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(err))
 	}
-	defer unlock()
 	w := rt.writerOf(ctx)
 	w.Asked = askedVia(w.Asked, viaPlacement)
 	copied, res, err := w.CopySettings(ctx, rf, typ, room, rt.hidden(), state, rt.written)
@@ -854,7 +877,7 @@ func (s *Server) setDeviceConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := s.lockSettings(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -926,7 +949,7 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := s.lockSettings(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -1233,7 +1256,7 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	defer cancel()
 	// Held from the tag's check until what was sent is recorded, so that a
 	// repair neither overwrites it nor misses it (lockConfig).
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := s.lockSettings(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -1283,7 +1306,7 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx) // as setDeviceProgram holds it
+	unlock, err := s.lockSettings(ctx, rt) // as setDeviceProgram holds it
 	if err != nil {
 		return err
 	}

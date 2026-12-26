@@ -106,6 +106,22 @@ func (s *Server) forgetAsked() {
 	defer s.mu.RUnlock()
 	for _, rt := range s.cubes {
 		rt.asked.forgetAll()
+		if run := rt.runs.current(); run != nil {
+			run.forgetRows()
+		}
+	}
+}
+
+// endRuns ends every Cube's live settings run after a restore of the
+// server's users or integrations: the ids of its starter may be somebody
+// else's, as the store's rows of these runs say already.
+func (s *Server) endRuns() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, rt := range s.cubes {
+		if run := rt.runs.current(); run != nil {
+			run.end(whyStarter)
+		}
 	}
 }
 

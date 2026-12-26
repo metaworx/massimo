@@ -10,10 +10,10 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+from helpers import (ends_by_menu, TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
-                     sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     sign_out, stub_integration_users, stub_me, Refusal, released, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
@@ -55,16 +55,16 @@ PANEL_HEAD = """(sel) => {
     return {
         gap: key.left - name.right,
         sameLine: Math.abs(key.top - name.top) < 4,
-        // the badges end at the right edge of the head, which ⋯ (a role's menu, AP Dropdowns v1.3, Block 10) bounds where there is one
-        right: (head || s).getBoundingClientRect().right - badges.right,
+        // without a ⋯ the badges end at the right edge of the head; with one, null: ends_by_menu looks at them
+        right: s.querySelector(':scope > details.dots') ? null : (head || s).getBoundingClientRect().right - badges.right,
     };
 }"""
 
 
 def test_panel_heads(page, case):
     """A user's and a role's head (FoldHead of shared/fold.tsx): the name
-    and the login or key apart, the badges at the right edge (a role's, where
-    its ⋯ begins), and on the
+    and the login or key apart, the badges at the right edge (beside a ⋯
+    left of it, or under it and ending where it does), and on the
     signed-in owner's own panel the you badge first."""
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.user-panel').length >= 2 && "
@@ -72,7 +72,10 @@ def test_panel_heads(page, case):
     for sel in (".user-panel[data-name='operator']", ".role-panel[data-key='operator']", ".user-panel[data-name='owner']"):
         geo = page.evaluate(PANEL_HEAD, sel)
         assert geo["gap"] >= 6 or not geo["sameLine"], f"{sel}: the name and the key apart ({geo})"
-        assert geo["right"] <= 1, f"{sel}: the badges at the right edge ({geo})"
+        if geo["right"] is None:
+            ends_by_menu(page, page.locator(f"{sel} > summary > .panel-head"), sel)
+        else:
+            assert abs(geo["right"]) <= 1, f"{sel}: the badges at the right edge ({geo})"
     first = page.locator(".user-panel[data-name='owner'] .panel-badges > :first-child")
     assert "ok" in (first.get_attribute("class") or ""), "you is the first of the owner's badges"
     show_view(page, "tiles")
@@ -2317,3 +2320,78 @@ def test_a_holder_of_passwords_resets_second_factors(new_context, case, watch, g
     finally:
         after_pages(lambda: remove_user(keeper), lambda: remove_user(with_factor), lambda: remove_user(without),
                     lambda: remove_role(role), lambda: remove_role(lowly))
+
+
+def test_a_failed_read_of_the_settings_is_said(page, case, watch):
+    """System settings → Users where the settings cannot be read: the card's
+    line says why, and the switch stays disabled, so that nothing is changed
+    from a position the server did not give (AP PageLeftovers, Block 6)."""
+    Refusal(page, "**/api/v1/settings", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('maint.cannotAsk', {error: 'disk full'})")
+    assert wait_until(page, f"document.querySelector('#users-msg')?.textContent === {json.dumps(want)}", 5), \
+        f"the users' line says why: {page.locator('#users-msg').text_content()!r}"
+    assert page.locator("#password-login").is_disabled(), "the switch stays disabled until read"
+    show_view(page, "tiles")
+
+
+def test_the_settings_are_read_where_the_users_cannot_be(page, case, watch):
+    """System settings → Users where the users cannot be read: their line
+    stands, and the card's settings are read all the same, so that the switch
+    is as stored and can be used (AP PageLeftovers, Block 6)."""
+    stored = api_call("GET", "api/v1/settings").get("auth.password_login", {}).get("value") != "false"
+    Refusal(page, "**/api/v1/users", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('users.failed', {name: '', error: 'disk full'})")
+    switch = page.locator("#password-login")
+    assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "the switch is read and enabled"
+    assert switch.is_checked() == stored, "as stored"
+    assert page.locator("#users-msg").text_content() == want, "the users' line stands"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_of_an_earlier_showing_says_nothing(page, case, watch):
+    """System settings shown twice, the second showing's read of the settings
+    answered and the first's failing after it: no line, under switches that
+    work (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    show_view(page, "system")
+    assert wait_held(page, held, n=2), "the first showing's reads held: the users' card's and the integrations'"
+    show_view(page, "tiles")
+    show_view(page, "system")
+    assert wait_held(page, held, n=4), "the second showing's reads held"
+    for route in held[2:]:
+        released(page, route)
+    assert wait_until(page, "!document.querySelector('#password-login')?.disabled", 5), "read by the second showing"
+    for route in held[:2]:
+        released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+    frames(page)
+    assert page.locator("#users-msg").text_content() == "", "the first showing's failure says nothing"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_leaves_a_changes_line(page, case, watch):
+    """A change made while the settings are read again, then the read failing:
+    the change's line stays (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "!document.querySelector('#password-reveal')?.disabled", 5), "read at the first showing"
+        show_view(page, "tiles")
+        hold(page, "**/api/v1/settings", "GET", held, [])
+        show_view(page, "system")
+        assert wait_held(page, held, n=2), "the second showing's reads held"
+        page.locator("#password-reveal").uncheck(force=True)
+        want = page.evaluate("t('users.passwordRevealOff')")
+        assert wait_until(page, f"document.querySelector('#users-msg').textContent === {json.dumps(want)}", 5), "the change said"
+        for route in held:
+            released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+        frames(page)
+        assert page.locator("#users-msg").text_content() == want, "the change's line stays"
+    finally:
+        page.unroute("**/api/v1/settings")
+        api_call("PUT", "api/v1/settings", {"auth.password_reveal": None})
+    show_view(page, "tiles")

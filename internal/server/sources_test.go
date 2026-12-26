@@ -67,7 +67,12 @@ func (r *rig) kill(rf cube.RFAddress) {
 	if err := r.fc.SetState(rf, fakecube.State{Reported: &off}); err != nil {
 		r.t.Fatal(err)
 	}
+	// The fake Cube pushes no L line for it, and the server's own poll can
+	// be 10 s away, longer than the wait: the list is asked for here.
 	testkit.Eventually(r.t, rf.String()+" dead", func() bool {
+		if _, err := r.rt.client.Send(r.t.Context(), cube.CmdList); err != nil {
+			return false
+		}
 		st, ok := r.rt.client.Snapshot().State(rf)
 		return ok && !st.Valid
 	})

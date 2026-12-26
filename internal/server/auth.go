@@ -125,8 +125,10 @@ func validCapability(c string) bool {
 // changes, and a capability disabled for every role is not included. One
 // step: what an included capability includes is not taken. An update and
 // a reboot each restart the server; a reboot does not include an update,
-// which may bring new or incompatible features (D40-A).
+// which may bring new or incompatible features (D40-A). Who adds and
+// configures Cubes searches for them too (AP HomePage v1.0, D11-F).
 var includes = map[string][]string{
+	"cubes":  {"discover"},
 	"update": {"restart"},
 	"reboot": {"restart"},
 	// who makes, pushes and pulls the server's backups sees their state
@@ -303,6 +305,22 @@ func logFailed(ctx context.Context, log *slog.Logger, level slog.Level, msg stri
 		level = slog.LevelDebug
 	}
 	log.Log(ctx, level, msg, append(attrs, "error", err)...)
+}
+
+// msgCallerNotRead is the line of a caller of a stream or a push who is
+// refused because the store could not be read (admittedNow,
+// stillActsFor).
+const msgCallerNotRead = "api: the caller of a stream or a push not read; it is refused"
+
+// logUnread logs at Error, as logFailed does, that a caller is refused
+// for what could not be read from the store; err is the read's, nil where
+// the row is only missing, and then the line names none.
+func (s *Server) logUnread(ctx context.Context, msg string, err error, attrs ...any) {
+	if err == nil {
+		s.log.Log(ctx, slog.LevelError, msg, attrs...)
+		return
+	}
+	logFailed(ctx, s.log, slog.LevelError, msg, err, attrs...)
 }
 
 // authMode says how the server authenticates now: the store's count of
@@ -1192,7 +1210,7 @@ func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, er
 }
 
 // redeem uses up a ticket and returns its principal when it was valid
-// for the Cube.
+// for the Cube, or for the stream of all Cubes (allCubesTicket).
 func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {
 	if id == "" {
 		return nil, false
@@ -1434,11 +1452,19 @@ func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, boo
 		return nil, false
 	}
 	tok, ok, err := s.opts.Store.TokenAliveAs(ctx, p.token)
+	if err != nil {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !ok {
 		return nil, false
 	}
 	now := time.Now()
 	np, err := s.principalFor(ctx, tok, now)
+	// A refusal of the caller's own is no error of ours, and no line.
+	var refused *forbiddenError
+	if err != nil && !errors.Is(err, errBadToken) && !errors.As(err, &refused) {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !np.has("read") {
 		return nil, false
 	}
@@ -1583,7 +1609,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	if p == nil && !guess && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
 		q := r.URL.Query()
 		ticket, tok := q.Get("ticket"), q.Get("token")
-		if tp, ok := s.tickets.redeem(ticket, strings.ToLower(r.PathValue("sn"))); ok {
+		if tp, ok := s.tickets.redeem(ticket, ticketKey(r)); ok {
 			// The ticket's caller is asked again before the stream sends
 			// anything, as at each keep-alive: one no longer let in since
 			// the ticket was issued (its key revoked, its user disabled,
@@ -1716,7 +1742,13 @@ func (s *Server) issueTicket(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.cube(r); err != nil {
 		return err
 	}
-	id, exp, err := s.tickets.issue(strings.ToLower(r.PathValue("sn")), principalOf(r))
+	return s.writeTicket(w, r, ticketKey(r))
+}
+
+// writeTicket issues a ticket bound to key (ticketKey, allCubesTicket) and
+// answers with it.
+func (s *Server) writeTicket(w http.ResponseWriter, r *http.Request, key string) error {
+	id, exp, err := s.tickets.issue(key, principalOf(r))
 	if errors.Is(err, errTooManyTickets) {
 		return refuseSaying(http.StatusServiceUnavailable, err.Error(), codeStreamTicketsTooMany)
 	}

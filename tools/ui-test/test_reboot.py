@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Maintenance: the reboot of the computer. GET, POST
+"""☰ → Maintenance: the reboot of the computer. GET, POST
 and DELETE /api/v1/reboot are stubbed, and /healthz once the reboot has
 begun, so nothing is rebooted; the routes have their Go tests."""
 import json

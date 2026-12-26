@@ -50,7 +50,7 @@ import { fmtShortTime } from "../shared/time";
 /**
  * capOptions are the capabilities of the ceiling as a choice of switches,
  * one that a capability of chosen includes held on with why (restart with
- * update or reboot) and never added to chosen.
+ * update or reboot, discover with cubes) and never added to chosen.
  */
 function capOptions(chosen: string[]): Choice[] {
   return INTEGRATION_CEILING.map((c) => [c, capLabel(c), false, { held: includedHint(c, chosen) }]);

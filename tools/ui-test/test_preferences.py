@@ -11,7 +11,8 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, wait_server
-from helpers import OPERATOR_PASSWORD, commit_field, frames, message_line, pause_clock, Refusal, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
+from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, message_line, pause_clock, Refusal, released, sent_requests, settled, show_view, sign_out,
+                     slide_choice, wait_held, wait_rooms, wait_until, sign_in, own_page)
 
 
 def fresh(new_context):
@@ -37,7 +38,7 @@ def test_settings_follow_the_user(page, new_context, case):
     commit_field(page.locator("#poll-input"), "30")
     page.locator("#scheme-select").select_option("contrast")
     page.locator("input[data-device-only=theme]").check(force=True)
-    page.locator("#theme-select").select_option("dark")
+    slide_choice(page.locator("#theme-select"), "dark")
     ui = wait_server(page, lambda ui: ui.get("poll") == 30 and ui.get("scheme") == "contrast")
     assert ui["poll"] == 30 and ui["scheme"] == "contrast", "the poll and the scheme are on the server"
     assert ui["theme"] == "system", "the mode kept for this device stays off the server"
@@ -71,6 +72,8 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
     commit_field(page.locator("#poll-input"), "45")
     assert wait_until(page, "localStorage.getItem('massimo.poll') === '45'", 5), "the guest's poll in the browser"
+    speed = page.locator("#reading-speed-select")
+    assert slide_choice(speed, "slow") == "slow" and page.evaluate("localStorage.getItem('massimo.readingSpeed')") == "slow", "and its sliding switch's"
     assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
     assert not writes, f"none was sent: {writes}"
 
@@ -235,3 +238,201 @@ def test_a_failed_push_of_the_settings_is_taken_back_by_a_later_one_that_works(p
     assert message_line(page) == other, "another message took the line"
     works(34)
     assert message_line(page) == other, "a push that works leaves another message alone"
+
+
+@pytest.mark.clock
+def test_a_switch_goes_back_where_the_push_is_refused_as_not_sent(page, watch):
+    """A sliding switch shows what holds: a push of its choice that meets a 401 is taken back, and the switch with it."""
+    assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
+    assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
+    show_view(page, "prefs")
+    speed = page.locator("#reading-speed-select")
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
+    pause_clock(page)  # the push waits a second of the page's clock: what is chosen is read before it goes, however long the host takes
+    assert slide_choice(speed, "slow") == "slow" and not refusal.sent
+    page.clock.run_for(1100)
+    assert wait_until(page, "state.settings.readingSpeed === 'medium'", 5), f"taken back: {refusal.sent}"
+    assert slide_choice(speed) == "medium", "and the switch with it"
+
+
+# --- a change made while the settings are read (AP PageLeftovers, Block 4)
+
+
+class ReadsHeld:
+    """My settings shown, the server holding the page's settings, the
+    page's clock paused and its reads of the preferences held from now on:
+    read() has the page read them once more, answer(n) lets the nth go with
+    the preferences as they were here, but for the settings and the schemes
+    given."""
+
+    def __init__(self, page):
+        self.page, self.held, self.sent = page, [], []
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        self.before = api_call("GET", "api/v1/me/preferences")
+        show_view(page, "prefs")
+        hold(page, "**/api/v1/me/preferences", "GET", self.held, self.sent)
+        self.pushes = sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
+        pause_clock(page)
+
+    def read(self):
+        n = len(self.held)
+        self.page.evaluate("() => { loadPreferences(); }")
+        assert wait_held(self.page, self.held, n=n + 1), "the settings asked for"
+
+    def answer(self, n, schemes=None, **ui):
+        body = dict(self.before, ui=dict(self.before["ui"], **ui))
+        if schemes is not None:
+            body["schemes"] = {"format": "massimo-schemes/1", "schemes": schemes}
+        released(self.page, self.held[n], status=200, content_type="application/json", body=json.dumps(body))
+
+    def waited(self, what):
+        """A push's second passed, and nothing sent: a push waits."""
+        self.page.clock.run_for(2000)
+        answered(self.page, held=self.held)
+        assert not self.pushes, f"{what}: no push while the settings are read ({[p.post_data_json for p in self.pushes]})"
+
+    def sends(self, **ui):
+        """The second passed: the server gets the settings given."""
+        self.page.clock.run_for(2000)
+        got = wait_server(self.page, lambda got: all(got.get(k) == v for k, v in ui.items()))
+        assert got and all(got.get(k) == v for k, v in ui.items()), f"the server gets {ui}, not {got}"
+
+
+def shows_poll(page, poll):
+    assert page.evaluate("state.settings.poll") == poll and page.locator("#poll-input").input_value() == str(poll), \
+        f"the page keeps the poll {poll}: {page.evaluate('state.settings.poll')}"
+
+
+@pytest.mark.clock
+def test_a_change_made_while_the_settings_are_read_is_kept(page, case):
+    """The poll typed while the page reads the server's settings is not
+    pushed meanwhile, is laid over the answer and then sent; another
+    setting is the server's. Typed before the read and again during it,
+    against an answer that holds a third value, the last value is kept
+    and nothing is told as not saved."""
+    reads = ReadsHeld(page)
+    reads.read()
+    commit_field(page.locator("#poll-input"), "31")
+    reads.waited("typed")
+    reads.answer(0, readingSpeed="slow")
+    shows_poll(page, 31)
+    assert page.evaluate("state.settings.readingSpeed") == "slow", "another setting is the server's"
+    reads.sends(poll=31, readingSpeed="slow")
+
+    commit_field(page.locator("#poll-input"), "32")
+    reads.pushes.clear()
+    reads.read()
+    commit_field(page.locator("#poll-input"), "33")
+    reads.answer(1, poll=23)
+    shows_poll(page, 33)
+    assert page.locator("#kept-changes").is_hidden(), "nothing told as not saved"
+    reads.sends(poll=33)
+
+
+@pytest.mark.clock
+def test_a_failed_read_keeps_no_value_that_was_changed_again(page, case, watch):
+    """A change waiting and the same setting changed again while the read is
+    out, and the read fails: the first value is not kept for a later
+    sign-in, and the server gets the second."""
+    watch.expected.append(("/api/v1/me/preferences", 500))
+    reads = ReadsHeld(page)
+    commit_field(page.locator("#poll-input"), "31")
+    reads.read()
+    commit_field(page.locator("#poll-input"), "33")
+    released(page, reads.held[0], status=500, content_type="application/json", body=json.dumps({"error": "disk full"}))
+    assert page.evaluate("localStorage.getItem('massimo.held')") is None, "the first value is not kept"
+    reads.sends(poll=33)
+
+
+@pytest.mark.clock
+def test_a_language_table_that_does_not_come_holds_no_push(page, case):
+    """The server's settings name another language, whose table does not
+    come: the read is over all the same, and a change made then is sent."""
+    reads = ReadsHeld(page)
+    tables, asked = [], []
+    hold(page, "**/ui/i18n/fr.json", "GET", tables, asked)
+    reads.read()
+    reads.answer(0, lang="fr")
+    assert wait_held(page, tables), "the table asked for"
+    try:
+        page.evaluate("setSetting('poll', 31)")
+        reads.sends(poll=31)
+    finally:
+        for route in tables:
+            route.continue_()
+
+
+@pytest.mark.clock
+def test_an_overtaken_read_of_the_settings_takes_nothing(page, case):
+    """Of two reads under way the newer answers first: the older's answer,
+    after it, changes nothing."""
+    reads = ReadsHeld(page)
+    reads.read()
+    reads.read()
+    reads.answer(1, poll=23)
+    reads.answer(0, poll=55)
+    shows_poll(page, 23)
+    assert page.evaluate("prefsSync.held.ui.poll") == 23, "the newer's holds"
+    reads.page.clock.run_for(2000)
+    answered(page, held=reads.held)
+    assert not [p.post_data_json for p in reads.pushes if p.post_data_json.get("poll") == 55], "nothing of the older's is sent"
+
+
+@pytest.mark.clock
+def test_a_newer_read_takes_over_what_the_older_held(page, case):
+    """A read takes a sign-in's held change to judge, and the poll is typed
+    while it is out; a second read follows. The older answers first: it
+    takes nothing, and no push goes while the newer is out. The newer sends
+    the held change and keeps the typed poll, and tells of nothing as not
+    saved."""
+    reads = ReadsHeld(page)
+    # what a sign-in on the page leaves for the read that follows it (settleSignIn)
+    page.evaluate("() => { heldNow = { who: whoIs(state.me), ui: { readingSpeed: { from: 'medium', to: 'slow', at: Date.now() } } }; }")
+    reads.read()
+    commit_field(page.locator("#poll-input"), "35")
+    reads.waited("the first read out")  # the push now waits, begun before the second read
+    reads.read()
+    reads.answer(0, poll=55)
+    shows_poll(page, 35)
+    reads.waited("the newer read still out")
+    reads.answer(1, poll=23)
+    shows_poll(page, 35)
+    assert page.evaluate("state.settings.readingSpeed") == "slow", "the held change the older read had taken over"
+    assert page.locator("#kept-changes").is_hidden(), "nothing told as not saved"
+    reads.sends(poll=35, readingSpeed="slow")
+
+
+@pytest.mark.clock
+def test_a_change_a_newer_read_took_over_is_judged_once(page, case):
+    """The older of two reads still out, the newer finds a sign-in's held
+    change superseded and says so; a third read, begun after the notice was
+    closed, does not judge it again from what the older one held."""
+    reads = ReadsHeld(page)
+    page.evaluate("() => { heldNow = { who: whoIs(state.me), ui: { readingSpeed: { from: 'medium', to: 'slow', at: Date.now() } } }; }")
+    reads.read()
+    reads.read()
+    reads.answer(1, readingSpeed="fast")
+    notice = page.locator("#kept-changes")
+    notice.wait_for(state="visible")
+    notice.locator("button").click()
+    assert notice.is_hidden(), "the notice closed"
+    reads.read()
+    reads.answer(2, readingSpeed="fast")
+    assert notice.is_hidden(), "the change is not judged again"
+
+
+@pytest.mark.clock
+def test_a_scheme_made_while_the_settings_are_read_is_kept(page, case):
+    """A colour scheme stored while the page reads the server's settings,
+    whose list lacks it, is in the page after the answer and then on the
+    server."""
+    reads = ReadsHeld(page)
+    reads.read()
+    name = f"Read {case.width}-{case.lang}"
+    page.evaluate("(n) => { const d = schemeDoc(schemeById('massimo')); putCustomScheme(n, d.light, d.dark); }", name)
+    reads.answer(0, schemes=[])
+    assert page.evaluate("themeState.custom.map((c) => c.name)") == [name], "the scheme in the page"
+    page.clock.run_for(2000)
+    names = lambda: [c["name"] for c in ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []]
+    ok, got = settled(page, names, lambda got: got == [name])
+    assert ok, f"the scheme on the server: {got}"

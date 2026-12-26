@@ -4,6 +4,7 @@
 package packaging
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -576,62 +577,149 @@ func TestRetryLeftOut(t *testing.T) {
 	}
 }
 
-// codeResultRoutes is gh as code-result.sh calls it (writeFakeGH) for a
-// commit $FAKE_C1 with one run of ci.yml, 500, completed, whose jobs of
-// every attempt are $FAKE_GH/jobs.json; no other commit has runs, and every
-// commit's statuses are $FAKE_GH/statuses.json. It takes no write.
+// codeResultRoutes is gh as code-result.sh calls it (writeFakeGH): the runs
+// of ci.yml on a commit are $FAKE_GH/runs-<sha>.json, none without the file,
+// and listing them fails where $FAKE_GH/fail-runs exists; $FAKE_GH/run-<id>
+// holds a run's state at each read in turn, a line each, the last one kept;
+// $FAKE_GH/jobs-<id>.json its jobs of every attempt; and
+// $FAKE_GH/statuses-<sha>.json a commit's statuses, none without the file.
+// It takes no write.
 var codeResultRoutes = fakeRoutes{
 	each: `logcall`,
 	paths: `
-"GET "*"/actions/workflows/ci.yml/runs?head_sha=${FAKE_C1}&"*)
-	answer <<<'{"workflow_runs":[{"id":500,"html_url":"https://example.invalid/runs/500"}]}' ;;
-"GET "*"/actions/workflows/ci.yml/runs?"*) answer <<<'{"workflow_runs":[]}' ;;
-"GET "*/actions/runs/500) answer <<<'{"status":"completed","conclusion":"success"}' ;;
-"GET "*"/actions/runs/500/jobs?filter=all&"*) answer_pages .jobs "$FAKE_GH/jobs.json" ;;
-"GET "*/statuses*) answer "$FAKE_GH/statuses.json" ;;
+"GET "*"/actions/workflows/ci.yml/runs?head_sha="*)
+	[ ! -e "$FAKE_GH/fail-runs" ] || fail "gh: Server Error (HTTP 502)"
+	sha="${path#*head_sha=}" sha="${sha%%&*}"
+	if [ -e "$FAKE_GH/runs-$sha.json" ]; then answer "$FAKE_GH/runs-$sha.json"; else answer <<<'{"workflow_runs":[]}'; fi ;;
+"GET "*"/actions/runs/"*"/jobs?filter=all&"*)
+	id="${path#*/actions/runs/}" id="${id%%/*}"
+	answer_pages .jobs "$FAKE_GH/jobs-$id.json" ;;
+"GET "*"/actions/runs/"*)
+	turns="$FAKE_GH/run-${path##*/}"
+	answer <<<"$(head -n 1 "$turns")"
+	if [ "$(wc -l <"$turns")" -gt 1 ]; then tail -n +2 "$turns" >"$turns.next" && mv "$turns.next" "$turns"; fi ;;
+"GET "*"/commits/"*"/statuses"*)
+	sha="${path#*/commits/}" sha="${sha%%/*}"
+	if [ -e "$FAKE_GH/statuses-$sha.json" ]; then answer "$FAKE_GH/statuses-$sha.json"; else answer <<<'[]'; fi ;;
 `,
 }
 
-// runCodeResult runs packaging/code-result.sh for a documents' commit on
-// one whose run 500 left the jobs given, every attempt's, with the commit
-// statuses given, and returns its exit code and output. The code's
+// codeRun is a push run of ci.yml on a commit: its jobs of every attempt,
+// and its status at each read in turn, the last one kept; without one it is
+// completed at the first.
+type codeRun struct {
+	id    int
+	turns []string
+	jobs  []ciJob
+}
+
+// codeResultStage is what a test sets before code-result.sh runs, the
+// commits named as newNightlyRepo names them.
+type codeResultStage struct {
+	head     string               // the commit judged; "c2" where empty
+	runs     map[string][]codeRun // each commit's runs
+	statuses map[string][]any     // each commit's statuses
+	check    bool                 // CODE_CHECK=1
+	deadline string               // CODE_DEADLINE; "60" where empty
+	unlisted bool                 // the runs cannot be listed
+}
+
+// codeResult is what code-result.sh left: its exit code, its output, the
+// summary, and the arguments of each sleep, a line each.
+type codeResult struct {
+	code                 int
+	out, summary, sleeps string
+}
+
+// runCodeResult runs packaging/code-result.sh for a documents' commit with
+// the stage given, a sleep of the test's in place of the wait. The code's
 // fingerprint is fp1:test.
-func runCodeResult(t *testing.T, jobs []ciJob, statuses ...any) (int, string) {
+func runCodeResult(t *testing.T, stage codeResultStage) codeResult {
 	t.Helper()
-	r := newNightlyRepo(t) // a history; its first two commits stand in
+	r := newNightlyRepo(t) // a history; its first commits stand in
 	script, err := filepath.Abs("code-result.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	fake := t.TempDir()
 	writeFakeGH(t, r.bin, codeResultRoutes)
+	if err := os.WriteFile(filepath.Join(r.bin, "sleep"), []byte("#!/usr/bin/env bash\necho \"$*\" >>\"$FAKE_GH/sleeps\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	r.write(t, fingerprintSh, fakeFingerprint)
-	writeJSON(t, filepath.Join(fake, "jobs.json"), map[string]any{"jobs": jobs})
-	writeJSON(t, filepath.Join(fake, "statuses.json"), append([]any{}, statuses...))
+	for commit, runs := range stage.runs {
+		list := []any{}
+		for _, run := range runs {
+			id := strconv.Itoa(run.id)
+			list = append(list, map[string]any{"id": run.id, "html_url": "https://example.invalid/runs/" + id})
+			var turns strings.Builder
+			states := run.turns
+			if len(states) == 0 {
+				states = []string{"completed"}
+			}
+			for _, status := range states {
+				conclusion := "null"
+				if status == "completed" {
+					conclusion = `"success"`
+				}
+				turns.WriteString(`{"status":"` + status + `","conclusion":` + conclusion + "}\n")
+			}
+			if err := os.WriteFile(filepath.Join(fake, "run-"+id), []byte(turns.String()), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			writeJSON(t, filepath.Join(fake, "jobs-"+id+".json"), map[string]any{"jobs": run.jobs})
+		}
+		writeJSON(t, filepath.Join(fake, "runs-"+r.commits[commit]+".json"), map[string]any{"workflow_runs": list})
+	}
+	for commit, statuses := range stage.statuses {
+		writeJSON(t, filepath.Join(fake, "statuses-"+r.commits[commit]+".json"), statuses)
+	}
+	if stage.unlisted {
+		if err := os.WriteFile(filepath.Join(fake, "fail-runs"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary := filepath.Join(fake, "summary.md")
 	cmd := exec.Command(scriptShell(t), script)
 	cmd.Dir = r.dir
 	cmd.Env = append(slices.Clone(r.env),
 		"PATH="+r.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_GH="+fake,
-		"FAKE_C1="+r.commits["c1"],
-		"CODE_HEAD="+r.commits["c2"],
-		"CODE_DEADLINE=5", "CODE_WALK=2",
+		"CODE_HEAD="+r.commits[cmp.Or(stage.head, "c2")],
+		"CODE_DEADLINE="+cmp.Or(stage.deadline, "60"), "CODE_WALK=2",
 		"GITHUB_REPOSITORY=owner/repo",
 		"GITHUB_EVENT_NAME=push",
 		"GITHUB_RUN_ID=999",
-		"GITHUB_STEP_SUMMARY="+filepath.Join(fake, "summary.md"),
+		"GITHUB_STEP_SUMMARY="+summary,
 		"UNRUN_JOBS="+ciUnrunJobs,
 	)
+	if stage.check {
+		cmd.Env = append(cmd.Env, "CODE_CHECK=1")
+	} else {
+		cmd.Env = append(cmd.Env, "CODE_CHECK=")
+	}
 	out, err := cmd.CombinedOutput()
-	code := 0
+	res := codeResult{out: string(out)}
 	if err != nil {
 		ee, ok := err.(*exec.ExitError)
 		if !ok {
 			t.Fatalf("code-result.sh: %v\n%s", err, out)
 		}
-		code = ee.ExitCode()
+		res.code = ee.ExitCode()
 	}
-	return code, string(out)
+	for path, into := range map[string]*string{summary: &res.summary, filepath.Join(fake, "sleeps"): &res.sleeps} {
+		b, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		*into = string(b)
+	}
+	return res
+}
+
+// oneRun is c1's run 500 alone, completed, with the jobs given.
+func oneRun(jobs ...ciJob) map[string][]codeRun {
+	return map[string][]codeRun{"c1": {{id: 500, jobs: jobs}}}
 }
 
 // TestCodeResultUnrun: Code result takes a macOS job no runner took on a
@@ -669,7 +757,8 @@ func TestCodeResultUnrun(t *testing.T) {
 			vet(2), ran(15, 2, "govulncheck (linux)", "success", 20), ran(16, 2, "govulncheck (windows)", "success", 20)}, 0,
 			"The code passed in run"},
 	} {
-		code, out := runCodeResult(t, tc.jobs)
+		res := runCodeResult(t, codeResultStage{runs: oneRun(tc.jobs...)})
+		code, out := res.code, res.out
 		if code != tc.code {
 			t.Errorf("%s: exit %d, want %d\n%s", tc.name, code, tc.code, out)
 		}
@@ -684,20 +773,98 @@ func TestCodeResultUnrun(t *testing.T) {
 // green Tested status that opens with the code's fingerprint gives the
 // verdict, the run that wrote it named; one for other code gives none.
 func TestCodeResultTestedRecord(t *testing.T) {
-	skipped := []ciJob{notRun(1, 1, "Vet and test", "skipped")}
+	skipped := notRun(1, 1, "Vet and test", "skipped")
+	run := func(status any) (int, string) {
+		res := runCodeResult(t, codeResultStage{runs: oneRun(skipped), statuses: map[string][]any{"c1": {status}}})
+		return res.code, res.out
+	}
 	record := func(description string) any {
 		return commitStatus("Tested", "success", "github-actions[bot]", description)
 	}
-	code, out := runCodeResult(t, skipped, record("fp1:test ui=true"))
+	code, out := run(record("fp1:test ui=true"))
 	if code != 0 {
 		t.Errorf("the code's record: exit %d, want 0\n%s", code, out)
 	}
 	wants(t, "the code's record", out, "written by https://example.invalid/runs/Tested, holds this code's fingerprint.")
-	code, out = runCodeResult(t, skipped, record("fp1:other ui=true"))
+	code, out = run(record("fp1:other ui=true"))
 	if code != 1 {
 		t.Errorf("other code's record: exit %d, want 1\n%s", code, out)
 	}
 	wants(t, "other code's record", out, "::error::No run tested this code")
+}
+
+// TestCodeResultWaitsForARunGoing: Code result waits for a run still going
+// and takes its verdict once it is completed; past its deadline it ends red.
+func TestCodeResultWaitsForARunGoing(t *testing.T) {
+	going := func(turns ...string) map[string][]codeRun {
+		return map[string][]codeRun{"c1": {{id: 500, turns: turns,
+			jobs: []ciJob{ran(1, 1, "Vet and test", "success", 1)}}}}
+	}
+	res := runCodeResult(t, codeResultStage{runs: going("in_progress", "completed")})
+	if res.code != 0 || res.sleeps != "20\n" {
+		t.Errorf("a run going once: exit %d, sleeps %q, want 0 and one of 20\n%s", res.code, res.sleeps, res.out)
+	}
+	wants(t, "a run going once", res.out, "code-result: run 500 on ", " is in_progress; waiting\n",
+		"The code passed in run https://example.invalid/runs/500")
+
+	res = runCodeResult(t, codeResultStage{runs: going("in_progress"), deadline: "0"})
+	if res.code != 1 {
+		t.Errorf("past the deadline: exit %d, want 1\n%s", res.code, res.out)
+	}
+	wants(t, "past the deadline", res.out, "::error::Run https://example.invalid/runs/500 on ", " did not finish within 0 s.\n")
+}
+
+// TestCodeResultCarried: a run in which Code result ran only carried a
+// verdict: the walk goes on to the run that made it, and takes no Tested
+// status of the carrying commit for it.
+func TestCodeResultCarried(t *testing.T) {
+	green := commitStatus("Tested", "success", "github-actions[bot]", "fp1:test ui=true")
+	for _, tc := range []struct {
+		made string // the conclusion of the code in the run that tested it
+		code int
+		says string
+	}{
+		{"failure", 1, "::error::The code failed in run https://example.invalid/runs/500 on "},
+		{"success", 0, "The code passed in run https://example.invalid/runs/500 on "},
+	} {
+		res := runCodeResult(t, codeResultStage{head: "c3", runs: map[string][]codeRun{
+			"c2": {{id: 501, jobs: []ciJob{ran(11, 1, "Code result", tc.made, 1), notRun(12, 1, "Vet and test", "skipped")}}},
+			"c1": {{id: 500, jobs: []ciJob{ran(1, 1, "Vet and test", tc.made, 1)}}},
+		}, statuses: map[string][]any{"c2": {green}}})
+		if res.code != tc.code {
+			t.Errorf("%s carried: exit %d, want %d\n%s", tc.made, res.code, tc.code, res.out)
+		}
+		wants(t, tc.made+" carried", res.out, "run 501 carried a verdict", tc.says)
+	}
+}
+
+// TestCodeResultCheck: asked with CODE_CHECK=1, as What to test asks before
+// a run, code-result.sh answers whether a verdict is known, whatever its
+// colour: it writes no summary and waits for no run.
+func TestCodeResultCheck(t *testing.T) {
+	red := []ciJob{ran(1, 1, "Vet and test", "failure", 1)}
+	for _, tc := range []struct {
+		name  string
+		stage codeResultStage
+		code  int
+		says  string
+	}{
+		{"a red verdict", codeResultStage{runs: oneRun(red...)}, 0, "The code failed in run"},
+		{"a run going", codeResultStage{runs: map[string][]codeRun{
+			"c1": {{id: 500, turns: []string{"in_progress", "completed"}, jobs: red}}}}, 0,
+			"is in_progress: Code result will wait for its verdict."},
+		{"no run", codeResultStage{}, 1, "No run tested this code"},
+		{"the runs not listed", codeResultStage{unlisted: true}, 2, "could not be read."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.stage.check = true
+			res := runCodeResult(t, tc.stage)
+			if res.code != tc.code || res.summary != "" || res.sleeps != "" {
+				t.Errorf("exit %d, summary %q, sleeps %q, want %d and none\n%s", res.code, res.summary, res.sleeps, tc.code, res.out)
+			}
+			wants(t, "output", res.out, tc.says)
+		})
+	}
 }
 
 // nightlyRoutes is gh as nightly-pick.sh calls it (writeFakeGH):

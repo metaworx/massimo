@@ -449,9 +449,27 @@ function whoIs(me) {
 // askLogin opens, so that none goes out under whoever signs in;
 // resumePushes schedules them again, where the card is dismissed or
 // nobody was signed in before it (the same user's sign-in judges them
-// first: settleSignIn).
+// first: settleSignIn). It takes what waits for its second and, of each
+// preference of which a read of the settings under way notes a change or
+// judges a held one, that one too: the read, answering while the card is
+// open, neither judges nor sends what the card holds, and the browser
+// keeps its values of those names over the answer. A preference the card
+// does not hold stays the read's.
 function holdPushes() {
-  return { prefs: takeScheduled(), notify: MassimoParts.notify.takeSave() };
+  const prefs = new Set(takeScheduled());
+  for (const read of prefsReads) {
+    for (const key of ["ui", "schemes"]) if (read[key].size || (read.mark && read.mark[key])) prefs.add(key);
+  }
+  const card = {
+    ui: prefs.has("ui") ? Object.keys(settingChanges()) : [],
+    schemes: prefs.has("schemes") ? Object.keys(heldSchemeChanges()) : [],
+  };
+  for (const read of prefsReads) {
+    read.card = card;
+    read.ui.clear();
+    read.schemes.clear();
+  }
+  return { prefs: [...prefs], notify: MassimoParts.notify.takeSave() };
 }
 
 function resumePushes(held) {
@@ -981,7 +999,8 @@ function canSync() {
 // before the first change since (noteHeld); null where the page knows
 // none. A change whose push met a 401 goes back to them (takeBack). failed
 // is, by preference, what takes back the message line's failure of its last
-// push (showMessage's return), which a later push of it that works does (D127-A).
+// push (showMessage's return), which a later push of it that works does
+// (UiCleanup.D127-A).
 const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null }, failed: { ui: null, schemes: null } };
 
 // PREFS_DELAY is how long a change waits for the next before it goes to
@@ -1057,6 +1076,45 @@ function takeScheduled() {
   return keys;
 }
 
+// prefsReads are the reads of the settings under way (loadPreferences),
+// each {no, n, ui, schemes, card, mark, done, end}: its number and its
+// session's, the names of the settings and the schemes changed while it is
+// out (noteMade), those the sign-in card took meanwhile (holdPushes), the
+// held changes it judges, and the promise of its end; lastRead is the newest read's number.
+const prefsReads = new Set();
+let lastRead = 0;
+
+// startRead begins a read of the settings of the session n, to judge the
+// changes mark: it takes over from the session's reads under way, which
+// take nothing of their answers then, the names they noted and, in mark
+// already, their held changes.
+function startRead(n, older, mark) {
+  const read = { no: ++lastRead, n, ui: new Set(), schemes: new Set(), card: { ui: [], schemes: [] }, mark };
+  read.done = new Promise((resolve) => {
+    read.end = resolve;
+  });
+  for (const r of older) {
+    for (const key of ["ui", "schemes"]) for (const name of r[key]) read[key].add(name);
+    r.mark = null; // handed on
+  }
+  prefsReads.add(read);
+  return read;
+}
+
+// without is a mark without the changes of the names given, {ui, schemes}
+// as sets: those a read lays over its answer rather than judge; null for
+// none left.
+function without(mark, names) {
+  if (!mark) return null;
+  const m = { ...mark };
+  for (const key of ["ui", "schemes"]) {
+    const left = Object.entries(m[key] || {}).filter(([name]) => !names[key].has(name));
+    if (left.length) m[key] = Object.fromEntries(left);
+    else delete m[key];
+  }
+  return m.ui || m.schemes || m.notify ? m : null;
+}
+
 // preferenceBody is what a preference sends: ui is the user's values as
 // the browser keeps them, without this device's, schemes the user's
 // schemes.
@@ -1068,8 +1126,10 @@ function preferenceBody(key) {
 // schemes sent are then the ones that hold; a 401 takes their change back
 // (takeBack). A push that fails says so on the message line, and a later push
 // of the same preference that works takes that line back, and no other
-// message the line has been given since.
+// message the line has been given since. None goes while the settings are
+// being read: an answer must not be of after what the push changed.
 async function pushPreferences() {
+  while (prefsReads.size) await Promise.all([...prefsReads].map((read) => read.done));
   for (const key of takeScheduled()) {
     const n = MassimoParts.session();
     const body = preferenceBody(key);
@@ -1120,11 +1180,21 @@ function flushPreferences() {
 // for the rest. Of the rules only those changed go over the server's.
 // What was kept goes from the browser once taken; where the server's
 // cannot be read, what the page held is kept for the next sign-in.
+// A setting or a scheme changed while the read is out is not judged: the
+// browser's value is laid over the answer and sent (noteMade), and no push
+// goes meanwhile (pushPreferences); one the sign-in card took meanwhile is
+// laid over too, not sent by the read, and judged by the sign-in against
+// what held before the read (holdPushes). A read that a newer one of the same
+// session has followed takes and writes nothing: the newer one took over
+// what it held (startRead).
 async function loadPreferences() {
   const kept = await keptHeld();
   const who = whoIs(state.me);
   const pending = who ? markOf(who, { prefs: [...prefsSync.keys], notify: false }) : null;
-  const mark = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
+  const n = MassimoParts.session();
+  const older = [...prefsReads].filter((r) => r.n === n);
+  const own = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
+  const mark = joinMarks(older.reduce((m, r) => joinMarks(m, r.mark), null), own);
   heldNow = null;
   const sync = canSync();
   const rules = !!(mark && mark.notify) && MassimoParts.notify.canKeep(); // ui/src/notify/
@@ -1132,16 +1202,42 @@ async function loadPreferences() {
     if (kept) store(HELD_KEY, null); // nothing of it can be sent: the user keeps no settings on the server
     return;
   }
-  const n = MassimoParts.session();
-  let prefs;
+  const read = startRead(n, older, mark);
+  try {
+    await takePreferences(read, { kept, who, sync, rules });
+  } finally {
+    prefsReads.delete(read);
+    read.end();
+  }
+}
+
+// takePreferences is loadPreferences' read and what it takes of the answer.
+async function takePreferences(read, { kept, who, sync, rules }) {
+  let prefs = null;
   try {
     prefs = (await api("GET", "api/v1/me/preferences")) || {};
   } catch (e) {
-    if (mark && MassimoParts.stillSession(n)) store(HELD_KEY, JSON.stringify(mark)); // for the same user's next sign-in
+    // prefs stays null
+  }
+  // the settings of the user before, or a newer read's to take
+  if (!MassimoParts.stillSession(read.n) || read.no !== lastRead) return;
+  if (!prefs) {
+    const left = without(read.mark, read); // what the card holds stays: nothing has judged it
+    if (read.mark) store(HELD_KEY, left && JSON.stringify(left)); // for the same user's next sign-in
     return;
   }
-  if (!MassimoParts.stillSession(n)) return; // the settings of the user before
+  // what is not judged here: the names changed while the read was out, and those the sign-in card holds
+  const over = { ui: new Set([...read.ui, ...read.card.ui]), schemes: new Set([...read.schemes, ...read.card.schemes]) };
+  const mark = without(read.mark, over);
+  read.mark = null; // judged here
   if (kept) store(HELD_KEY, null);
+  // the browser's values of those names, before anything of the answer is taken
+  const mine = storedSettings(); // app.js
+  const ownSettings = Object.fromEntries([...over.ui].map((k) => [k, mine[k]]));
+  const ownSchemes = Object.fromEntries([...over.schemes].map((name) => [name, schemeColours(themeState.custom, name)])); // theme.js
+  // the values that held before the answer: of what the card holds they stay the replaced ones
+  const heldUi = prefsSync.held.ui;
+  const heldSchemes = prefsSync.held.schemes;
   const now = Date.now();
   const told = [];
   if (sync) {
@@ -1175,6 +1271,17 @@ async function loadPreferences() {
     }
     for (const [k, c] of Object.entries(settings.send)) madeAt.ui[k] = c.at;
     for (const t of settings.told) told.push({ what: "setting", name: t.name, value: t.change.to, why: t.why });
+    takeSettings(ownSettings); // over the server's, prefsSync.held staying the server's but for what the card holds
+    takeSchemeChanges(ownSchemes);
+    // what the card holds replaced what held before: the sign-in judges it against that, not against this answer
+    if (heldUi) for (const k of read.card.ui) prefsSync.held.ui[k] = heldUi[k];
+    if (heldSchemes && prefs.schemes) {
+      const card = new Set(read.card.schemes);
+      const others = prefsSync.held.schemes.schemes.filter((s) => !card.has(s.name));
+      prefsSync.held.schemes.schemes = [...others, ...heldSchemes.schemes.filter((s) => card.has(s.name))];
+    }
+    if (read.ui.size) schedulePreferences("ui");
+    if (read.schemes.size) schedulePreferences("schemes");
   }
   if (rules) {
     const theirs = MassimoParts.notify.rulesOf(prefs.notify); // what the server's rules are, the defaults where it has none
@@ -1184,6 +1291,9 @@ async function loadPreferences() {
     for (const t of judged.told) told.push({ what: "rule", name: t.name, value: t.change.to, why: t.why });
   }
   if (told.length) MassimoParts.signIn.keptNotice(who, told); // ui/src/signin/
+  // the answer is taken: the read is over before a language's table is fetched, which has no time limit
+  prefsReads.delete(read);
+  read.end();
   await applyStoredSettings();
 }
 
@@ -1254,9 +1364,11 @@ function takeSettings(settings) {
 const madeAt = { ui: {}, schemes: {} };
 
 // noteMade notes the time of a change: of a setting (setSetting of app.js)
-// or of a colour scheme (storeCustomSchemes of theme.js).
+// or of a colour scheme (storeCustomSchemes of theme.js), and its name for
+// each read of the settings under way.
 function noteMade(key, name) {
   madeAt[key][name] = Date.now();
+  for (const read of prefsReads) read[key].add(name);
 }
 
 // settingChanges are the user's settings changed against those that hold

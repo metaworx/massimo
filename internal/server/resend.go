@@ -16,7 +16,9 @@ package server
 // for it.
 //
 // It is not sent where a newer setpoint to the room or to one of its
-// devices has been asked for since (superseded); where a member that
+// devices has been asked for since (superseded); where a member shows
+// something else when the queue's turn comes than at the deadline, and
+// than the write (changed); where a member that
 // showed it shows something else now, a person's change passed on in
 // the room or its window open, which D203-A leaves alone (changed; a
 // temperature in auto that a switch point has ended is no one's change);
@@ -78,17 +80,24 @@ type roomSetpoint struct {
 // resendKey is the queue's key of a room's re-send.
 func resendKey(room uint8) string { return fmt.Sprintf("resend:room:%d", room) }
 
+// roomOf is the room a write to t is for: the room t names, or the one
+// the device's C line names; 0 for none.
+func (rt *runtime) roomOf(t cube.Target) uint8 {
+	if t.Room {
+		return t.RoomID
+	}
+	if c := rt.client.Snapshot().Config(t.RFAddress); c != nil {
+		return c.RoomID
+	}
+	return 0
+}
+
 // setpointAsked notes a setpoint asked for to t's room, or to a device
 // whose C line names a room, by the API or a client of the LAN proxy: a
-// newer write than a room setpoint whose re-send is decided or waits.
+// newer write than a room setpoint whose re-send is decided or waits, or
+// a command of the room checks' that waits.
 func (rt *runtime) setpointAsked(t cube.Target) {
-	room := t.RoomID
-	if !t.Room {
-		room = 0
-		if c := rt.client.Snapshot().Config(t.RFAddress); c != nil {
-			room = c.RoomID
-		}
-	}
+	room := rt.roomOf(t)
 	if room == 0 {
 		return
 	}
@@ -106,6 +115,59 @@ func (c *confirmations) askedSince(room uint8, at time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.setAt[room].After(at)
+}
+
+// roomSeen is what a command of the server's own found of its room when
+// it was decided: the time, on the clock of confirmations.setAt, and the
+// valid entry of each of the room's thermostats.
+type roomSeen struct {
+	at     time.Time
+	states map[cube.RFAddress]cube.DeviceState
+}
+
+// seenOf is what snap shows of devices at at.
+func seenOf(snap *cubelan.Snapshot, at time.Time, devices []cube.RFAddress) *roomSeen {
+	seen := &roomSeen{at: at, states: map[cube.RFAddress]cube.DeviceState{}}
+	for _, rf := range devices {
+		if st, ok := snap.State(rf); ok && st.Valid {
+			seen.states[rf] = st
+		}
+	}
+	return seen
+}
+
+// turned reports whether a thermostat of seen shows something else now,
+// its entry valid, than it did and than a command that sets want does, by
+// someone's hand. No one's are: a member that comes to show want, as one
+// that takes a write late (in auto without a temperature, at its
+// programme's); and the programme's own change of a member in auto at a
+// switch point passed since.
+func (seen *roomSeen) turned(snap *cubelan.Snapshot, want map[string]any) bool {
+	at := spanSince(snap, seen.at)
+	for rf, was := range seen.states {
+		st, ok := snap.State(rf)
+		if !ok || !st.Valid || was.Mode == st.Mode && samePtr(was.Setpoint, st.Setpoint) && samePtr(was.Until, st.Until) {
+			continue
+		}
+		// The Cube's clock has whole minutes and runs up to 59 s behind:
+		// a member may have switched a minute before the clock says so.
+		temp, has := programTemp(snap, rf, at.now)
+		soon, hasSoon := programTemp(snap, rf, at.now.Add(time.Minute))
+		onProgram := at.known && st.Mode == cube.ModeAuto && st.Setpoint != nil && (has && *st.Setpoint == temp || hasSoon && *st.Setpoint == soon)
+		switch {
+		case onProgram && was.Mode == cube.ModeAuto &&
+			switchedSince([]roomMember{{program: roomorder.Program(snap.Config(rf))}}, at.then, at.now.Add(time.Minute)):
+		case len(missing(st, ok, want)) == 0 && (onProgram || st.Mode != cube.ModeAuto || want[fieldSetpoint] != nil):
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// samePtr reports whether a and b hold the same value, or both none.
+func samePtr[T comparable](a, b *T) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 // changedSince reports whether a device of w's that showed it at its
@@ -177,8 +239,19 @@ func roomBusy(rt *runtime, snap *cubelan.Snapshot, room uint8, key string) bool 
 // room's re-send of the day and sends it in the background.
 func (s *Server) resendUnconfirmed(ctx context.Context, rt *runtime, r confirmReport) {
 	room, sent := r.w.room, *r.w.sent
+	// confirmStep counted the re-send as under way: it ends here where
+	// nothing is sent, else with sendOnceMore.
+	going := false
+	defer func() {
+		if !going {
+			rt.confirms.endUnderWay(room)
+		}
+	}()
 	key := resendKey(room)
+	decided := time.Now() // before the snapshot
 	snap := rt.client.Snapshot()
+	radiators, walls := roomThermostats(rt, room)
+	seen := seenOf(snap, decided, append(radiators, walls...))
 	now := s.roomNow()
 	s.seedRoomChecks(ctx, rt, now)
 	why := ""
@@ -232,7 +305,11 @@ func (s *Server) resendUnconfirmed(ctx context.Context, rt *runtime, r confirmRe
 			delete(d.resent, room)
 		}
 	}
-	go s.sendOnceMore(ctx, rt, r, m, st, program, giveBack)
+	going = true
+	go func() {
+		defer rt.confirms.endUnderWay(room) // the re-send's own write is open by then, where one went
+		s.sendOnceMore(ctx, rt, r, seen, m, st, program, giveBack)
+	}()
 }
 
 // resendState is what a re-send of w sets: st as it went, but auto with
@@ -244,17 +321,24 @@ func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite
 	if st.Mode != cube.ModeAuto || st.Setpoint == 0 {
 		return st, false
 	}
-	now := time.Now()
-	cubeNow, ok := snap.CubeClock(now)
-	if !ok {
-		return st, false
-	}
-	sc := scanRoom(snap, w.room, rt.hidden(), cubeNow, true)
-	if !switchedSince(sc.members, cubeNow.Add(w.at.Sub(now)), cubeNow.Add(time.Minute)) {
+	if !passedSwitch(rt, snap, w.room, w.at, time.Now()) {
 		return st, false
 	}
 	st.Setpoint = 0
 	return st, true
+}
+
+// passedSwitch reports whether a switch point of a member of room has
+// passed between since and now, two times of one clock, or is due within
+// the minute the Cube's time may be behind; false where the Cube's clock
+// is not known.
+func passedSwitch(rt *runtime, snap *cubelan.Snapshot, room uint8, since, now time.Time) bool {
+	cubeNow, ok := snap.CubeClock(now)
+	if !ok {
+		return false
+	}
+	sc := scanRoom(snap, room, rt.hidden(), cubeNow, true)
+	return switchedSince(sc.members, cubeNow.Add(since.Sub(now)), cubeNow.Add(time.Minute))
 }
 
 // sendOnceMore sends m, r's write once more, through the queue at low
@@ -264,14 +348,14 @@ func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite
 // what the members are to show, on the programme where program says so.
 // Past a switch point with a member not in auto, it goes once more
 // through the queue, on the programme.
-func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport, m cube.Message, st cube.SetTemperature, program bool, giveBack func()) {
+func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport, seen *roomSeen, m cube.Message, st cube.SetTemperature, program bool, giveBack func()) {
 	room := r.w.room
 	why := ""
 	wanted := func() bool {
 		switch {
 		case rt.confirms.askedSince(room, r.w.at):
 			why = whySuperseded
-		case changedSince(rt.client.Snapshot(), r.w, r.devices):
+		case changedSince(rt.client.Snapshot(), r.w, r.devices), seen.turned(rt.client.Snapshot(), r.w.want):
 			why = whyChanged
 		default:
 			// st was built before the wait: sent after a switch point,
@@ -304,7 +388,7 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 			st.Setpoint = 0
 			m, err := cube.CmdSetTemperature(r.w.sent.target, st.Setpoint, st.Mode, st.Until)
 			if err == nil { // as it was for the temperature
-				s.sendOnceMore(ctx, rt, r, m, st, true, giveBack)
+				s.sendOnceMore(ctx, rt, r, seen, m, st, true, giveBack)
 				return
 			}
 		}

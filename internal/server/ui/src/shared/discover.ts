@@ -2,20 +2,23 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/header/send.ts
+ * @file internal/server/ui/src/shared/discover.ts
  *
- * The header's request: the search for Cubes on the LAN from the Cube
- * choice. A poll now is the pile's Refresh now (Pile.tsx).
+ * The search for Cubes on the LAN, which the header's Cube choice and
+ * System settings → Cubes both start.
  */
 
 import type { Discovery } from "../api";
-import { session, stillSession } from "../shared/session";
-import { discovery } from "./store";
-import { can } from "../shared/me";
+import { live } from "./live";
+import { can } from "./me";
+import { session, stillSession } from "./session";
+
+/** The search, while it runs. */
+export const discovery = live({ running: false });
 
 /**
  * discoverCubes asks the server to search the LAN for Cubes (about two
- * seconds), the Cube choice's entry saying so meanwhile, then reloads the
+ * seconds), what started it saying so meanwhile, then reloads the
  * list and says what it found in a message at the page's foot (showToast
  * of components.js): Cubes found with Show, which opens them in System
  * settings for a role with cubes, as their entries in the list do, a

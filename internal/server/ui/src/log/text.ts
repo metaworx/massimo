@@ -372,6 +372,17 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.auditPruned", { n: s.removed, days: s.keep_days });
     case "log_rotated":
       return t("log.sum.logRotated", { why: logWord("log.rotateWhy.", s.why), kept: num(s.kept) });
+    case "config_run": {
+      const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms),
+        failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
+      if (s.why) return t("log.sum.configRunWhy", { ...run, why: logWord("log.runWhy.", s.why) });
+      return t("log.sum.configRun", run);
+    }
+    case "config_run_room": {
+      const room = { room: logRoomName(s.room, serial), state: logWord("log.runRoomState.", s.state) };
+      if (s.why) return t("log.sum.configRunRoomWhy", { ...room, why: logWord("log.runWhy.", s.why) });
+      return t("log.sum.configRunRoom", room);
+    }
     case "restore_started":
       return t("log.sum.restoreStarted", { steps: num(s.steps) });
     case "open_setup":
@@ -470,6 +481,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_refused":
       return t("log.sum.proxyRefused", { remote: s.remote || "–" });
     case "proxy_discarded":
+      if (s.why === "locked") return t("log.sum.proxyLocked", { remote: s.remote || "–" });
       return t("log.sum.proxyDiscarded", { remote: s.remote || "–", duty: num(s.duty_pct) });
     case "proxy_deleted":
       return t("log.sum.proxyDeleted", { remote: s.remote || "–", devices: (s.devices || []).join(", ") || "–" });

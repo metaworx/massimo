@@ -61,7 +61,7 @@ export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || date 
 # The container the package test runs in (make deb-test).
 DEB_IMAGE ?= debian:trixie-slim
 
-.PHONY: all ui ui-check api-types credits build test vet race test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test app-core-android app-core-ios actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
+.PHONY: all ui ui-check api-types credits build test vet race stream-bench test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test app-core-android app-core-ios actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
 
 # Development happens on main; a release is a tag on main, or on the
 # maintenance branch maint/<x.y> of its line once that line is frozen
@@ -298,6 +298,12 @@ ui-check:
 	bin=$$(tools/ui-check/install.sh) && \
 		"$$bin/tsc" --noEmit -p internal/server/ui/src && \
 		"$$bin/biome" lint --config-path=tools/ui-check --no-errors-on-unmatched internal/server/ui/src
+
+# What the stream of all Cubes costs a server held to one core, against one
+# Cube's stream per client (tools/streambench/README.md). Linux, about 17
+# minutes.
+stream-bench: ui
+	GOOS= GOARCH= GOARM= MASSIMO_ENV_FILE=/dev/null go run ./tools/streambench
 
 # The API's shapes as TypeScript for the parts' type check: tools/apitypes
 # writes internal/server/ui/src/api.d.ts, one declaration per schema of

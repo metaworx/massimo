@@ -757,6 +757,37 @@ def scroll_width(page):
     return page.evaluate("document.documentElement.scrollWidth")
 
 
+# A head row's boxes (a panel's head, a Cube's, a device's) against its ⋯: whether nothing of the row lies over ⋯, and, of its end (the badges, a Cube's
+# pill), its width, how far its right edge is from ⋯'s, its top from ⋯'s bottom and its right edge from ⋯'s left, whether it shares ⋯'s line, and the
+# row's gap.
+HEAD_ROW = """(row) => {
+  const box = row.matches('.list-row-head') ? row : row.parentElement;
+  const d = box.querySelector(':scope > details.dots').getBoundingClientRect();
+  const boxes = [...row.querySelectorAll('.panel-name, .mono, .cube-head-stats, .cube-pill, .panel-badges, .device-name, .device-badges')]
+    .map((e) => e.getBoundingClientRect()).filter((b) => b.width);
+  const end = row.querySelector('.panel-badges, .device-badges, .cube-pill').getBoundingClientRect();
+  return { clear: boxes.every((b) => b.right <= d.left + 0.5 || b.top >= d.bottom - 0.5),
+    under: end.top >= d.bottom - 0.5, gap: end.top - d.bottom, right: end.right - d.right, left: d.left - end.right, width: end.width,
+    line: end.top < d.bottom && end.bottom > d.top, rowGap: parseFloat(getComputedStyle(row).getPropertyValue('--hr-gap')) };
+}"""
+
+
+def ends_by_menu(page, row, what, under=None):
+    """The head row of the locator row (.panel-head, .cube-head-who or .device-head), with a ⋯ and badges: nothing of it lies over ⋯, and its end,
+    which has a width, is beside ⋯, on its line and no more than the row's gap (and 2 px) left of it, or under it, on the next line, and ends
+    where ⋯ does, to the pixel (AP HomePage v1.0, Block 2, D15-A). under says which of the two it is to be; None, either."""
+    def fits(g):
+        if not g["clear"] or not g["width"] or g["rowGap"] is None or (under is not None and g["under"] != under):
+            return False
+        if g["under"]:
+            return abs(g["right"]) <= 1 and g["gap"] >= -0.5
+        return g["line"] and -0.5 <= g["left"] <= g["rowGap"] + 2
+
+    ok, got = settled(page, lambda: row.evaluate(HEAD_ROW), fits)
+    assert ok, f"{what}: the badges beside or under ⋯, ending where it does: {got}"
+    return got
+
+
 def named_buttons(page, where):
     """Every button of the page has an accessible name: its text, an
     aria-label, an aria-labelledby or a title (an icon-only button's, its
@@ -2130,6 +2161,50 @@ def choose_dots(at, item, own=False):
     menu.locator(item).click()
 
 
+def slide_choice(group, value=None):
+    """The sliding switch group (a locator of its radio group, ui/src/shared/slide.tsx): with value, that option tapped, as a user does;
+    returns the value chosen."""
+    if value is not None:
+        group.locator(f"input[value='{value}']").check()
+    return group.locator("input:checked").get_attribute("value")
+
+
+# A sliding switch as it is drawn: whether its filled part is measured and glides, by how many pixels that part misses the chosen label,
+# the labels whose text or box leaves their own, the row's or the window's room, and the rows the labels take.
+_SLIDE_LOOK = r"""(el) => {
+  const box = (n) => n.getBoundingClientRect();
+  const within = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+  const group = box(el), row = box(el.closest('.field'));
+  const labels = [...el.querySelectorAll(':scope > .slide-opt')];
+  const cells = [...el.querySelectorAll('.slide-cell')];
+  const cut = labels.filter((label, i) => {
+    const words = document.createRange();
+    words.selectNodeContents(label.querySelector('span'));
+    const own = box(label), copy = box(cells[i]);
+    return ![...words.getClientRects()].every((r) => within(r, own)) || !within(own, group) || !within(group, row)
+      || group.right > innerWidth || Math.abs(own.width - copy.width) > 1 || Math.abs(own.height - copy.height) > 1;
+  }).map((label) => label.textContent);
+  const fill = el.querySelector('.slide-fill');
+  // the page's own inset(), its four sides written as CSS shortens them
+  const clip = /^inset\(([^)]*?)\s+round /.exec(fill.style.clipPath);
+  let off = null;
+  if (clip) {
+    const [top, right = top, bottom = top, left = right] = clip[1].split(' ').map(parseFloat);
+    const of = box(fill), on = box(el.querySelector(':scope > .slide-opt.on'));
+    off = Math.max(Math.abs(of.top + top - on.top), Math.abs(of.right - right - on.right), Math.abs(of.bottom - bottom - on.bottom),
+      Math.abs(of.left + left - on.left));
+  }
+  return { measured: el.classList.contains('measured'), glide: el.classList.contains('glide'), off, cut, shown: group.width > 0,
+    rows: new Set(labels.map((label) => label.offsetTop)).size };
+}"""
+
+
+def slide_look(group):
+    """The sliding switch group (a locator) as it is drawn: measured, glide, off (px between the filled part and the chosen label, None
+    before it is measured), cut (the labels not whole), shown and rows (_SLIDE_LOOK)."""
+    return group.evaluate(_SLIDE_LOOK)
+
+
 def card_dots(page, card, item=None):
     """The button ⋯ in the head of a section card (ui/src/chrome/Cards.tsx,
     shared/card.ts cardMenu; AP Dropdowns v1.4, Block 18), card its id
@@ -3196,23 +3271,33 @@ def wrong_totp(secret):
     return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
 
 
+def confirm_factor(name, token, secret):
+    """The first code of a secret that name's session token asked for sent
+    (PUT api/v1/users/<name>/second-factor), as the step before now's, so
+    that the test has now's and the next left (totp_code, offsets 0 and 1);
+    the answer's JSON, with the recovery codes. That code is good only to
+    the end of now's step (the server takes the step before, now's and the
+    next), so where a step passed between its making and the server's check
+    (a 403) it is sent once more, made anew."""
+    from conftest import api_call  # conftest imports this file
+    path = f"api/v1/users/{name}/second-factor"
+    try:
+        return api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        return api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
+
+
 def enrol_factor(name, token, password=None, proof=None):
     """The second factor of user name turned on through its session token,
     as the user itself does it, by the API: the secret asked for (the
     change takes password, or proof, a proof of it, in its header), its
-    first code the step before now's, so that the test has now's and the
-    next left (totp_code, offsets 0 and 1), retried once where a step passed
-    meanwhile; (its secret, its recovery codes)."""
+    first code sent by confirm_factor (the step before now's, with the step
+    retry); (its secret, its recovery codes)."""
     from conftest import api_call  # conftest imports this file
-    path = f"api/v1/users/{name}/second-factor"
-    secret = api_call("POST", path, token=token, password=password, proof=proof)["secret"]
-    try:
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
-    except urllib.error.HTTPError as e:
-        if e.code != 403:
-            raise
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
-    return secret, done["recovery_codes"]
+    secret = api_call("POST", f"api/v1/users/{name}/second-factor", token=token, password=password, proof=proof)["secret"]
+    return secret, confirm_factor(name, token, secret)["recovery_codes"]
 
 
 def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
@@ -4408,7 +4493,12 @@ def saved_line(page, value):
 
 
 def row_top(page, sel):
-    """The top of the row of a list, from the page's top, in px."""
+    """The top of the row of a list, from the page's top, in px. A test
+    that compares it with a later one measures the first after
+    answered(page): Maintenance's Software update card, above the rows,
+    draws its channel and automatic rows only once its reads have
+    answered, the versions and then the settings, and they push every row
+    below them down by their height (test_limits.py)."""
     return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
 
 

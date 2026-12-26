@@ -1,8 +1,11 @@
 # Updates from the web UI on Windows
 
 The design for starting a software update of the Windows service from
-the web UI (System settings → Software, the Update button) and from the API
-(`POST /api/v1/update`), the way it works on Linux and macOS.
+the web UI (☰ → Maintenance → Software update, the Update button)
+and from the API (`POST /api/v1/update`), the way it works on Linux and macOS.
+This is the design's record, written on 2026-11-06, before it was built;
+how to update a Windows service is in packaging/README.md,
+"Updating" and "Windows".
 
 Status: implemented on 2026-11-06 as option A with the nine positions of section
 9 (cmd/massimo/update_helper_windows.go, the CI job's stages 1 and 2);
@@ -35,7 +38,8 @@ the server's own try calls the starter as `POST /api/v1/update` does,
 so the service needs nothing of its own for it;
 the starter's refusals end the night's try, and the next night tries again.
 
-The text below is the design as written before it.
+The text below is the design as written before it:
+its "1. Today" is that day's, not this release's.
 Written on 2026-11-06 from the code on `main` after v0.5.0-alpha.1 (internal/update,
 internal/install, cmd/massimo, internal/server/update_api.go,
 internal/server/ui/update.js,
@@ -847,7 +851,7 @@ the command line shown by `sc.exe qc` ends in
 Note the time.
 
 Then, in a browser on this machine, http://127.0.0.1:8099/ with the token,
-System settings → Software:
+☰ → Maintenance → Software update:
 
 1. "Check for updates": the text names the newest release as out and the button
    "Update to v…" is there.

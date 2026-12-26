@@ -190,6 +190,7 @@ func (s *Server) withoutRemoved(m cube.Message) cube.Message {
 //	POST /reset                  Reset: the greeting it started with, the clients connect again
 //	POST /silent                 SetSilent(true): the cable is out
 //	DELETE /silent               SetSilent(false): the cable is back
+//	PUT  /duty                   SetDuty of {"duty": n}
 //	POST /release                Release: a held dead session is forgotten
 //	GET  /connections            the connections so far, open now, a dead session held, the restarts
 //
@@ -291,6 +292,17 @@ func (s *Server) controlHandler() http.Handler {
 	})
 	mux.HandleFunc("DELETE /silent", func(w http.ResponseWriter, r *http.Request) {
 		s.SetSilent(false)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /duty", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Duty *int `json:"duty"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || req.Duty == nil || *req.Duty < 0 || *req.Duty > 100 {
+			http.Error(w, "body must be {\"duty\": 0..100}", http.StatusBadRequest)
+			return
+		}
+		s.SetDuty(*req.Duty)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /release", func(w http.ResponseWriter, r *http.Request) {
