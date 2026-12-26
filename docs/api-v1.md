@@ -1,7 +1,8 @@
 # Massimo HTTP API, version 1
 
 The API is served by `massimo serve` (default `127.0.0.1:8099`).
-The port speaks TLS, and plain HTTP beside it (README.md, "Server"):
+The port speaks TLS, and plain HTTP beside it
+(docs/admin/https.md, "The listener and plain HTTP"):
 over TLS with the box's own certificate, signed by the server's own CA,
 and with a public certificate (`-tls files`, `-tls acme`) for that certificate's names;
 on a connection that showed the public certificate
@@ -304,7 +305,8 @@ the server creates the user `owner` with the role `owner`,
 no password and the token as its API key (label `MASSIMO_API_TOKEN`),
 so every client that sends the token keeps working with full rights.
 At every later start, and whenever the server reads the file again while it runs
-(it looks every five seconds, and on SIGHUP; see README.md, "Server"),
+(it looks every five seconds, and on SIGHUP;
+see docs/admin/server.md, "Restart, reboot and reload"),
 a token in the file that the store does not know is added to an enabled owner's keys,
 and a key with that label whose secret is not the file's any more is revoked.
 The file's key that an older start gave to an integration's user,
@@ -316,7 +318,7 @@ it sets the server's first password unasked,
 and once the server has had a password or a provider's account
 a change that gives access made with it asks for the owner's password.
 An owner who lost the password is given a new one on the box:
-`massimo user passwd <name>` (README.md, "Command line").
+`massimo user passwd <name>` (docs/admin/cli.md, "Users: `massimo user`").
 
 The capabilities, what each allows and the routes it guards,
 `…` standing for any part of a path;
@@ -1643,7 +1645,8 @@ so `self_signed` is `false` and `ca_fingerprint` is set:
 `SHA256:` and unpadded base64 of the SHA-256 of the CA's public key
 (SubjectPublicKeyInfo), which an app pins
 and which stays when the CA certificate is made again
-([README, "Server"](../README.md#server)).
+([HTTPS,
+"The box's certificate and its CA"](admin/https.md#the-boxs-certificate-and-its-ca)).
 `self_signed` is `true` for a certificate that signs itself,
 such as an owner's own in `files` mode.
 
@@ -2877,7 +2880,7 @@ unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 The server serves the list at `GET /ui/common-passwords.bin`, without a key:
 the first 5 bytes of each one's SHA-1, sorted, with nothing between them.
 The length is checked first, then the list, then the names.
@@ -4080,7 +4083,8 @@ carries no installation id and is not held to one,
 but ends at an attach, which revokes the key it was opened with.
 
 **On the LAN.**
-A server that announces itself (README.md, "Server") also looks for
+A server that announces itself (docs/admin/server.md, "The announcement on the LAN")
+also looks for
 Home Assistant's zeroconf records, `_home-assistant._tcp`,
 at the start and every 30 minutes.
 `GET /api/v1/integrations/found` answers what the last look saw,
@@ -4103,7 +4107,8 @@ An integration or request whose installation id the last look saw is
 marked `"seen": true`: a request's id confirmed by the LAN.
 Home Assistant finds the server the same way:
 the TXT record of `_massimo._tcp` carries `url`,
-where the API is reached (README.md, "Server"), `loc`, the installation's name,
+where the API is reached
+(docs/admin/server.md, "The announcement on the LAN"), `loc`, the installation's name,
 `reg=1` while requests are taken, and `api=1`,
 `GET /healthz` listing the features.
 
@@ -4967,7 +4972,7 @@ A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
 `massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
-(README.md).
+(docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
 `slots_low` says that the Cube's memory slots stay held:
@@ -5073,7 +5078,7 @@ a proxy never has it.
 `host` names the massimo server that serves the entry:
 for a proxy the one at its address, for a Cube the one a proxy of it runs on,
 with its instance name (`name`) and the `url` its announcement gives (`_massimo._tcp`,
-README.md); it is absent where no announced server matched.
+docs/admin/server.md); it is absent where no announced server matched.
 The servers are asked by mDNS beside each run of discovery, for as long,
 by multicast, or at the addresses of `-discover-target` where it is set;
 the answer of a run that heard none keeps the last.
@@ -5090,7 +5095,7 @@ it is kept in memory only, so it is missing until the Cube has answered `c`,
 after a restart too.
 To use it, add it with `POST /api/v1/cubes` (below),
 or configure it in the settings file (its address,
-or its serial with `-sn` or a `_NAME`, see the README) and restart serve.
+or its serial with `-sn` or a `_NAME`, see docs/admin/configuration.md) and restart serve.
 The answers of serve's own proxies (docs/proxy.md) are not listed.
 A found Cube is listed while it answers:
 from its first answer until a complete run of discovery does not hear it,
@@ -5115,7 +5120,8 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`, README.md);
+  so that it resumes once the network is back (`serve -cube-hold`,
+  docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
   but the server's connections time out, since `since`,
@@ -5410,8 +5416,9 @@ the browser's own eye hidden either way;
 since the sign-in reads it before anyone signs in,
 and System settings → Users has its switch (docs/ui.md).
 `announce`, `auto` by default,
-says whether the server announces itself on the LAN by mDNS (README.md,
-"Server"): `on`, `off`, or `auto`, on unless it listens on a loopback address;
+says whether the server announces itself on the LAN by mDNS
+(docs/admin/server.md, "The announcement on the LAN"):
+`on`, `off`, or `auto`, on unless it listens on a loopback address;
 it applies at the next start, `in_effect` saying `on` or `off` for this run,
 and where `-announce` or `MASSIMO_ANNOUNCE` decides instead,
 `fixed_by` names it;
@@ -5481,7 +5488,7 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (README.md).
+`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -5660,7 +5667,7 @@ else takes the address of a proxy that answers for it
 whose one LAN connection is then taken),
 else the Cube's own, and reconnects when that changes, at most once a run.
 An answer that is neither a Cube's nor a proxy's for sure
-(no answer to `N` or `c` and no MAC, README.md "Command line")
+(no answer to `N` or `c` and no MAC, docs/admin/cli.md "Command line")
 is taken only by a Cube without an address yet.
 
 ### GET /api/v1/cubes/{sn}
@@ -8376,7 +8383,7 @@ never quoted; GET /api/v1/restart's `refused` says the same,
 each with its settings,
 and a read whose settings did not change writes its `settings_read` where that
 differs from the last read's, as a DNS hook made or removed meanwhile makes it;
-README.md, "Server", says which settings it checks;
+docs/admin/server.md, "Restart, reboot and reload", says which settings it checks;
 at `warn` too where the read found notes on the file, the lines it set aside,
 which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
@@ -8972,7 +8979,7 @@ which checks no password.
 `fips_only` is `true` where the server runs under `GODEBUG=fips140=only`,
 absent otherwise:
 System Info then says that SHA-1 is used all the same, for what and why
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
@@ -9033,7 +9040,7 @@ where `channel` differs from it,
 the next update switches the source to the channel's suite.
 A channel takes the releases of its own flavour and of every more stable one,
 in the order `devel`, `nightly`, `alpha`, `beta`, `rc`, `stable`
-([README.md](../README.md), "Versions").
+([docs/releasing.md](releasing.md), "Versions and releases").
 The server asks GitHub at most every ten minutes; `refresh` asks now.
 It also checks by itself, whatever its settings say:
 a minute after its start, then every six hours,
@@ -9448,7 +9455,8 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (README.md, "Server"),
+or `serve -allow-reboot`
+(docs/admin/server.md, "Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
 installs (packaging/README.md, "Rebooting from the web UI");
 the Windows service reboots by itself.

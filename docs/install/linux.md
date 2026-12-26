@@ -48,7 +48,8 @@ it removes the logrotate file an older install wrote,
 since `serve` rotates its log itself.
 On the template's settings it does not start a new service:
 a server without users answers every device on the local network
-(see [README.md, "Server"](../../README.md#server)),
+(see [docs/admin/server.md](../admin/server.md#the-api-and-who-may-use-it),
+"The API and who may use it"),
 so the first start is the owner's:
 
 ```bash
@@ -62,7 +63,7 @@ a service that runs is restarted in any case.
 It listens on `:8099` on every interface.
 It warns when `MASSIMO_API_TOKEN` is missing,
 and refuses a `.env` that `serve` cannot read before it writes anything
-([Cube variables](../../README.md#cube-variables)).
+([Cube variables](../admin/configuration.md#cube-variables)).
 `-listen :80` moves the API and web UI to another address (kept by later installs),
 `-no-update-helper` leaves the helper out,
 and removes it where an earlier install put it,
@@ -88,7 +89,7 @@ copy those you want to keep off the box first.
 A local backup target in another directory is left alone.
 
 `update` installs the newest signed release the box's update channel takes
-([Versions](../../README.md#versions)) and puts the old
+([Versions](../releasing.md)) and puts the old
 binary back when the restarted server does not report the new version
 (`-rollback` goes back by hand);
 before it installs, the running server takes a backup of itself, kept 30 days,

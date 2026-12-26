@@ -10,7 +10,7 @@ there is nothing else to install.
 Every [release](https://github.com/metaworx/massimo/releases) carries the binaries below,
 `SHA256SUMS`, the signed manifest that `massimo update` verifies,
 and the build record, `massimo-build.txt`.
-Every release so far is a pre-release of the flavour `alpha` (see [Versions](../../README.md#versions)),
+Every release so far is a pre-release of the flavour `alpha` (see [Versions](../releasing.md)),
 which `releases/latest` skips,
 so take the newest release from the page and put its tag in place of `<tag>` below.
 
@@ -84,7 +84,7 @@ openssl pkeyutl -verify -pubin -inkey internal/update/release-key.pem -rawin -in
 ```
 
 `serve` reads its settings from the environment or from a `.env` in the
-directory it is started from (see [Cube variables](../../README.md#cube-variables)).
+directory it is started from (see [Cube variables](../admin/configuration.md#cube-variables)).
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
@@ -119,7 +119,7 @@ MASSIMO_API_TOKEN=choose-a-long-random-string
 Each Cube accepts a single TCP client,
 so close the original MAX! software and stop any other server before `serve` connects;
 from then on they connect to the server's proxy instead of the Cube,
-see [Server](../../README.md#server).
+see [Server](../admin/server.md#one-client-at-a-time-serve-as-a-cube).
 The proxy needs TCP port 62910 and discovery UDP port 23272 open to the LAN,
 the announcement UDP port 5353,
 and the API its port (8099 below) when it listens on a LAN address;

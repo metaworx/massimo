@@ -250,10 +250,10 @@ or is a secret that the owner sets
 | `MASSIMO_ENV_FILE`, `-env` | names the file |
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
-| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
-| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (docs/admin/server.md, "The announcement on the LAN") |
+| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (docs/admin/server.md, "Common passwords") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
-| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
+| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (docs/admin/server.md, "The announcement on the LAN"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
 | `MASSIMO_LAN_ADDRESSES`, `MASSIMO_PROXY_LAN_ADDRESS` | the box's and the reverse proxy's addresses in the home network, which the box tells signed-in users (docs/api-v1.md, "GET /api/v1/app-link"); settings of the file, never of the store, so that no account can point an app elsewhere |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 

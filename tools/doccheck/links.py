@@ -63,6 +63,7 @@ ALLOWED = {
         REPO + '/blob/main/packaging/README.md#homebrew',
         REPO + '/blob/main/packaging/README.md#install-with-massimo-install',
         REPO + '/blob/main/LICENSE',
+        REPO + '/blob/main/docs/admin/server.md',
         REPO + '/blob/main/docs/install/overview.md',
         REPO + '/blob/main/docs/install/source.md',
         REPO + '/blob/main/docs/install/windows.md',
@@ -247,6 +248,7 @@ def self_test():
         'docs/fragments/_f.md': '[r](README.md)\n',
         'packaging/README.md': '# P\n\n## Homebrew\n\n## Moving from the old address\n\n'
                                '## The apt repository\n\n## Install with massimo install\n',
+        'docs/admin/server.md': '# A\n',
         'docs/install/overview.md': '# O\n',
         'docs/install/source.md': '# S\n',
         'docs/install/windows.md': '# W\n',

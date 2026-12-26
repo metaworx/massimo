@@ -1,6 +1,6 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
 
-# {{project_name}} (v1.1.0)
+# {{project_name}} (v1.1.1)
 
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_README.md. This is the
      opening of the generated {{guidelines_root}}/README.md, and the only
@@ -34,7 +34,8 @@ in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo serve -addr
 127.0.0.1:62910 -proxy off` in another, the web UI at
 <http://127.0.0.1:8099/>. The UI smoke test needs Python with Playwright
 once (`tools/ui-test/README.md`), then `make ui-test`.
-Real hardware is reached through the `.env` file (gitignored; `README.md`,
+Real hardware is reached through the `.env` file (gitignored;
+`docs/admin/configuration.md`,
 "Cube variables") and only through the proxy of a running `serve`.
 
 ## The rules that apply here
