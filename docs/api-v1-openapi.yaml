@@ -4695,7 +4695,7 @@ paths:
                     error: {type: string, description: "What failed, in the server's English words"}
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
-                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values"}
+                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like)"}
                     list_changes:
                       type: array
                       description: A metadata event's differences of the room and device list

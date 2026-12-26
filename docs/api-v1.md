@@ -8565,6 +8565,23 @@ with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
 `pairing_not_stopped`, `metadata_multipart`,
 `metadata_not_understood` or `metadata_not_encoded`).
+Equal lines of the proxy's clients are not written one each:
+two lines are equal where their `kind`, `error`, details
+and client address without the port are.
+The first is written at once;
+the equal ones of the next five minutes are counted
+and then written as one line of the same kind and level,
+whose `summary` has the details, the `remote` without its port,
+`more` (how many) and `like` (the `id` of the line written).
+Of differing lines, ten a kind are written in those five minutes;
+the further ones are counted in one line with `more` and `like`,
+the `id` of the kind's first line of the five minutes, and no details.
+`like` is absent where that line never reached the log,
+and on the stream where the line had no `id` yet.
+A count is written before the five minutes end
+where a line settles it or is settled by it (see "Alerts"),
+at the server's stop and at the Cube's removal.
+A count line is a line of its kind: it settles and is settled as one.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`

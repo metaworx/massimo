@@ -896,11 +896,17 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
   return resp;
 }
 
-// devicePath is the API path of a device of the selected Cube, by its
-// S/N, by its radio address only for a device without one (the API
-// takes either).
-function devicePath(d) {
-  return base() + "/devices/" + encodeURIComponent(d.serial || d.rf_address);
+// roomPath is the API path of the room id of the Cube cube. A write names
+// the Cube of the room or the device it is of, never the one chosen
+// (base).
+function roomPath(cube, id) {
+  return "api/v1/cubes/" + encodeURIComponent(cube) + "/rooms/" + id;
+}
+
+// devicePath is the API path of a device of the Cube cube, by its S/N, by
+// its radio address only for a device without one (the API takes either).
+function devicePath(cube, d) {
+  return "api/v1/cubes/" + encodeURIComponent(cube) + "/devices/" + encodeURIComponent(d.serial || d.rf_address);
 }
 
 // The reader of the devices' configurations, by their paths, made at the
@@ -914,30 +920,30 @@ function detailReader() {
   return detailReads;
 }
 
-// deviceDetail fetches and caches a device's configuration. Asked again
+// deviceDetail fetches and caches a device's configuration, by its path,
+// which names its Cube: two Cubes can give one radio address. Asked again
 // while its read is on the way, it takes that read. What a read begun
 // before a write answers (forgetDetails) is not kept, and whoever waits
 // for it gets what is read after the write.
-async function deviceDetail(dev) {
-  const rf = dev.rf_address;
-  const path = devicePath(dev);
+async function deviceDetail(cube, dev) {
+  const path = devicePath(cube, dev);
   const n = MassimoParts.session();
-  while (!state.details[rf]) {
+  while (!state.details[path]) {
     const forgets = detailForgets;
     const d = await detailReader().take(path);
     if (!MassimoParts.stillSession(n)) return d; // the user before's: kept nowhere, its awaiter asks its own session
     if (forgets !== detailForgets) continue; // a write since: what is kept, or read, after it
-    state.details[rf] = d;
+    state.details[path] = d;
     return d;
   }
-  return state.details[rf];
+  return state.details[path];
 }
 
 // forgetDetails follows a write that changes a device's configuration: it
-// forgets every configuration kept, or that of the device rf alone, and in
-// either case leaves no read under way to be taken or kept.
-function forgetDetails(rf) {
-  if (rf) delete state.details[rf];
+// forgets every configuration kept, or that at path (devicePath) alone, and
+// in either case leaves no read under way to be taken or kept.
+function forgetDetails(path) {
+  if (path) delete state.details[path];
   else state.details = {};
   detailForgets++;
   detailReader().forget();
@@ -1276,11 +1282,12 @@ async function readTimeZone(serial) {
 
 // fetchRooms loads a Cube's rooms, their virtual wall thermostats apart
 // (splitVirtual), and its devices without a room or unlisted, as
-// {rooms, unlisted}.
+// {rooms, unlisted}; every room takes its Cube's serial, cubeSerial, by
+// which its writes name it (rooms.js).
 async function fetchRooms(serial) {
   const cube = "api/v1/cubes/" + encodeURIComponent(serial);
   const [rooms, devices] = await Promise.all([api("GET", cube + "/rooms?devices=all"), api("GET", cube + "/devices?devices=real")]);
-  return { rooms: (rooms || []).map(splitVirtual), unlisted: (devices || []).filter((d) => d.unlisted || d.room_id === 0) };
+  return { rooms: (rooms || []).map((r) => ({ ...splitVirtual(r), cubeSerial: serial })), unlisted: (devices || []).filter((d) => d.unlisted || d.room_id === 0) };
 }
 
 // loadRooms reads the chosen Cube's rooms; false where the answer came
@@ -1325,9 +1332,16 @@ async function readRooms() {
   const { rooms, unlisted } = await fetchRooms(serial);
   if (!MassimoParts.stillSession(n)) return false; // the user before's: the next user's load reads theirs
   if (state.serial !== serial) return false; // the Cube before's: the chosen one's load reads its own
+  closeOtherTiles(serial); // rooms.js
+  if (state.roomsOf && state.roomsOf !== serial) {
+    // another Cube's rooms are drawn now: nothing filled in or said for the one before stays beside them
+    MassimoParts.rooms.dropHouse();
+    showResult($("unlisted-msg"), "");
+  }
   state.rooms = rooms;
   state.unlisted = unlisted;
   state.roomsOf = serial;
+  readWorks(); // rooms.js: a failed read's text goes
   MassimoParts.rooms.loaded(); // the forms of what it no longer gives forgotten, a room asked to be opened opened
   renderRooms();
   // the log: the device chosen is gone, or else the lines drawn before the
@@ -1368,10 +1382,13 @@ async function refresh() {
     if (!(await loadCubes()) || !(await loadRooms())) return false;
     MassimoParts.log.loadAlerts(); // the log button's sign
     if (langError) showLanguageError();
-    else takeBackStale();
+    else {
+      readWorks(); // rooms.js
+      if (!keepElsewhere()) takeBackStale();
+    }
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return false;
-    showMessage(t("msg.cannotLoad", { error: e.message }), false, true);
+    sayCannotLoad(t("msg.cannotLoad", { error: e.message })); // rooms.js
   }
   return true;
 }
@@ -1383,13 +1400,13 @@ function isConfigured(c) {
 }
 
 function selectCube(serial) {
-  // what the message line says is of the Cube left; a reconnect of the stream and a read that works leave it (refresh)
-  showMessage("");
+  // what the message line says is of the Cube left, a failed read's text among it (readWorks, rooms.js), but for the
+  // outcomes said with their Cube's name (keepElsewhere); a reconnect of the stream and a read that works leave it (refresh)
+  readWorks();
+  if (!keepElsewhere()) showMessage("");
   state.serial = serial;
   store("massimo.serial", serial);
   state.details = {};
-  for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
-  state.ui = {};
   refresh().then((fresh) => fresh && connectEvents());
   MassimoParts.log.cubeChanged();
   MassimoParts.backups.cubeChanged();
@@ -1399,12 +1416,15 @@ function selectCube(serial) {
 
 // poll refreshes the header, the log button's sign, and runs the version
 // check; the rooms are refreshed as well while the event stream is not
-// connected, or always when the user asked (the pile's Refresh now).
+// connected, while the rooms drawn are not the chosen Cube's (its read
+// failed), or always when the user asked (the pile's Refresh now).
 function poll(rooms) {
   checkVersion();
   MassimoParts.log.loadAlerts(); // the log button's sign
   return loadCubes().then((fresh) => {
-    if (fresh && (rooms || !state.eventsOpen)) return loadRooms();
+    if (!fresh) return;
+    if (rooms || !state.eventsOpen || state.roomsOf !== state.serial) return loadRooms();
+    readWorks(); // rooms.js: the rooms drawn are the chosen Cube's, which the stream keeps
   }).catch(() => {});
 }
 
@@ -1422,6 +1442,7 @@ function clearCubeData() {
     if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
   }
   Object.assign(state, { cubes: [], found: [], rooms: [], unlisted: [], roomsOf: null, details: {}, ui: {}, lastPoll: null });
+  forgetElsewhere(); // rooms.js: they name the user before's Cubes and rooms
   renderRooms(); // rooms.js
   renderHomeNotice(); // the header with it (home.js)
   for (const id of ["stats-cube", "duty", "slots", "pending-n", "queued"]) $(id).textContent = "";
@@ -1557,9 +1578,13 @@ async function connectEvents() {
   // inRoom says whether a device, by its radio address, is a thermostat of
   // one of the rooms.
   const inRoom = (rf) => state.rooms.some((r) => r.devices.some((d) => d.rf_address === rf && isThermostat(d)));
+  // drawn says whether the rooms drawn are this stream's Cube's: another
+  // Cube may list the same radio address or room number, so that only then
+  // does an event change what a room or a device shows.
+  const drawn = () => state.roomsOf === serial;
   on("state", (ev) => {
     const data = JSON.parse(ev.data);
-    if (data.state) updateDevice(data.state);
+    if (data.state && drawn()) updateDevice(data.state);
     if (!initial && !(data.state && data.state.virtual)) MassimoParts.log.event(data); // the log is the real devices
     // the Cube gained or lost the state of a thermostat of a room: the one
     // that stands for the room, the first of its order with the dead passed
@@ -1593,7 +1618,7 @@ async function connectEvents() {
   // A device's battery level changed: its row's badge follows (rooms.js),
   // and the parts that follow the server see it as before.
   on("battery", logged((data) => {
-    updateBattery(data);
+    if (drawn()) updateBattery(data);
     MassimoParts.serverEvent(data);
   }));
   // A write a device has not shown by its deadline, or showed late: the
@@ -1620,7 +1645,7 @@ async function connectEvents() {
   on("config", logged((data) => {
     // the device's entry with its new configuration (its eco and comfort
     // temperatures, which mark its setpoint), as a state event brings it
-    if (data && data.state && !data.state.virtual) updateDevice(data.state);
+    if (data && data.state && !data.state.virtual && drawn()) updateDevice(data.state);
     // a thermostat of a room with new presets: the room's eco and comfort,
     // decided over its thermostats (room.eco_temp, room.comfort_temp), which
     // mark the tile's setpoint and More's presets, may be others
