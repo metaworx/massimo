@@ -897,7 +897,8 @@ byte 7 is not a valve but the display mode: 0x01 shows the setpoint,
 set with radiogram 0x82 and one byte (4 or 0) after a room wakeup
 (`00 00 82 … 0a010e 00 04`).
 
-The original software's `FrameType` enum (MaxEssentialsBackend 1.4.6) lists
+**FrameType.** The original software's `FrameType` enum
+(MaxEssentialsBackend 1.4.6) lists
 every radiogram the system knows, with the codes:
 0x00 SystemInformation (pair ping), 0x01 Inclusion (pair pong), 0x02 Answer,
 0x03 TimeInformation, 0x10 ConfigWeekTemperatureProfile,
@@ -921,7 +922,7 @@ Massimo ranks a failed radiogram by them (`RadiogramType.Severity`,
 RadioHealth.D181): Assignment and Remove first, which change the system's
 structure, then Configuration, then Control, then the rest;
 a communication error's alert names the most severe of the radiograms
-that failed while the flag stayed set (docs/api-v1.md, "Log alerts").
+that failed while the flag stayed set (docs/api-v1.md, "GET /api/v1/log/alerts").
 The same code is byte 4 of an L entry whose error flag is set (below).
 Only `FrameType` itself references `LockManualControls`:
 the software has no UI for the key lock and never sends 0x80.
@@ -939,7 +940,7 @@ and the duty cycle rose by 2 % per command.
 On the device the lock is toggled with Auto/Manu plus the second button,
 see the eQ-3 manuals.
 
-Set temperature (0x40) addressing, verified 2026-11-04:
+**Set temperature (0x40) addressing**, verified 2026-11-04:
 a device that is in a room is only accepted as its room (flags 0x04, room id);
 both flags 0 with the room id and flags 0 with room 0 were discarded by the Cube
 for such a device.

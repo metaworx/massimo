@@ -4,7 +4,7 @@
 package server
 
 // A browser takes its session to the home address (AP ServerTrust, Block
-// 14, D46-B, D52-A; docs/api-v1.md, "Taking a session to the home
+// 14, D46-B, D52-A; docs/api-v1.md, "A session taken to the home
 // address"). A session of a sign-in is given a handover token, which the
 // page puts into the link "Open at home address"; the page at home
 // exchanges it for a session of its own, and the exchange ends the one it

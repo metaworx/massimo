@@ -4636,7 +4636,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   A sign-out ends the reading while the helper works and takes the question back;
   the next user who opens Maintenance reads it again.
   While Maintenance is shown,
-  the section follows the server's events (`docs/api-v1.md`, "Events"),
+  the section follows the server's events (`docs/api-v1.md`, "GET /api/v1/events"),
   each read drawn in place:
 
   | Event | When the server sends it | What Software update reads |
