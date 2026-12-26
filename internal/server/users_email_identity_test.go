@@ -8,12 +8,14 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // An unlink that takes a verified address asks what a removal of the address
@@ -124,5 +126,33 @@ func TestEmailVerifyNeedsTheFactor(t *testing.T) {
 	// with it, let through to the act: that address does not wait
 	if code, text := callAPI(t, r.ts, "POST", redeemRoute, r.session(t, u, true), body); code != 404 {
 		t.Errorf("with the code: %d %s", code, text)
+	}
+}
+
+// A confirmation of the address starts its unverified count anew, and no
+// other limit: the rows from before it still count into each class's own.
+func TestMailConfirmationResetsTheUnverifiedCountAlone(t *testing.T) {
+	t.Parallel()
+	st := storekit.Open(t, t.TempDir())
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	q := outgoingMail{Kind: "test", To: "x@example.org", UserID: 1}
+	filled := func(class store.MailClass, n int) []store.OutboxMail {
+		return slices.Repeat([]store.OutboxMail{{Class: class, Recipient: q.To, UserID: 2, Created: now, State: store.MailSent, Reset: true}}, n)
+	}
+	for what, c := range map[string]struct {
+		rows  []store.OutboxMail
+		class store.MailClass
+		over  bool
+	}{
+		"notices":       {filled(store.MailNotice, mailNoticesPerRecipient), store.MailNotice, true},
+		"others":        {filled(store.MailNormal, mailPerRecipient), store.MailNormal, true},
+		"resets":        {filled(store.MailReset, mailResetsPerRecipient), store.MailReset, true},
+		"below a limit": {filled(store.MailNormal, mailPerRecipient-1), store.MailNormal, false},
+	} {
+		for _, verified := range []bool{true, false} {
+			if got := overRecipient(st, c.rows, now.Add(-time.Hour), q, c.class, verified); got != c.over {
+				t.Errorf("%s, verified %v: over %v", what, verified, got)
+			}
+		}
 	}
 }

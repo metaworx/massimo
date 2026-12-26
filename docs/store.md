@@ -1442,7 +1442,8 @@ Notes on the tables:
   its keyed mark (as a forgotten recipient of `mail_outbox`) and when.
   It is written in the transaction that confirms the address,
   and the mails to the address queued until then
-  count into no limit of the address.
+  count no more into the share of an unverified address,
+  and still into every other limit of the address.
   The mail worker removes a row after 24 hours.
   The table is never restored.
 - `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,

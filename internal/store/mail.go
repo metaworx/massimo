@@ -270,7 +270,8 @@ type OutboxMail struct {
 	SentAt    time.Time
 	Created   time.Time
 	// Reset says that the recipient was confirmed since the mail was
-	// queued: it counts into no limit of the address (NewMail's admit).
+	// queued: it counts no more into the unverified share of the address
+	// (NewMail's admit).
 	Reset bool
 }
 

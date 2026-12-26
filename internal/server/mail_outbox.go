@@ -353,13 +353,20 @@ func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgo
 // overRecipient reports whether q's recipient has had what one day gives it,
 // of the mails of rows queued since since.
 func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
-	notices, others, resets, own := 0, 0, 0, 0
+	notices, others, resets := 0, 0, 0
+	// the share of an unverified address, over all accounts and the user's own
+	all, own := 0, 0
 	for _, m := range rows {
-		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled || m.Reset {
+		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
 			continue
 		}
-		if m.UserID == q.UserID {
-			own++
+		// a confirmation of the address starts its unverified count anew, and
+		// no other limit
+		if !m.Reset {
+			all++
+			if m.UserID == q.UserID {
+				own++
+			}
 		}
 		switch m.Class {
 		case store.MailNotice:
@@ -374,7 +381,6 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 	// An unverified address is held to its share whatever the kind, over all
 	// accounts; an account that mailed it nothing within the day is admitted
 	// once beyond it, so that others do not keep it from confirming.
-	all := notices + others
 	if !verified && (all >= mailUnverifiedPerAddressCap || all >= mailUnverifiedPerAddress && own > 0) {
 		return true
 	}
