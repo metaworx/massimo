@@ -453,7 +453,6 @@ export async function loadOlder(): Promise<void> {
     return;
   }
   if (gone) return loadLog();
-  const top = box ? box.scrollTop : 0;
   let evs: LogEvent[] | null = null;
   let failed: Error | null = null;
   try {
@@ -476,6 +475,8 @@ export async function loadOlder(): Promise<void> {
   }
   const stick = logState.stick;
   logState.stick = false;
+  // the view's place as it is now, not as it was when Older asked: a read on may have added lines on top meanwhile
+  const top = box ? box.scrollTop : 0;
   draw();
   logState.stick = stick;
   afterDraw((b) => {

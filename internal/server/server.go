@@ -1095,7 +1095,7 @@ func New(opts Options) *Server {
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
-	s.ring.next = s.started.UnixMicro()
+	s.ring.next = ringSeed(s.started)
 	if s.authLockout <= 0 {
 		s.authLockout = DefaultAuthLockout
 	}
@@ -1449,7 +1449,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						rt.last[e.Device] = dv.State
 						ev.Command = rt.sentTo.take(e.Device)
 						s.autoReset(ctx, rt, e.Device, dv, ev.Changes)
-						s.watchErrors(ctx, rt, e.Device, ev.Changes)
+						s.watchErrors(ctx, rt, e.Device, e.Entry)
 					}
 				}
 			}
@@ -2264,10 +2264,11 @@ type cubeView struct {
 	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
 	// and its devices' (POST …/clock) is expected to cost of its duty
 	// cycle, in points: 1 per device that answers and 3 per silent one
-	// (D19-D), counted in ClockDevicesAnswering and ClockDevicesSilent
-	// (the devices the Cube holds a valid state for, and the others);
-	// ClockRoomPct the room its duty cycle leaves below the queue's limit,
-	// at which radio commands wait, for the UI to show next to it (D16-A).
+	// (ClockWakeup.D19-D), counted in ClockDevicesAnswering and
+	// ClockDevicesSilent (the devices the Cube holds a valid state for,
+	// and the others); ClockRoomPct the room its duty cycle leaves below the
+	// queue's limit, at which radio commands wait, for the UI to show next to
+	// it (ClockWakeup.D16-A).
 	ClockOff              *clockOff `json:"clock_off,omitempty"`
 	ClockEstimatePct      int       `json:"clock_estimate_pct"`
 	ClockDevicesAnswering int       `json:"clock_devices_answering"`

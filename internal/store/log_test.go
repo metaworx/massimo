@@ -140,7 +140,7 @@ func TestLogCommandAndVisibility(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := open(t, t.TempDir())
-	c, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	cmd, err := s.AddCommand(ctx, Command{CubeID: c.ID, Action: "setpoint"})
 	if err != nil {
 		t.Fatal(err)

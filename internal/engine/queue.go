@@ -108,8 +108,8 @@ type Command struct {
 	// pushes to its devices by radio on its own (AP ClockWakeup v1.1,
 	// Block 3). Its lines go as plain Cube commands, but it waits for the
 	// budget's holds as a radiogram does, and for nothing more: the push's
-	// cost is shown to the person before (v1.2, D16-A), since a hold until
-	// the duty cycle had room for it held the whole queue.
+	// cost is shown to the person before (v1.2, ClockWakeup.D16-A),
+	// since a hold until the duty cycle had room for it held the whole queue.
 	Radio bool
 	// Stamp, where set, builds the command's lines again once the holds
 	// and Wanted have let it pass, right before they are sent, in place of
@@ -537,7 +537,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 	// the duty cycle and held a slot for at least a minute on hardware
 	// (docs/cube-protocol.md; AP ClockWakeup v1.1, Block 2). So does a
 	// command with radio traffic of its own not in its lines (Radio,
-	// Block 3), for these holds alone (v1.2, D16-A).
+	// Block 3), for these holds alone (v1.2, ClockWakeup.D16-A).
 	if !cmd.Passthrough && (radiograms || wakes || cmd.Radio || needsRadio && (cmd.Wakeup || cmd.WakeTarget)) {
 		if err := q.waitForBudget(ctx, cmd.Wanted); err != nil {
 			return Result{Err: err, Budget: q.gw.Budget()}
@@ -738,19 +738,20 @@ func (p Prelude) Resets() []cube.RFAddress {
 // PreludeOf gives the resets the queue's prelude sends before cmd, by
 // the flags snap shows, without sending anything: the Target where its
 // communication error is set; for each room a room-flagged s: line
-// names, its members whose error flag is set (D110-A), since such a line
-// sets every device whose C line names the room, whichever member its
-// header names (T135, docs/cube-protocol.md); the flagged devices a
-// direct s: line addresses (D182-A), as the room configuration write's
-// 0x11 and 0x12 to each thermostat do. The original software resets
-// every flagged device in a command's scope the same way. The Target and
-// the devices of the command's own r: lines (cubeio's removals and
-// moves) are no member's or addressee's reset. Only the communication
-// error, byte 5's 0x08, counts: the Cube's last radiogram to the device
-// failed, and it may hold back the next one until an r:; the link error
-// (byte 6's 0x40) is the device's own report of its partners, which r:
-// does not touch (D111-A). A command without radio lines, a LAN client's
-// (Passthrough) and a reconnect have no prelude.
+// names, its members whose error flag is set (RadioHealth.D110-A),
+// since such a line sets every device whose C line names the room,
+// whichever member its header names (docs/cube-protocol.md, 2026-11-15);
+// the flagged devices a direct s: line addresses (RadioHealth.D182-A),
+// as the room configuration write's 0x11 and 0x12 to each thermostat do.
+// The original software resets every flagged device in a command's scope the
+// same way. The Target and the devices of the command's own r:
+// lines (cubeio's removals and moves) are no member's or addressee's reset.
+// Only the communication error, byte 5's 0x08, counts:
+// the Cube's last radiogram to the device failed, and it may hold back the next
+// one until an r:; the link error (byte 6's 0x40) is the device's own report of
+// its partners, which r: does not touch (RadioHealth.D111-A).
+// A command without radio lines, a LAN client's (Passthrough) and a reconnect
+// have no prelude.
 func PreludeOf(snap *cubelan.Snapshot, cmd Command) Prelude {
 	var p Prelude
 	if cmd.Passthrough || cmd.Reconnect || !slices.ContainsFunc(cmd.Lines, isRadio) {

@@ -82,7 +82,7 @@ func TestReplaceConfigRunRevives(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := open(t, t.TempDir())
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestReplaceConfigRunNewRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := open(t, t.TempDir())
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

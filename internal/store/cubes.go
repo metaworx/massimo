@@ -146,8 +146,9 @@ func (s *Store) cube(ctx context.Context, q queryer, serial string) (Cube, bool,
 // so that its log, backups, rooms, commands and audit rows are the
 // Cube's again (D11-A). A c.UUID that names no removed row of the serial
 // is ErrNotFound. The identifier, the times, the version and the origin
-// are set by the store.
-func (s *Store) AddCube(ctx context.Context, c Cube) (Cube, error) {
+// are set by the store. by is the user who made the change, 0 for the
+// server itself.
+func (s *Store) AddCube(ctx context.Context, c Cube, by int64) (Cube, error) {
 	if err := s.writable(); err != nil {
 		return Cube{}, err
 	}
@@ -181,9 +182,9 @@ func (s *Store) AddCube(ctx context.Context, c Cube) (Cube, error) {
 		var res sql.Result
 		res, err = tx.ExecContext(ctx, `UPDATE cubes SET configured = ?, name = ?, address = ?, follow_discovery = ?, proxy_address = ?, proxy_serial = ?, proxy_virtual = ?,
 			hidden = ?, source = ?, mac = ?, rf_address = ?, firmware = ?, discovered_address = ?, first_seen = coalesce(?, first_seen), last_seen = coalesce(?, last_seen),
-			deleted_at = NULL, updated_at = ?, origin = ?, version = version + 1 WHERE uuid = ? AND serial = ? AND deleted_at IS NOT NULL`,
+			deleted_at = NULL, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE uuid = ? AND serial = ? AND deleted_at IS NOT NULL`,
 			c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, string(hidden), c.Source,
-			c.MAC, c.RFAddress, c.Firmware, c.DiscoveredAddress, first, last, now, s.nodeID, c.UUID, c.Serial)
+			c.MAC, c.RFAddress, c.Firmware, c.DiscoveredAddress, first, last, now, nullID(by), s.nodeID, c.UUID, c.Serial)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
 				return Cube{}, fmt.Errorf("%w: no removed row %s of %s", ErrNotFound, c.UUID, c.Serial)
@@ -191,10 +192,10 @@ func (s *Store) AddCube(ctx context.Context, c Cube) (Cube, error) {
 		}
 	} else {
 		_, err = tx.ExecContext(ctx, `INSERT INTO cubes (uuid, serial, configured, name, address, follow_discovery, proxy_address, proxy_serial, proxy_virtual, hidden, source,
-			mac, rf_address, firmware, discovered_address, first_seen, last_seen, created_at, updated_at, origin)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			mac, rf_address, firmware, discovered_address, first_seen, last_seen, created_at, updated_at, updated_by, origin)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			newUUID(), c.Serial, c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, string(hidden), c.Source,
-			c.MAC, c.RFAddress, c.Firmware, c.DiscoveredAddress, first, last, now, now, s.nodeID)
+			c.MAC, c.RFAddress, c.Firmware, c.DiscoveredAddress, first, last, now, now, nullID(by), s.nodeID)
 	}
 	if err != nil {
 		return Cube{}, fmt.Errorf("store: add cube %s: %w", c.Serial, err)

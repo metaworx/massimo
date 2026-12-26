@@ -1,5 +1,5 @@
 # Starts massimo-reboot.service when the server (running unprivileged as
-# massimo) asks for a reboot of this computer by creating
+# _massimo) asks for a reboot of this computer by creating
 # /var/lib/massimo/reboot-request, as POST /api/v1/reboot does once its
 # delay is over. `massimo install -reboot-helper` installs and enables it;
 # the Debian package ships it disabled (packaging/README.md, "Rebooting
