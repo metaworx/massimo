@@ -65,14 +65,7 @@ sc.exe start massimo
 sc.exe stop massimo
 sc.exe query massimo
 Get-Content C:\ProgramData\Massimo\serve.log -Tail 20
-.\massimo-windows-amd64.exe install -remove          # -purge: the whole data folder too
 ```
-
-`-purge` deletes `C:\ProgramData\Massimo` whole:
-the settings, the store, the key file, the logs
-and the server's local backups in it,
-so copy those you want to keep off the box first.
-A local backup target in another directory is left alone.
 
 Details: [Windows](../../packaging/README.md#windows), and the test on a real
 PC in [docs/reports/windows-test-2026-11-05.md](../reports/windows-test-2026-11-05.md).
@@ -130,3 +123,20 @@ rolls back when the new version does not come up,
 and logs to `C:\ProgramData\Massimo\update.log`.
 Details: [Windows](../../packaging/README.md#windows)
 and [Updating](../../packaging/README.md#updating) in packaging/README.md.
+
+**Uninstall.**
+In PowerShell opened with "Run as administrator",
+with the downloaded binary:
+
+```powershell
+.\massimo-windows-amd64.exe install -remove          # -purge: the whole data folder too
+```
+
+deletes the service, the firewall rule "Massimo"
+and the program folder `C:\Program Files\Massimo`,
+and keeps the data folder `C:\ProgramData\Massimo`.
+`-purge` deletes `C:\ProgramData\Massimo` whole:
+the settings, the store, the key file, the logs
+and the server's local backups in it,
+so copy those you want to keep off the box first.
+A local backup target in another directory is left alone.

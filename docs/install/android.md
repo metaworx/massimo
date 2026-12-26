@@ -29,3 +29,19 @@ which the pre-releases need.
 The address and the repository's key are for good.
 Details: [The F-Droid repository](../../packaging/README.md#the-f-droid-repository),
 and [app/README.md](../../app/README.md) for building the app.
+
+**Uninstall.**
+Before the app is removed, take each server off its list with
+**Remove server…** (the row's ⋯):
+that signs out there and turns off the fingerprint login,
+which an uninstalled app can no longer do.
+Where a server is not reached,
+revoke the phone's key under **My profile** at that server.
+Then remove the app as any Android app.
+
+The nightly app is an app of its own and is removed by itself.
+Uninstalling the app leaves Massimo Server's data where it is.
+Uninstalling Massimo Server, the add-on, loses the server on this phone:
+its store, its key file and the box's CA.
+Android restores none of it, and neither app makes a backup of the server
+([the server on the phone](../app.md#the-store-the-data-and-the-owner)).
