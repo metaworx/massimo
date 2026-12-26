@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -56,6 +58,7 @@ const (
 	MaxParams      = 10  // of an action
 	MaxText        = 256 // bytes of a source label, a unit of measure, an option's value and a text value
 	MaxEcho        = 64  // bytes of a refused text that a refusal repeats
+	MaxUnits       = 32  // units of one integration
 )
 
 // langTag is the shape of the description's own language tag.
@@ -140,9 +143,9 @@ func Cut(s string, n int) string {
 }
 
 // ValidKey reports whether s is a key: 1 to MaxKey bytes of a to z, 0 to 9,
-// "_", ".", ":" and "-".
+// "_", ".", ":" and "-", but not "." or "..", which a path cannot name.
 func ValidKey(s string) bool {
-	if s == "" || len(s) > MaxKey {
+	if s == "" || s == "." || s == ".." || len(s) > MaxKey {
 		return false
 	}
 	for i := range len(s) {
@@ -290,9 +293,29 @@ func checkLabels(what string, l Labels) error {
 		if len(label) > MaxText {
 			return invalid("%s: the %s label has %d bytes, at most %d", what, lang, len(label), MaxText)
 		}
+		if !plain(label) {
+			return invalid("%s: the %s label holds a control or format character", what, lang)
+		}
 	}
 	return nil
 }
+
+// zeroWidthJoiner, U+200D, joins emoji into one (a woman and a laptop):
+// the one format character a label keeps. A variation selector (U+FE0F)
+// is a mark, not a format character, and passes as well.
+const zeroWidthJoiner rune = 0x200d
+
+// RefusedInLabel reports whether a label may not hold r: a control
+// character (an escape, NUL, U+009B), or a format character but the
+// zero-width joiner (a bidirectional override, a zero-width space), which
+// would show the reader another text than the label is. A source's labels
+// here and a server backup's labels are both held to it.
+func RefusedInLabel(r rune) bool {
+	return r != zeroWidthJoiner && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r))
+}
+
+// plain reports whether s holds no character that a label may not hold.
+func plain(s string) bool { return strings.IndexFunc(s, RefusedInLabel) < 0 }
 
 func (v Value) check(what string) error {
 	if !slices.Contains(types, v.Type) {
@@ -303,6 +326,9 @@ func (v Value) check(what string) error {
 	}
 	if len(v.Unit) > MaxText {
 		return invalid("%s: a unit of measure of %d bytes, at most %d", what, len(v.Unit), MaxText)
+	}
+	if !plain(v.Unit) {
+		return invalid("%s: a unit of measure with a control or format character", what)
 	}
 	if v.Type != TypeNumber && (v.Min != nil || v.Max != nil || v.Step != nil) {
 		return invalid("%s: min, max and step are a number's", what)
@@ -325,6 +351,9 @@ func (v Value) check(what string) error {
 	for _, o := range v.Options {
 		if o.Value == "" || len(o.Value) > MaxText {
 			return invalid("%s: an option's value has 1 to %d bytes", what, MaxText)
+		}
+		if !plain(o.Value) {
+			return invalid("%s: an option's value with a control or format character", what)
 		}
 		if seen[o.Value] {
 			return invalid("%s: the option %q twice", what, Cut(o.Value, MaxEcho))

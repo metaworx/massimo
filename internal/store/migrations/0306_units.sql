@@ -30,12 +30,12 @@
 --                                1: other integrations see this one's units
 --                                (D3-A), off by default.
 --
--- Additive: it adds a table, three columns and two indexes, and drops
+-- Additive: it adds a table, three columns and three indexes, and drops
 -- nothing. A binary for 305 reads the file and ignores them, which none of
 -- its routes asks, so min_reader stays 305, the newest before it (the
 -- loader refuses a lower one).
 CREATE TABLE units (
-    id             INTEGER PRIMARY KEY,
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused: a queued row may still name a deleted unit
     uuid           TEXT    NOT NULL UNIQUE,        -- the unit's id in the API
     integration_id INTEGER NOT NULL REFERENCES integrations (id) ON DELETE RESTRICT,
     source_key     TEXT    NOT NULL,               -- the source's key for it
@@ -54,6 +54,8 @@ CREATE TABLE units (
 CREATE UNIQUE INDEX units_source ON units (integration_id, source_key) WHERE deleted_at IS NULL;
 
 ALTER TABLE commands ADD COLUMN unit_id INTEGER REFERENCES units (id) ON DELETE SET NULL;
+
+CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
 
 ALTER TABLE log ADD COLUMN unit_id INTEGER REFERENCES units (id) ON DELETE SET NULL;
 

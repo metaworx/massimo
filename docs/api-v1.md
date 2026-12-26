@@ -344,8 +344,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
-| `units.read` | see the heating units an integration bridges; no route yet | none yet |
-| `units.control` | control the heating units; no route yet | none yet |
+| `units.read` | see the heating units an integration bridges ("Units", below) | `GET /api/v1/units`, `GET /api/v1/units/{id}` |
+| `units.control` | control the heating units; no route yet, each unit's answer says what the caller may control | none yet |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -566,7 +566,7 @@ whatever the role holds; an unscoped principal meets none of it.
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `unscoped` | every other route (160): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -865,7 +865,7 @@ the command line on the box asks nothing either.
 | `POST /api/v1/integrations/{uuid}/approve` | always | – |
 | `POST /api/v1/integrations/{uuid}/refuse` | – | always |
 | `POST /api/v1/integrations/{uuid}/accept-instance` | always | – |
-| `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled | the name; a narrower maximum; disabling |
+| `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled; units_to_integrations turned on | the name; a narrower maximum; disabling; units_to_integrations turned off |
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
@@ -1723,6 +1723,15 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `integration_requests_waiting` | 429 | – | too many registration requests wait for the owner; `Retry-After` is 60 |
 | `integration_link_bad` | 400 | – | an integration's user linked to a Massimo user that is no user of its own |
 
+**Heating units** (see "Units"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `unit_unknown` | 404 | `unit` | no unit of that id, or one the caller does not see; for a source, no unit under that source key |
+| `unit_source_only` | 403 | – | the write of a unit by anyone but the own key of the integration that provides it |
+| `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
+| `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
+
 **Settings** (see "GET and PUT /api/v1/settings"):
 
 | Code | Status | Params | Refused because |
@@ -1894,6 +1903,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
 | `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the first release of 0.22 |
+| `units` | the heating units an integration provides: `/api/v1/units` ("Units") | yes | the first release of 0.23 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `node_id` is the box's identifier from its store (`node.id`,
@@ -5055,7 +5065,12 @@ The chain each of its users is shown by begins with `name`
 `GET /api/v1/integrations` lists the integrations and the requests waiting,
 a request with its code and the address it came from;
 `PUT /api/v1/integrations/{uuid}` changes `name`,
-`max_caps` and `state` (`active`, `disabled`):
+`max_caps`, `state` (`active`, `disabled`)
+and `units_to_integrations`, off by default,
+whether other integrations see the heating units this one provides
+("Units", below; `GET` gives it too);
+turning it on needs `units.read` beside `integrations`
+and asks for the password, turning it off does neither:
 
 ```json
 {"name": "Home"}
@@ -5065,6 +5080,7 @@ answers the integration with `"name": "Home"` and `reported_name` as it was;
 `name` is 1 to 64 bytes, its spaces at either end dropped;
 `DELETE` revokes it: its key revoked and the integration disabled,
 its users, links and maximum kept for a request from the same installation;
+revoking, and disabling by `PUT`, mark its units unavailable ("Units");
 the audit has a row `token.revoke` for each key it revoked.
 A call that came with another installation id than the accepted one is refused
 and the id recorded as `pending_instance`,
@@ -5954,6 +5970,133 @@ and absent where none calls (`count` 0, `rooms` `[]`).
 `cube_serial` is absent for a scoped principal,
 or before the Cube has reported it.
 A scoped principal gets the rooms of its scope alone ("A scoped user").
+
+### Units: /api/v1/units
+
+A unit is a heat source that a registered integration bridges:
+its fields, options and actions as the source describes them,
+and the values it last reported.
+Massimo knows no vocabulary of the source.
+
+**Its source writes it**, with the integration's own key alone:
+a call for one of its users (`X-MassimoHA-On-Behalf-Of`),
+a key of a user the integration made and every other key
+get `403` `unit_source_only`,
+and so does every request on an open server, which looks at no key.
+A unit belongs to the integration under the source's own key of it,
+which the writing routes name, so that one integration never writes another's:
+the same source key of another integration is another unit.
+
+- `PUT /api/v1/units/{id}`, `{id}` the source's key, puts the whole description,
+  as a new unit, available and with no values,
+  or as the change of the one there is,
+  which keeps its availability and the values that still fit.
+  The same description again changes nothing.
+  It is an audit row (`unit.describe`), without the request's body,
+  and of a refused one with the error's `code` alone as its `error`,
+  never its message;
+  it writes no command and no line of the log.
+- `PATCH /api/v1/units/{source_key}/state` takes
+  `{"values": {"mode": "Standby"}, "available": true}`,
+  the changed values only, either member left out where unchanged.
+  A value of no field, or one its field's type or options do not allow,
+  refuses the whole patch.
+  It writes no audit row, command or log line.
+  A unit that was marked unavailable stays so until a patch says `true`.
+
+- `DELETE /api/v1/units/{id}` removes the unit, so that a mistyped key
+  does not count for ever; `404` `unit_unknown` for a key without one.
+  The unit is in no answer any more, for anyone, and its place is free;
+  the same key put again is a new unit, with a new id.
+  The store keeps the deleted unit's description, its state emptied,
+  as long as a command or log row names it.
+  It is an audit row (`unit.delete`), no command row and no log line.
+  Command and log rows that named the unit stay, and go on naming it.
+
+The writes of a description and a state answer
+`{"id": "<uuid>", "source_key": "boiler", "available": true}`,
+a delete `{"ok": true}`.
+
+**After a reconnect or a re-enable** a source sends
+its description (`PUT`, which changes nothing where it is the same)
+and then its state with every value and `"available": true`.
+Revoking or disabling marks the units unavailable,
+and they stay so until a state patch says `true`:
+neither the re-enable, nor a description, nor a patch of values alone does.
+A unit put anew after a delete is a new unit,
+and is available as any new unit is.
+
+```json
+{"kind": "heat_source", "lang": "de", "labels": {"de": "Pelletsheizung"},
+ "groups": [{"key": "circuit", "labels": {"de": "Heizkreis"}}],
+ "fields": [
+   {"key": "mode", "role": "mode", "group": "circuit", "type": "enum", "writable": true,
+    "labels": {"de": "Betriebswahl"},
+    "options": [{"value": "Standby", "labels": {"de": "Standby"}}, {"value": "Heizbetrieb"}]},
+   {"key": "holiday_until", "group": "circuit", "type": "date", "writable": true}],
+ "actions": [
+   {"key": "dhw_once", "labels": {"de": "Warmwasser einmal laden"}, "confirm": true,
+    "params": [{"key": "temperature", "type": "number", "unit": "°C", "min": 10, "max": 75, "step": 0.5}]}]}
+```
+
+- **Roles:** `mode`, `activity`, `state`, `fault`, `fault_text`,
+  `connection`, `outside_temp`, `room_temp`, `room_target`, `dhw_temp`,
+  each at most once.
+- **Types:** `enum`, `number`, `bool`, `text`, `date` (`YYYY-MM-DD`),
+  for fields and parameters alike.
+- **Bounds**, a `400` where none other is named:
+  a body of 64 KiB at most, a larger one `413` `unit_body_too_large`;
+  at most 32 units per integration, a new one beyond `409` `unit_limit`,
+  while a write of one it has always passes;
+  the source key and every key 1 to 128 bytes of `a`–`z`, `0`–`9`,
+  `_`, `.`, `:` and `-`, but not `.` or `..`;
+  no control or format character (but the zero-width joiner)
+  in a label, a unit of measure or an option's value;
+  200 fields, 50 options per field or parameter, 20 actions,
+  10 parameters per action;
+  256 bytes per label, unit of measure, option's value and text value.
+- **Labels** are by language;
+  one that is not a language of the web page is dropped.
+
+**Reading** needs `units.read`:
+
+- `GET /api/v1/units` lists the units the caller sees, the oldest first;
+- `GET /api/v1/units/{id}` is one of them; `{id}` is the uuid.
+
+```json
+{"id": "<uuid>", "kind": "heat_source", "label": "Pelletsheizung", "available": true,
+ "updated_at": "2026-12-25T10:00:00Z",
+ "groups": [{"key": "circuit", "label": "Heizkreis"}],
+ "fields": [{"key": "mode", "label": "Betriebswahl", "type": "enum", "role": "mode", "group": "circuit",
+             "writable": true, "control": true,
+             "options": [{"value": "Standby", "label": "Standby"}, {"value": "Heizbetrieb", "label": "Heizbetrieb"}]}],
+ "actions": [],
+ "values": {"mode": "Standby"}}
+```
+
+Every `label` is the source's in the caller's language
+(the `ui` preference, else `Accept-Language`),
+else in the description's `lang` (its primary subtag, `de` of `de-CH`),
+else the raw key or value (the source key, for the unit itself).
+`control` says that the caller may set the field, or run the action:
+it holds `units.control`, and the field is `writable`.
+
+**Who sees a unit**, each rule after the one before:
+
+1. the caller holds `units.read`;
+2. it does not come through the unit's own source:
+   the integration's key, the users it acts for, the users it made,
+   and an integration of the same installation id see none of its units;
+3. where it comes through another integration,
+   the source's `units_to_integrations` is on;
+4. it is not scoped:
+   a scoped user reaches no unit route (`404`),
+   a user bounded by its maker among them.
+
+A unit that the caller does not see answers `404` `unit_unknown`,
+as one that does not exist.
+The units of a removed integration are in no answer.
+A revoked or disabled integration's units stay, unavailable.
 
 ### GET /api/v1/cubes
 

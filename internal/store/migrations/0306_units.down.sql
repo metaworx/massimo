@@ -9,6 +9,8 @@
 -- shows such a log row as one of the server's.
 DROP INDEX log_unit_time;
 
+DROP INDEX commands_unit;
+
 ALTER TABLE log DROP COLUMN unit_id;
 
 ALTER TABLE commands DROP COLUMN unit_id;

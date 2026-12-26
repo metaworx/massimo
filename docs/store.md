@@ -789,7 +789,7 @@ CREATE TABLE integrations (                     -- migration 0021
 );
 
 CREATE TABLE units (                            -- migration 0306: a unit an integration provides
-    id             INTEGER PRIMARY KEY,
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused after a delete
     uuid           TEXT    NOT NULL UNIQUE,
     integration_id INTEGER NOT NULL REFERENCES integrations (id) ON DELETE RESTRICT,
     source_key     TEXT    NOT NULL,               -- the source's key; unique with integration_id among the rows not removed
@@ -802,6 +802,7 @@ CREATE TABLE units (                            -- migration 0306: a unit an int
 );
 CREATE UNIQUE INDEX units_source ON units (integration_id, source_key) WHERE deleted_at IS NULL;
 -- and commands.unit_id (REFERENCES units ON DELETE SET NULL), migration 0306
+CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
 
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
     id           INTEGER PRIMARY KEY,
@@ -3832,6 +3833,17 @@ has its units marked unavailable in the same transaction,
 and only an active integration's units are written.
 Its units go to other integrations only where
 `units_to_integrations` is on.
+An integration has at most 32 units, counted in the transaction
+that inserts one.
+The delete of a unit by its source keeps its row in `units`
+(HeatSource.D22-D): `deleted_at` is set, the state emptied and the unit
+unavailable, while its id, uuid, source key and description with its
+labels stay, so that `commands.unit_id` and `log.unit_id` go on naming
+it. No read returns it but `HistoryUnit`, for the rows that name it, and
+it does not count against the 32. The row of a deleted unit is removed
+once no command and no log row names it: at the delete itself where none
+does, else by the next prune of the log or of the commands
+(`PruneUnits`).
 
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,

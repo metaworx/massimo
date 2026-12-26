@@ -25,6 +25,10 @@ import (
 // ErrNoUnit is a unit the store does not show.
 var ErrNoUnit = errors.New("store: no such unit")
 
+// ErrTooManyUnits is a put of a new source key by an integration that has
+// units.MaxUnits units.
+var ErrTooManyUnits = errors.New("store: the integration has the most units")
+
 // errUnitText is a row of units whose description or state is no JSON of it.
 var errUnitText = errors.New("store: a unit's stored text does not read")
 
@@ -41,11 +45,22 @@ type Unit struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	Version       int64
+	Deleted       bool // by its source; only HistoryUnit returns such a unit
 }
 
 // unitColumns are the columns scanUnit reads, of units n and their
 // integrations g.
-const unitColumns = `n.id, n.uuid, n.integration_id, n.source_key, n.kind, n.description, n.state, (n.available AND g.state = '` + IntegrationActive + `'), n.created_at, n.updated_at, n.version`
+const unitColumns = `n.id, n.uuid, n.integration_id, n.source_key, n.kind, n.description, n.state, (n.available AND g.state = '` + IntegrationActive + `'), n.created_at, n.updated_at, n.version, n.deleted_at IS NOT NULL`
+
+// unitsKept selects every unit kept of an integration that is not removed,
+// the deleted ones among them: for history alone (HistoryUnit).
+const unitsKept = `SELECT ` + unitColumns + ` FROM units n JOIN integrations g ON g.id = n.integration_id AND g.deleted_at IS NULL`
+
+// unnamedUnits removes the deleted units that no command and no log row
+// names any more.
+const unnamedUnits = `DELETE FROM units WHERE deleted_at IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM commands c WHERE c.unit_id = units.id)
+	AND NOT EXISTS (SELECT 1 FROM log l WHERE l.unit_id = units.id)`
 
 // unitsShown selects the units a read returns: not removed, and their
 // integration not removed either (D6-C).
@@ -56,7 +71,7 @@ func scanUnit(row scanner) (Unit, error) {
 	var u Unit
 	var description, state string
 	var created, updated sql.NullString
-	if err := row.Scan(&u.ID, &u.UUID, &u.IntegrationID, &u.SourceKey, &u.Kind, &description, &state, &u.Available, &created, &updated, &u.Version); err != nil {
+	if err := row.Scan(&u.ID, &u.UUID, &u.IntegrationID, &u.SourceKey, &u.Kind, &description, &state, &u.Available, &created, &updated, &u.Version, &u.Deleted); err != nil {
 		return Unit{}, err
 	}
 	// Not units.Parse: what is stored was checked when it was put.
@@ -105,6 +120,15 @@ func (s *Store) PutUnit(ctx context.Context, integrationID int64, sourceKey stri
 	have, err := unitByKey(ctx, tx, integrationID, sourceKey)
 	switch {
 	case errors.Is(err, ErrNoUnit):
+		// Counted in the insert's own transaction, which holds the store's
+		// write lock: two puts at once cannot both take the last place.
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM units WHERE integration_id = ? AND deleted_at IS NULL`, integrationID).Scan(&n); err != nil {
+			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		}
+		if n >= units.MaxUnits {
+			return Unit{}, fmt.Errorf("%w: %d", ErrTooManyUnits, n)
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at, updated_by, origin)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), integrationID, sourceKey, d.Kind, string(text), now, now, nullID(by), s.nodeID); err != nil {
 			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
@@ -202,6 +226,91 @@ func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceK
 		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	return out, nil
+}
+
+// DeleteUnit marks the unit an integration has under sourceKey deleted,
+// ErrNoUnit for none, and returns its uuid. No read but HistoryUnit returns
+// it then, and the same key put again is a new unit. The row is kept, its
+// description with its labels, its state emptied and unavailable
+// (HeatSource.D22-D): the command and log rows that name it go on naming it,
+// so that who sees them is still decided by its source and they still have
+// its name. The row is removed once no row names it (PruneUnits), at once
+// where none does.
+func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey string, by int64) (string, error) {
+	if err := s.writable(); err != nil {
+		return "", err
+	}
+	// a log row still waiting that names the unit is written first, so that
+	// it counts; one queued after this and finding the unit gone is kept
+	// without it (clearGone)
+	if err := s.FlushEvents(ctx); err != nil {
+		s.log.Warn("store: events not written before a unit's delete", "error", err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	defer tx.Rollback()
+	if err := integrationActive(ctx, tx, integrationID); err != nil {
+		return "", err
+	}
+	now := s.nowText()
+	var uuid string
+	err = tx.QueryRowContext(ctx, `UPDATE units SET deleted_at = ?, available = 0, state = '{}', updated_at = ?, updated_by = ?, origin = ?,
+		version = version + 1 WHERE integration_id = ? AND source_key = ? AND deleted_at IS NULL RETURNING uuid`,
+		now, now, nullID(by), s.nodeID, integrationID, sourceKey).Scan(&uuid)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrNoUnit
+	case err != nil:
+		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	if _, err := tx.ExecContext(ctx, unnamedUnits); err != nil {
+		return "", fmt.Errorf("store: units: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	return uuid, nil
+}
+
+// HistoryUnit returns a unit by its row's id, as a command or log row names
+// it, a deleted one among them: for history alone, to decide who sees such a
+// row and to name its unit. No route that reads units uses it. A unit of a
+// removed integration is none (D6-C).
+//
+// A row whose description or state does not read is no error, so that one
+// bad row does not fail a page of history: it is returned as found, with its
+// id, uuid, integration and source key, by which it is still judged, and
+// with an empty Description and no State, so that the raw keys are all a
+// caller has to name it.
+func (s *Store) HistoryUnit(ctx context.Context, id int64) (Unit, bool, error) {
+	u, err := scanUnit(s.db.QueryRowContext(ctx, unitsKept+` WHERE n.id = ?`, id))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Unit{}, false, nil
+	case errors.Is(err, errUnitText):
+		s.log.Error("store: unit's stored text does not read, returned without it", "unit", u.UUID, "error", err)
+		u.Description, u.State = units.Description{}, nil
+	case err != nil:
+		return Unit{}, false, fmt.Errorf("store: unit %d: %w", id, err)
+	}
+	return u, true, nil
+}
+
+// PruneUnits removes the deleted units that no command and no log row names,
+// and returns how many. A delete does it, and each prune of the log and of
+// the commands, which are what take the names away.
+func (s *Store) PruneUnits(ctx context.Context) (int, error) {
+	if err := s.writable(); err != nil {
+		return 0, err
+	}
+	res, err := s.db.ExecContext(ctx, unnamedUnits)
+	if err != nil {
+		return 0, fmt.Errorf("store: prune units: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // integrationActive checks that the integration may write its units.

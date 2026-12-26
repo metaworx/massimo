@@ -3169,6 +3169,124 @@ export interface DemandRoom {
 }
 
 /**
+ * A source's labels by language; a language that is not one of the six UI
+ * languages is dropped
+ */
+export type UnitLabels = Record<string, string>;
+
+/** A field or an action's parameter as its source describes it */
+export interface UnitValueDescription {
+  key: string;
+  type: "enum" | "number" | "bool" | "text" | "date";
+  /** A unit of measure */
+  unit?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: {
+    value: string;
+    labels?: UnitLabels;
+  }[];
+  labels?: UnitLabels;
+  /** A field's alone, each at most once */
+  role?: "mode" | "activity" | "state" | "fault" | "fault_text" | "connection" | "outside_temp" | "room_temp" | "room_target" | "dhw_temp";
+  /** A field's alone: the key of one of the groups */
+  group?: string;
+  /** A field's alone */
+  writable?: boolean;
+}
+
+/** What a source says of its unit (docs/api-v1.md, "Units") */
+export interface UnitDescription {
+  kind: string;
+  /** The description's own language */
+  lang: string;
+  labels?: UnitLabels;
+  groups?: {
+    key: string;
+    labels?: UnitLabels;
+  }[];
+  fields?: UnitValueDescription[];
+  actions?: {
+    key: string;
+    labels?: UnitLabels;
+    /** Ask the user before it runs */
+    confirm?: boolean;
+    params?: UnitValueDescription[];
+  }[];
+}
+
+/** What a source is answered for a write of its unit */
+export interface UnitWritten {
+  /** The unit's uuid */
+  id: string;
+  source_key: string;
+  available: boolean;
+}
+
+/** A heating unit as a consumer reads it, its names in the caller's language */
+export interface Unit {
+  id: string;
+  kind: string;
+  label: string;
+  available: boolean;
+  /** @format date-time */
+  updated_at: string;
+  groups: UnitGroup[];
+  fields: UnitField[];
+  actions: UnitAction[];
+  /** Field key to the value its source last reported */
+  values: Record<string, unknown>;
+}
+
+export interface UnitGroup {
+  key: string;
+  label: string;
+}
+
+export interface UnitOption {
+  value: string;
+  label: string;
+}
+
+/** An action's parameter */
+export interface UnitValue {
+  key: string;
+  label: string;
+  type: "enum" | "number" | "bool" | "text" | "date";
+  unit?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: UnitOption[];
+}
+
+export interface UnitField {
+  key: string;
+  label: string;
+  type: "enum" | "number" | "bool" | "text" | "date";
+  unit?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: UnitOption[];
+  role?: string;
+  group?: string;
+  writable: boolean;
+  /** The caller may set it: it holds units.control and the field is writable */
+  control: boolean;
+}
+
+export interface UnitAction {
+  key: string;
+  label: string;
+  confirm: boolean;
+  /** The caller may run it: it holds units.control */
+  control: boolean;
+  params: UnitValue[];
+}
+
+/**
  * A write not confirmed yet: the device, or members of the room, do not show
  * what it set. Present while one is open
  */
@@ -3685,6 +3803,10 @@ export interface Integration {
   version?: string;
   /** The key's maximum, within the role integration */
   max_caps?: string[];
+  /**
+   * Other integrations see the heating units this one provides; off by default
+   */
+  units_to_integrations: boolean;
   /** A request's short code */
   request_code?: string;
   /**

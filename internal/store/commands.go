@@ -466,6 +466,9 @@ func (s *Store) pruneCommandChunks(ctx context.Context, now time.Time, between f
 	}
 	stopped := false
 	defer func() {
+		if err == nil {
+			_, err = s.PruneUnits(ctx) // the deleted units the rows named last
+		}
 		if err != nil || stopped {
 			s.commandsPruned.Store(0) // the next write prunes
 		} else {
@@ -528,5 +531,10 @@ func (s *Store) pruneCommands(ctx context.Context, tx *sql.Tx, now time.Time) (m
 		return false, fmt.Errorf("store: commands: %w", err)
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 { // the deleted units those rows named last
+		if _, err := tx.ExecContext(ctx, unnamedUnits); err != nil {
+			return false, fmt.Errorf("store: commands: units: %w", err)
+		}
+	}
 	return n >= int64(commandsChunk), nil
 }

@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/units"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -142,6 +143,12 @@ func callerLanguage(ctx context.Context, st *store.Store, userID int64, accept s
 	return acceptedLanguage(accept)
 }
 
+// primaryLanguage is a language tag's primary subtag, in lower case.
+func primaryLanguage(tag string) string {
+	primary, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(tag)), "-")
+	return primary
+}
+
 // acceptedLanguage is the first of an Accept-Language header's ranges, by
 // q, whose primary subtag is one of the six UI languages; "" for none. A
 // range with q=0 is not acceptable, and ranges of one q keep their order.
@@ -153,7 +160,6 @@ func acceptedLanguage(header string) string {
 	var list []rng
 	for _, part := range strings.Split(header, ",") {
 		tag, params, _ := strings.Cut(part, ";")
-		tag = strings.ToLower(strings.TrimSpace(tag))
 		q := 1.0
 		for _, p := range strings.Split(params, ";") {
 			if k, v, ok := strings.Cut(strings.TrimSpace(p), "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
@@ -164,7 +170,7 @@ func acceptedLanguage(header string) string {
 				}
 			}
 		}
-		primary, _, _ := strings.Cut(tag, "-")
+		primary := primaryLanguage(tag)
 		if q > 0 && slices.Contains(store.LabelLanguages, primary) {
 			list = append(list, rng{primary, q})
 		}
@@ -219,6 +225,16 @@ func pick(labels map[string]string, lang, stored string) string {
 		return labels[""]
 	}
 	return stored
+}
+
+// source is the name of an item of a heating unit (AP HeatSource v1.3,
+// "Labels"): the source's label in the caller's language, else in own, the
+// description's language, else raw, the key or value. The description's
+// language is taken by its primary subtag, as the caller's is: a "de-CH"
+// description falls back to the "de" label. The owner's labels go in front
+// of it (the plan's Block 7).
+func (l *labelSet) source(labels units.Labels, own, raw string) string {
+	return pick(labels, l.Language(), pick(labels, primaryLanguage(own), raw))
 }
 
 // room is a room's name by its uid (view.Room.UID).

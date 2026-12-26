@@ -28,4 +28,44 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
 - **Migration blocks** (the release session, 2026-12-25):
   0.21 takes 03xx, Apartments 04xx, this plan's release 05xx.
   On the branch the plan numbers on, and is renumbered at the merge.
-- The next free decision number is D18.
+- **D18-A (Block 3).**
+  Turning `units_to_integrations` on asks for the password and needs `units.read`,
+  because it gives access, as adding to `max_caps` does.
+  Turning it off asks nothing.
+  Rejected: B, leave it without a question.
+- **D19-A (Block 3).**
+  A body over 64 KiB on the unit routes answers `413` with a code,
+  which is what the API does elsewhere.
+  Rejected: B, `400` as the plan says.
+- **D20-A (Block 3).**
+  An integration has at most 32 units, so that it cannot grow the store without end.
+  Rejected: B, a higher cap; C, no cap.
+- The delete route of a source's own unit came with D20-A,
+  so that a mistyped key does not count for ever.
+- **D21-A (Block 3).**
+  A re-enabled integration's units stay unavailable until its state says available,
+  since only the source knows that it reaches the unit again.
+  Rejected: B, available at once.
+- The plan's "a foreign source key refused" is met this way:
+  keys are per integration, so a `PATCH` of a key the caller does not hold answers `404`,
+  and a `PUT` makes the caller's own unit.
+- **D22-D (Block 3).**
+  A deleted unit's row is kept and marked as gone, its description kept and its state emptied,
+  and it is pruned once no history names it:
+  history lines keep their unit, so the visibility rule still decides who sees them
+  and can still name the unit, and the stream can name the unit that went.
+  Rejected: A, the same with the description emptied;
+  B, the row removed and the history shown to holders of `audit` alone;
+  C, the row removed and the history shown to every holder of `read`.
+- **Conditions for Block 5**, whose gate decides how to meet them:
+  - A line whose unit is unknown
+    (pruned, after a restore, from an older binary,
+    or of a removed integration, for which the history lookup returns none)
+    must not reach holders of `read`.
+    Today such a line is stored with no unit and the visibility `read`.
+  - A description `PUT` that writes a log line naming the unit
+    would let a loop of puts and deletes keep deleted rows of up to 64 KiB each
+    for the log's keep time, outside the cap of 32.
+    Block 5 must bound that:
+    bound the kept deleted rows per integration, or write no line for the put.
+- The next free decision number is D23.

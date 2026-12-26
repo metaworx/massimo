@@ -116,7 +116,7 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 			op = ""
 		case strings.HasPrefix(line, "  /") || strings.HasPrefix(line, "components:"):
 			path, op = "", ""
-		case path != "" && regexp.MustCompile(`^    (get|put|post|delete):$`).MatchString(line):
+		case path != "" && regexp.MustCompile(`^    (get|put|post|patch|delete):$`).MatchString(line):
 			op = strings.ToUpper(strings.TrimSuffix(strings.TrimSpace(line), ":")) + " " + path
 			documented[op] = ""
 		case op != "" && strings.HasPrefix(line, "      x-capability: "):
@@ -162,8 +162,8 @@ const capabilityTableHeader = "| Capability | Allows | Routes |"
 // a method's code span, and any code span.
 var (
 	capabilityKey = regexp.MustCompile("^`([a-z.]+)`$")
-	routeMention  = regexp.MustCompile("((?:`(?:GET|PUT|POST|DELETE)`/)*)`(GET|PUT|POST|DELETE) ([^`]*)`")
-	routeMethod   = regexp.MustCompile("`(GET|PUT|POST|DELETE)`")
+	routeMention  = regexp.MustCompile("((?:`(?:GET|PUT|POST|PATCH|DELETE)`/)*)`(GET|PUT|POST|PATCH|DELETE) ([^`]*)`")
+	routeMethod   = regexp.MustCompile("`(GET|PUT|POST|PATCH|DELETE)`")
 	codeSpan      = regexp.MustCompile("`([^`]*)`")
 )
 

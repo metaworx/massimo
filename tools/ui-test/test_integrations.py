@@ -88,6 +88,8 @@ def test_register_and_link(page, case):
         users = api_call("GET", f"api/v1/integrations/{uuid}")["users"]
         assert any(u["id"] == subject and u["linked"] and u["user"] == "operator" for u in users), f"linked to the operator: {users}"
 
+        _units_switch(page, case, uuid)
+
         show_view(page, "tiles")
         show_view(page, "system")
         op = page.locator(".user-panel[data-name='operator']")
@@ -101,6 +103,23 @@ def test_register_and_link(page, case):
         cleanup(lambda: undo("the integration user's link",
                              lambda: api_call("PUT", f"api/v1/integrations/{uuid}/users/{subject}", {"user": None})),
                 lambda: case_ended(uuid))
+
+
+def _units_switch(page, case, uuid):
+    """The integration's switch for its heating units (AP HeatSource v1.3,
+    Block 3): off at first, saved at once, on and off again. Neither asks
+    here: the page's session has just entered the password, which turning
+    it on asks for otherwise (HeatSource.D18-A, internal/server's test)."""
+    switch = page.locator(f"#integration-units-{uuid}")
+    assert not switch.is_checked(), "the units of an integration are not shown to others at first"
+    for on in (True, False):
+        switch.click(force=True)
+        key = "integrations.unitsOn" if on else "integrations.unitsOff"
+        want = page.evaluate("([k, n]) => t(k, {name: n})", [key, f"Casa {case.width} {case.lang}"])
+        assert wait_until(page, f"document.querySelector('#integrations-msg').innerText === {json.dumps(want)}", 5), "said"
+        got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
+        assert got["units_to_integrations"] is on and switch.is_checked() is on, f"stored: {got}"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the switch"
 
 
 @pytest.mark.cases("1100-en", "390-de")
@@ -132,6 +151,18 @@ def test_an_approval_asks_for_the_password(page, case, watch):
         assert posts[0][0] == posts[1][0], f"with the same body: {posts}"
         got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
         assert got["state"] == "active", f"approved: {got}"
+
+        # AP HeatSource v1.3, Block 3: showing its heating units to other
+        # integrations asks too (HeatSource.D18-A)
+        watch.expected.append((f"/api/v1/integrations/{uuid}", 403))  # the ask is the test's
+        page.locator(f".integration-panel[data-uuid='{uuid}'] > summary").click()
+        switch = page.locator(f"#integration-units-{uuid}")
+        switch.click(force=True)
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        want = page.evaluate("([k, n]) => t(k, {name: n})", ["integrations.unitsOn", f"Asked {case.width} {case.lang}"])
+        assert wait_until(page, f"document.querySelector('#integrations-msg').innerText === {json.dumps(want)}", 5), "said"
+        got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
+        assert got["units_to_integrations"] is True and switch.is_checked(), f"stored: {got}"
     finally:
         case_ended(uuid)
     show_view(page, "tiles")

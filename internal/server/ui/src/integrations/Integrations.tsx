@@ -331,6 +331,7 @@ function IntegrationPanel({ i }: { i: Integration }) {
   const ui = panelUI.of(i.uuid);
   const key = keyState(i);
   const enabled = useSetAtOnce(i.state === "active");
+  const units = useSetAtOnce(i.units_to_integrations);
   const ask = useAsk<HTMLElement>();
   // the panel's opening, which a click on its head and Revoke in ⋯ both make: its users are read as it opens
   const show = (o: boolean) => {
@@ -381,6 +382,11 @@ function IntegrationPanel({ i }: { i: Integration }) {
         <Switch id={"integration-enabled-" + i.uuid} name="enabled" label={t("integrations.enabled")} checked={enabled.value}
           onChange={(v) => enabled.set(v, (on) => run(i.name, () => api("PUT", integrationPath(i.uuid), { state: on ? "active" : "disabled" }),
             t(on ? "integrations.enabledOn" : "integrations.enabledOff", { name: i.name })))} />
+        <Switch id={"integration-units-" + i.uuid} name="units_to_integrations" label={t("integrations.units")} checked={units.value}
+          onChange={(v) => units.set(v, (on) => run(i.name, () => api("PUT", integrationPath(i.uuid), { units_to_integrations: on }),
+            t(on ? "integrations.unitsOn" : "integrations.unitsOff", { name: i.name })))}>
+          <p class="muted small field-hint">{t("integrations.unitsHint", { name: i.name })}</p>
+        </Switch>
         <MaxForm i={i} />
         <Caption title={t("integrations.users")} />
         <ul class="integration-users">

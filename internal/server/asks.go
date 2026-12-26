@@ -504,7 +504,7 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/integrations/{uuid}/approve", "always", "–"},
 	{"POST /api/v1/integrations/{uuid}/refuse", "–", "always"},
 	{"POST /api/v1/integrations/{uuid}/accept-instance", "always", "–"},
-	{"PUT /api/v1/integrations/{uuid}", "a capability added to max_caps; state active from disabled", "the name; a narrower maximum; disabling"},
+	{"PUT /api/v1/integrations/{uuid}", "a capability added to max_caps; state active from disabled; units_to_integrations turned on", "the name; a narrower maximum; disabling; units_to_integrations turned off"},
 	{"PUT /api/v1/integrations/{uuid}/users/{id}", "a user linked", "null"},
 	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},

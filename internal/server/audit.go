@@ -30,6 +30,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/units"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -71,6 +72,9 @@ var actions = map[string]string{
 	"DELETE /api/v1/cubes/{sn}":                                  "cube.remove",
 	"POST /api/v1/cubes/discover":                                "discover",
 	"PUT /api/v1/settings":                                       "settings.update",
+	"PUT /api/v1/units/{id}":                                     "unit.describe",
+	"DELETE /api/v1/units/{id}":                                  "unit.delete",
+	"PATCH /api/v1/units/{source_key}/state":                     "", // every change at the source: no row for each
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint":               "setpoint",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint":                 "setpoint",
 	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint":      "setpoint",
@@ -282,13 +286,17 @@ var changeLines = map[string]string{
 	// the plan change nothing of the store
 	"serverbackup.newbox_restore": "system", "serverbackup.newbox_upload": "", "serverbackup.newbox_list": "", "serverbackup.newbox_fetch": "",
 	"serverbackup.newbox_plan": "",
+	// no line yet: it would reach every holder of read before the log is
+	// filtered by who sees the unit (AP HeatSource, D8-A, Block 5)
+	"unit.describe": "",
+	"unit.delete":   "",
 }
 
 // noCommand are the actions that are audited but are no command: they
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"unit.describe": true, "unit.delete": true, "login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
@@ -300,6 +308,31 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	// a second factor's answers hold its secret, its recovery codes or a
 	// one-time code, shown once: no command row keeps them
 	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true}
+
+// unkeptBodies are the routes whose body no audit row and no log line
+// keeps, its size alone: a unit's description holds the source's labels,
+// which the holders of audit, another integration among them, are not to
+// read unless they see the unit. A refusal's message may repeat them, so
+// the row of a refused one keeps the error's code alone, and no error where it
+// has none.
+var unkeptBodies = map[string]bool{"PUT /api/v1/units/{id}": true, "DELETE /api/v1/units/{id}": true}
+
+// bodyBounds are the routes that take less than maxRequestBody: no more
+// than one byte past their bound is read ahead, by which their handler
+// knows a longer body.
+var bodyBounds = map[string]int64{
+	"PUT /api/v1/units/{id}":                 units.MaxDescription,
+	"PATCH /api/v1/units/{source_key}/state": units.MaxDescription,
+	"DELETE /api/v1/units/{id}":              units.MaxDescription,
+}
+
+// keptBody is the body of a's request as its row and its log line keep it.
+func keptBody(a *auditInfo) json.RawMessage {
+	if unkeptBodies[a.pattern] {
+		return nil
+	}
+	return redacted(a.body, routeSecrets[a.pattern]...)
+}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
@@ -461,6 +494,8 @@ func (w *statusWriter) Flush() {
 // capability, or the Cube.
 func pathTarget(r *http.Request, pattern string) string {
 	switch {
+	case r.PathValue("id") != "" && strings.Contains(pattern, "/units/{id}"):
+		return "unit:" + units.Cut(r.PathValue("id"), units.MaxKey)
 	case r.PathValue("rf") != "":
 		return "device:" + strings.ToLower(r.PathValue("rf"))
 	case r.PathValue("id") != "" && strings.Contains(pattern, "/apartments/{id}"):
@@ -509,7 +544,7 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized && !streamedBodies[pattern] {
-		a.body = s.readAhead(r)
+		a.body = s.readAhead(r, pattern)
 		a.bodyLen = len(a.body)
 	}
 	a.cubeID, a.sn = s.cubeIDOf(r.Context(), r.PathValue("sn")), r.PathValue("sn")
@@ -518,8 +553,12 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 
 // readAhead reads the request's body and hands it on, so that nothing
 // after it waits for the client.
-func (s *Server) readAhead(r *http.Request) []byte {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+func (s *Server) readAhead(r *http.Request, pattern string) []byte {
+	limit := int64(maxRequestBody)
+	if n, ok := bodyBounds[pattern]; ok {
+		limit = n + 1
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	r.Body.Close()
 	if err != nil {
 		s.log.Warn("api: body not read", "error", err)
@@ -636,15 +675,21 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	maps.Copy(detail, a.detail)
 	if a.bodyLen > 0 {
 		detail["bytes"] = a.bodyLen
-		if body := redacted(a.body, routeSecrets[a.pattern]...); body != nil {
+		if body := keptBody(a); body != nil {
 			detail["body"] = body
 		}
 	}
 	if status >= 400 && a.w.answer.Len() > 0 {
 		var e struct {
 			Error string `json:"error"`
+			Code  string `json:"code"`
 		}
-		if json.Unmarshal(a.w.answer.Bytes(), &e) == nil && e.Error != "" {
+		err := json.Unmarshal(a.w.answer.Bytes(), &e)
+		if unkeptBodies[a.pattern] {
+			if e.Code != "" {
+				detail["error"] = e.Code
+			}
+		} else if err == nil && e.Error != "" {
 			detail["error"] = e.Error
 		} else {
 			detail["error"] = strings.TrimSpace(a.w.answer.String())
@@ -752,7 +797,7 @@ func (s *Server) logChange(a *auditInfo) {
 	if a.target != "" {
 		summary["target"] = a.target
 	}
-	if body := redacted(a.body, routeSecrets[a.pattern]...); body != nil {
+	if body := keptBody(a); body != nil {
 		var set map[string]any
 		if json.Unmarshal(body, &set) == nil && len(set) > 0 {
 			summary["set"] = set
