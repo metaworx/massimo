@@ -16,7 +16,7 @@ import urllib.request
 import pytest
 
 from conftest import URL, api_call, api_open
-from helpers import (answered, api_reads, boxes, frames, message_line, named_buttons, own_id, Refusal, scroll_width, settled, sign_out, wait_started,
+from helpers import (answered, api_reads, boxes, frames, me_route, message_line, named_buttons, own_id, Refusal, scroll_width, settled, sign_out, wait_started,
                      wait_until, sign_in, remove_user, own_page, request_taken)
 
 PASSWORD = "quiet-harbour-attempt"
@@ -245,6 +245,60 @@ def test_a_hide_not_kept_is_said(new_context, case, watch, guard, after_pages):
         ok, got = settled(page, lambda: message_line(page), lambda got: got == said)
         assert ok, f"the failed save said: {got!r}, not {said!r}"
         assert page.evaluate(HIDDEN), "hidden on this page all the same"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def refused_save(page, watch, pref, press):
+    """press presses a button whose save of the preference pref the server
+    refuses, once; the line the failed save is said on."""
+    Refusal(page, "**/api/v1/me/preferences/" + pref, "PUT", status=500, error="disk full", watch=watch)
+    press.click()
+    said = page.evaluate("t('signins.hideFailed', { error: 'disk full' })")
+    ok, got = settled(page, lambda: message_line(page), lambda got: got == said)
+    assert ok, f"the failed save said: {got!r}, not {said!r}"
+    return said
+
+
+def test_a_hide_that_works_takes_the_failed_ones_line_back(new_context, case, watch, guard, after_pages):
+    """The line of a Hide the server did not take goes once a later Hide is
+    saved."""
+    name = made_user()
+    try:
+        fail_sign_ins(name)
+        token = session_of(name)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
+        lists(page, open_ids(token), "one open")
+        said = refused_save(page, watch, "signins.hidden", page.locator(HIDE))
+        fail_sign_ins(name)
+        page.evaluate("() => { loadMe(); }")
+        lists(page, [open_ids(token)[0]], "a newer attempt")
+        assert message_line(page) == said, "the line stands until a save works"
+        with request_taken(page, "/signins.hidden", "PUT"):
+            page.locator(HIDE).click()
+        ok, got = settled(page, lambda: message_line(page), lambda got: got == "")
+        assert ok, f"the line taken back: {got!r}"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_dismiss_that_works_takes_the_failed_ones_line_back(new_context, case, watch, guard, after_pages):
+    """The line of a reset's Dismiss the server did not take goes once a
+    later Dismiss is saved."""
+    name = made_user()
+    try:
+        token = session_of(name)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
+        me = api_call("GET", "api/v1/me", token=token)
+        me_route(page, lambda: dict(me, factor_resets=[{"id": i, "time": "2026-11-15T10:01:00Z", "by": "olga"} for i in (990302, 990301)]))
+        page.evaluate("() => { loadMe(); }")
+        buttons = page.locator("#factor-reset li button")
+        said = refused_save(page, watch, "factor_resets.hidden", buttons.first)
+        assert message_line(page) == said and buttons.count() == 1, "the other reset left to dismiss"
+        with request_taken(page, "/factor_resets.hidden", "PUT"):
+            buttons.click()
+        ok, got = settled(page, lambda: message_line(page), lambda got: got == "")
+        assert ok, f"the line taken back: {got!r}"
     finally:
         after_pages(lambda: remove_user(name))
 

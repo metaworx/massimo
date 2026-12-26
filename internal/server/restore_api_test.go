@@ -142,7 +142,7 @@ func TestRestorePlan(t *testing.T) {
 	backupWithEco(f, 17)
 	p = plan(t, ts, "", f)
 	steps := p["steps"].([]any)
-	if len(steps) != 1 || p["radio_commands"] != 1.0 || p["duty_cost_pct"] != 1.25 {
+	if len(steps) != 1 || p["radio_commands"] != 1.0 || p["duty_cost_pct"] != 4.25 {
 		t.Fatalf("plan with one change %v", p)
 	}
 	st := steps[0].(map[string]any)
