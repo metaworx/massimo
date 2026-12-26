@@ -122,6 +122,21 @@ func TestResetVoided(t *testing.T) {
 		},
 		"the role disabled": func(t *testing.T, s *Store, _ User) error { return s.SetRoleDisabled(ctx, "heater", true, 0) },
 		"the password set":  func(t *testing.T, s *Store, _ User) error { return s.SetPassword(ctx, "bob", "another secret 1", 0) },
+		"a password written by a reset": func(t *testing.T, s *Store, bob User) error {
+			p, err := s.TypedPassword(ctx, "another secret 1")
+			if err != nil {
+				return err
+			}
+			tx, err := s.db.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if _, err := s.ResetPasswordIn(ctx, tx, bob.ID, p); err != nil {
+				return err
+			}
+			return tx.Commit()
+		},
 		"the factor reset": func(t *testing.T, s *Store, bob User) error {
 			_, _, err := s.ResetFactor(ctx, bob.ID)
 			return err

@@ -192,3 +192,14 @@ func TestCheckUserAddress(t *testing.T) {
 		}
 	}
 }
+
+// The reply address is checked as the sender and the recipient are.
+func TestMessageReplyToChecked(t *testing.T) {
+	t.Parallel()
+	for _, reply := range []string{"not an address", "reply@example.org\r\nBcc: other@example.org", "Reply <reply@example.org>"} {
+		m := Message{From: "massimo@example.org", To: "user@example.org", ReplyTo: reply, Subject: "s", Body: "b"}
+		if _, err := m.bytes(); err == nil {
+			t.Errorf("%q taken", reply)
+		}
+	}
+}
