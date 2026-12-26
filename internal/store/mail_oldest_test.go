@@ -67,7 +67,8 @@ func TestMailOldestAddressKeepsItsTime(t *testing.T) {
 	verifyBy(t, s, ann.ID, c, end.Add(2*time.Minute))
 	check("after V's days", end.Add(2*time.Minute), c, []string{c, b}, end.Add(2*time.Minute+week), end.Add(2*time.Minute))
 
-	// back to the oldest: it is the account's, the one between is gone
+	// back to the address before: it is the account's, the one it replaces
+	// is the address before, with seven days of its own
 	verifyBy(t, s, ann.ID, b, end.Add(3*time.Minute))
-	check("back to the oldest", end.Add(3*time.Minute), b, []string{b}, time.Time{}, end.Add(3*time.Minute))
+	check("back to the oldest", end.Add(3*time.Minute), b, []string{b, c}, end.Add(3*time.Minute+week), end.Add(3*time.Minute))
 }

@@ -425,7 +425,7 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, false)
+	u, a, err := s.targetUser(r, st, false)
 	if err != nil {
 		return err
 	}
@@ -445,7 +445,7 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	}
 	// An identity is a way in for whoever signs in there (AP KeyLife v1.3,
 	// Block 10), the server's first one unasked (D36-A).
-	if err := s.asksWayIn(r, askGive); err != nil {
+	if err := s.asksLink(w, r, st, u, a.self, func(p store.AuthProvider) bool { return p.Key == req.Provider }); err != nil {
 		return err
 	}
 	var i store.Identity
@@ -471,7 +471,7 @@ func (s *Server) putIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, false)
+	u, a, err := s.targetUser(r, st, false)
 	if err != nil {
 		return err
 	}
@@ -492,7 +492,13 @@ func (s *Server) putIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&req); err != nil || (req.Email == "") == (req.Subject == "") {
 		return fail(http.StatusBadRequest, "body must have either \"email\" or \"subject\"")
 	}
-	if err := s.asksWayIn(r, askGive); err != nil {
+	list, err := st.Identities(r.Context(), u.ID)
+	if err != nil {
+		return providerFail(err)
+	}
+	if err := s.asksLink(w, r, st, u, a.self, func(p store.AuthProvider) bool {
+		return slices.ContainsFunc(list, func(i store.Identity) bool { return i.ID == id && i.ProviderID == p.ID })
+	}); err != nil {
 		return err
 	}
 	i, err := st.UpdateIdentity(r.Context(), u.ID, id, req.Email, req.Subject)
@@ -572,8 +578,9 @@ func addressFate(r *http.Request, name string, absent store.AddressFate) (store.
 	}
 }
 
-// standingAddresses are u's addresses that stand on an identity, by the
-// identity's id, for a caller that is shown them.
+// standingAddresses are u's addresses that an action on an identity can
+// remove, by the identity's id, for a caller that is shown them: the
+// account's alone, the one before keeping its time whatever is asked.
 func (s *Server) standingAddresses(ctx context.Context, st *store.Store, u store.User, a access) (map[int64][]string, error) {
 	if !a.self && !a.mayEmail(u, false) {
 		return nil, nil
@@ -586,10 +593,43 @@ func (s *Server) standingAddresses(ctx context.Context, st *store.Store, u store
 	if e.Identity != 0 && e.Email != "" {
 		out[e.Identity] = append(out[e.Identity], e.Email)
 	}
-	if old := e.OldAt(s.mailClock().Now()); e.OldIdentity != 0 && old != "" && !strings.EqualFold(old, e.Email) {
-		out[e.OldIdentity] = append(out[e.OldIdentity], old)
-	}
 	return out, nil
+}
+
+// asksLink asks of a link of an account at a provider to u, one that
+// drops no address. It is a way in, asked as one (asksWayIn). One of the
+// caller's own that could come to give the account its first address, at a
+// provider whose address counts, asks what setting one asks: the password
+// itself, never a session's mark, since the next sign-in there makes that
+// address the account's. A user without a password is asked as for a way
+// in: it has no mark, and sets no address.
+func (s *Server) asksLink(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, self bool, provider func(store.AuthProvider) bool) error {
+	if self && u.HasPassword && !s.opts.asksOff {
+		fills, err := s.fillsAddress(r.Context(), st, u, provider)
+		if err != nil {
+			return userFail(err)
+		}
+		if fills {
+			_, err := s.provesOwn(w, r, st, u, userRequest{})
+			return err
+		}
+	}
+	return s.asksWayIn(r, askGive)
+}
+
+// fillsAddress reports whether a sign-in through the provider could give u
+// its first address: the provider's address counts, and u has no address,
+// waits for none and has removed none.
+func (s *Server) fillsAddress(ctx context.Context, st *store.Store, u store.User, provider func(store.AuthProvider) bool) (bool, error) {
+	e, _, err := st.UserEmail(ctx, u.ID)
+	if err != nil || e.Email != "" || e.Pending != "" || e.Removed {
+		return false, err
+	}
+	list, err := st.Providers(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(list, func(p store.AuthProvider) bool { return !p.EmailNotCounted && provider(p) }), nil
 }
 
 // vouchesFor reports whether an address of the user stands on one of the

@@ -111,6 +111,11 @@ An action after which that account vouches no more asks whether the address goes
 
 An address that goes is removed as any: it receives the security mails for 7 days,
 and the account has none.
+An earlier address that still receives the security mails
+keeps its 7 days whatever is switched.
+Linking an account that could give you your first address,
+at a provider whose word on addresses counts,
+takes your password itself, however recently you entered it.
 An address that stays counts as the user's own from then on.
 It is the user's own already where the user has since confirmed it by a mailed link
 or set it again with the password; nothing is asked then.

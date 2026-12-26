@@ -86,8 +86,9 @@ func (a access) mayEmail(u store.User, self bool) bool {
 // no mail can go to it now, where none can.
 func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
 	v.Email, v.EmailVerified, v.EmailPending = e.Email, e.Verified() != "", e.Pending
-	// removed, and mailed the account's security notices for its seven days
-	if kept := e.OldAt(s.mailClock().Now()); e.Verified() == "" && kept != "" {
+	// removed or replaced, and mailed the account's security notices for its
+	// seven days
+	if kept := e.OldAt(s.mailClock().Now()); kept != "" {
 		v.EmailKept, v.EmailKeptUntil = kept, e.OldUntil.UTC().Format(time.RFC3339)
 	}
 	if e.Pending == "" {

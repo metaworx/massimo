@@ -61,8 +61,9 @@ func TestMailChangeTimeNeverMovesBack(t *testing.T) {
 	}
 }
 
-// A change voids the release link of the change before also where it leaves
-// no address before and mints none: the way back to it.
+// A change voids the release link of the change before also on the way back
+// to the address before: the one replaced is the address before then, and a
+// link is due for it.
 func TestMailChangeBackVoidsTheReleaseLink(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
@@ -71,7 +72,7 @@ func TestMailChangeBackVoidsTheReleaseLink(t *testing.T) {
 	verifyBy(t, s, ann.ID, "b@example.org", s.Now())
 	plantRelease(t, s, ann.ID, "a@example.org")
 	verifyBy(t, s, ann.ID, "a@example.org", s.Now())
-	if e := addressNow(t, s, ann.ID); e.Old != "" || e.ReleaseDue {
+	if e := addressNow(t, s, ann.ID); e.Old != "b@example.org" || !e.ReleaseDue {
 		t.Fatalf("back: %+v", e)
 	}
 	if n := releaseLinks(t, s); n != 0 {

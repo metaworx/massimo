@@ -1388,6 +1388,13 @@ func (r *restorer) replace(ctx context.Context) error {
 			switch {
 			case slices.Contains(nulls, c.name):
 				exprs = append(exprs, "NULL")
+			case t == "users" && (c.name == "email_identity" || c.name == "email_old_identity") && r.mapped["user_identities"]:
+				// The identity an address was verified through, without a
+				// foreign key: it follows the identity's new id. One that
+				// does not come with the backup is -1, which vouches for
+				// nothing, so that cancelMail removes the address rather
+				// than count it as the user's own.
+				exprs = append(exprs, `CASE WHEN b.`+q(c.name)+` IS NOT NULL THEN coalesce((SELECT m.new FROM temp.restore_map m WHERE m.tbl = 'user_identities' AND m.old = b.`+q(c.name)+`), -1) END`)
 			case ref && r.mapped[fk.parent]:
 				exprs = append(exprs, `(SELECT m.new FROM temp.restore_map m WHERE m.tbl = '`+fk.parent+`' AND m.old = b.`+q(c.name)+`)`)
 			case c.name == "id" && r.own[t]:

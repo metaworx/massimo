@@ -796,6 +796,8 @@ then try again the next day or ask an administrator.
   Change or remove it again within that time
   and the oldest address keeps its seven days;
   one that was in use in between is dropped at once.
+  Where you go back to the old address and confirm it,
+  the one you leave gets the security mails for seven days in its place.
   An old address only receives security mails:
   it no longer counts as the account's address.
 - While a confirmed address and a new one stand side by side,
@@ -803,8 +805,8 @@ then try again the next day or ask an administrator.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
   the account then has no address.
-  The removed one still receives the account's security mails for seven days,
-  and the fold says until when.
+  The removed one still receives the account's security mails for seven days.
+  The fold names an old address, removed or replaced, and until when.
 - After a change or a removal the old address gets a mail with a link
   that drops it at once, in place of after seven days.
   Open it only if you made the change yourself, signed in to your account.
@@ -823,6 +825,9 @@ then try again the next day or ask an administrator.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
+  Linking such an account while you have no address yet
+  takes your password itself, if you have one,
+  since your next sign-in through it gives you the address.
   When you remove that linked account, or link another in its place,
   the question asks whether the address goes too, and it does unless you switch that off.
   It also asks for your password, as removing the address does;

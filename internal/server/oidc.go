@@ -945,7 +945,8 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 // the link stored, replacing the user's other identities at the provider.
 // A link is a way in: the confirm asks for the password but while the
 // server has never had one (asks.go; AP KeyLife, Block 9, D36-A), and
-// notes the server's first way in.
+// notes the server's first way in. One that could give the account its
+// first address asks for the password itself (asksLink).
 func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) error {
 	// the link looked at, then asked, and taken only then: an ask keeps it
 	// waiting under its code for the request sent again with the proof
@@ -972,7 +973,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if drops {
 		err = s.asksAddressDrop(w, r, s.opts.Store, u, access{self: true})
 	} else {
-		err = s.asksWayIn(r, askGive)
+		err = s.asksLink(w, r, s.opts.Store, u, true, func(pr store.AuthProvider) bool { return pr.ID == p.providerID })
 	}
 	if err != nil {
 		return err

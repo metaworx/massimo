@@ -110,7 +110,8 @@ func TestMailUnlinkRemovesOrKeepsTheAddress(t *testing.T) {
 }
 
 // A provider that stops vouching keeps the addresses as the users' own,
-// unless the action removes them; ProviderAddresses counts them.
+// unless the action removes them; ProviderAddresses counts
+// the account's.
 func TestMailProviderActionKeepsOrRemovesAddresses(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -134,7 +135,7 @@ func TestMailProviderActionKeepsOrRemovesAddresses(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if n, err := s.ProviderAddresses(ctx); err != nil || n[p.ID] != 2 {
+				if n, err := s.ProviderAddresses(ctx); err != nil || n[p.ID] != 1 {
 					t.Fatalf("counted: %v %v", n, err)
 				}
 				var choice []AddressFate
@@ -149,8 +150,8 @@ func TestMailProviderActionKeepsOrRemovesAddresses(t *testing.T) {
 					if a.Email != "" || a.Old != "ann@example.org" || !a.Removed || !a.ReleaseDue || a.OldIdentity != 0 {
 						t.Errorf("the account's removed: %+v", a)
 					}
-					if b.Verified() != "new@example.org" || b.Old != "" {
-						t.Errorf("the one before dropped: %+v", b)
+					if b.Verified() != "new@example.org" || b.Old != "ben@example.org" || b.OldIdentity != 0 {
+						t.Errorf("the one before stays: %+v", b)
 					}
 				} else {
 					if a.Verified() != "ann@example.org" || a.Identity != 0 {
@@ -170,7 +171,7 @@ func TestMailProviderActionKeepsOrRemovesAddresses(t *testing.T) {
 
 // A link makes a provider's address the user's, which the user's own set of
 // it does not: it stays when the identity goes; an older address before
-// stays beside one that goes.
+// stays beside it, the user's own then.
 func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -182,7 +183,7 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 	if err := s.DeleteIdentity(ctx, ann.ID, id); err != nil {
 		t.Fatal(err)
 	}
-	if e := addressNow(t, s, ann.ID); e.Verified() != "new@example.org" || e.Old != "" {
+	if e := addressNow(t, s, ann.ID); e.Verified() != "new@example.org" || e.Old != "ann@example.org" || e.OldIdentity != 0 {
 		t.Errorf("confirmed by a link: %+v", e)
 	}
 

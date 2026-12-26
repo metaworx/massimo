@@ -397,14 +397,17 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 
 // takeEffect makes address the verified one in effect at now: the verified
 // one before it moves to the address before, for seven days, unless an
-// older one still lasts (keepOld), and every link of the user goes, in tx.
+// older one still lasts (keepOld) that is not address itself, and every
+// link of the user goes, in tx.
 func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, address string, identity int64, now time.Time) error {
 	e.expireOld(now)
-	if was := e.Verified(); was != "" && !strings.EqualFold(was, address) {
-		e.keepOld(was, now)
-	}
+	// the address before, back in effect, leaves its place to the one it
+	// replaces, which gets its seven days
 	if strings.EqualFold(e.Old, address) {
 		e.dropOld()
+	}
+	if was := e.Verified(); was != "" && !strings.EqualFold(was, address) {
+		e.keepOld(was, now)
 	}
 	e.Email, e.VerifiedAt, e.Pending, e.Identity = address, now, "", identity
 	if err := s.moved(ctx, tx, userID, &e, now); err != nil {

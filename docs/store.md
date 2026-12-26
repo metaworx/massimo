@@ -1411,6 +1411,8 @@ Notes on the tables:
   While `email_old` lasts it is not replaced:
   an address that was the account's between it and now goes at once,
   and its recipient in `mail_outbox` is forgotten as a removed one's.
+  An `email_old` confirmed again is the account's `email`,
+  and the address it replaces becomes `email_old`, for 7 days of its own.
   `email_changed_at` is written by every change of the account's address,
   a first verification and a removal included, never moves back,
   and is what `UserEmail.ChangedSince` returns;
@@ -1439,8 +1441,8 @@ Notes on the tables:
   the address is removed.
   While the identity stands, `Store.ProviderEmail` writes nothing.
   An address that becomes the one before through a change of the user's keeps its identity
-  in `email_old_identity`: an action that removes drops it at once,
-  any other clears the column and leaves it its time.
+  in `email_old_identity`: once that identity vouches no more,
+  whatever the action says, the column is cleared and the address keeps its time.
   `email_changed_at` stays where the account's address does not change.
   A removed user's are cleared, the mark with them.
   Every change of the account's address that leaves `email_old` sets
@@ -1451,6 +1453,10 @@ Notes on the tables:
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
+  `email_identity` and `email_old_identity` have no foreign key;
+  a restore maps both to the identity's new id as it takes the row,
+  and an identity it does not bring leaves a value that vouches for nothing,
+  so that the address is removed (`restorer.replace`).
   After a restore the addresses, the address before with its end
   and the time of the last change are those of the backup.
 - `mail_address_resets` (migration 0313; AP Mail, Block 6) holds,

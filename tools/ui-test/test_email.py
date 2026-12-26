@@ -126,6 +126,14 @@ def test_own_address_set_sent_again_and_removed(new_context, case, watch, guard,
         line = page.locator(FOLD + " .email-kept").inner_text()
         assert address in line and "2026" in line and "{" not in line, line
         assert page.locator(FOLD + " .email-in-effect").count() == 0, "not as the confirmed one"
+
+        # replaced by a confirmed one: the earlier address is shown beside it
+        replaced = f"new-{address}"
+        kept.update(email=replaced, email_verified=True)
+        page.evaluate("document.dispatchEvent(new Event('emailverified'))")
+        assert wait_until(page, f"!!document.querySelector('{FOLD} .email-in-effect')", 10), "the new one"
+        line = page.locator(FOLD + " .email-kept").inner_text()
+        assert address in line and replaced not in line, line
         page.unroute("**/api/v1/me/profile")
     finally:
         after_pages(lambda: remove_user(name))
