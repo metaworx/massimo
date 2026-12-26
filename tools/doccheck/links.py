@@ -15,21 +15,27 @@ GUIDELINES/project/_*.md), which is copied into documents at the root, at
 the root too. An anchor on a .md or .html target is one of its ids, a
 .md's by GitHub's rule, which the site's pages are built with (common.py).
 
-Read too, on main alone, as they name this tree: GitHub's
+Read too, of the ref main alone and resolved against this tree: GitHub's
 .../massimo/blob/main/PATH and tree/main/PATH, its front page's anchors
 .../massimo#ANCHOR (README.md), and the site's own
 https://massimo.metaworx.ch/... pages and anchors. A site page's /x is
 packaging/site/x, /fdroid/ is fdroid.html; /docs/ and /apt/ are built by
 the site build and not looked for here (site.py check does the documents).
 
-blob/main is refused in the landing page (packaging/site/index.html) and
-in docs/fragments/, which a release's own pages show: ALLOWED lists the
-links there today, until AP ReaderDocs, Block 14 maps them into the
-channel. An entry no file holds any more is a finding.
+A link to main (blob/main, tree/main, raw/main, or HEAD for main) is
+refused in the landing page (packaging/site/index.html) and in
+docs/fragments/, which a release's own pages show: ALLOWED lists the links
+there today, until AP ReaderDocs, Block 14 maps them into the channel. An
+entry no file holds any more is a finding. fdroid.html's are not refused:
+build.sh makes that page from main's tree alone, not per channel.
 
 Not read: other hosts' links, another ref of this repository's, a link in
 a .yaml or in code, a link with a {{placeholder}}, an autolink or a bare
-address, and an anchor on a file that is neither .md nor .html.
+address, and an anchor on a file that is neither .md nor .html; a title in
+parentheses, a label without a definition, a target with a space outside
+<...>, a site page's href in single quotes or none, its srcset, and
+packaging/app-host/, which is another host's site.
+A tracked .md or site page that is not UTF-8 text is a finding.
 Skipped: GUIDELINES/shared/ (the guidelines' own), GUIDELINES/wip/ (plans,
 which name what is to come), third_party/ and internal/server/ui/vendor/.
 """
@@ -49,6 +55,7 @@ import common  # noqa: E402
 REPO = 'https://github.com/metaworx/massimo'
 SITE = 'https://massimo.metaworx.ch'
 LANDING = 'packaging/site/index.html'
+MAIN_LINK = re.compile(r'https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?:main|HEAD)/[^\s"\'<>)\]]*')
 ALLOWED = {
     LANDING: (
         REPO + '/blob/main/packaging/README.md#moving-from-the-old-address',
@@ -201,6 +208,7 @@ def check(root):
             continue
         text = common.read(root, source)
         if text is None:
+            findings.append('%s:1: cannot be read as UTF-8 text, so its links are not checked' % source)
             continue
         links = html_links(text) if page else md_links(text)
         for line, target in links:
@@ -209,11 +217,11 @@ def check(root):
                 findings.append('%s:%d: %s: %s' % (source, line, target, why))
         if source == LANDING or source.startswith('docs/fragments/'):
             for n, raw in enumerate(text.split('\n'), 1):
-                for url in re.findall(r'https://github\.com/metaworx/massimo/blob/main/[^\s"\'<>)\]]*', raw):
+                for url in MAIN_LINK.findall(raw):
                     if url in ALLOWED.get(source, ()):
                         used.add((source, url))
                     else:
-                        findings.append('%s:%d: %s: blob/main, a release\'s page would link to main' % (source, n, url))
+                        findings.append('%s:%d: %s: a link to main, which a release\'s page would show' % (source, n, url))
     for source, urls in ALLOWED.items():
         for url in urls:
             if source in tree.files and (source, url) not in used:
@@ -247,10 +255,14 @@ def self_test():
         ('docs/x.md', '[x](%s/blob/main/docs/none.md)' % REPO, 'no such tracked file'),
         ('docs/x.md', '[x](%s#nowhere)' % REPO, 'no heading or id'),
         (LANDING, '<a href="%s/#nowhere">x</a>' % SITE, 'no heading or id'),
-        (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'blob/main'),
-        ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'blob/main'),
+        (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'link to main'),
+        ('README.md', '```x``` is code\n[x](nowhere.md)', 'no such tracked file'),
+        ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading or id'),
     ]
-    with tempfile.TemporaryDirectory() as d:
+    with common.decoy(), tempfile.TemporaryDirectory() as d:
         common.fixture(d, good)
         found = check(d)
         assert not found, found
@@ -263,14 +275,22 @@ def self_test():
             with open(full, 'w', encoding='utf-8') as f:
                 f.write(good[path] + plant + '\n')
             found = check(d)
-            assert len(found) == 1 and why in found[0] and found[0].startswith(path + ':'), (plant, found)
+            # The fault stands on the last line planted.
+            at = '%s:%d:' % (path, good[path].count('\n') + plant.count('\n') + 1)
+            assert len(found) == 1 and why in found[0] and found[0].startswith(at), (plant, found)
             with open(full, 'w', encoding='utf-8') as f:
                 f.write(good[path])
         with open(os.path.join(d, LANDING), 'w', encoding='utf-8') as f:
             f.write(good[LANDING].replace('<a href="%s">l</a>\n' % ok, ''))
         found = check(d)
         assert len(found) == 1 and 'take it out' in found[0], found
-    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 1))
+        with open(os.path.join(d, LANDING), 'w', encoding='utf-8') as f:
+            f.write(good[LANDING])
+        with open(os.path.join(d, 'docs/x.md'), 'wb') as f:
+            f.write(b'[x](nowhere.md) \xe9\n')
+        found = check(d)
+        assert any(f.startswith('docs/x.md:1: cannot be read') for f in found), found
+    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 2))
     return 0
 
 

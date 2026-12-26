@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """What links.py and headings.py share: the tracked files, a markdown
-file's headings and anchors, and a throwaway repository for --self-test.
+file's headings and anchors, and throwaway repositories for --self-test.
+git is run without the caller's GIT_* variables.
 
 The anchors are GitHub's: the slug is md_html.py's github_slug() of the
 guidelines' submodule, the one rule packaging/site/site.py's pages are
@@ -9,10 +10,12 @@ built with (md_html.py --anchors github), so a link that passes here
 resolves on GitHub and on the site alike.
 """
 
+import contextlib
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHARED = os.path.join(HERE, '..', '..', 'GUIDELINES', 'shared', 'tools')
@@ -27,16 +30,26 @@ SKIPPED = (
     'third_party/',
     'internal/server/ui/vendor/',
 )
-FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
+# A backtick fence's info string holds no backtick (CommonMark): a line that
+# begins with ```inline``` code opens none.
+FENCE = re.compile(r'^\s*(`{3,}(?!.*`)|~{3,})')
 ATX = re.compile(r'^\s{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$')
 SETEXT = re.compile(r'^\s{0,3}(=+|-{2,})[ \t]*$')
 CODE_SPAN = re.compile(r'(`+)((?:(?!\1).)+)\1')
 HTML_ID = re.compile(r'<a\s+(?:id|name)="([^"]+)"')
 
 
+def git(args, **kwargs):
+    """git, without any GIT_* variable of the caller's. A git hook has
+    GIT_DIR and GIT_INDEX_FILE set, which would turn a self-test's commands
+    on the calling clone, and make the checks list another index than that
+    of the tree they read."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    return subprocess.run(['git'] + args, env=env, **kwargs)
+
+
 def git_root(start='.'):
-    run = subprocess.run(['git', '-C', start, 'rev-parse', '--show-toplevel'],
-                         capture_output=True, text=True)
+    run = git(['-C', start, 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
     if run.returncode != 0:
         sys.exit('%s: not a git checkout' % start)
     return run.stdout.strip()
@@ -44,8 +57,8 @@ def git_root(start='.'):
 
 def tracked(root):
     """Every tracked path, a submodule's files included."""
-    run = subprocess.run(['git', '-C', root, 'ls-files', '-z', '--recurse-submodules'],
-                         capture_output=True, text=True, check=True)
+    run = git(['-C', root, 'ls-files', '-z', '--recurse-submodules'],
+              capture_output=True, text=True, check=True)
     return [p for p in run.stdout.split('\0') if p]
 
 
@@ -155,16 +168,43 @@ def anchors(text):
             n += 1
             s = '%s-%d' % (base, n)
         ids.add(s)
-    ids.update(HTML_ID.findall(text))
+    ids.update(HTML_ID.findall('\n'.join(prose_lines(text))))
     return ids
 
 
 def fixture(directory, files):
     """A throwaway repository with the files given, tracked, for --self-test."""
-    subprocess.run(['git', 'init', '-q', directory], check=True)
+    git(['init', '-q', directory], check=True)
     for path, text in files.items():
         full = os.path.join(directory, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, 'w', encoding='utf-8') as f:
             f.write(text)
-    subprocess.run(['git', '-C', directory, 'add', '-A'], check=True)
+    git(['-C', directory, 'add', '-A'], check=True)
+
+
+@contextlib.contextmanager
+def decoy():
+    """For --self-test: GIT_DIR and GIT_INDEX_FILE, as a git hook has them,
+    set to a second throwaway repository, which must stay as it was."""
+    with tempfile.TemporaryDirectory() as d:
+        fixture(d, {'kept.md': 'kept\n'})
+        index = os.path.join(d, '.git', 'index')
+
+        def state():
+            with open(index, 'rb') as f:
+                return f.read(), git(['-C', d, 'count-objects', '-v'],
+                                     capture_output=True, check=True).stdout
+
+        before = state()
+        saved = {k: os.environ.get(k) for k in ('GIT_DIR', 'GIT_INDEX_FILE')}
+        os.environ.update(GIT_DIR=os.path.join(d, '.git'), GIT_INDEX_FILE=index)
+        try:
+            yield
+            assert state() == before, 'the self-test changed the repository GIT_DIR named'
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v

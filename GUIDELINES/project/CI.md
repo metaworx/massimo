@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.122.0)
+# Massimo — CI Conventions (v1.123.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2018,16 +2018,25 @@ Python's standard library alone,
 each first with `--self-test`:
 `tools/doccheck/links.py` holds every relative link and anchor
 of the tracked documents and the site's pages to a file and a heading,
-and refuses `blob/main` in the landing page and `docs/fragments/`
+and refuses a link to `main` in the landing page and `docs/fragments/`
 but for the links it lists;
 `tools/doccheck/headings.py` holds every cited heading,
-`<document>.md, "Heading"`, in code and documents, to one that exists.
+`<document>.md, "Heading"`, in code and documents,
+to a heading of a tracked document.
+A citation in a released migration is not edited,
+since stores hold its text:
+a heading it names keeps its name,
+or the citation is excused in `headings.py`,
+by citing file, document and heading.
 Each script's description says what it does not read.
 Both read tracked files alone and take their anchors from
 `GUIDELINES/shared`'s `md_html.py`, as the site's pages do.
 They are scripts and not Go tests,
 so that a change of documents alone stays a cheap run
 (AP ReaderDocs, Block 7).
+They are on `main` alone,
+so a wrong link or citation made on a maintenance line
+shows only in its upward merge.
 
 Its step Release line runs `packaging/version.sh check` with the branch the run is for:
 the base of a pull request, else the pushed ref.

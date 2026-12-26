@@ -18,28 +18,37 @@ Read, in every tracked text file, code and documents alike: a path ending in
   `docs/x.md`, "H"        in backticks       docs/x.md's "H"
   docs/x.md, section 2, "H"                  also "step 3," and a date
   docs/x.md says "H"                        also "says under"
-  docs/x.md, "H"; "I" and "J"                more than one heading
+  docs/x.md, "H"; "I", "J" or "K" and "L"    more than one heading
+  [x](x.md "a title"), "H"                   a link with a title
   and any of them over two lines or more, the comment marks of the second
   line (//, #, *, --, ;, >) left out; a blank line ends a citation.
 
 The document is the file of that name beside the citing one, else from the
 root (a fragment's from the root; a bare README.md is the root's, under
-tools/ the one beside). A heading is compared without its number ("2. ",
-"3.1 "), its backticks, emphasis and links, case as written; its part before
-a ": " names it too, and so does a bold lead-in, a paragraph or list item
-that begins **Name** at the margin (not one nested in a list), which the
-documents cite as they cite a heading. A heading's part before a " (" or a
-"?" names it too, each route of a heading that lists several does, and a
-"…" in a citation stands for any text ("GET …/events").
+tools/ the one beside; {{guidelines_root}} is GUIDELINES). A citation of a
+document that is not tracked is a finding, a bare or an example name too.
+
+A heading is compared without its number ("2. ", "3.1 "), its backticks,
+emphasis and links, case as written, and without a "." "," or ":" at its
+end. Its part before a ": ", a " (" or a "?" names it too, each route of a
+heading that lists several does, and a "…" in a citation stands for any
+text ("GET …/events"). A bold lead-in, a paragraph or list item that begins
+**Name** at the margin (not one nested in a list), is cited like a heading
+and passes, unless another tracked document has a heading of that name: then
+the section may have moved there, and the citation is a finding.
+
+EXCUSED lists, by citing file, document and heading, the citations that are
+right as they stand; RELEASED those in released migrations, whose text is
+not edited: a heading one cites keeps its name, or is excused there. An
+entry no finding needs is a finding.
 
 Not read, so not checked: a heading named before its document ("H" in x.md),
-with other words between (x.md gains "H"), after a colon (a sentence
-quoted from the document), a variable ("$x"), in single quotes or without
-quotes at all, a section by number alone, a heading of the
-citing file named without its path, a citation split by a string's + or \\n,
-and one of a document that is not tracked and whose path does not start in
-a tracked directory (a bare or an example name). A heading's #anchor is
-links.py's to check.
+with other words between (x.md gains "H", x.md, see "H", section 5 and "H"),
+after a colon or a full stop (a sentence quoted from the document), over 120
+characters, in &quot; or single quotes or without quotes at all, after
+<code>x.md</code> or x.md.**, a variable ("$x"), a section by number alone,
+a heading of the citing file named without its path, and a citation split by
+a string's + or \\n. A heading's #anchor is links.py's to check.
 Skipped: GUIDELINES/shared/ (the guidelines' own), GUIDELINES/wip/ (plans),
 third_party/, internal/server/ui/vendor/, CHANGELOG.md (history, which
 keeps the headings of its day), the recorded databases of releases
@@ -60,18 +69,28 @@ import common  # noqa: E402
 
 SKIP = ('CHANGELOG.md', 'AGENTS.md', 'GUIDELINES/README.md', 'internal/server/ui/src/api.d.ts')
 SKIP_DIRS = ('tools/doccheck/', 'internal/store/testdata/releases/')
-# A citation of a document this branch does not hold, on purpose: (citing
-# file, document). One no longer made is a finding.
-ELSEWHERE = {
-    ('docs/roadmap.md', 'docs/firmware-extraction.md'): 'on the branch archive/portal',
+# The excuses, each by exact citation: (citing file, document, heading) and
+# why. One that no finding needs any more is a finding.
+EXCUSED = {
+    ('docs/roadmap.md', 'docs/firmware-extraction.md', 'Attempt of 2026-11-10'):
+        'the document is on the branch archive/portal',
+    ('tools/ui-test/helpers.py', 'common.md', 'The focus is given in a layout effect'):
+        "a section of the guidelines' TypeScript rules, named by its file name alone",
+    ('tools/ui-test/README.md', 'docs/ui-testing.md', 'The scale'):
+        'its bold lead-in is meant; docs/testing.md has a heading of the name too',
 }
+# The same for a citation in a released migration, whose text stores hold
+# (schema_version.down_sql) and which is therefore not edited: where its
+# heading is renamed, it is excused here. None yet.
+RELEASED = {}
+PATH_BROKEN = re.compile(r'[\w.}-]/$')
 MARK = re.compile(r'^[ \t]*(?:(?://+|#+|--|;+|>+|\*(?!\*))(?:[ \t]+|$))*')
 DOC = re.compile(r'(?<![\w.-])(?P<doc>(?:[\w.-]*/)*[\w.-]*\w\.md)(?![\w-])')
 QUOTE = r'(?:\\"|"|“|„|«)'
 # From the document to its first heading: what closes the document's name,
 # then a space or an opening parenthesis, which a closing quote of a string
 # has not.
-SEP = re.compile(r'''(?:\#[\w-]+)?[`*_]{0,2}(?:['’]s)?(?:\),|,)?(?:[ \t]+says)?
+SEP = re.compile(r'''(?:\#[\w-]+)?(?:[ \t]"[^"\n\0]*"(?=\)))?[`*_]{0,2}(?:['’]s)?(?:\),|,)?(?:[ \t]+says)?
                      (?:[ \t]*\(|[ \t]+)[ \t]*
                      (?:(?:in[ ])?(?:sections?|steps?)[ ]\d+(?:\.\d+)*(?:[ ]and[ ]\d+(?:\.\d+)*)?,[ ]*)?
                      (?:\d{4}-\d{2}-\d{2},[ ]*)?
@@ -81,7 +100,7 @@ QUOTED = re.compile(r'(?:\\"(?P<e>[^"\n\0]{1,120}?)\\"'
                     r'|“(?P<c>[^”\0]{1,120}?)”'
                     r'|„(?P<g>[^“”\0]{1,120}?)[“”]'
                     r'|«[\s\xa0\u202f]*(?P<f>[^»\0]{1,120}?)[\s\xa0\u202f]*»)')
-NEXT = re.compile(r'[ \t]*(?:;|,?[ ]and)[ \t]*(?=' + QUOTE + ')')
+NEXT = re.compile(r'[ \t]*(?:;|,(?:[ ](?:and|or))?|[ ](?:and|or))[ \t]*(?=' + QUOTE + ')')
 NUMBER = re.compile(r'^\d+(?:\.\d+)*\.?[ \t]+')
 
 
@@ -90,11 +109,11 @@ def joined(text):
     and the offset at which each of its lines starts."""
     parts, starts, at = [], [], 0
     for line in text.split('\n'):
-        body = MARK.sub('', line).strip()
+        body = MARK.sub('', line.rstrip('\r')).strip()
         starts.append(at)
         part = (body if body else '\0') + ' '
         # A path broken after a slash goes on without a space.
-        if body.endswith('/'):
+        if PATH_BROKEN.search(body):
             part = body
         parts.append(part)
         at += len(part)
@@ -164,12 +183,12 @@ class Tree:
     def __init__(self, root):
         self.root = root
         self.files = set(common.tracked(root))
-        self.tops = {p.split('/', 1)[0] for p in self.files if '/' in p}
         self._headings = {}
+        self._leads = {}
+        self._where = None
 
     def document(self, source, doc):
-        """The tracked document a citation means; the path it was read as
-        where it should be there and is not; None where it cannot be told."""
+        """The tracked document a citation means, else the name as cited."""
         here = posixpath.dirname(source)
         if source.startswith('docs/fragments/'):
             here = ''
@@ -180,48 +199,80 @@ class Tree:
         for path in paths:
             if path in self.files:
                 return path
-        if '/' in doc and doc.split('/', 1)[0] in self.tops:
-            return doc
-        return None
+        return doc
 
     def headings(self, path):
+        """What names a heading of the document."""
         if path not in self._headings:
             text = common.read(self.root, path) or ''
-            found = set()
-            for title in common.headings(text) + common.lead_ins(text):
-                found |= names(title)
-            self._headings[path] = found
+            self._headings[path] = set().union(*map(names, common.headings(text)), set())
         return self._headings[path]
+
+    def lead_ins(self, path):
+        """What names a bold lead-in of the document."""
+        if path not in self._leads:
+            text = common.read(self.root, path) or ''
+            self._leads[path] = set().union(*map(names, common.lead_ins(text)), set())
+        return self._leads[path]
+
+    def holders(self, cited, but):
+        """The other documents that have a heading of the cited name."""
+        if self._where is None:
+            self._where = [p for p in sorted(self.files)
+                           if p.endswith('.md') and not common.skipped(p) and not skipped_source(p)]
+        return [p for p in self._where if p != but and names_heading(cited, self.headings(p))]
+
+
+def skipped_source(path):
+    return path in SKIP or path.startswith(SKIP_DIRS)
+
+
+def judge(tree, path, cited):
+    """Why the citation of the heading cited of the document fails, or None."""
+    if path not in tree.files:
+        return 'no such tracked document'
+    if names_heading(cited, tree.headings(path)):
+        return None
+    others = tree.holders(cited, path)
+    there = ' (a heading of %s)' % ', '.join(others) if others else ''
+    if not names_heading(cited, tree.lead_ins(path)):
+        return 'no such heading in %s%s' % (path, there)
+    if others:
+        return 'only a bold lead-in of %s, and a heading of %s: has it moved?' % (path, ', '.join(others))
+    return None
 
 
 def check(root, listing=None):
     tree = Tree(root)
+    excuses = dict(EXCUSED)
+    excuses.update(RELEASED)
     findings, used = [], set()
     for source in sorted(tree.files):
-        if common.skipped(source) or source in SKIP or source.startswith(SKIP_DIRS):
+        if common.skipped(source) or skipped_source(source):
             continue
         text = common.read(root, source)
         if text is None or '.md' not in text:
             continue
+        # The contract's placeholder for this project's guidelines.
+        text = text.replace('{{guidelines_root}}', 'GUIDELINES')
         for line, doc, cited in citations(text):
             path = tree.document(source, doc)
-            if path is None:
-                continue
-            if listing is not None:
-                listing.append('%s:%d: %s, "%s"' % (source, line, path, cited))
-            if (source, path) in ELSEWHERE and path not in tree.files:
-                used.add((source, path))
-                continue
-            if path not in tree.files:
-                findings.append('%s:%d: %s, "%s": no such tracked document' % (source, line, doc, cited))
-                continue
             if source.endswith(('.yaml', '.yml')):
                 cited = cited.replace("''", "'")
-            if not names_heading(cited, tree.headings(path)):
-                findings.append('%s:%d: %s, "%s": no such heading in %s' % (source, line, doc, cited, path))
-    for source, doc in sorted(ELSEWHERE):
-        if source in tree.files and (source, doc) not in used:
-            findings.append('%s:1: %s: excused in tools/doccheck/headings.py and no longer cited; take it out' % (source, doc))
+            if listing is not None:
+                listing.append('%s:%d: %s, "%s"' % (source, line, path, cited))
+            why = judge(tree, path, cited)
+            if why is None:
+                continue
+            key = (source, path, cited)
+            if key in excuses:
+                used.add(key)
+            else:
+                findings.append('%s:%d: %s, "%s": %s' % (source, line, doc, cited, why))
+    for key in sorted(excuses):
+        if key[0] in tree.files and key not in used:
+            findings.append('%s:1: %s, "%s": excused in tools/doccheck/headings.py and no longer needed; take it out'
+                            % key)
     return findings
 
 
@@ -229,6 +280,9 @@ def self_test():
     good = {
         'docs/x.md': '# Title\n\n## 2. The `make` of it\n\n### How a test waits\n\n```\n## In code\n```\n',
         'docs/y.md': '# Y\n',
+        'docs/r.md': '# R\n\n## The part: the rest\n\n## Qualified (so)\n\n## GET /a, POST /b\n\n'
+                     '## GET /api/events\n\n**Lead** in.\n\n- **Server** of a list.\n\n  - **Nested** one.\n',
+        'GUIDELINES/project/c.md': '# C\n',
         'README.md': '# Root\n\n## Server\n',
         'tools/t/README.md': '# T\n\n## Beside\n',
         'code.go': '// x\n',
@@ -256,8 +310,15 @@ def self_test():
         '-- docs/x.md, section 2,\n-- "H"',
         '// docs/x.md says under "H"',
         '// docs/x.md, 2026-11-15, "H"',
+        '// docs/x.md, "Title", "H"',
+        '// docs/x.md, "Title" or "H"',
+        '// docs/x.md, "Title", and "H"',
+        '[s](docs/x.md "a title"), "H"',
     )
-    with tempfile.TemporaryDirectory() as d:
+    global EXCUSED, RELEASED
+    saved = EXCUSED, RELEASED
+    EXCUSED, RELEASED = {}, {}
+    with common.decoy(), tempfile.TemporaryDirectory() as d:
         common.fixture(d, good)
         source = os.path.join(d, 'code.go')
 
@@ -277,14 +338,38 @@ def self_test():
                 wrong = form.replace('H', 'No such')
             assert not run(right), (right, run(right))
             found = run(wrong)
-            assert len(found) == 1 and 'no such heading' in found[0] and found[0].startswith('code.go:'), (wrong, found)
+            assert len(found) == 1 and 'no such heading' in found[0] and found[0].startswith('code.go:1:'), (wrong, found)
             planted += 1
         assert not run('// docs/x.md, "The make of it"')
         assert run('// docs/x.md, "In code"')
-        found = run('// docs/gone.md, "Title"')
-        assert len(found) == 1 and 'no such tracked document' in found[0], found
+        # The line is the document's, after others and with CRLF.
+        found = run('//\r\n// docs/x.md,\r\n// "No such"\r')
+        assert len(found) == 1 and found[0].startswith('code.go:2:'), found
+        # A document that is not there, by a path or a bare name.
+        for text in ('// docs/gone.md, "Title"', '// gone.md, "Title"', '// ../gone.md, "Title"'):
+            found = run(text)
+            assert len(found) == 1 and 'no such tracked document' in found[0], (text, found)
+        assert not run('// {{guidelines_root}}/project/c.md, "C"')
+        assert run('// {{guidelines_root}}/project/c.md, "No such"')
+        # A part of a title, a route of a list, and "...".
+        for text in ('"The part"', '"The part: the rest"', '"Qualified"', '"GET /a"', '"POST /b"',
+                     '"GET …/events"', '"Lead"'):
+            assert not run('// docs/r.md, ' + text), (text, run('// docs/r.md, ' + text))
+        for text in ('"GET /c"', '"GET …/none"', '"Nested"'):
+            assert run('// docs/r.md, ' + text), text
+        # A lead-in alone, where another document has that heading.
+        found = run('// docs/r.md, "Server"')
+        assert len(found) == 1 and 'has it moved' in found[0] and 'README.md' in found[0], found
+        # An excuse, by exact citation, and one no longer needed.
+        for table in (EXCUSED, RELEASED):
+            table[('code.go', 'docs/x.md', 'No such')] = 'why'
+            assert not run('// docs/x.md, "No such"')
+            assert len(run('// docs/x.md, "No such either"')) == 2
+            found = run('// docs/x.md, "Title"')
+            assert len(found) == 1 and 'take it out' in found[0], found
+            table.clear()
         # What is not read.
-        for text in ('x("docs/x.md", "No such")', '// elsewhere.md, "No such"', '// docs/x.md\n\n// "No such"',
+        for text in ('x("docs/x.md", "No such")', '// docs/x.md\n\n// "No such"',
                      '// docs/x.md gains "No such"', '// docs/x.md: "No such"'):
             assert not run(text), text
         run('')
@@ -296,6 +381,7 @@ def self_test():
         with open(os.path.join(d, 'new.go'), 'w') as f:
             f.write('// docs/x.md, "No such"\n')
         assert not check(d)
+    EXCUSED, RELEASED = saved
     print('headings.py: self-test passed (%d forms, each with a planted wrong heading)' % planted)
     return 0
 
