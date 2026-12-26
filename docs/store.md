@@ -885,7 +885,13 @@ Notes on the tables:
   Where a number is removed and used again before the server has read the list between,
   the new room keeps the old one's row, as it keeps its uid and settings.
   It also adds `set_by`, who or what changed a setpoint,
-  on the row of a setpoint change alone; nothing writes it yet.
+  on the row of a setpoint change alone (docs/api-v1.md, the log's event).
+  To tell what a setpoint change differs from after a start,
+  the server reads once per Cube the newest `state` row with a valid state
+  of each of its RTs and WTs, by its serial (`LastStates`):
+  a walk of `log_cube_serial` from its end that stops at the first such row,
+  so it does not grow with the log.
+  A device whose rows are pruned or missing has nothing to differ from.
   A page of setpoint changes carries the literal term `set_by IS NOT NULL`,
   as a page of warnings does its level:
   a room's reads `log_set_room`, one without a room `log_set`,

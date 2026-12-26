@@ -67,13 +67,21 @@ func (s *Server) rebootCube(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return refuseSaying(http.StatusBadGateway, fmt.Sprintf("reboot of %s: %v", serial, err), codeCubeRebootFailed, serial, err.Error())
 	}
-	rt.client.Rebooting(cubelan.RebootWindow)
+	rt.rebooting()
 	out := map[string]any{"sent": true, "answered": res.Answered, "status": nil}
 	if res.Answered {
 		out["status"] = res.Status
 	}
 	writeJSON(w, http.StatusAccepted, out)
 	return nil
+}
+
+// rebooting tells rt that its Cube was told to restart: the client waits
+// for it without a loss, and what changes until it greets again is not
+// seen (setby.go).
+func (rt *runtime) rebooting() {
+	rt.rebooted.Store(true)
+	rt.client.Rebooting(cubelan.RebootWindow)
 }
 
 // rebootTarget is where a Cube's R goes: the discovery target at the

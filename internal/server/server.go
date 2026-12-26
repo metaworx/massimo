@@ -762,6 +762,20 @@ type runtime struct {
 	// asked is who asked for what of each device, for the source of its
 	// setpoint changes (asked.go).
 	asked askedRecord
+	// known is each RT's and WT's last known mode, setpoint and holiday
+	// end (setby.go), filled from the store once (knownRead, tried last
+	// at knownTried); lost says that the Cube is not watched since
+	// lostAt, and blind when the connection that ended a long such time
+	// was seen. The pump's alone.
+	known      map[cube.RFAddress]*lastKnown
+	knownRead  bool
+	knownTried time.Time
+	lost       bool
+	lostAt     time.Time
+	blind      time.Time
+	// rebooted says that the Cube was told to restart, which ends the
+	// watching with no disconnect: the next greeting begins a gap.
+	rebooted atomic.Bool
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
@@ -894,8 +908,9 @@ type event struct {
 	// for none, and once the command is pruned.
 	Command int64 `json:"command,omitempty"`
 	// SetBy says who or what changed a setpoint, on the event of a setpoint
-	// change that is explained (setby.go): "user", "proxy" or "server";
-	// absent for any other. It names nobody: By does.
+	// change (setby.go): "user", "proxy" or "server" for a request,
+	// "end", "window", "program", "device" or "unseen" for what nobody
+	// sent; absent for any other. It names nobody: By does.
 	SetBy string `json:"set_by,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of
 	// every Cube's log (GET /api/v1/log); absent elsewhere, and for the
@@ -1343,6 +1358,9 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventHello && e.Greeting || e.Kind == cubelan.EventDisconnected {
 				greeting = true
 			}
+			if e.Kind == cubelan.EventHello && e.Greeting && rt.rebooted.Swap(false) {
+				rt.unwatched(s.now()) // the restart a user asked for (setby.go)
+			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
 					key := strings.ToLower(h.Serial)
@@ -1378,6 +1396,14 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			case cubelan.EventConnected, cubelan.EventMetadata, cubelan.EventConfig, cubelan.EventPaired, cubelan.EventForgotten:
 				rt.bk.touch() // the configuration may have changed (backups.go)
 			}
+			switch e.Kind {
+			case cubelan.EventDisconnected:
+				rt.unwatched(s.now()) // what changes until the next state is not seen (setby.go)
+			case cubelan.EventConnected:
+				rt.knownTried = time.Time{} // a failed read is tried again
+				s.readKnown(ctx, rt)
+				rt.watched(s.now())
+			}
 			if e.Kind == cubelan.EventDisconnected && s.searchLost(rt) {
 				s.wakeDiscovery() // it may have taken another address (discovery.go)
 			}
@@ -1385,6 +1411,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				s.syncRooms(ctx, rt) // the rooms' uids (vwt.go)
 			}
 			if e.Device != 0 && rt.hidden()[e.Device] {
+				rt.unwatchedDevice(e.Device)
 				continue
 			}
 			ev := event{Kind: e.Kind.String(), Time: s.now()}
@@ -1459,6 +1486,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventForgotten {
 				delete(rt.last, e.Device)
 				delete(rt.walls, e.Device)
+				delete(rt.known, e.Device)
 				rt.battery.Forget(e.Device.String())
 				rt.forgetClock(e.Device.String())
 				rt.follow.forget(e.Device)
@@ -1479,8 +1507,10 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			ev.settle()
 			// Who changed the setpoint, around the event's line: its command
 			// goes on the line, the names and the proxy's address stay out of
-			// the server's log.
-			source, explained := s.setpointSource(rt, e, &ev)
+			// the server's log. It makes the changes of a row after a time
+			// without a state those from the last known one, so it comes after
+			// what reads the changes of the report itself (autoReset).
+			source, explained := s.setpointSource(ctx, rt, e, &ev)
 			if explained {
 				ev.Command = source.commandID
 			}

@@ -4709,7 +4709,7 @@ paths:
                           serial: {type: string}
                     changes: {type: object, description: "A state event's or a config event's differences, by name: {from, to}"}
                     while_disconnected: {type: boolean, description: What a connection's greeting found changed while the Cube was disconnected or the server down}
-                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
                     command: {type: integer, description: "The command the event belongs to (GET /api/v1/commands/{id}); absent for none, and once the command is pruned"}
                     by:
                       type: object
@@ -4773,7 +4773,7 @@ paths:
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
                     time: {type: string, format: date-time}
-                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}

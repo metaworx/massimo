@@ -1,4 +1,4 @@
-# AP SetpointHistory v1.2: Who changed the setpoint
+# AP SetpointHistory v1.3: Who changed the setpoint
 
 ## TL;DR
 
@@ -13,7 +13,7 @@ It gets the source and the room, and a short list reads them.
 - release 0.21, before Apartments
 
 A hand change is found by elimination; RT or WT often cannot be told.
-Nothing is built or measured on a real device.
+Blocks 2 to 4 are built; nothing is measured on a real device.
 Built with constants first, measured before 0.21 is released.
 
 ### Blocks
@@ -101,10 +101,11 @@ release of 0.21. Until then only test boxes hold rows named by them.
 | a request is kept after its send | 5 minutes, as `defaultConfirmWithin` | 3 |
 | distance to a switch point | 5 minutes, `roomorder.Grace` | 4 |
 | a contact's change counts for the setpoint | 5 minutes | 4 |
+| the mode's row completes an unseen setpoint's | 2 minutes | 4 |
 | rows fold into one entry | 5 minutes; a WT reports about every 3 | 6, 7 |
 
 A fold time changed later holds for old rows too, since the page folds;
-a source is stored, so the other three hold for new rows only.
+a source is stored, so the others hold for new rows only.
 
 ## Analysis
 
@@ -121,7 +122,8 @@ rows a full write queue drops; a Cube without a store row keeps 500 events.
 ### The source
 
 The server decides when it sees the change, and stores the answer.
-It takes the first that fits:
+It takes the first that fits, but after a gap `unseen` comes before
+`end`, `window` and `program`: when the change happened is not known then.
 
 | # | `set_by` | Recognised by | How sure |
 |---|----------|---------------|----------|
@@ -189,7 +191,14 @@ After a start `rt.last` is empty: the baseline is the last stored state.
 - A client connected to the Cube while `serve` was away: `unseen`.
 - A device's own doing, seen at an RT after a battery change
   (manual 20 °C, then its WT's setpoint 30 seconds later).
-- A window an RT detects by itself, without a contact.
+- A window an RT detects by itself, without a contact, and an opening
+  that the RT reports before its contact does: `device`.
+- A switch point that a linked partner passes on: `device`.
+- A turn up by hand from the window-open temperature within 5 minutes
+  after a window closed: `window`.
+- A hand that ends a boost on the programme's temperature: `end`.
+- A contact's change during a connection loss of under 5 minutes counts as
+  recent from when the server sees it.
 
 ### Not measured or not known
 
@@ -235,16 +244,15 @@ and the log; whoever adds a migration second takes the next number.
 
 For every block:
 
-- A worktree and branch of its own, one pull request into `feat/0.21`;
-  `main` is merged in, never a rebase.
+- A worktree and branch of its own, one pull request into `main`, which took
+  `feat/0.21` in (Block 2 went there); `main` is merged in, never a rebase.
 - Commits signed, naming `AP SetpointHistory v<x.y>, Block <n>`,
   `Assisted-by:` last, no `Co-Authored-By`.
 - Its docs, tests and fragment `CHANGELOG.d/0.21/<Heading>/<slug>.md` (D12).
 - Tests by the kit (`docs/testing.md`), against the fake Cube. Focused ones run
   here at `nice -n 10` with `MASSIMO_ENV_FILE=/dev/null`, with `gofmt -l .`,
   `go vet`, `./tools/helpers/...` and `GUIDELINES/shared/tools/check`.
-- Whole suites run in CI, by a manual run or a draft pull request:
-  a push to `feat/0.21` runs none.
+- Whole suites run in CI, by a manual run or a draft pull request.
 - Nothing is written to a real Cube without the owner's go.
 
 Order: 1 last, before 0.21 is released; D12-A's pull request before 2; 2 → 3 → 4 → 5;
@@ -262,11 +270,15 @@ The owner acts at real devices; the agent only reads the log.
    at an RT without one.
 3. Press an eco switch.
 4. Let a boost end by itself; restart nothing.
-5. **Radio writes, only with the owner's separate go:**
+5. In a room with linked devices, watch a switch point: does a partner
+   pass the new temperature on before the other device's own switch?
+   And restart the Cube: what do the devices show first?
+6. **Radio writes, only with the owner's separate go:**
    one edit of a week programme and one of a preset, away from a switch point.
-6. From the results, correct the constants:
+7. From the results, correct the constants:
    how long a request is kept, how soon a contact's change counts,
    the distance to a switch point (`roomorder.Grace` is 5 minutes),
+   how long a mode's row completes an unseen setpoint's,
    how long devices and rows fold.
 
 Result: a NOTE of this plan with the values,
@@ -274,7 +286,7 @@ and the findings in `docs/cube-protocol.md`, with placeholders only.
 A corrected constant is a commit of its own, with its test; the rule for a
 programme or preset edit goes where it never happens.
 
-**Verification:** each of items 1 to 5 has a result in the NOTE,
+**Verification:** each of items 1 to 6 has a result in the NOTE,
 or says "not measured" and what the rules then assume;
 no release of 0.21 before that.
 
@@ -382,22 +394,28 @@ Sources 4 to 8, with the constants of "Measuring comes last".
    `store/events.go`). A row is a setpoint change only where one of them
    differs; its `changes` then go from the last known value.
 2. `end`: `noOnes` (`cubelan/times.go`) is unexported; `StateTimes` gets a way
-   to say that a value ended by itself.
+   to say that a value ended by itself. A boost that ran over a switch point
+   ends at the programme's new temperature, which is `end` too.
 3. `window`: a contact of the room changed just before, by the snapshot's
    `Times(rf).Fields["window_open"]`, not by the pump's order.
    On opening the setpoint goes to the device's window-open temperature;
-   on closing back to the one before, or to the programme's temperature now.
+   on closing back to the one before, or away from the window-open temperature,
+   or to the programme's temperature now.
 4. `program`: mode stays auto and `devclock.Switches(w, from, to)` lists a real
    switch point near now whose `To` is the new setpoint, by the Cube's time
    (`CubeClock`) and the device's offset (`internal/devclock`).
    `roomorder.Following` only compares temperatures, and `devclock.Match` also
    wants `From` to equal the old setpoint, within 3 hours.
+   It holds in a boost that began in auto too, and a switch point explains one
+   change of a device: a turn back to its temperature is not the programme's.
 5. `device`: what remains while the server was watching.
 6. `unseen`: only a difference in a device's **first** valid state after a gap;
    from its second the normal rules. A gap begins at `EventDisconnected` (on a
    resumed held connection the state line comes before `EventConnected`,
    `resumeHold`), at a server start, and where a device had no valid state.
-   The routine reconnect (`refresh`) reports no disconnect.
+   The routine reconnect (`refresh`) reports no disconnect. A restart of the Cube
+   that a user asked for is a gap. A mode's row within 2 minutes completes an
+   unseen setpoint's; no other source needs that.
 
 Docs: `docs/api-v1.md`, the values of `set_by` and how sure each is.
 Fragment: `Added/`, the log says what else changed a setpoint.
@@ -540,15 +558,17 @@ Apartments' own work, noted here for it:
 
 ## Proposed commit message
 
-    chore(aps): SetpointHistory v1.2, migration 0300
+    chore(aps): SetpointHistory v1.3, the rules as built
 
-    The store's numbering rule stays: 0.21 takes the 03xx block and AP Apartments moves to 04xx, so D11-D replaces D11-A.
+    Block 4's review changed how some sources are told, and what stays unknown is listed.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.2::2026-12-25::1::Migration 0300 (D11-D replaces D11-A); Block 2 as built
+    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.3::2026-12-26::1::Block 4's rules as built, what they cannot tell, two more things to measure
     Assisted-by: claude-code:claude-opus-5-6
 
 ## Change History
 
+- **v1.3** (2026-12-26): Block 4's rules as built, the readings they get wrong,
+  two more things to measure; blocks go into `main`.
 - **v1.2** (2026-12-25): migration 0300, D11-D replaces D11-A;
   Block 2 keeps a line whose room is gone; the merge with Apartments counted.
 - **v1.1** (2026-12-25): measuring moves to before the release, the rules
