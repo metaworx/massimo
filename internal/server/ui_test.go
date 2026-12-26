@@ -1006,6 +1006,37 @@ func TestStateWrittenWhole(t *testing.T) {
 	}
 }
 
+// A write to a room or a device names the Cube of the tile it was made on
+// (roomPath, devicePath), never the chosen one: the rooms' code calls no
+// base() and builds no path from state.serial (AP HomePage, Block 1).
+func TestRoomsNameTheirCube(t *testing.T) {
+	t.Parallel()
+	files := []string{"ui/rooms.js", "ui/tiles.js"}
+	parts, err := filepath.Glob("ui/src/rooms/*.ts*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) < 8 {
+		t.Fatalf("only %d files of ui/src/rooms read", len(parts))
+	}
+	// base() names the chosen Cube, and so does a path built with state.serial
+	call := regexp.MustCompile(`\bbase\(\)|\b(cubePath|roomPath|devicePath)\(\s*state\.serial\b|cubes/[^;]*\bstate\.serial\b`)
+	block := regexp.MustCompile(`(?s)/\*.*?\*/`)
+	for _, f := range append(files, parts...) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// block comments blanked, their lines kept
+		text := block.ReplaceAllStringFunc(string(b), func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
+		for i, line := range strings.Split(text, "\n") {
+			if code, _, _ := strings.Cut(line, "//"); call.MatchString(code) {
+				t.Errorf("%s:%d names the chosen Cube, not the tile's: %s", f, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
 // writtenInPlace tells a write in place from a write of the whole field
 // and from a read.
 func TestWrittenInPlace(t *testing.T) {

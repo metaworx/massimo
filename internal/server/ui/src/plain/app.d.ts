@@ -14,8 +14,8 @@
 import type { Cube, Device, DeviceDetail, FoundCube, Me, Room } from "../api";
 
 declare global {
-  /** A room as the page keeps it: its virtual wall thermostat taken out of its devices (app.js splitVirtual). */
-  type PageRoom = Room & { vwt: Device | null };
+  /** A room as the page keeps it: its virtual wall thermostat taken out of its devices (app.js splitVirtual), its Cube's serial added (fetchRooms). */
+  type PageRoom = Room & { vwt: Device | null; cubeSerial: string };
   /** What the page loaded, as far as a part reads it (app.js state); the fields shared/data.ts adopts are signals underneath, written whole. */
   const state: {
     /** The Cubes the server serves, as the last load of GET /api/v1/cubes gave them. */
@@ -30,10 +30,10 @@ declare global {
     unlisted: Device[];
     /** The Cube whose rooms and devices rooms and unlisted hold, once loaded. */
     roomsOf: string | null;
-    /** A device's detail by its radio address, fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
+    /** A device's detail by its path (devicePath), fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
-    /** What each room's tile keeps, by the room's id (rooms.js roomUI). */
-    ui: Record<number, RoomUI>;
+    /** What each room's tile keeps, by its Cube and its id (rooms.js roomKey). */
+    ui: Record<string, RoomUI>;
     /** The last poll got no answer from the server. */
     serverDown: boolean;
     /** The server runs another version than the page was loaded with. */
@@ -129,12 +129,14 @@ declare global {
   function isThermostat(d: Device): boolean;
   /** The API path of the chosen Cube. */
   function base(): string;
-  /** The API path of a device of the chosen Cube. */
-  function devicePath(d: Device): string;
+  /** The API path of a room of the Cube cube. */
+  function roomPath(cube: string, id: number): string;
+  /** The API path of a device of the Cube cube. */
+  function devicePath(cube: string, d: Device): string;
   /** A device's detail (GET …/devices/{rf}), from state.details where it is there, else from the read of it under way or a new one. */
-  function deviceDetail(d: Device): Promise<DeviceDetail>;
-  /** Follows a write that changes a device's detail: forgets every detail kept, or that of the device rf alone, and in either case leaves no read under way to be taken or kept. */
-  function forgetDetails(rf?: string): void;
+  function deviceDetail(cube: string, d: Device): Promise<DeviceDetail>;
+  /** Follows a write that changes a device's detail: forgets every detail kept, or that at path (devicePath) alone, and in either case leaves no read under way to be taken or kept. */
+  function forgetDetails(path?: string): void;
   /** A temperature with one decimal and its unit, " °C" unless given; "–" when unknown. */
   function fmtTemp(v: number | undefined | null, unit?: string): string;
   /** The keys of the settings' explanations shown (helpParts), the plain help buttons' and the parts'. */

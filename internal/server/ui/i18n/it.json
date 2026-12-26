@@ -1697,6 +1697,8 @@
   "result.ok": "{label}: ok",
   "result.budget": "{text} (duty cycle {duty} %, {slots} slot liberi)",
   "result.structurePending": "I dispositivi della stanza lo ricevono al loro prossimo risveglio; il registro indica quando è fatto (entro circa 15 minuti).",
+  "result.elsewhere": "{cube}, {room}: {text}",
+  "result.elsewhereCube": "{cube}: {text}",
   "result.discarded": "{label}: scartato dal Cube",
   "result.error": "{label}: {error}",
   "result.noState": "Dispositivi senza stato: {devices}. Apri e chiudi la finestra oppure gira la manopola del termostato, poi riprova.",

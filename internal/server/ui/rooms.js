@@ -77,6 +77,34 @@ function received(d, field) {
   return d.received ? d.received[field] : undefined;
 }
 
+// A room number is one Cube's: what the page keeps of a room, and every
+// write to it, names the Cube too, from the room itself (cubeSerial,
+// fetchRooms of app.js), so that a write goes to the Cube of the tile it
+// was made on, whichever Cube is chosen by then.
+
+// roomKey is what a room is kept by: its Cube and its number.
+function roomKey(room) {
+  return room.cubeSerial + ":" + room.id;
+}
+
+// tileAt is where a write of a room's tile says how it went
+// (showTileResult): the Cube and the room, with both names as they are
+// now, at the tap.
+function tileAt(room) {
+  return { cube: room.cubeSerial, id: room.id, name: room.name, cubeName: cubeName(room.cubeSerial) };
+}
+
+// cubeName is the Cube's name, its serial number where it has none.
+function cubeName(serial) {
+  const cube = state.cubes.find((c) => c.serial === serial);
+  return (cube && cube.name) || serial;
+}
+
+// cubeShown says whether the Cube is the one chosen and drawn.
+function cubeShown(serial) {
+  return serial === state.serial && serial === state.roomsOf;
+}
+
 // roomUI is what the room's tile keeps, made the first time it is asked
 // for: a live object (ui/src/rooms/store.ts newUI), whose properties the
 // plain actions set as before and the tile follows. open is its device
@@ -86,10 +114,23 @@ function received(d, field) {
 // sending the write running (tileWrite), hold the Hold switch, result the
 // result line (showTileResult), awaiting and awaitTimer a setpoint
 // written to the room that its thermostats do not all show yet
-// (awaitMembers).
+// (awaitMembers), at where a value waiting says how it went (tileAt) and
+// room the room it was chosen on (dropPendingSetpoints).
 function roomUI(room) {
-  if (!state.ui[room.id]) state.ui[room.id] = MassimoParts.rooms.ui();
-  return state.ui[room.id];
+  const key = roomKey(room);
+  if (!state.ui[key]) state.ui[key] = MassimoParts.rooms.ui();
+  return state.ui[key];
+}
+
+// closeOtherTiles closes what is open on the tiles of every Cube but
+// serial, as the rooms of that one are about to be drawn (readRooms of
+// app.js); a value waiting with its timer, a write running and a wait for
+// the thermostats are kept, under their Cube.
+function closeOtherTiles(serial) {
+  for (const [key, ui] of Object.entries(state.ui)) {
+    if (key.startsWith(serial + ":")) continue;
+    Object.assign(ui, { open: false, vacation: false, confirm: false, config: false, hold: false, result: null });
+  }
 }
 
 function clampTemp(v) {
@@ -196,11 +237,95 @@ function typeName(type) {
   return s === key ? type.replace(/_/g, " ") : s;
 }
 
-// showTileResult says how an action went on the room's tile (roomUI's
-// result, MassimoParts.rooms.result), or on the page's message line when
-// the tile is gone; a success fades.
-function showTileResult(roomId, text, ok) {
-  if (!MassimoParts.rooms.result(roomId, text, ok)) showMessage(text, ok);
+// showTileResult says how an action went on the room's tile (at, tileAt;
+// roomUI's result, MassimoParts.rooms.result), or on the page's message
+// line when the tile is gone; a success fades. For a Cube other than the
+// one chosen and drawn no tile is written: the outcome is said with the
+// Cube and the room (sayElsewhere; a device in no room has no room's
+// name), and the tile no longer says that the write is waiting; that it
+// is waiting (waiting) is not said there.
+function showTileResult(at, text, ok, waiting) {
+  if (MassimoParts.rooms.result(at.cube, at.id, text, ok)) return;
+  if (cubeShown(at.cube)) {
+    showMessage(text, ok);
+    return;
+  }
+  if (waiting) return;
+  const ui = state.ui[roomKey({ cubeSerial: at.cube, id: at.id })];
+  if (ui) ui.result = null;
+  const key = at.name ? "result.elsewhere" : "result.elsewhereCube";
+  sayElsewhere(t(key, { cube: at.cubeName, room: at.name, text }), ok);
+}
+
+// --- outcomes for a Cube not shown ------------------------------------
+
+// They are said on the page's message line, a line each: the failures,
+// the latest ELSEWHERE_FAILURES, stay until another message takes the
+// line, a success fades after RESULT_FADE_MS and takes no failure away;
+// below them read, the text of a read that failed (refresh, app.js),
+// until a read works. shown is the text the line was last given here: a
+// line that says something else, or is hidden, is no longer theirs.
+const ELSEWHERE_FAILURES = 5;
+const elsewhere = { failures: [], success: "", read: "", timer: null, shown: "" };
+
+// sayElsewhere adds an outcome, a line that names the Cube.
+function sayElsewhere(line, ok) {
+  if (!elsewhereOnLine()) forgetElsewhere();
+  if (ok) {
+    elsewhere.success = line;
+    clearTimeout(elsewhere.timer);
+    elsewhere.timer = setTimeout(() => {
+      elsewhere.success = "";
+      keepElsewhere();
+    }, RESULT_FADE_MS);
+  } else {
+    elsewhere.failures = [...elsewhere.failures, line].slice(-ELSEWHERE_FAILURES);
+  }
+  drawElsewhere();
+}
+
+function elsewhereOnLine() {
+  const el = $("message");
+  return !!elsewhere.shown && !el.classList.contains("hidden") && el.textContent === elsewhere.shown;
+}
+
+// drawElsewhere writes the line only where its text differs.
+function drawElsewhere() {
+  const text = [...elsewhere.failures, elsewhere.success, elsewhere.read].filter(Boolean).join("\n");
+  if (elsewhereOnLine() && text === elsewhere.shown) return;
+  elsewhere.shown = text;
+  showResult($("message"), text, !elsewhere.failures.length && !elsewhere.read);
+}
+
+// keepElsewhere draws them again where the line is theirs and says
+// whether it is: a read does not hide them (refresh, app.js).
+function keepElsewhere() {
+  if (!elsewhereOnLine()) return false;
+  drawElsewhere();
+  return true;
+}
+
+// sayCannotLoad says a read that failed, below the outcomes there are.
+function sayCannotLoad(text) {
+  if (!elsewhereOnLine()) forgetElsewhere();
+  elsewhere.read = text;
+  drawElsewhere();
+}
+
+// readWorks takes the failed read's text back: a read went through.
+function readWorks() {
+  if (!elsewhere.read) return;
+  const ours = elsewhereOnLine();
+  elsewhere.read = "";
+  if (ours) keepElsewhere();
+}
+
+// forgetElsewhere drops them, and takes their line back: they name the
+// Cubes and rooms of the user who is gone (clearCubeData, app.js).
+function forgetElsewhere() {
+  if (elsewhereOnLine()) showResult($("message"), "");
+  clearTimeout(elsewhere.timer);
+  Object.assign(elsewhere, { failures: [], success: "", read: "", timer: null, shown: "" });
 }
 
 // --- actions ----------------------------------------------------------
@@ -210,6 +335,8 @@ function stepSetpoint(room, delta) {
   const s = roomState(room);
   const from = ui.pending !== null ? ui.pending : (s && s.setpoint !== undefined ? s.setpoint : DEFAULT_TEMP);
   ui.pending = clampTemp(from + delta);
+  ui.at = tileAt(room);
+  ui.room = room;
   if (ui.timer) clearTimeout(ui.timer);
   ui.timer = setTimeout(() => flushSetpoint(room), SEND_DELAY_MS);
 }
@@ -284,12 +411,18 @@ function chooseSetpoint(room, temp) {
     return false;
   }
   ui.pending = temp;
+  ui.at = tileAt(room);
+  ui.room = room;
   flushSetpoint(room);
   return true;
 }
 
 function cancelSetpoint(room) {
-  const ui = roomUI(room);
+  dropValue(roomUI(room));
+}
+
+// dropValue drops a tile's value waiting to be sent.
+function dropValue(ui) {
   if (ui.timer) clearTimeout(ui.timer);
   ui.timer = null;
   ui.pending = null;
@@ -297,16 +430,17 @@ function cancelSetpoint(room) {
 
 // dropPendingSetpoints drops every tile's stepped setpoint that still
 // waits for its time to be sent, as the sign-in opens (askLogin,
-// login.js): sent after it, it would go out under whoever signs in. Its
-// tile says it was not sent, as a write that met the 401; one already on
-// its way gets its own answer.
+// login.js): sent after it, it would go out under whoever signs in; a
+// value of a Cube not shown too. Its tile says it was not sent, as a
+// write that met the 401; one already on its way gets its own answer.
 function dropPendingSetpoints() {
-  for (const room of state.rooms) {
-    const ui = state.ui[room.id];
-    if (!ui || !ui.timer || ui.pending === null) continue;
+  for (const [key, ui] of Object.entries(state.ui)) {
+    if (!ui.timer || ui.pending === null) continue;
+    // the room as drawn now, else as at the tap, where its Cube is not shown
+    const room = state.rooms.find((r) => roomKey(r) === key) || ui.room;
     const label = stepperLabel(stepperBody(room, ui.pending));
-    cancelSetpoint(room);
-    showTileResult(room.id, t("result.error", { label, error: notSentText() }), false); // app.js
+    dropValue(ui);
+    showTileResult(ui.at, t("result.error", { label, error: notSentText() }), false); // app.js
   }
 }
 
@@ -390,7 +524,7 @@ function awaitMembers(room, body, res) {
 // another kind (a valve, a window contact, a configuration) while they
 // still show the setpoints from before ends nothing.
 function settleAwaiting(room, event) {
-  const ui = state.ui[room.id];
+  const ui = state.ui[roomKey(room)];
   const want = ui && ui.awaiting;
   if (!want) return;
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
@@ -418,35 +552,39 @@ function sendRoomSetpoint(room, body, label, key) {
 }
 
 async function setpointRequest(room, body, label) {
-  showTileResult(room.id, t("result.waiting", { label }), true);
+  const at = tileAt(room);
+  showTileResult(at, t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
-    const res = await api("PUT", base() + "/rooms/" + room.id + "/setpoint", body);
+    const res = await api("PUT", roomPath(room.cubeSerial, room.id) + "/setpoint", body);
     if (!MassimoParts.stillSession(n)) return null; // answered after the session ended: no line on the next user's tile
     awaitMembers(room, body, res);
-    showTileResult(room.id, resultText(label, res), !(res && res.discarded));
+    showTileResult(at, resultText(label, res), !(res && res.discarded));
     return res;
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return null;
-    showTileResult(room.id, errorText(label, e), false);
+    showTileResult(at, errorText(label, e), false);
     return null;
   } finally {
     if (MassimoParts.stillSession(n)) loadCubes().catch(() => {});
   }
 }
 
-async function setLock(d, locked) {
+// setLock locks or unlocks a device of the Cube cube; at is where its
+// outcome is said (showTileResult): its room's tile (tileAt), or, for a
+// device in no room, the Cube alone.
+async function setLock(cube, d, locked, at) {
   const label = t(locked ? "label.lock" : "label.unlock", { name: deviceName(d) });
-  const roomId = d.room_id;
-  showTileResult(roomId, t("result.waiting", { label }), true);
+  const say = (text, ok, waiting) => showTileResult(at, text, ok, waiting);
+  say(t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
-    const res = await api("PUT", devicePath(d) + "/lock", { locked });
+    const res = await api("PUT", devicePath(cube, d) + "/lock", { locked });
     if (!MassimoParts.stillSession(n)) return false; // answered after the session ended
-    showTileResult(roomId, resultText(label, res), !(res && res.discarded));
+    say(resultText(label, res), !(res && res.discarded));
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return false;
-    showTileResult(roomId, errorText(label, e), false);
+    say(errorText(label, e), false);
   }
   loadCubes().catch(() => {});
   return true;
@@ -454,9 +592,10 @@ async function setLock(d, locked) {
 
 async function lockRoom(room, locked, el) {
   closeMenu(el);
+  const at = tileAt(room);
   await tileWrite(room, locked ? "lock" : "unlock", async () => {
     for (const d of room.devices.filter(isThermostat)) {
-      if (!(await setLock(d, locked))) return; // the session ended: the next device is not written
+      if (!(await setLock(at.cube, d, locked, at))) return; // the session ended: the next device is not written
     }
   });
 }
@@ -464,20 +603,30 @@ async function lockRoom(room, locked, el) {
 // lockDevice locks or unlocks one device from its row, as a write of
 // its room's tile, or with its button busy for a device in no room.
 function lockDevice(d, locked, btn) {
+  const cube = state.roomsOf;
   const room = state.rooms.find((r) => r.id === d.room_id);
-  if (room) return tileWrite(room, "device:" + d.rf_address, () => setLock(d, locked));
-  return whileBusy(btn, () => setLock(d, locked));
+  if (room) {
+    const at = tileAt(room);
+    return tileWrite(room, "device:" + d.rf_address, () => setLock(cube, d, locked, at));
+  }
+  const at = { cube, id: null, name: "", cubeName: cubeName(cube) };
+  return whileBusy(btn, () => setLock(cube, d, locked, at));
 }
 
 async function deleteRoom(room) {
   const n = MassimoParts.session();
+  const at = tileAt(room);
+  const say = (text, ok) => {
+    if (cubeShown(at.cube)) showMessage(text, ok);
+    else sayElsewhere(t("result.elsewhereCube", { cube: at.cubeName, text }), ok);
+  };
   try {
-    await api("DELETE", base() + "/rooms/" + room.id);
+    await api("DELETE", roomPath(room.cubeSerial, room.id));
     if (!MassimoParts.stillSession(n)) return;
-    showMessage(t("room.deleted", { name: room.name }), true);
+    say(t("room.deleted", { name: room.name }), true);
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return;
-    showMessage(t("room.deleteFailed", { name: room.name, error: e.message }), false);
+    say(t("room.deleteFailed", { name: room.name, error: e.message }), false);
   }
   await loadRooms();
 }
@@ -487,7 +636,7 @@ async function deleteRoom(room) {
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
   for (const room of state.rooms) {
-    const ui = state.ui[room.id];
+    const ui = state.ui[roomKey(room)];
     if (!ui) continue;
     if (ui.vacation || ui.confirm) {
       ui.vacation = false;
