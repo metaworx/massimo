@@ -19,6 +19,7 @@ package server
 // user is told too. The command line sends none: it calls none of these.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,7 +80,7 @@ func noticeKinds() map[string]mailKind {
 		case noticeKeyMade, noticeKeyRekeyed:
 			k.serverValues = append(k.serverValues, "key", "created")
 		case noticeAccountLinked, noticeAccountRemoved:
-			k.names = []string{"provider"}
+			k.serverValues = append(k.serverValues, "provider")
 		}
 		out[kind] = k
 	}
@@ -97,6 +98,7 @@ const (
 	causeReplacesCode    toldCause = "one_time_code"     // a one-time code beside the password
 	causeReplacesPass    toldCause = "replaces_password" // a one-time code in place of it
 	causePasswordRemoved toldCause = "password_removed"  // another user removed the password
+	causeUpgrade         toldCause = "upgrade"           // a sign-in renewed the password's stored form
 )
 
 // toldBy is who brought about a change that is told: the cause, the
@@ -127,7 +129,7 @@ func keyActs(p *principal) bool { return p.named() && p.token.Kind == store.Toke
 // is named, since whoever had its password may have been anybody.
 func byLine(by toldBy) string {
 	switch {
-	case by.cause == causeSignIn:
+	case by.cause == causeSignIn || by.cause == causeUpgrade:
 		return "notice.by_sign_in"
 	case by.viaKey:
 		return "notice.by_key"
@@ -144,10 +146,16 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 	if st == nil || userID == 0 || st.ReadOnly() {
 		return
 	}
+	// A change made while the server stops is told too, in its request.
 	ctx := s.track()
-	if ctx == nil {
-		s.log.Warn("mail: a security notice not queued: the server is stopping", "mail", kind, "user", userID)
-		return
+	tracked := ctx != nil
+	if !tracked {
+		ctx = context.Background()
+	}
+	done := func() {
+		if tracked {
+			s.wg.Done()
+		}
 	}
 	now := s.mailClock().Now()
 	// the recipients are those of the moment the change was made
@@ -157,16 +165,13 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 		to = e.Receives(now)
 	}
 	if err != nil || len(to) == 0 {
-		s.wg.Done()
+		done()
 		if err != nil {
 			s.log.Warn("mail: a security notice not queued: the address not read", "mail", kind, "user", userID, "error", err)
 		}
 		return
 	}
-	s.notices.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer s.notices.Done()
+	queue := func() {
 		defer func() {
 			if p := recover(); p != nil {
 				s.log.Error("mail: queueing a security notice panicked", "mail", kind, "user", userID, "panic", p, "stack", string(debug.Stack()))
@@ -181,6 +186,16 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 		if err := s.queueNotice(ctx, userID, kind, to, now, by, more); err != nil {
 			s.log.Warn("mail: a security notice not queued", "mail", kind, "user", userID, "cause", string(by.cause), "error", err)
 		}
+	}
+	if !tracked {
+		queue()
+		return
+	}
+	s.notices.Add(1)
+	go func() {
+		defer done()
+		defer s.notices.Done()
+		queue()
 	}()
 }
 
@@ -223,7 +238,7 @@ func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to 
 			values[name] = more[name]
 		}
 	}
-	subject, body, err := s.noticeText(ctx, userID, kind, byLine(by), values)
+	subject, body, err := s.noticeText(ctx, userID, kind, by, values)
 	if err != nil {
 		return err
 	}
@@ -231,27 +246,31 @@ func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to 
 	for _, address := range to {
 		res, err := s.queueMail(ctx, outgoingMail{Kind: kind, To: address, UserID: userID, Subject: subject, Body: body,
 			perKind: store.MailNoticesPerKind})
-		if err == nil && res == mailLimited {
-			err = s.queueMore(ctx, userID, u.Name, address)
+		if err == nil && (res == mailLimited || res == mailFull) {
+			err = s.queueMore(ctx, userID, u.Name, address, store.NoticeReserved(kind))
 		}
 		failed = append(failed, err)
 	}
 	return errors.Join(failed...)
 }
 
-// queueMore tells address, once a day, that a notice to it was dropped.
-func (s *Server) queueMore(ctx context.Context, userID int64, login, address string) error {
+// queueMore tells address that a notice to it was dropped: once a day, or
+// again an hour after the last where reserved, the dropped one telling of a
+// takeover.
+func (s *Server) queueMore(ctx context.Context, userID int64, login, address string, reserved bool) error {
 	subject, body, err := s.mailText(ctx, userID, noticeMore, map[string]string{"user": login})
 	if err != nil {
 		return err
 	}
-	_, err = s.queueMail(ctx, outgoingMail{Kind: noticeMore, To: address, UserID: userID, Subject: subject, Body: body})
+	_, err = s.queueMail(ctx, outgoingMail{Kind: noticeMore, To: address, UserID: userID, Subject: subject, Body: body, again: reserved})
 	return err
 }
 
 // noticeText is mailText with the line of by whom that the kind's template
-// names as "notice.by" read as the text byKey.
-func (s *Server) noticeText(ctx context.Context, userID int64, kind, byKey string, values map[string]string) (string, string, error) {
+// names as "notice.by" read as byLine's. A password's stored form renewed at
+// a sign-in has a subject and intro of its own (mail.notice_upgrade.*) and no
+// line of what to check, which the intro says: it is no change the user made.
+func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by toldBy, values map[string]string) (string, string, error) {
 	layout, err := mailTemplates.ReadFile("mail/" + kind + ".tmpl")
 	if err != nil {
 		return "", "", fmt.Errorf("mail: template of %s: %w", kind, err)
@@ -260,8 +279,19 @@ func (s *Server) noticeText(ctx context.Context, userID int64, kind, byKey strin
 	if err != nil {
 		return "", "", err
 	}
-	return fillMail(s.log, kind, mailKinds[kind], strings.Replace(string(layout), `"notice.by"`, `"`+byKey+`"`, 1),
-		texts, s.mailLanguage(ctx, userID), values)
+	lang := s.mailLanguage(ctx, userID)
+	text := strings.Replace(string(layout), `"notice.by"`, `"`+byLine(by)+`"`, 1)
+	upgrade := by.cause == causeUpgrade && kind == noticePasswordChanged
+	if upgrade {
+		text = strings.Replace(text, `"`+kind+`.intro"`, `"notice_upgrade.intro"`, 1)
+		text = strings.Replace(text, "{{t \"notice.check\"}}\n", "", 1)
+	}
+	subject, body, err := fillMail(s.log, kind, mailKinds[kind], text, texts, lang, values)
+	if err != nil || !upgrade {
+		return subject, body, err
+	}
+	const key = "mail.notice_upgrade.subject"
+	return cmp.Or(texts[lang][key], texts[mailDefaultLanguage][key], subject), body, nil
 }
 
 // tellKey tells the user u that its API key tok was made or given a new
@@ -274,14 +304,11 @@ func (s *Server) tellKey(r *http.Request, u store.User, kind string, tok store.T
 }
 
 // tellIdentity tells the user u that an account at the provider of the key
-// was linked to it or removed from it.
+// was linked to it or removed from it. The provider is named by its key: its
+// display name is text of anybody's who may set up providers.
 func (s *Server) tellIdentity(r *http.Request, u store.User, kind, provider string) {
-	name := provider
-	if p, ok, err := s.opts.Store.Provider(r.Context(), provider); err == nil && ok && p.Name != "" {
-		name = p.Name
-	}
 	p := principalOf(r)
-	s.tellAccount(u.ID, kind, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, map[string]string{"provider": name})
+	s.tellAccount(u.ID, kind, toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, map[string]string{"provider": provider})
 }
 
 // tellPassword tells the user of userID that its password was set, changed

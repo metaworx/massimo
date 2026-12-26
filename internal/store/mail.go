@@ -230,6 +230,9 @@ const (
 	MailNoticesPerDay       = 200
 	MailNoticesPerRecipient = 20
 	MailNoticesPerKind      = 5
+	// MailMoreAgain is how soon the notice that says that more were dropped
+	// goes to a recipient again, where one of a reserved kind was dropped.
+	MailMoreAgain = time.Hour
 )
 
 // How long a mail waits: given up after MailGiveUp, which stands still while
@@ -360,7 +363,7 @@ func (s *Store) NewMail(ctx context.Context, m OutboxMail, body string, since ti
 		return "", err
 	}
 	uuid := newUUID()
-	sealed, err := s.sealSecret(uuid, body)
+	sealed, err := s.sealMail(uuid, body)
 	if err != nil {
 		return fail(err)
 	}

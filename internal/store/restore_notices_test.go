@@ -27,7 +27,7 @@ func queueIn(t *testing.T, s *Store, userID int64, to, subject string, change ..
 	for _, c := range change {
 		c(&m)
 	}
-	body, err := json.Marshal(MailContent{To: to, UserID: userID, Subject: subject, Body: "body of " + subject})
+	body, err := json.Marshal(MailContent{To: to, UserID: userID, Subject: subject, Body: "body of " + subject + "\n" + NoticeClosings()[0]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,5 +226,97 @@ func TestRestoreNoticesAreBounded(t *testing.T) {
 	}
 	if got := restored(); len(got) != maxBrought {
 		t.Errorf("brought %d", len(got))
+	}
+}
+
+// A restore keeps a disabled user's waiting notice and cancels its other
+// mail; a kind has room beside a full one; the recipient's bound of a day
+// holds over kinds; and a sealed box larger than a notice's, or a body that
+// does not end as a notice does, does not come over.
+func TestRestoreNoticesBoundsAndDisabled(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	ctx := context.Background()
+	bob := userWithAddress(t, b.s, "bob")
+	into := func(dir string) *Store {
+		t.Helper()
+		dst := open(t, t.TempDir())
+		if _, err := dst.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+			t.Fatal(err)
+		}
+		return dst
+	}
+	kind := func(k string) func(*OutboxMail) { return func(m *OutboxMail) { m.Kind = k } }
+	for range MailNoticesPerKind + 1 {
+		queueIn(t, b.s, bob.ID, "bob@example.org", "many")
+	}
+	queueIn(t, b.s, bob.ID, "bob@example.org", "other", kind(NoticeUnlocked))
+	if got := subjectsOf(t, into(backupDir(t, b.s))); len(got) != MailNoticesPerKind+1 || !slices.Contains(got, "other") {
+		t.Errorf("a kind beside a full one: %v", got)
+	}
+
+	for _, k := range []string{NoticeKeyRekeyed, NoticeFactorOn, NoticeFactorRenewed, NoticeRecoveryUsed} {
+		for range MailNoticesPerKind {
+			queueIn(t, b.s, bob.ID, "bob@example.org", "n", kind(k))
+		}
+	}
+	if got := subjectsOf(t, into(backupDir(t, b.s))); len(got) != MailNoticesPerRecipient {
+		t.Errorf("the recipient's day: %d", len(got))
+	}
+
+	cleo := userWithAddress(t, b.s, "cleo")
+	queueContent(t, b.s, MailContent{To: "cleo@example.org", UserID: cleo.ID, ToName: strings.Repeat("n", maxBroughtBox), Subject: "box", Body: NoticeClosings()[0]})
+	queueContent(t, b.s, MailContent{To: "cleo@example.org", UserID: cleo.ID, Subject: "open", Body: "no closing line"})
+	queueContent(t, b.s, MailContent{To: "cleo@example.org", UserID: cleo.ID, Subject: "german", Body: "x\n" + NoticeClosings()[1]})
+	got := subjectsOf(t, into(backupDir(t, b.s)))
+	if slices.Contains(got, "box") || slices.Contains(got, "open") || !slices.Contains(got, "german") {
+		t.Errorf("by size and closing line: %v", got)
+	}
+
+	// the live queue's own: a disabled user's notice stays, its link goes
+	dan := userWithAddress(t, b.s, "dan")
+	dir := backupDir(t, b.s)
+	live := open(t, t.TempDir())
+	if _, err := live.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+		t.Fatal(err)
+	}
+	here, ok, err := live.User(ctx, "dan")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	queueIn(t, live, here.ID, "dan@example.org", "notice")
+	queueIn(t, live, here.ID, "dan@example.org", "link", func(m *OutboxMail) { m.Class = MailNormal })
+	if _, err := b.s.db.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, dan.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, b.s)}); err != nil {
+		t.Fatal(err)
+	}
+	{
+		x, ok, e := b.s.User(ctx, "dan")
+		y, ok2, e2 := live.User(ctx, "dan")
+		t.Log(x.ID, x.Disabled, ok, e, y.ID, y.Disabled, ok2, e2, dan.ID, here.ID, rows(t, live, "users"))
+	}
+	if u, _, err := live.User(ctx, "dan"); err != nil || !u.Disabled {
+		t.Fatal(u.Disabled, err)
+	}
+	waiting := subjectsOf(t, live)
+	if !slices.Contains(waiting, "notice") || slices.Contains(waiting, "link") {
+		t.Errorf("a disabled user's: %v", waiting)
+	}
+}
+
+// queueContent queues a waiting notice of c.
+func queueContent(t *testing.T, s *Store, c MailContent) {
+	t.Helper()
+	now := s.Now()
+	body, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.NewMail(context.Background(), OutboxMail{MessageID: "<" + c.Subject + "@example.org>", Kind: NoticeUnlocked, Class: MailNotice,
+		Recipient: c.To, UserID: c.UserID, GiveUp: now.Add(MailGiveUp), NextTry: now, Created: now}, string(body), now,
+		func([]OutboxMail) error { return nil }); err != nil {
+		t.Fatal(err)
 	}
 }

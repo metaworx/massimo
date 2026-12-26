@@ -9,6 +9,7 @@ package store
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -59,9 +60,10 @@ func NoticeReserved(kind string) bool {
 	return false
 }
 
-// NoticeFull reports whether the recipient to has had what a day gives it of
-// notices of kind, by the mails of rows queued since since: of NoticeMore
-// one; of a reserved kind no bound here; of any other,
+// NoticeFull reports whether the recipient to has had what the window since
+// since gives it of notices of kind, by the mails of rows queued in it: of
+// NoticeMore one (the window a day, or MailMoreAgain for a dropped notice of
+// a reserved kind); of a reserved kind no bound here; of any other,
 // MailNoticesPerRecipient of the kinds that are neither.
 func (s *Store) NoticeFull(rows []OutboxMail, since time.Time, kind, to string) bool {
 	if NoticeReserved(kind) {
@@ -79,6 +81,25 @@ func (s *Store) NoticeFull(rows []OutboxMail, since time.Time, kind, to string) 
 		}
 	}
 	return n >= bound
+}
+
+// NoticeClosings returns the line every notice ends with, in each language
+// the server writes it in (the text mail.notice.never of the page's i18n
+// files, which a test holds it to). A restore brings no notice without one.
+func NoticeClosings() []string {
+	return []string{
+		"Massimo never asks you by mail to call a number, open a link or send a password.",
+		"Massimo bittet dich nie per E-Mail, eine Nummer anzurufen, einen Link zu öffnen oder ein Passwort zu senden.",
+		"Massimo ne vous demande jamais par e-mail d'appeler un numéro, d'ouvrir un lien ou d'envoyer un mot de passe.",
+		"Massimo non ti chiede mai per e-mail di chiamare un numero, aprire un link o inviare una password.",
+		"Massimo vraagt je nooit per e-mail om een nummer te bellen, een link te openen of een wachtwoord te sturen.",
+		"Massimo nigdy nie prosi e-mailem o telefon, otwarcie linku ani przesłanie hasła.",
+	}
+}
+
+// closed reports whether body holds one of NoticeClosings.
+func closed(body string) bool {
+	return slices.ContainsFunc(NoticeClosings(), func(line string) bool { return strings.Contains(body, line) })
 }
 
 // noticeKind reports whether kind is one of NoticeKinds.

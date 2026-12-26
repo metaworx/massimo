@@ -93,6 +93,9 @@ type outgoingMail struct {
 	// perKind is the most mails of Kind that one user's recipient gets a
 	// day; 0 for no such limit.
 	perKind int
+	// again says of a NoticeMore that a notice of a reserved kind was
+	// dropped: it goes unless one went in the last MailMoreAgain.
+	again bool
 	// add, where not nil, stores the row in place of store.NewMail, with what
 	// the same transaction must do (store.QueueVerification).
 	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
@@ -298,7 +301,9 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		add = s.opts.Store.NewMail
 	}
 	_, err = add(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
-		if q.Kind != store.NoticeMore && queueFull(rows, class, m.PerDay) {
+		// a reserved notice is bound by its kind's limit, and the one for
+		// what was dropped by its own
+		if q.Kind != store.NoticeMore && !store.NoticeReserved(q.Kind) && queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
 		if overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q) {
@@ -401,6 +406,9 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 		return true
 	}
 	if class == store.MailNotice {
+		if q.again {
+			since = since.Add(24*time.Hour - store.MailMoreAgain)
+		}
 		return st.NoticeFull(rows, since, q.Kind, q.To)
 	}
 	return others >= mailPerRecipient || class == store.MailReset && resets >= mailResetsPerRecipient
@@ -475,8 +483,35 @@ func budgetFree(class store.MailClass, sent []store.OutboxMail, m store.Mail, no
 	return slices.MaxFunc(free, time.Time.Compare)
 }
 
-// shareFree is when row's user may send a security notice again, the mails
-// sent within a day in sent; the zero time where it may now. One user's
+// firstOfKind reports whether row is the first notice of a reserved kind
+// that its user's address gets in the day of sent: it goes outside the
+// server's budget of notices and the user's share, so that no number of
+// other users' notices, nor the user's own, holds the news of a takeover.
+func firstOfKind(st *store.Store, row store.OutboxMail, sent []store.OutboxMail) bool {
+	if row.Class != store.MailNotice || row.UserID == 0 || !store.NoticeReserved(row.Kind) {
+		return false
+	}
+	return !slices.ContainsFunc(sent, func(o store.OutboxMail) bool {
+		return o.Kind == row.Kind && o.UserID == row.UserID && st.SentTo(o, row.Recipient)
+	})
+}
+
+// countedMail are the mails of sent, the oldest first, that the budgets
+// count: all but the first of each reserved kind to each of its user's
+// addresses (firstOfKind).
+func countedMail(st *store.Store, sent []store.OutboxMail) []store.OutboxMail {
+	out := make([]store.OutboxMail, 0, len(sent))
+	sorted := slices.SortedStableFunc(slices.Values(sent), func(a, b store.OutboxMail) int { return a.SentAt.Compare(b.SentAt) })
+	for i, row := range sorted {
+		if !firstOfKind(st, row, sorted[:i]) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// shareFree is when row's user may send a security notice again, the
+// counted mails of a day in sent; the zero time where it may now. One user's
 // notices take at most a third of the server's hourly and daily budget of
 // them, over all their recipients, so that no user holds the others'. The
 // one that says that more were dropped is outside it.
@@ -501,7 +536,7 @@ func shareFree(row store.OutboxMail, sent []store.OutboxMail, now time.Time) tim
 // turnOf is a mail's place among those of its class: the security notices
 // that tell of a takeover go first.
 func turnOf(m store.OutboxMail) int {
-	if m.Class == store.MailNotice && store.NoticeReserved(m.Kind) {
+	if m.Class == store.MailNotice && (store.NoticeReserved(m.Kind) || m.Kind == store.NoticeMore) {
 		return 0
 	}
 	return 1
@@ -608,7 +643,7 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 		// a restore gave the store another key: the rows are sealed with it
 		// and wait for the restart, whose worker sends them
 		if w.st.KeyReplaced() {
-			return time.Time{}, nil
+			return w.held(ctx, now)
 		}
 		rows, err := w.st.QueuedMail(ctx)
 		if err != nil {
@@ -659,14 +694,23 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 			if live, err = w.st.QueuedMail(ctx); err != nil {
 				return time.Time{}, err
 			}
-		} else {
-			slices.SortStableFunc(live, func(a, b store.OutboxMail) int {
-				return cmp.Or(cmp.Compare(sendRank(a.Class), sendRank(b.Class)), cmp.Compare(turnOf(a), turnOf(b)))
-			})
 		}
 		sent, err := w.st.SentMailSince(ctx, now.Add(-24*time.Hour))
 		if err != nil {
 			return time.Time{}, err
+		}
+		counted := countedMail(w.st, sent)
+		if !w.paused {
+			// by class, the news of a takeover first, and among equals the
+			// user who has had the fewest
+			had := map[int64]int{}
+			for _, row := range sent {
+				had[row.UserID]++
+			}
+			slices.SortStableFunc(live, func(a, b store.OutboxMail) int {
+				return cmp.Or(cmp.Compare(sendRank(a.Class), sendRank(b.Class)), cmp.Compare(turnOf(a), turnOf(b)),
+					cmp.Compare(had[a.UserID], had[b.UserID]))
+			})
 		}
 		var due *store.OutboxMail
 		for i, row := range live {
@@ -674,9 +718,12 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				next = earlierOf(next, row.NextTry)
 				continue
 			}
-			free := budgetFree(row.Class, sent, m, now)
-			if share := shareFree(row, sent, now); share.After(free) {
-				free = share
+			var free time.Time
+			if !firstOfKind(w.st, row, sent) {
+				free = budgetFree(row.Class, counted, m, now)
+				if share := shareFree(row, counted, now); share.After(free) {
+					free = share
+				}
 			}
 			if !free.IsZero() {
 				if err := w.st.HoldMail(ctx, row.ID, now); err != nil {
@@ -696,6 +743,33 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 		}
 	}
 	return time.Time{}, nil
+}
+
+// held is pass while a restore's key waits for the restart: nothing is sent
+// or given up for what does not open, a warning says so, and a mail past its
+// expiry or its longest wait goes, as it would after the restart.
+func (w *mailWorker) held(ctx context.Context, now time.Time) (time.Time, error) {
+	rows, err := w.st.QueuedMail(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	w.fails(mailStatePaused, "restart", 0)
+	var next time.Time
+	for _, row := range rows {
+		old := row.Created.Add(mailMaxAge)
+		if !row.Expires.IsZero() && row.Expires.Before(old) {
+			old = row.Expires
+		}
+		if now.Before(old) {
+			next = earlierOf(next, old)
+			continue
+		}
+		w.s.log.Warn("mail given up unsent", "mail", row.Kind, "to", mail.Mask(row.Recipient))
+		if err := w.st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now); err != nil {
+			return time.Time{}, err
+		}
+	}
+	return next, nil
 }
 
 // send makes one try of a queued mail and writes how it went. A send that

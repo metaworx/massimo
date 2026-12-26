@@ -455,7 +455,7 @@ func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpi
 		return "", err
 	}
 	uuid := newUUID()
-	sealed, err := s.sealSecret(uuid, body)
+	sealed, err := s.sealMail(uuid, body)
 	if err != nil {
 		return failed(err)
 	}

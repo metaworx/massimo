@@ -355,8 +355,8 @@ func TestMailNoticeProviderAccount(t *testing.T) {
 	}
 	named := func(got []noticed, by, kind string) {
 		t.Helper()
-		n.want(t, got, "ann@example.org", by, []string{"other@example.org", "another@example.org"}, kind)
-		if len(got) == 1 && !strings.Contains(got[0].body, "Provider: Family cloud\r\n") {
+		n.want(t, got, "ann@example.org", by, []string{"other@example.org", "another@example.org", "Family cloud"}, kind)
+		if len(got) == 1 && !strings.Contains(got[0].body, "Provider: “cloud”\r\n") {
 			t.Errorf("no provider: %q", got[0].body)
 		}
 	}
@@ -490,6 +490,12 @@ func TestMailNoticeNeverFailsTheChange(t *testing.T) {
 	n.fake.SetReply(smtpfake.MAIL, "451 4.3.0 try later")
 	n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":""}`, n.olgaProof(t))
 	n.s.notices.Wait()
+	if u, _, err := n.st.User(t.Context(), "ann"); err != nil || u.HasPassword {
+		t.Errorf("the change did not stand: %v %v", u.HasPassword, err)
+	}
+	if !slices.ContainsFunc(n.rows(t), func(m store.OutboxMail) bool { return m.Kind == noticePasswordRemoved && m.State == store.MailQueued }) {
+		t.Error("the refused notice does not wait")
+	}
 }
 
 // Twenty notices of other kinds do not silence one that tells of a
@@ -598,7 +604,8 @@ func TestMailNoticeShareOfTheBudget(t *testing.T) {
 	n := startNotices(t)
 	n.confirmed(t, n.olga, "olga@example.org")
 	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
-	for _, kind := range slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) }) {
+	reserved := slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) })
+	for _, kind := range reserved {
 		for range store.MailNoticesPerKind {
 			n.add(t, outgoingMail{Kind: kind, To: "ann@example.org", UserID: n.ann.ID, Subject: "s", Body: "b\n"}, mailQueued)
 		}
@@ -614,7 +621,9 @@ func TestMailNoticeShareOfTheBudget(t *testing.T) {
 		}
 		return false
 	})
-	testkit.Eventually(t, "a third of the hour", func() bool { return len(n.fake.Messages()) == mailNoticesPerHour/3+1 })
+	testkit.Eventually(t, "a third of the hour, and the first of each reserved kind", func() bool {
+		return len(n.fake.Messages()) == mailNoticesPerHour/3+len(reserved)+1
+	})
 }
 
 // A key that acts is said to be one.
@@ -647,13 +656,14 @@ func TestMailNoticeHoldsNoForeignText(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	for _, m := range got {
-		for _, s := range []string{"+41 900", "www.evil-example.com", "@www"} {
+		for _, s := range []string{"+41 900", "evil-example.com", "@www", "\u2060"} {
 			if strings.Contains(m.body, s) {
 				t.Errorf("%q holds %q", m.body, s)
 			}
 		}
-		if !strings.Contains(strings.ReplaceAll(m.body, "\u2060", ""), "www.evil-example.com") {
-			t.Errorf("the login name not whole: %q", m.body)
+		// search still finds the parts
+		if !strings.Contains(m.body, "www . evil-example . com") {
+			t.Errorf("the login name: %q", m.body)
 		}
 	}
 }
@@ -697,7 +707,10 @@ func TestMailNoticePasswordUpgrade(t *testing.T) {
 		rec := opaqueRecord(t, n.ts, sess.Token, "vera", "pw")
 		n.ok(t, 200, "PUT", "/api/v1/users/vera", sess.Token, `{"record":"`+rec+`","ksf":"`+store.OpaqueKSF+`","proof":"`+sess.Upgrade+`"}`, "")
 	})
-	if len(got) != 1 || got[0].subject != mailTables(t)["en"]["mail."+noticePasswordChanged+".subject"] || !strings.Contains(got[0].body, "Done at a sign-in") {
+	en := mailTables(t)["en"]
+	if len(got) != 1 || got[0].subject != en["mail.notice_upgrade.subject"] || !strings.Contains(got[0].body, en["mail.notice_upgrade.intro"]) ||
+		!strings.Contains(got[0].body, "Done at a sign-in") || strings.Contains(got[0].body, en["mail.notice_password_changed.intro"]) ||
+		strings.Contains(got[0].body, en["mail.notice.check"]) {
 		t.Errorf("%v", got)
 	}
 }
@@ -715,7 +728,8 @@ func TestMailNoticeProviderDeleted(t *testing.T) {
 	got := n.told(t, func() {
 		n.ok(t, 200, "DELETE", "/api/v1/providers/idp-bob", n.olgaSession, "", n.olgaProof(t))
 	})
-	if len(got) != 1 || got[0].to != "bob@example.org" || got[0].subject != mailTables(t)["en"]["mail."+noticeAccountRemoved+".subject"] {
+	if len(got) != 1 || got[0].to != "bob@example.org" || got[0].subject != mailTables(t)["en"]["mail."+noticeAccountRemoved+".subject"] ||
+		!strings.Contains(got[0].body, "Provider: “idp-bob”\r\n") {
 		t.Errorf("%v", got)
 	}
 }
@@ -778,6 +792,14 @@ func TestMailNoticeGoroutine(t *testing.T) {
 		t.Errorf("the notice's context ended with the server: %v", err)
 	}
 	<-done
+	if !slices.ContainsFunc(a.rows(t), func(m store.OutboxMail) bool { return m.Kind == noticeUnlocked }) {
+		t.Error("no row of the notice queued while the server stopped")
+	}
+	// a change told once the server has stopped is queued in place
+	a.s.tellAccount(a.ann.ID, noticeCodeGiven, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"}, nil)
+	if !slices.ContainsFunc(a.rows(t), func(m store.OutboxMail) bool { return m.Kind == noticeCodeGiven }) {
+		t.Error("no row of a notice told after the stop")
+	}
 }
 
 // A notice is in its recipient's language, and no address in it or in a log
@@ -795,4 +817,215 @@ func TestMailNoticeLanguage(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 	n.noAddress(t)
+}
+
+// tellAs tells ann a notice of kind, as a change of its own would.
+func (n *noticeRig) tellAs(t *testing.T, kind string) []noticed {
+	t.Helper()
+	return n.told(t, func() {
+		n.s.tellAccount(n.ann.ID, kind, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"},
+			map[string]string{"key": "1", "created": n.clock.Now().Format(time.RFC3339)})
+	})
+}
+
+// A full queue drops no notice of a takeover, and a notice it does drop is
+// said.
+func TestMailNoticeQueueFull(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	now := n.clock.Now()
+	for range 2 * store.MailNoticesPerDay {
+		if _, err := n.st.NewMail(t.Context(), store.OutboxMail{MessageID: "<full@example.org>", Kind: noticeKeyMade, Class: store.MailNotice,
+			Recipient: "other@example.org", GiveUp: now.Add(mailGiveUp), NextTry: now, Created: now}, `{}`, now,
+			func([]store.OutboxMail) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	of := func(kind string) int {
+		n.s.notices.Wait()
+		k := 0
+		for _, m := range n.rows(t) {
+			if m.Kind == kind && m.Recipient == "ann@example.org" {
+				k++
+			}
+		}
+		return k
+	}
+	n.s.tellPassword(n.ann.ID, true, true, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"})
+	if got := of(noticePasswordChanged); got != 1 {
+		t.Errorf("%d rows of the password's", got)
+	}
+	n.s.tellAccount(n.ann.ID, noticeUnlocked, toldBy{cause: causeSession, from: "127.0.0.1", actor: "ann"}, nil)
+	if got, more := of(noticeUnlocked), of(noticeMore); got != 0 || more != 1 {
+		t.Errorf("unlocked %d, more %d", got, more)
+	}
+}
+
+// A dropped notice of a takeover is said again although the day's one has
+// gone, at most once an hour.
+func TestMailNoticeMoreAgain(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	more := mailTables(t)["en"]["mail."+noticeMore+".subject"]
+	isMore := func(got []noticed) bool { return len(got) == 1 && got[0].subject == more }
+	for range store.MailNoticesPerKind {
+		n.tellAs(t, noticeKeyMade)
+	}
+	if got := n.tellAs(t, noticeKeyMade); !isMore(got) {
+		t.Fatalf("the sixth key: %v", got)
+	}
+	n.clock.Add(61 * time.Minute)
+	for i := range store.MailNoticesPerKind {
+		if got := n.tellAs(t, noticePasswordChanged); len(got) != 1 || isMore(got) {
+			t.Fatalf("password %d: %v", i, got)
+		}
+	}
+	if got := n.tellAs(t, noticePasswordChanged); !isMore(got) {
+		t.Errorf("the sixth password: %v", got)
+	}
+	if got := n.tellAs(t, noticePasswordChanged); len(got) != 0 {
+		t.Errorf("within the hour: %v", got)
+	}
+	n.clock.Add(30 * time.Minute)
+	if got := n.tellAs(t, noticeKeyMade); len(got) != 0 {
+		t.Errorf("a kind of no takeover, again: %v", got)
+	}
+	n.clock.Add(31 * time.Minute)
+	if got := n.tellAs(t, noticePasswordChanged); !isMore(got) {
+		t.Errorf("an hour on: %v", got)
+	}
+}
+
+// user adds a user with a verified address.
+func (n *noticeRig) user(t *testing.T, name string) store.User {
+	t.Helper()
+	u, err := n.st.AddUser(t.Context(), store.User{Name: name, Role: store.RoleViewer}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.confirmed(t, u, name+"@example.org")
+	return u
+}
+
+// sentTo waits for a mail to address.
+func (n *noticeRig) sentTo(t *testing.T, address string) {
+	t.Helper()
+	testkit.Eventually(t, "a mail to "+address, func() bool {
+		return slices.ContainsFunc(n.fake.Messages(), func(m smtpfake.Message) bool { return m.To[0] == address })
+	})
+}
+
+// queueFor queues count notices of kind to u.
+func (n *noticeRig) queueFor(t *testing.T, u store.User, kind string, count int) {
+	t.Helper()
+	for range count {
+		n.add(t, outgoingMail{Kind: kind, To: u.Name + "@example.org", UserID: u.ID, Subject: "s", Body: "b\n"}, mailQueued)
+	}
+}
+
+// Users who fill the server's budget of the hour do not hold another's first
+// notice of a takeover.
+func TestMailNoticeFirstOutsideTheBudget(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	for _, name := range []string{"ben", "cleo", "dan"} {
+		u := n.user(t, name)
+		for _, kind := range []string{noticePasswordChanged, noticeFactorReset, noticeAddressChanged} {
+			n.queueFor(t, u, kind, store.MailNoticesPerKind)
+		}
+	}
+	// the hour's 30, and the first of each of three kinds of three users
+	testkit.Eventually(t, "the hour's mails", func() bool { return len(n.fake.Messages()) == mailNoticesPerHour+9 })
+	n.queueFor(t, n.ann, noticePasswordChanged, 1)
+	n.sentTo(t, "ann@example.org")
+}
+
+// A user's own notices of other kinds do not hold its first of a takeover.
+func TestMailNoticeFirstOutsideTheShare(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	for range store.MailNoticesPerKind {
+		n.tellAs(t, noticeKeyMade)
+		n.tellAs(t, noticeKeyRekeyed)
+	}
+	if got := n.tellAs(t, noticePasswordChanged); len(got) != 1 {
+		t.Errorf("%v", got)
+	}
+}
+
+// Among mails of one turn the user who has had the fewest goes first, and a
+// notice of a takeover, or the one that says more were dropped, before the
+// others.
+func TestMailNoticeTurns(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	ben := n.user(t, "ben")
+	n.queueFor(t, ben, noticeKeyMade, 3)
+	testkit.Eventually(t, "ben's three", func() bool { return len(n.fake.Messages()) == 3 })
+	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
+	n.queueFor(t, ben, noticeKeyMade, 1)
+	testkit.Eventually(t, "the pause", func() bool { return n.mailLines(t) != "" })
+	n.queueFor(t, n.ann, noticeKeyMade, 1)
+	n.queueFor(t, ben, noticeMore, 1)
+	n.queueFor(t, ben, noticePasswordChanged, 1)
+	n.fake.SetReply(smtpfake.AUTH, "")
+	n.s.mailChanged()
+	testkit.Eventually(t, "all seven", func() bool { return len(n.fake.Messages()) == 7 })
+	var order []string
+	for _, row := range n.rows(t) {
+		if row.State != store.MailSent {
+			t.Fatalf("%+v", row)
+		}
+	}
+	for _, m := range n.fake.Messages()[3:] {
+		for _, row := range n.rows(t) {
+			if strings.Contains(m.Data, "Message-ID: "+row.MessageID) {
+				order = append(order, row.Kind+" "+m.To[0])
+			}
+		}
+	}
+	want := []string{noticeMore + " ben@example.org", noticePasswordChanged + " ben@example.org", noticeKeyMade + " ann@example.org", noticeKeyMade + " ben@example.org"}
+	if !slices.Equal(order, want) {
+		t.Errorf("sent %v, want %v", order, want)
+	}
+}
+
+// One user's share of a day holds its mails, but not the one that says more
+// were dropped, which does not count in it either.
+func TestMailNoticeShareOfADay(t *testing.T) {
+	t.Parallel()
+	now := outboxStart
+	var sent []store.OutboxMail
+	for i := range mailNoticesPerDay / 3 {
+		sent = append(sent, store.OutboxMail{Class: store.MailNotice, UserID: 7, Kind: noticeKeyMade, SentAt: now.Add(-20*time.Hour + time.Duration(i)*time.Minute)})
+	}
+	row := store.OutboxMail{Class: store.MailNotice, UserID: 7, Kind: noticeKeyMade}
+	if got := shareFree(row, sent, now); !got.Equal(sent[0].SentAt.Add(24 * time.Hour)) {
+		t.Errorf("the day's share: %v", got)
+	}
+	more := row
+	more.Kind = noticeMore
+	if got := shareFree(more, sent, now); !got.IsZero() {
+		t.Errorf("the one that says more: held until %v", got)
+	}
+	sent[0].Kind = noticeMore
+	if got := shareFree(row, sent, now); !got.IsZero() {
+		t.Errorf("it counts: held until %v", got)
+	}
+}
+
+// The line a restore asks of a notice is the one every language writes.
+func TestMailNoticeClosings(t *testing.T) {
+	t.Parallel()
+	var want []string
+	for _, lang := range store.LabelLanguages {
+		want = append(want, mailTables(t)[lang]["mail.notice.never"])
+	}
+	got := store.NoticeClosings()
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("%q, the texts %q", got, want)
+	}
 }

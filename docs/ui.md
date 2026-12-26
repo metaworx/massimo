@@ -4484,8 +4484,10 @@ It names the account, the time in the server's zone, the client's address
 and who acted (a login name, an API key of one, or a sign-in to the account),
 in the recipient's language, and holds no secret, no link
 and no text a key's maker chose.
-A login name stands in quotation marks, with a word joiner
-after each dot and `@`, so that no mail program makes a link of it.
+A login name stands in quotation marks, with a space on each side
+of each dot and `@`, so that no mail program makes a link of it;
+a provider is named by its key.
+A password's stored form renewed at a sign-in has a subject and intro of its own.
 A disabled user is told too.
 One wrong code sends none, and a mail that cannot go changes nothing
 of what it reports.
