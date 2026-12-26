@@ -1,4 +1,4 @@
-# AP HouseSettings v1.4: Programmes and settings of all rooms
+# AP HouseSettings v1.6: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -123,7 +123,15 @@ a lock against writes during a restore or copy, a stream of all Cubes.
   and they use the budget above 70 too.
 - Free slots must be at least the need + 5; a room-addressed radiogram counts
   one per member, as `repairPlan.Slots` does.
-  A need above the Cube's slots splits the command.
+  Where the slots alone are in the way,
+  the budget is read again after 45 s, not 10 minutes,
+  the wait doubling up to 10 minutes while they stay too few.
+  A need still above them after that read, or above the Cube's,
+  splits the command, once every part fits them.
+- A room the ceiling has held for 10 minutes is split
+  into what fits under it.
+- After a reconnect, sends of the last 2 minutes before the H line
+  count too, since it may not show them yet.
 
 ### What is sent
 
@@ -149,12 +157,27 @@ a lock against writes during a restore or copy, a stream of all Cubes.
 ### Hard cases
 
 - **Cube gone:**
-  the run waits; a room cut off in flight is *unknown*.
+  the run waits; a line cut off in flight is *unknown*,
+  whether the Cube took it or not, and judged once its device is read again,
+  30 s later at the earliest (the C line; for lock and display the L entry):
+  new = confirmed;
+  old, or what the device showed right before the send = sent again, once;
+  else skipped as changed.
+  A later write is assumed only on proof: another value on its way,
+  or one shown that is none of new, old and shown before the send.
+  A day of two radiograms of which some arrived is sent again whole,
+  and is noted as pending only once all its parts were accepted.
+- **Mute Cube:**
+  only a discard or a value that cannot be encoded fails a room.
+  An unanswered command leaves the run waiting, `why` `cube`,
+  and pauses it for a minute; a wakeup that may have gone counts.
 - **Cube restart:**
   a device that falls silent after the run began is waited for,
   within the 2-hour limit, before it is given up: its room waits,
   others go on, and it can then go as planned.
-  Given up, its room is sent per device.
+  Given up, after an hour or before the run would end idle,
+  its room is sent per device.
+  It is waited for only where a room-addressed line would result.
 - **Undo aborted** before a room never confirmed: it stays *state unknown*.
 - **Automatic backup** may catch a half-written Cube (not during a restore).
 - **Room checks** pause for a room with a write not confirmed, as today,
@@ -253,7 +276,10 @@ whatever the kind.
 
 2. Checks: each value's range;
    a resulting minimum above the maximum → `400 config_min_above_max`;
-   nothing differs → `400 config_nothing_to_send`.
+   nothing differs → `400 config_nothing_to_send`;
+   a setting the named device's type lacks, or no thermostat of the room has
+   (`temp_offset` for a room too) → `400 config_field_not_for_device`
+   or `…_for_room`; an unknown field → `400`.
    The hash covers rooms, devices, fields, old and new.
 3. `POST …/config/run?plan=<hash>`, same body → `202 {"id", "rooms"}`.
    Refusals: `409 config_run_running`, `409 restore_running`,
@@ -270,23 +296,27 @@ whatever the kind.
    Per room:
    - wait outside both locks while the Cube is gone, the queue is holding,
      or ceiling or slots do not allow: state `waiting`, `why` `cube`,
-     `budget` or `silent`;
+     `budget`, `queue`, `reading` or `silent`;
      the budget is read by a `Reconnect` command at most every 10 minutes;
    - a budget never reported (`UpdatedAt` zero) is `budget` too,
      with one `Reconnect` at once;
    - take `lockStructure`, `lockConfig`, only while the room is built and sent;
    - rebuild from `written`: a field equal to `new` is dropped,
-     one no longer equal to `old` is skipped;
+     one no longer equal to `old` is skipped,
+     as a minimum or maximum that would now cross the other;
    - one command (or the split's parts): wakeup, lines, low priority, no key,
      sent by `sendWrite`; `Wanted` asks abort and ceiling again at its turn,
      and refusing sends nothing: the run waits;
    - a command still held in the queue after 30 s is withdrawn,
-     and the run waits;
+     and the run waits, `why` `queue`;
    - results per device from each line's reply; `afterWrite`, re-read,
      `programs.note`, `configConfirm`, lock and display confirmations.
 5. Device states: `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
    `partial`, `failed`, `skipped` (`changed`, `gone`), `unsent`, `unknown`.
    Confirmation does not hold the next room; a failed room does not end the run.
+   A device that showed the new value before the send confirms it
+   only from a later read; a value a later write replaced is `skipped`
+   `changed`.
 6. `GET …/config/run` (`read`): the Cube's one run:
    `{"id", "kind": "send|undo|restore", "state": "none|running|waiting|done|aborted|interrupted", "why", "by", "started", "rooms": […], "budget", "ceiling_pct"}`
    (a restore has `steps` in place of `rooms`).
@@ -296,13 +326,19 @@ whatever the kind.
    `404 config_run_none` without a run.
 8. Events `config_run` and `config_run_room` (states, budget),
    each naming its room, in `eventKinds`, `kinds.ts` and the log's texts.
-   The command row ends with the run.
+   The command row ends with the run, with counts per state,
+   acknowledged only where the run is `done`
+   and no room failed, was skipped, partial or unknown.
+   The last event counts rooms sent, failed, skipped, unsent and unknown,
+   at warn with a failure, raising no alert.
 9. The 2-hour limit; `radioBusy` names any live run, waiting ones too
    (Block 3 narrows it).
 
 Tests: plan with a silent member or contact; a reported duty that lags;
 a split room; `Wanted` refusing; an unknown budget; a held command withdrawn;
-a Cube restart; against a restore; abort while held and while sending.
+a Cube restart; against a restore; abort while held and while sending;
+a cut between a day's parts and after and before a line was taken;
+a mute Cube; few slots; the command row at each end.
 
 **Verification:**
 on the fake Cube three rooms go in order with only the differing days,
@@ -734,21 +770,18 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): The overview of all rooms shows every value on its way by one rule
+    fix(api): A settings run says changed only on proof and reads the slots again
 
-    A value on its way now shows the new value and is named in `pending`, a room's as a thermostat's; an unconfirmed one shows what the device shows. AP HouseSettings v1.4, Block 1.
+    A second look at AP HouseSettings v1.6, Block 2, found that the run called a value changed that nobody had changed, and split rooms on a slot figure seconds old.
 
     Key changes:
-    - A thermostat's programme comes from the same written values as its settings, and the key lock and display mode show the wanted value while their write is pending.
-    - A room's value is decided over the written values; `GET rooms/{id}/config` is unchanged.
-    - What a copy of settings or a repair sent is named in `pending`.
-    - A room without a radiator thermostat leaves out what only those hold.
-    - A device removed during the request is skipped, and an empty room order or a missing configuration no longer panics.
-    - The documents say what `silent` means, which thermostats are missing, that the answer is no atomic snapshot and how a client follows changes.
-    - The plan's Block 1 states the rule.
-    - The changelog fragment stays as it is: its bullet is still accurate.
+    - A device showing what it showed before the send is not called changed; `old` is the written value of the plan, which it may never have shown.
+    - A room is split for the memory slots only where they are still too few after another read, so it costs no extra wakeup.
+    - The read for the slots doubles its wait up to ten minutes; a cut-off field asks for its device's read again while it stays unanswered.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.4::2026-12-25::Implementation Plan, Proposed commit message::Block 1's rule for values on their way
+    Tested against the fake Cube only, not on hardware.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.6::2026-12-25::Cost, ceiling and slots, Hard cases::Changed only on proof, slots read again
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -766,3 +799,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   the all-Cubes page is needed from Block 5 on.
 - **v1.4** (2026-12-25): Block 1 has one rule for values on their way,
   so it agrees with the two room routes where nothing is.
+- **v1.5** (2026-12-25): Block 2's run as built after its review:
+  unknown lines and their judging, splitting by free slots and the ceiling,
+  the mute Cube, further `why` values.
+- **v1.6** (2026-12-25): Block 2 after the second look:
+  `changed` needs proof of a later write,
+  and a room is split for slots only after they were read again.

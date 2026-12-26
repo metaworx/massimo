@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -19,6 +20,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"go.metaworx.ch/massimo/internal/cubelan"
 )
 
 // route is one registered /api route: the method, the path pattern and
@@ -71,6 +74,24 @@ func readOpenAPI(t *testing.T) ([]byte, map[string]any) {
 		t.Fatalf("docs/api-v1-openapi.yaml does not parse: %v", err)
 	}
 	return spec, doc
+}
+
+// TestBudgetSchemaNamesItsFields checks that the schema Budget of
+// docs/api-v1-openapi.yaml names every JSON field the server sends of
+// cubelan.Budget, so that the types generated from it lack none.
+func TestBudgetSchemaNamesItsFields(t *testing.T) {
+	t.Parallel()
+	_, doc := readOpenAPI(t)
+	components, _ := doc["components"].(map[string]any)
+	schemas, _ := components["schemas"].(map[string]any)
+	budget, _ := schemas["Budget"].(map[string]any)
+	properties, _ := budget["properties"].(map[string]any)
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[cubelan.Budget]()) {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if _, ok := properties[name]; !ok {
+			t.Errorf("docs/api-v1-openapi.yaml: schema Budget has no property %q, the JSON name of cubelan.Budget.%s", name, f.Name)
+		}
+	}
 }
 
 // TestOpenAPICoversRoutes checks that every /api route registered in the

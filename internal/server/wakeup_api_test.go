@@ -86,19 +86,18 @@ func TestWakeupWaitsForTheHolds(t *testing.T) {
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	release := r.holdQueue()
-	answered := make(chan int, 1)
-	go func() {
-		code, _ := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/rooms/6/wakeup", "")
-		answered <- code
-	}()
+	answered := make(chan reply, 1)
+	go func() { answered <- tryDo(r.ts, "POST", "/api/v1/cubes/KEQ0000100/rooms/6/wakeup", "") }()
 	r.queueHeld()
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
 		t.Fatalf("sent within the hold: %v", cubewatch.Strings(got))
 	}
 	release()
 	testkit.Eventually(t, "the wakeup's answer", func() bool { return len(answered) == 1 })
-	if code := <-answered; code != 200 {
-		t.Fatalf("the wakeup: %d", code)
+	if a := <-answered; a.err != nil {
+		t.Fatal(a.err)
+	} else if a.code != 200 {
+		t.Fatalf("the wakeup: %d %v", a.code, a.out)
 	}
 	sameLines(t, received, sent, []string{"z:1e,G,06"})
 }

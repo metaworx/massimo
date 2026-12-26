@@ -145,6 +145,8 @@ function LimitLine({ id, limit }: { id: string; limit: Limit }) {
 interface Row {
   /** The label. */
   label: string;
+  /** The control is a group of its own (a SlideChoice), which no label element can be for: the words take the id <id>-label, which names it. */
+  group?: boolean;
   /** The control's id, which the label is for. */
   id: string;
   /** The control on a line of its own. */
@@ -180,13 +182,13 @@ interface Row {
  * box. With a draft the row is followed by its "changed meanwhile"
  * notice (show names the value).
  */
-export function Field<T>({ label, id, wide, unit, hint, hintId, help, cls, labelCls, limit, draft, show, words, children }: Row & { draft?: Draft<T>; show?: (v: T) => string; words?: MeanwhileWords; children: ComponentChildren }) {
+export function Field<T>({ label, group, id, wide, unit, hint, hintId, help, cls, labelCls, limit, draft, show, words, children }: Row & { draft?: Draft<T>; show?: (v: T) => string; words?: MeanwhileWords; children: ComponentChildren }) {
   const h = useHelp(help || "", label);
   const line = limit && <LimitLine id={id} limit={limit} />;
   return (
     <>
       <div class={"field" + (wide ? " wide" : "") + (cls ? " " + cls : "")}>
-        <label for={id} class={labelCls}>{label}</label>
+        {group ? <span id={id + "-label"} class="field-label">{label}</span> : <label for={id} class={labelCls}>{label}</label>}
         {help && h.button}
         {unit ? (
           <span class="inline field-control">

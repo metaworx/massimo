@@ -26,11 +26,11 @@ func eventsStore(t *testing.T, dir string) (*Store, Cube, Cube) {
 	t.Helper()
 	s := open(t, dir)
 	ctx := context.Background()
-	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	startWriter(t, s)
 	return s, a, b
 }
@@ -162,7 +162,7 @@ func TestEventsDropped(t *testing.T) {
 	t.Cleanup(func() { eventBuffer = keep })
 	dir := t.TempDir()
 	s := open(t, dir)
-	a, _ := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, _ := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	for i := 0; i < 20; i++ {
 		s.AddEvent(ev(a.ID, time.Now(), "state", "", i))
 	}
@@ -208,7 +208,7 @@ func stopped(t *testing.T, done <-chan struct{}) {
 func TestEventsStartRegistersTheWriter(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestEventsStartRegistersTheWriter(t *testing.T) {
 func TestEventsRunBlocksUntilTheStop(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestEventsStartRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -845,11 +845,11 @@ func TestEventsStartAfterKeepDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	b, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	stop := startWriter(t, s)
 	newest := oldRows(t, s, a.ID, b.ID, then, 30)
 	before := logRows(t, s)
@@ -1201,7 +1201,7 @@ func TestEventsPruneYields(t *testing.T) {
 	t.Cleanup(func() { pruneChunk, pruneStep = keep, nil })
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1247,7 +1247,7 @@ func TestEventsPruneStops(t *testing.T) {
 	pruneChunk = 10
 	t.Cleanup(func() { pruneChunk, pruneStep = keep, nil })
 	s := open(t, t.TempDir())
-	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

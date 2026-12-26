@@ -11,8 +11,8 @@
  * cards these are on (toaststore.ts, "holding"); a card that merely slides
  * under a mouse at rest is no hover, so a position counts only from a real
  * movement, and a pointer or a focus that rests holds for HOLD_MOST_MS at
- * most (D115-A). The listeners are the document's, added once, at the first
- * message.
+ * most (UiCleanup.D115-A). The listeners are the document's, added once,
+ * at the first message.
  */
 
 import { HOLD_MOST_MS } from "./toastconst";
@@ -27,7 +27,10 @@ const fingers = new Map<number, Element>();
 /** The kind of pointer that pressed last ("mouse", "touch", "pen"), and when. */
 let pressed = "";
 let pressedAt = -1e9;
-/** Whether the Tab key is down: the focus that moves meanwhile is the keyboard's, not a click's or the app's (D105-C). */
+/**
+ * Whether the Tab key is down: the focus that moves meanwhile is the
+ * keyboard's, not a click's or the app's (UiCleanup.D105-C).
+ */
 let tabbing = false;
 /** The element outside the column that had the focus last: where Escape gives it back to. */
 let outside: HTMLElement | null = null;
