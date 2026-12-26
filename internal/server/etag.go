@@ -18,15 +18,15 @@ import (
 	"go.metaworx.ch/massimo/internal/roomorder"
 )
 
-// The week programme's tag (docs/api-v1.md, "Week programmes and their
-// tag"): an editor that read a programme sends its tag back with its
-// write, and a programme changed since, in another client or at a
-// device, is refused with 412 instead of being overwritten unseen. The
-// tag covers every thermostat of the room, since a room's programme is
-// its members' and a write to one of them changes the room. A programme
-// written and not yet in the devices' configurations, which the server
-// re-reads a few minutes after a write, counts as written: the room
-// shows it, marked pending, under its own tag.
+// The week programme's tag (docs/api-v1.md, "The programme's tag"): an
+// editor that read a programme sends its tag back with its write, and a
+// programme changed since, in another client or at a device, is refused
+// with 412 instead of being overwritten unseen. The tag covers every
+// thermostat of the room, since a room's programme is its members' and a
+// write to one of them changes the room. A programme written and not yet in
+// the devices' configurations, which the server re-reads a few minutes
+// after a write, counts as written: the room shows it, marked pending,
+// under its own tag.
 
 // pendingTimeout is how long a written programme counts as written
 // without the devices' configurations showing it; then the server shows

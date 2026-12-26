@@ -147,7 +147,7 @@ function updateDevice(d) {
 }
 
 // updateBattery applies a battery event, a device's level that changed
-// (docs/api-v1.md, "battery"), as when new batteries were marked: the
+// (docs/api-v1.md, "GET /api/v1/cubes/{sn}/events"), as when new batteries were marked: the
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.

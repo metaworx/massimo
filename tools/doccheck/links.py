@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+"""Every relative link and anchor of the tracked documents resolves.
+
+  links.py [--root DIR]   check the repository (exit 0 clean, 1 findings)
+  links.py --self-test    check this script against a throwaway repository
+
+Read: every tracked .md, and the site's pages packaging/site/*.html. In a
+.md: [text](target) and <img>/<a> attributes and reference definitions,
+outside fenced code, code spans and HTML comments. A target is a tracked
+file or directory; a relative one starts at the file's directory, one with
+a leading / at the root, and a fragment's (docs/fragments/,
+GUIDELINES/project/_*.md), which is copied into documents at the root, at
+the root too. An anchor on a .md or .html target is one of its ids, a
+.md's by GitHub's rule, which the site's pages are built with (common.py).
+
+Read too, of the ref main alone and resolved against this tree: GitHub's
+.../massimo/blob/main/PATH and tree/main/PATH, its front page's anchors
+.../massimo#ANCHOR (README.md), and the site's own
+https://massimo.metaworx.ch/... pages and anchors. A site page's /x is
+packaging/site/x, /fdroid/ is fdroid.html; /docs/ and /apt/ are built by
+the site build and not looked for here (site.py check does the documents).
+
+A link to main (blob/main, tree/main, raw/main, or HEAD for main) is
+refused in the landing page (packaging/site/index.html) and in
+docs/fragments/, which a release's own pages show: ALLOWED lists the links
+there today, until AP ReaderDocs, Block 14 maps them into the channel. An
+entry no file holds any more is a finding. fdroid.html's are not refused:
+build.sh makes that page from main's tree alone, not per channel.
+
+Not read: other hosts' links, another ref of this repository's, a link in
+a .yaml or in code, a link with a {{placeholder}}, an autolink or a bare
+address, and an anchor on a file that is neither .md nor .html; a title in
+parentheses, a label without a definition, a target with a space outside
+<...>, a site page's href in single quotes or none, its srcset, and
+packaging/app-host/, which is another host's site.
+A tracked .md or site page that is not UTF-8 text is a finding.
+Skipped: GUIDELINES/shared/ (the guidelines' own), GUIDELINES/wip/ (plans,
+which name what is to come), third_party/ and internal/server/ui/vendor/.
+"""
+
+import argparse
+import html
+import os
+import posixpath
+import re
+import sys
+import tempfile
+from urllib.parse import unquote
+
+sys.dont_write_bytecode = True
+import common  # noqa: E402
+
+REPO = 'https://github.com/metaworx/massimo'
+SITE = 'https://massimo.metaworx.ch'
+LANDING = 'packaging/site/index.html'
+MAIN_LINK = re.compile(r'https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?:main|HEAD)/[^\s"\'<>)\]]*')
+ALLOWED = {
+    LANDING: (
+        REPO + '/blob/main/packaging/README.md#moving-from-the-old-address',
+        REPO + '/blob/main/packaging/README.md#the-apt-repository',
+        REPO + '/blob/main/packaging/README.md#homebrew',
+        REPO + '/blob/main/packaging/README.md#install-with-massimo-install',
+        REPO + '/blob/main/LICENSE',
+    ),
+}
+
+INLINE = re.compile(r'\]\(\s*(<[^<>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
+REFERENCE = re.compile(r'^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^<>]*>|\S+)')
+ATTR = re.compile(r'<[a-zA-Z][^<>]*?\s(?:href|src)="([^"]*)"')
+HTML_ATTR = re.compile(r'(?<=\s)(?:href|src)="([^"]*)"')
+IDS = re.compile(r'\sid="([^"]*)"')
+
+
+def is_fragment(path):
+    return path.startswith('docs/fragments/') or (
+        path.startswith('GUIDELINES/project/') and posixpath.basename(path).startswith('_'))
+
+
+def md_links(text):
+    """(line, target) of every link of a markdown text."""
+    lines = common.prose_lines(text)
+    joined = '\n'.join(lines)
+    # Code spans and comments may run over lines: blank them, keeping the
+    # newlines, a paragraph at a time.
+    def blank(m):
+        return re.sub(r'[^\n]', ' ', m.group(0))
+
+    joined = re.sub(r'<!--.*?-->', blank, joined, flags=re.S)
+    joined = re.sub(r'(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)', blank, joined, flags=re.S)
+    found = []
+    for regex in (INLINE, ATTR):
+        for m in regex.finditer(joined):
+            found.append((joined.count('\n', 0, m.start(1)) + 1, m.group(1).strip('<>')))
+    for n, line in enumerate(joined.split('\n'), 1):
+        m = REFERENCE.match(line)
+        if m:
+            found.append((n, m.group(1).strip('<>')))
+    return sorted(found)
+
+
+def html_links(text):
+    text = re.sub(r'<!--.*?-->', lambda m: re.sub(r'[^\n]', ' ', m.group(0)), text, flags=re.S)
+    return [(text.count('\n', 0, m.start()) + 1, html.unescape(m.group(1)))
+            for m in HTML_ATTR.finditer(text)]
+
+
+class Tree:
+    def __init__(self, root):
+        self.root = root
+        self.files = set(common.tracked(root))
+        self.dirs = {''}
+        for p in self.files:
+            d = posixpath.dirname(p)
+            while d and d not in self.dirs:
+                self.dirs.add(d)
+                d = posixpath.dirname(d)
+        self._ids = {}
+
+    def ids(self, path):
+        if path not in self._ids:
+            text = common.read(self.root, path) or ''
+            if path.endswith('.md'):
+                self._ids[path] = common.anchors(text)
+            else:
+                self._ids[path] = {html.unescape(i) for i in IDS.findall(text)}
+        return self._ids[path]
+
+    def resolve(self, path, anchor):
+        """Why path#anchor, from the root, does not resolve, or None."""
+        path = path.rstrip('/')
+        if path == '.':
+            path = ''
+        if path not in self.files:
+            if path not in self.dirs:
+                return 'no such tracked file'
+            # GitHub shows a directory's README under its listing.
+            path = posixpath.join(path, 'README.md')
+            if anchor and path not in self.files:
+                return 'no such anchor'
+        if not anchor or not path.endswith(('.md', '.html')):
+            return None
+        if anchor in self.ids(path):
+            return None
+        return 'no heading or id gives the anchor #%s in %s' % (anchor, path)
+
+
+def site_page(path):
+    """The tracked file behind a path of the built site, from its root; None
+    where the site build makes it from something else."""
+    path = path.lstrip('/')
+    if path.startswith(('docs/', 'apt/')) or path in ('fdroid/repo', 'fdroid/rolling/repo'):
+        return None
+    if path in ('', 'index.html'):
+        return LANDING
+    if path in ('fdroid', 'fdroid/', 'fdroid/index.html'):
+        return 'packaging/site/fdroid.html'
+    if path.startswith('fdroid/') and path.count('/') == 1:
+        path = path[len('fdroid/'):]
+    return 'packaging/site/' + path
+
+
+def check_link(tree, source, target):
+    """Why the link target of the file source is broken, or None."""
+    if '{{' in target or not target:
+        return None
+    link, _, anchor = target.partition('#')
+    link = link.split('?', 1)[0]
+    anchor = unquote(anchor)
+    m = re.match(re.escape(REPO) + r'/(?:blob|tree)/main/(.*)$', link)
+    if m:
+        return tree.resolve(unquote(m.group(1)), anchor)
+    if link.rstrip('/') == REPO:
+        return tree.resolve('README.md', anchor) if anchor else None
+    site = source.startswith('packaging/site/')
+    if link == SITE or link.startswith(SITE + '/'):
+        page = site_page(link[len(SITE):])
+        return tree.resolve(page, anchor) if page else None
+    if re.match(r'^[a-z][a-z0-9+.-]*:', link) or link.startswith('//'):
+        return None
+    link = unquote(link)
+    if not link:
+        return tree.resolve(source, anchor)
+    if site:
+        if link.startswith('/'):
+            page = site_page(link)
+            return tree.resolve(page, anchor) if page else None
+        base = 'packaging/site'
+    elif link.startswith('/'):
+        base, link = '', link.lstrip('/')
+    else:
+        base = '' if is_fragment(source) else posixpath.dirname(source)
+    path = posixpath.normpath(posixpath.join(base, link))
+    if path == '..' or path.startswith('../'):
+        return 'climbs above the repository'
+    return tree.resolve(path, anchor)
+
+
+def check(root):
+    tree = Tree(root)
+    findings, used = [], set()
+    for source in sorted(tree.files):
+        if common.skipped(source):
+            continue
+        page = source.startswith('packaging/site/') and source.endswith('.html')
+        if not (source.endswith('.md') or page):
+            continue
+        text = common.read(root, source)
+        if text is None:
+            findings.append('%s:1: cannot be read as UTF-8 text, so its links are not checked' % source)
+            continue
+        links = html_links(text) if page else md_links(text)
+        for line, target in links:
+            why = check_link(tree, source, target)
+            if why:
+                findings.append('%s:%d: %s: %s' % (source, line, target, why))
+        if source == LANDING or source.startswith('docs/fragments/'):
+            for n, raw in enumerate(text.split('\n'), 1):
+                for url in MAIN_LINK.findall(raw):
+                    if url in ALLOWED.get(source, ()):
+                        used.add((source, url))
+                    else:
+                        findings.append('%s:%d: %s: a link to main, which a release\'s page would show' % (source, n, url))
+    for source, urls in ALLOWED.items():
+        for url in urls:
+            if source in tree.files and (source, url) not in used:
+                findings.append('%s:1: %s: allowed in tools/doccheck/links.py and no longer there; take it out' % (source, url))
+    return findings
+
+
+def self_test():
+    ok = REPO + '/blob/main/packaging/README.md#homebrew'
+    good = {
+        'README.md': '# Top\n\n## A `b_c`, and (d)!\n\n## Twice\n\n## Twice\n\n'
+                     '[a](docs/x.md#one-two) [b](#a-b_c-and-d) [c](#twice-1) [d](docs/) [e](/docs/x.md)\n'
+                     '`[not](nowhere.md)`\n\n```\n[not](nowhere.md)\n```\n<!-- [not](nowhere.md) -->\n'
+                     '[ref]: docs/x.md\n',
+        'docs/x.md': '# X\n\nOne two\n-------\n\n[up](../README.md#top) [self](#one-two)\n'
+                     '[gh](%s/blob/main/docs/x.md#x) [front](%s#top)\n' % (REPO, REPO),
+        'docs/fragments/_f.md': '[r](README.md)\n',
+        'packaging/README.md': '# P\n\n## Homebrew\n\n## Moving from the old address\n\n'
+                               '## The apt repository\n\n## Install with massimo install\n',
+        'LICENSE': 'x\n',
+        LANDING: '<h2 id="s">S</h2><a href="#s">s</a> <a href="/site.css">c</a> <a href="/docs/x">d</a>\n'
+                 + ''.join('<a href="%s">l</a>\n' % u for u in ALLOWED[LANDING]),
+        'packaging/site/site.css': 'x\n',
+    }
+    assert ok in ALLOWED[LANDING]
+    broken = [
+        ('README.md', '[x](nowhere.md)', 'no such tracked file'),
+        ('README.md', '[x](docs/x.md#nowhere)', 'no heading or id'),
+        ('README.md', '<img src="docs/none.png">', 'no such tracked file'),
+        ('docs/x.md', '[x](#nowhere)', 'no heading or id'),
+        ('docs/x.md', '[x](%s/blob/main/docs/none.md)' % REPO, 'no such tracked file'),
+        ('docs/x.md', '[x](%s#nowhere)' % REPO, 'no heading or id'),
+        (LANDING, '<a href="%s/#nowhere">x</a>' % SITE, 'no heading or id'),
+        (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'link to main'),
+        ('README.md', '```x``` is code\n[x](nowhere.md)', 'no such tracked file'),
+        ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading or id'),
+    ]
+    with common.decoy(), tempfile.TemporaryDirectory() as d:
+        common.fixture(d, good)
+        found = check(d)
+        assert not found, found
+        # An untracked file changes nothing.
+        with open(os.path.join(d, 'new.md'), 'w') as f:
+            f.write('[x](nowhere.md)\n')
+        assert not check(d)
+        for path, plant, why in broken:
+            full = os.path.join(d, path)
+            with open(full, 'w', encoding='utf-8') as f:
+                f.write(good[path] + plant + '\n')
+            found = check(d)
+            # The fault stands on the last line planted.
+            at = '%s:%d:' % (path, good[path].count('\n') + plant.count('\n') + 1)
+            assert len(found) == 1 and why in found[0] and found[0].startswith(at), (plant, found)
+            with open(full, 'w', encoding='utf-8') as f:
+                f.write(good[path])
+        with open(os.path.join(d, LANDING), 'w', encoding='utf-8') as f:
+            f.write(good[LANDING].replace('<a href="%s">l</a>\n' % ok, ''))
+        found = check(d)
+        assert len(found) == 1 and 'take it out' in found[0], found
+        with open(os.path.join(d, LANDING), 'w', encoding='utf-8') as f:
+            f.write(good[LANDING])
+        with open(os.path.join(d, 'docs/x.md'), 'wb') as f:
+            f.write(b'[x](nowhere.md) \xe9\n')
+        found = check(d)
+        assert any(f.startswith('docs/x.md:1: cannot be read') for f in found), found
+    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 2))
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog='links.py', description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--root', default='.')
+    p.add_argument('--self-test', action='store_true')
+    a = p.parse_args()
+    if a.self_test:
+        return self_test()
+    findings = check(common.git_root(a.root))
+    for f in findings:
+        print(f)
+    return 1 if findings else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
