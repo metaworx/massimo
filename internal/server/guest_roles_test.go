@@ -115,6 +115,28 @@ func TestGuestsReachFlaggedRolesNotTheName(t *testing.T) {
 	}
 }
 
+// The built-in guest holds units.read (AP HeatSource v1.3), so a holder of
+// guests makes a user of it only where its own role holds that too.
+func TestTheBuiltInGuestAsksUnitsRead(t *testing.T) {
+	t.Parallel()
+	m := startMaker(t)
+	st := m.s.opts.Store
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "warden", Capabilities: []string{"read", "setpoint", "guests"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	hostess := m.r().key(t, m.r().user(t, "warden", "warden", 0))
+	const gus = `{"name":"gus","role":"guest"}`
+	if code, text := callAPI(t, m.ts, "POST", "/api/v1/users", hostess, gus); code != 403 || answerCode(text) != "role_beyond_yours" {
+		t.Errorf("a guest without units.read: %d %s", code, text)
+	}
+	if code, text := callAPI(t, m.ts, "PUT", "/api/v1/roles/warden", "secret", `{"capabilities":["read","setpoint","guests","units.read"]}`); code != 200 {
+		t.Fatalf("units.read given: %d %s", code, text)
+	}
+	if code, text := callAPI(t, m.ts, "POST", "/api/v1/users", hostess, gus); code != 201 {
+		t.Errorf("a guest with units.read: %d %s", code, text)
+	}
+}
+
 // A scoped guest with guests gives users of guest roles alone, which its own
 // scope bounds.
 func TestGuestThatInvites(t *testing.T) {

@@ -199,7 +199,7 @@ func TestRestoreUnitLabels(t *testing.T) {
 
 // Migration 0502 is additive, and its down part drops the labels' table,
 // taking the file back to 501.
-func TestAdditiveMigration0308UnitLabels(t *testing.T) {
+func TestAdditiveMigration0502UnitLabels(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
 	additiveMigration(t, 501, 502, "0502_unit_labels", func(ctx context.Context, db *sql.DB) {

@@ -562,7 +562,7 @@ func TestRestoreKeepsTheLineOfARemovedUnit(t *testing.T) {
 // Migration 0500 is additive, and its down part drops the units table, the
 // unit of a command and of a log row and the integrations' flag, taking the
 // file back to 405.
-func TestAdditiveMigration0306Units(t *testing.T) {
+func TestAdditiveMigration0500Units(t *testing.T) {
 	t.Parallel()
 	clock := fixedClock()
 	at := formatTime(clock())

@@ -16,8 +16,8 @@ import (
 // heating units' two, AP HeatSource).
 var guestSet = []string{"guests", "lock", "notifications", "preferences", "read", "setpoint", "units.control", "units.read"}
 
-// guestSet305 is the guest set as migration 0305 names it, frozen there.
-var guestSet305 = guestSet[:6:6]
+// guestSet405 is the guest set as migration 0405 names it, frozen there.
+var guestSet405 = guestSet[:6:6]
 
 func capsOf(t *testing.T, s *Store, key string) []string {
 	t.Helper()
@@ -155,7 +155,7 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 	// a custom guest role holds more by a write around the store (a file made
 	// before the rule): the statement of the migration strips it too, and
 	// leaves a role that is no guest role alone
-	if _, err := s.AddRole(ctx, Role{Key: "visitor", Capabilities: append(slices.Clone(guestSet305), "configure", "update")}, 0); err != nil {
+	if _, err := s.AddRole(ctx, Role{Key: "visitor", Capabilities: append(slices.Clone(guestSet405), "configure", "update")}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE roles SET guest = 1 WHERE key = 'visitor'`); err != nil {
@@ -171,7 +171,7 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 		t.Fatal(err)
 	}
-	if got := capsOf(t, s, "visitor"); !slices.Equal(got, guestSet305) {
+	if got := capsOf(t, s, "visitor"); !slices.Equal(got, guestSet405) {
 		t.Errorf("a custom guest role after the strip: %v", got)
 	}
 	if got := capsOf(t, s, RoleOperator); !slices.Equal(got, before[RoleOperator]) {
