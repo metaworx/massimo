@@ -2801,6 +2801,7 @@
   "email.verified": "potwierdzony",
   "email.pending": "niepotwierdzony",
   "email.inEffect": "Potwierdzony adres: {address}",
+  "email.kept": "Usunięty adres, obowiązuje do {until}: {address}",
   "email.pendingLine": "{address} nie jest jeszcze potwierdzony. Otwórz link z wiadomości na ten adres po zalogowaniu jako ten użytkownik; link jest ważny 24 godziny. Brak wiadomości? Wyślij ponownie.",
   "email.ownHint": "Massimo pisze na ten adres, gdy go potwierdzisz. Zmiana wymaga Twojego obecnego hasła.",
   "email.otherHint": "Użytkownik potwierdza adres, zalogowany, linkiem z wiadomości; do tego czasu adres jest niepotwierdzony.",

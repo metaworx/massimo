@@ -789,11 +789,14 @@ Until then the address is **not confirmed** and receives nothing else.
 - A change takes the password again.
   The old address stays the one in use until the new one is confirmed,
   and gets the notices for seven days more.
+  Change or remove it again within that time
+  and the oldest address keeps its seven days;
+  one that was in use in between is dropped at once.
 - While a confirmed address and a new one stand side by side,
   **Drop the new address** gives up the new one alone.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
-  the address stays in use for seven days.
+  the address stays in use for seven days, and the fold says until when.
 - While an address is not confirmed, its line says where no mail can go:
   e-mail is off, the server has no public `https` address,
   or the user is disabled or has ended.

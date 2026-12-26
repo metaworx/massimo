@@ -1165,6 +1165,16 @@ export interface User {
   /** With email: true */
   email_verified?: boolean;
   /**
+   * A removed address that is still in effect, for its 7 days; only where no
+   * address is confirmed. Shown as email is
+   */
+  email_kept?: string;
+  /**
+   * With email_kept: until when it is in effect
+   * @format date-time
+   */
+  email_kept_until?: string;
+  /**
    * An address set and not yet verified: it becomes email once the user redeems
    * the link mailed to it, with a session of its own. Shown as email is
    */

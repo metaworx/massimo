@@ -221,7 +221,7 @@ func TestEmailSetVerifyChangeRemove(t *testing.T) {
 	}
 	changed := a.clock.Now()
 	e := a.stored(t, a.ann)
-	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.ChangedSince(changed).Equal(changed) {
+	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.ChangedSince().Equal(changed) {
 		t.Fatalf("the new one in effect: %+v", e)
 	}
 	a.advance(t, 7*24*time.Hour-time.Second)

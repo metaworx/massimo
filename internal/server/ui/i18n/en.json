@@ -2718,6 +2718,7 @@
   "email.verified": "confirmed",
   "email.pending": "not confirmed",
   "email.inEffect": "Confirmed address: {address}",
+  "email.kept": "Removed address, in effect until {until}: {address}",
   "email.pendingLine": "{address} is not confirmed yet. Open the link in the mail to it, signed in as this user; a link is good for 24 hours. No mail there? Send it again.",
   "email.ownHint": "Massimo writes to this address once you have confirmed it. A change needs your current password.",
   "email.otherHint": "The user confirms the address with the link mailed to it, signed in; until then it is not confirmed.",

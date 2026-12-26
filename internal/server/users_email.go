@@ -85,6 +85,10 @@ func (a access) mayEmail(u store.User, self bool) bool {
 // no mail can go to it now, where none can.
 func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
 	v.Email, v.EmailVerified, v.EmailPending = e.Email, e.Verified() != "", e.Pending
+	// removed, and still in effect for its seven days
+	if now := s.mailClock().Now(); e.Verified() == "" && e.InEffect(now) != "" {
+		v.EmailKept, v.EmailKeptUntil = e.InEffect(now), e.OldUntil.UTC().Format(time.RFC3339)
+	}
 	if e.Pending == "" {
 		return
 	}

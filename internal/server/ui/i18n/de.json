@@ -2718,6 +2718,7 @@
   "email.verified": "bestätigt",
   "email.pending": "nicht bestätigt",
   "email.inEffect": "Bestätigte Adresse: {address}",
+  "email.kept": "Entfernte Adresse, gültig bis {until}: {address}",
   "email.pendingLine": "{address} ist noch nicht bestätigt. Öffne den Link in der E-Mail an diese Adresse, als dieser Benutzer angemeldet; ein Link gilt 24 Stunden. Keine E-Mail da? Sende sie erneut.",
   "email.ownHint": "Massimo schreibt an diese Adresse, sobald du sie bestätigt hast. Eine Änderung braucht dein aktuelles Passwort.",
   "email.otherHint": "Der Benutzer bestätigt die Adresse angemeldet mit dem Link aus der E-Mail; bis dahin ist sie nicht bestätigt.",

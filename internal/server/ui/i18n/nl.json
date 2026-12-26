@@ -2719,6 +2719,7 @@
   "email.verified": "bevestigd",
   "email.pending": "niet bevestigd",
   "email.inEffect": "Bevestigd adres: {address}",
+  "email.kept": "Verwijderd adres, nog geldig tot {until}: {address}",
   "email.pendingLine": "{address} is nog niet bevestigd. Open de link in de e-mail aan dit adres, aangemeld als deze gebruiker; een link is 24 uur geldig. Geen e-mail? Verzend opnieuw.",
   "email.ownHint": "Massimo schrijft naar dit adres zodra je het hebt bevestigd. Een wijziging vraagt je huidige wachtwoord.",
   "email.otherHint": "De gebruiker bevestigt het adres aangemeld met de link uit de e-mail; tot dan is het niet bevestigd.",

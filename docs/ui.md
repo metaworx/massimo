@@ -2839,6 +2839,7 @@ and a change taken after it takes the message away with the line's failure:
   "confirmed" in green, "not confirmed" in the warning colour while an address waits,
   none where the user has no address.
   Open, it shows the confirmed address where there is one,
+  a removed one that is still in effect with its end,
   and for an address that waits a line saying that the link in the mail to it
   is to be opened, signed in, within 24 hours, with **Send again**;
   where no mail can go, the line says why instead

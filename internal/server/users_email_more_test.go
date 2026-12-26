@@ -596,3 +596,31 @@ func TestEmailRemovalHoldsAgainstTheProvider(t *testing.T) {
 		}
 	}
 }
+
+// A removed address that is still in effect is shown with its end, to who
+// sees the address, until that end.
+func TestEmailRemovedIsShownWithItsEnd(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(outboxStart)
+	r := limitedRig(t, func(o *Options) { o.AuthFailures, o.mailClock = 100, kitClock{clock} })
+	r.withSecond(t, "olga", store.RoleOwner)
+	olga, _, err := r.st.User(t.Context(), "olga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := r.withProvider(t, "ben", store.RoleViewer)
+	p.signIn(t, "ben@example.org")
+	if code, text := callAPI(t, r.ts, "PUT", ownRoute, r.session(t, p.user, false), `{"email":"","current_password":"`+secondPassword+`"}`); code != 200 ||
+		!strings.Contains(text, `"email_kept": "ben@example.org"`) {
+		t.Fatalf("remove: %d %s", code, text)
+	}
+	manager := r.session(t, olga, true)
+	until := `"email_kept_until": "` + outboxStart.Add(7*24*time.Hour).UTC().Format(time.RFC3339) + `"`
+	if code, text := callAPI(t, r.ts, "GET", "/api/v1/users/ben", manager, ""); code != 200 || !strings.Contains(text, until) {
+		t.Errorf("the manager's view: %d %s, want %s", code, text, until)
+	}
+	clock.Add(7 * 24 * time.Hour)
+	if _, text := callAPI(t, r.ts, "GET", "/api/v1/users/ben", manager, ""); strings.Contains(text, "email_kept") {
+		t.Errorf("after its end: %s", text)
+	}
+}

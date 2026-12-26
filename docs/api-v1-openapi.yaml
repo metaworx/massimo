@@ -10067,6 +10067,8 @@ components:
         has_password: {type: boolean, description: False for a user with keys only}
         email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email); absent for none"}
         email_verified: {type: boolean, description: "With email: true"}
+        email_kept: {type: string, description: "A removed address that is still in effect, for its 7 days; only where no address is confirmed. Shown as email is"}
+        email_kept_until: {type: string, format: date-time, description: "With email_kept: until when it is in effect"}
         email_pending: {type: string, description: "An address set and not yet verified: it becomes email once the user redeems the link mailed to it, with a session of its own. Shown as email is"}
         email_mail: {type: string, enum: [sent, "off", no_public_address, limited, user_off, failed], description: "In the answer of a PUT that set an address: what became of the mail with the link, as EmailMail says; limited: the account's mails of the hour or the day are used up. The address is stored either way"}
         email_blocked: {type: string, enum: ["off", no_public_address, user_off], description: "With email_pending: why no mail with a link can go to it as things stand (the e-mail is off, the server has no public https address, the user is disabled or ended); absent where one can"}

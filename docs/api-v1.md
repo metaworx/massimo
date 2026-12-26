@@ -3590,9 +3590,13 @@ an address that waits receives the mail with its link and nothing else.
 - **Changing it.**
   While the new address waits, `email` stays the one in effect.
   Once the new one is confirmed, the one before receives the notices too for 7 days.
+  Through further changes and removals within those 7 days
+  the oldest address keeps its end,
+  and an address that was in effect in between goes at once.
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
-  user is void, and a confirmed address stays in effect for 7 days.
+  user is void, and a confirmed address stays in effect for 7 days,
+  shown as `email_kept` with `email_kept_until`.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
 - **The mail.**

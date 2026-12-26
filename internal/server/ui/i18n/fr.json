@@ -2720,6 +2720,7 @@
   "email.verified": "confirmée",
   "email.pending": "non confirmée",
   "email.inEffect": "Adresse confirmée : {address}",
+  "email.kept": "Adresse supprimée, encore valable jusqu’au {until} : {address}",
   "email.pendingLine": "{address} n'est pas encore confirmée. Ouvrez le lien de l'e-mail envoyé à cette adresse, connecté en tant que cet utilisateur ; un lien est valable 24 heures. Pas d'e-mail ? Renvoyez-le.",
   "email.ownHint": "Massimo écrit à cette adresse une fois que vous l'avez confirmée. Une modification demande votre mot de passe actuel.",
   "email.otherHint": "L'utilisateur confirme l'adresse, connecté, avec le lien reçu par e-mail ; d'ici là elle n'est pas confirmée.",

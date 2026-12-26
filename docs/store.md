@@ -421,7 +421,8 @@ CREATE TABLE users (
     email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0309: an address set and not yet verified
     email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
     email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
-    email_removed INTEGER NOT NULL DEFAULT 0     -- migration 0310: 1, the address was removed and none set since
+    email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0310: 1, the address was removed and none set since
+    email_changed_at TEXT                        -- migration 0311: when the address in effect last changed
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -1395,6 +1396,12 @@ Notes on the tables:
   and at a removal it also empties `email` and fills `email_old`.
   A change or a removal moves the verified address to `email_old`
   for 7 days (`email_old_until`), after which the mail worker clears it.
+  While `email_old` lasts it is not replaced:
+  an address that was in effect between it and now goes at once,
+  and its recipient in `mail_outbox` is forgotten as a removed one's.
+  `email_changed_at` is written by every change of the address in effect,
+  a first verification and a removal included, never moves back,
+  and is what `UserEmail.ChangedSince` returns.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
@@ -2225,6 +2232,10 @@ Its down part drops the six columns: the addresses are lost.
 `0310_users_email_removed.sql` (AP Mail v1.0, Block 6) adds `users.email_removed`,
 and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column: a provider may then fill a removed address again.
+
+`0311_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
+and keeps `min_reader` 305: additive, NULL where not written.
+Its down part drops the column.
 
 #### Two lines of releases
 

@@ -110,6 +110,23 @@ def test_own_address_set_sent_again_and_removed(new_context, case, watch, guard,
         assert wait_until(page, f"!document.querySelector('{FOLD}-title .flag')", 10), "no badge"
         got = api_call("GET", f"api/v1/users/{name}")
         assert "email_pending" not in got and "email" not in got, f"no address on the server: {got}"
+
+        # a confirmed address removed: the server's answer as it is within its seven days, shown with its end
+        until = "2026-12-08T10:00:00Z"
+        kept = dict(got, email_kept=address, email_kept_until=until)
+
+        def removed(route):
+            if route.request.method != "GET":
+                return route.continue_()
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(kept))
+
+        safe_route(page, "**/api/v1/me/profile", removed)
+        page.evaluate("document.dispatchEvent(new Event('emailverified'))")
+        assert wait_until(page, f"!!document.querySelector('{FOLD} .email-kept')", 10), "the address still in effect"
+        line = page.locator(FOLD + " .email-kept").inner_text()
+        assert address in line and "2026" in line and "{" not in line, line
+        assert page.locator(FOLD + " .email-in-effect").count() == 0, "not as the confirmed one"
+        page.unroute("**/api/v1/me/profile")
     finally:
         after_pages(lambda: remove_user(name))
 

@@ -7,7 +7,8 @@
  * A user's e-mail address (AP Mail v1.0, Block 6), for My profile and for
  * a user's panel in System settings → Users: a fold of the shared kind
  * whose summary says how the address stands (confirmed, not confirmed),
- * the address in effect and the one that waits with Send again, and a
+ * the address in effect (a removed one with its end) and the one that
+ * waits with Send again, and a
  * settings form with the address, Save and Remove address. With one
  * confirmed and another that waits, the waiting one is dropped by itself,
  * and Remove address asks, naming both. One's own
@@ -29,6 +30,7 @@ import { useForm } from "./forms";
 import { useLang } from "./lang";
 import { PasswordField } from "./password";
 import { BusyButton, Question, useAsk } from "./question";
+import { fmtWhen } from "./time";
 
 /**
  * emailSaid is what a change of an address taken says: removed, or by the
@@ -162,6 +164,7 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   return (
     <Foldable id={id} cls="email-fold" open={open} onToggle={onToggle} summary={summary} summaryProps={{ id: id + "-title" }}>
       {open && verified && <p class="small email-in-effect">{t("email.inEffect", { address: verified })}</p>}
+      {open && u.email_kept && <p class="small email-kept">{t("email.kept", { address: u.email_kept, until: fmtWhen(u.email_kept_until || "") })}</p>}
       {open && pending && (
         <div class="email-pending">
           <p class="small email-pending-line">{pendingSaid(u, pending)}</p>
