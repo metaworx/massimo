@@ -1852,6 +1852,7 @@ func TestReachedAfterTheContextEnds(t *testing.T) {
 // programme's temperature next changes; no next_switch for a programme
 // that never changes it.
 func TestRoomProgramNextSwitch(t *testing.T) {
+	t.Parallel()
 	r := startServer(t)
 	week := func(points string) string {
 		days := []string{"saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"}
