@@ -140,7 +140,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   const thermostats = room.devices.filter(isThermostat).length;
   const off = !!ui.sending;
   return (
-    <Dropdown cls={(thermostats === 0 && room.devices.length > 0) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯">
+    <Dropdown cls={"dots" + hid(thermostats === 0 && room.devices.length > 0)} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯">
       <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
         // A boost opens the valves by the thermostats' boost settings for
         // their boost time; they then return to the mode they had.
