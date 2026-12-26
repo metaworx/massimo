@@ -1742,6 +1742,7 @@
   "log.disagree.before.wall_thermostat": "what its wall thermostat showed",
   "log.disagree.before.radiator_thermostat": "what its first radiator thermostat with a state showed",
   "log.disagree.why.today": "once a day at most, and it was today",
+  "log.disagree.why.superseded": "a newer setpoint to the room or to one of its thermostats came since",
   "log.disagree.why.no_state": "no recent setpoint of Massimo's, no state most of its thermostats show and no wall thermostat to take it from",
   "log.disagree.program": "on the week programme",
   "log.sum.driftNot": "does not follow its week programme: {setpoint} instead of {expected} since the switch point at {at}, while the room's other thermostats follow theirs; its clock or its programme is suspect",
