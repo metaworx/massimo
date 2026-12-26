@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.3: small faults of the page
+# AP PageLeftovers v1.4: small faults of the page
 
 ## TL;DR
 
@@ -14,7 +14,9 @@ each with the test that shows it.
 - leftovers: a declaration, two ids, a comment, `hideToast()`,
   a field's place
 - personal page's title on a phone: cut beside **Forget key** → whole
-- Blocks 1 to 6 and 8 on `maint/0.19` → `maint/0.20` → `main`;
+- colour scheme waiting behind the settings' save: a read of the settings
+  writes over it → kept
+- Blocks 1 to 6, 8 and 9 on `maint/0.19` → `maint/0.20` → `main`;
   Block 7 on `main`
 
 ### Blocks
@@ -27,6 +29,7 @@ each with the test that shows it.
 6. A settings read that fails is said
 7. Leftovers of the page
 8. The personal page's title is not cut
+9. A scheme waiting behind the settings' save is kept
 
 ## Discussion
 
@@ -112,6 +115,33 @@ In this plan `ui/` is `internal/server/ui/`.
   - B (not taken): that block lands the headings walk with this case
     under Known gaps of `docs/ui.md`, and the fix goes on the roadmap.
   - C (not taken): the long-heading check is dropped from that block.
+- **D11-B.** A read of the preferences that begins between the two saves
+  (`PUT`s) of one push loses a change of a colour scheme without a word
+  (the owner, 2026-12-26, asked as "PageLeftovers.D11").
+  It takes a slow first save, the `401` of another request
+  that opens the sign-in card, and the same user's sign-in,
+  whose `afterLogin` starts a read.
+  - B (taken): it is closed, each setting being taken
+    only just before its own save (Block 9).
+    Cost, told to the owner: where the settings' save meets a `401`,
+    a scheme that still waits is then held by the card
+    and sent at the sign-in, instead of being said not saved;
+    a documented behaviour of the card and its tests change.
+  - A (not taken): left, and named in the plan:
+    it was so on `maint/0.19` before.
+- **D12-D.** The personal page's row below 360 px
+  (German, signed in by an API key),
+  where after Block 8's title fix the ☰ **Sections** button
+  was pushed partly out of the window,
+  which cannot be scrolled to it
+  (the owner, 2026-12-26, asked as "PageLeftovers.D12").
+  - D (taken): below 360 px the button drops its icon and some padding,
+    so that the title, the button's words and ☰ stay whole on one row.
+    Built in Block 8, merged as #991.
+  - A (withdrawn by the coordinating session once the review showed
+    that ☰ cannot be reached): accept the row as first built.
+  - B (not taken): below 360 px the title is cut as before.
+  - C (not taken): below 360 px the button on a row of its own.
 
 ### Not in this plan
 
@@ -120,11 +150,9 @@ In this plan `ui/` is `internal/server/ui/`.
   (**Notifications**, not **My settings**):
   they are written over only where a sign-in held changes of them.
 - A settings push that was already sent before the settings' read began.
-- A read of the settings begun between the two `PUT`s of
-  `pushPreferences`: it writes the server's schemes over a change that
-  still waits, and that change is lost.
-  The path: the first `PUT` is slow, another request's `401` opens the
-  card, the same user signs in, and the sign-in starts a read.
+- Two overlapping `PUT`s of one preference, the older arriving last:
+  the server keeps the older value.
+  A possible later block: one push at a time.
 - Another tab of the same browser that reads the settings while this
   tab's change still waits.
 - The newer of two reads fails and the older succeeds:
@@ -319,6 +347,31 @@ there the fault is read, not seen.
   Not verified: the field styles changed since the report.
   A non-wide control that wraps goes to the right of its line
   (`ui/style.css:2336`, `margin-left: auto`).
+
+### A scheme behind the settings' save
+
+The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
+
+- Today: `pushPreferences` (line 1130) waits for the reads under way
+  (`prefsReads`, line 1083), then `takeScheduled` (line 1070)
+  takes `ui` and `schemes` in one turn and sends them one after the other.
+- Fault: while the first `PUT` is out, the second preference is neither
+  scheduled nor noted.
+  A read begun then (`loadPreferences`, line 1189) marks as waiting
+  only what `prefsSync.keys` still holds (line 1192),
+  so it writes the server's schemes over the browser's,
+  and `preferenceBody("schemes")`, built after the first `PUT`,
+  sends the server's own back: the change is gone, without a word.
+  `holdPushes` (line 458) finds nothing to hold either,
+  and `flushPreferences` (line 1155), a page hidden or left,
+  returns at once, since no timer runs:
+  the scheme stays in the browser only.
+- The path to it: the first `PUT` is slow, another request's `401`
+  opens the sign-in card, the same user signs in,
+  and `afterLogin` starts a read.
+  The same loss takes a Log out during the first `PUT`,
+  and a page closed during it.
+- Lines: `maint/0.19`, `maint/0.20` and `main`.
 
 ## Implementation Plan
 
@@ -781,6 +834,169 @@ there the fault is read, not seen.
   `gofmt -l .`; `go vet` for linux, windows and darwin.
   The whole suite is CI's.
 
+### Block 9: A scheme waiting behind the settings' save is kept
+
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
+- `ui/login.js`:
+  - `pushPreferences` takes the settings (`ui`), sends their `PUT`,
+    and only then takes the colour schemes (`schemes`) and sends theirs:
+    each is taken just before its own save,
+    after waiting for the reads under way, as Block 4's loop does;
+  - taking one preference leaves the other scheduled,
+    and ends the wait of `schedulePreferences` only with the last one,
+    so that `flushPreferences`, `holdPushes` and `logout`,
+    which take what is left, work as before;
+  - `holdPushes` (line 458) takes no waiting push where the page knows
+    nobody (`state.me` null: the read of who is in failed, its card
+    dismissed): the card could neither judge it nor give it back
+    (`resumePushes` schedules only where `canSync`), so a scheme waiting
+    behind the refused save would be lost without a word.
+    It goes at once, and is said not saved, as before this block;
+  - `resumePushes` (line 475) is unchanged;
+  - `flushPreferences`: a `PUT` that fails on a page that lives on,
+    in the same session and for the same user, is taken up again
+    (`sendAgain`): where the sign-in card of that user is open,
+    it holds it as `holdPushes` would have, the reads under way told,
+    so that it neither goes meanwhile nor under whoever signs in;
+    else it is scheduled,
+    and the push that follows says a failure:
+    since the settings are saved first, a flush now takes a scheme
+    that the running push would have sent and said.
+    Where the request cannot be sent at all
+    (the app with no key proof kept, `apiRequest`, which then resolves),
+    it takes nothing, and what waits stays for the push;
+  - `prefsSync.who` notes the user who scheduled what waits
+    (`schedulePreferences`, which runs only with a user known).
+    Once another user is known, their scheduling, their read
+    (`loadPreferences`), a push and a flush drop it.
+    While the page knows nobody it goes as before,
+    to be refused and said where the page holds no token;
+    the same user signing in again keeps it;
+  - `forgetSession` drops what still waits
+    (`takeScheduled`, before anything is forgotten):
+    sent later it would take what the browser holds by then,
+    and a Log out followed by the same user's sign-in
+    would empty their colour schemes on the server.
+    What it drops is said not saved,
+    except where another user is known to be signed in;
+  - `dropOthers` also takes back what the line says of a failed save
+    (`prefsSync.failed`), so that the next user does not read
+    of the change of the user who left;
+    the same user signing in again still sees it;
+  - the comments say so.
+  Nothing of what Block 4 built changes: the card takes what a read
+  under way notes or judges, the names it holds keep the value they
+  replaced, the read ends before the language table is loaded,
+  and each change is judged once.
+- What changes for the user:
+  - a read begun during the first save finds the scheme's change
+    still waiting and keeps it;
+  - a `401` on the settings' save leaves the scheme scheduled:
+    the sign-in card holds it, and the same user's sign-in judges and
+    sends it by the rules of the held changes (the age of 12 hours,
+    the server's value, "superseded"), where it said it was not saved
+    before.
+    A card dismissed gives it back to be sent, without a session,
+    which the server refuses and the page says, as for any held change;
+  - a Log out or a page left during the first save sends the scheme;
+  - a scheme changed during the first save is sent once, its newest
+    value;
+  - the settings are saved before the schemes also after the editor's
+    **Save**, **Import** and **Delete** (it was the order of scheduling);
+    between the two saves another device may read a chosen scheme that
+    is not there yet, and shows the default colours until its next read;
+  - a save sent as the page was hidden that fails is sent again,
+    or held by the sign-in card where that is open;
+  - a change still waiting when the page forgets who was signed in
+    is said not saved, and never sent;
+    another user's sign-in takes that line back;
+  - what another user left waiting is dropped, not sent.
+- What stays:
+  - the sign-in card opens once more after a dismissed card,
+    at the scheme's refusal; it would come back at the next poll anyway;
+  - a read begun while a `PUT` of the same preference is out still shows
+    the old value ("Not in this plan");
+  - a hidden page's save that fails while the page knows nobody
+    is not tried again, and nothing is said;
+  - a save that fires between another user's sign-in
+    and the read of who they are, where nobody was known before,
+    can go under their sign-in (as before this block).
+- Tests, `tools/ui-test/test_preferences.py`, with the clock paused,
+  the reads held by `ReadsHeld` and the settings' `PUT` held:
+  - a read begun while the settings' save is out,
+    answered with the preferences as they were: the scheme reaches the
+    server;
+  - the scheme changed while the settings' save is out:
+    the server gets the newest, once;
+  - the page hidden while the settings' save is out:
+    the scheme's `PUT` goes at once.
+  All fail without the fix.
+- Test, `tools/ui-test/test_preferences.py`,
+  the scheme's `PUT` sent as the page is hidden answered 500:
+  the page shown again, the scheme is sent again and reaches the server.
+  It fails without the fix.
+- Test, `tools/ui-test/test_preferences.py`,
+  in the app with no key proof kept, the page hidden
+  while the settings' save is out: nothing is sent then,
+  and the scheme goes after that save.
+  It fails without the fix.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  the operator's scheme waiting behind the settings' save,
+  the page knowing nobody, another request's `401`,
+  and the owner signed in:
+  the owner's server and page keep the owner's schemes.
+  It fails without the fix.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  the settings' save refused with a scheme waiting:
+  the card holds the scheme and no `PUT` of it goes;
+  the same user signed in, the server gets it;
+  dismissed, the page says it was not saved.
+  It fails without the fix.
+  `test_a_change_the_card_holds_survives_a_read_answered_meanwhile`
+  stays as it is: its endings "dismissed" and
+  "answered-after-dismissal" fail where `holdPushes` takes a waiting push
+  with nobody known.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  the scheme's `PUT` sent as the page is hidden answered 500
+  under the sign-in card:
+  nothing goes while the card is open;
+  the same user signed in, the server gets the scheme;
+  another user signed in, their read of who is in still out,
+  nothing goes.
+  It fails without the fix.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  the same `PUT` failing while a Log out is under way:
+  the page says it was not saved;
+  the user signed in again and the page hidden
+  before the settings' read answers,
+  no schemes are sent and the server keeps them,
+  and the line still says it.
+  Another user signed in instead does not see the line.
+  The server's schemes are asserted before the line,
+  so that each is proven by itself:
+  it fails without the drop at the server's schemes,
+  without the line at the line's assertion,
+  and, for the other user, without `dropOthers` taking the line back.
+- Docs: `docs/ui.md`, beside "a settings change waiting for its second
+  waits for the sign-in" and "A change made while the settings are being
+  read is kept": the two saves go one after the other, each preference
+  still to be saved until its own, so that a read keeps it, the card
+  holds it, and a page left sends it; the card holds a scheme waiting
+  behind a refused save of the settings.
+- CHANGELOG:
+  `CHANGELOG.d/0.19/Fixed/claude-pageleftovers-scheme-waiting.md`,
+  "- A colour scheme waiting behind a slow save of the settings is no longer
+  lost."
+- **Verification:**
+  `tools/ui-test/run.sh smoke test_preferences.py` and
+  `tools/ui-test/run.sh smoke test_sign_in_resend.py`, the new and changed
+  tests in the four cases; `make ui-check`; the `TestUI` run and the guards
+  of Block 1; `gofmt -l .`; `go vet` for linux, windows and darwin.
+  The whole suite is CI's.
+- **Upward:** 0.19 into 0.20, then into `main`:
+  `ui/login.js` is the same there, `docs/ui.md` is not:
+  take each line's sentences beside their neighbours.
+
 ## Proposed commit message
 
 Registration, made:
@@ -790,9 +1006,12 @@ Revision v1.1, made:
 "The lines are 0.19, 0.20 and main, and every decision is taken."
 Revision v1.2, made:
 `chore(aps): +PageLeftovers v1.2`.
-This revision:
+Revision v1.3, made:
 `chore(aps): PageLeftovers v1.3` -
 "What the sign-in card holds beside a read, and D10's options."
+This revision:
+`chore(aps): +PageLeftovers v1.4` -
+"D11-B, D12-D and Block 9."
 
 One per block:
 
@@ -806,9 +1025,13 @@ One per block:
    - and, only where the look shows the fault,
      `fix(ui): The virtual WT's address field stays in its row`
 8. `fix(ui): The personal page's title is not cut beside Forget key`
+9. `fix(ui): A scheme waiting behind the settings' save is kept`
 
 ## Change History
 
+- v1.4 (2026-12-26): the owner's decisions D11-B and D12-D.
+  New Block 9: a colour scheme waiting behind the settings' save is kept;
+  the window between the two `PUT`s leaves "Not in this plan".
 - v1.3 (2026-12-26): from Block 4's review: what `holdPushes` returns, the held
   values of what the card holds, the read's end, their tests,
   and the holes that stay, the window between the two `PUT`s with its path.
