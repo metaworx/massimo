@@ -8,6 +8,7 @@ package store
 // Mail v1.0, Block 6).
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -238,5 +239,72 @@ func TestRestoreDropsUnvouchedAndKeepsNoConfirmation(t *testing.T) {
 	var n int
 	if err := b.s.db.QueryRowContext(ctx, `SELECT count(*) FROM mail_address_resets`).Scan(&n); err != nil && !errors.Is(err, sql.ErrNoRows) || n != 0 {
 		t.Errorf("%d confirmations came back: %v", n, err)
+	}
+}
+
+// A restore that removes the links sends none of the mails that carry one:
+// one of the integrations alone too.
+func TestRestoreCancelsEveryMailWithALink(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{ScopeUsers, ScopeIntegrations} {
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			b, bob := resetBox(t)
+			dir := backupDir(t, b.s)
+			queueReleaseTo(t, b.s, bob)
+			restoreScopes(t, b.s, dir, false, scope)
+			var waiting, links int
+			if err := b.s.db.QueryRow(`SELECT count(*) FROM mail_outbox WHERE kind = ? AND state = ?`, LinkRelease, MailQueued).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.s.db.QueryRow(`SELECT count(*) FROM mail_links`).Scan(&links); err != nil {
+				t.Fatal(err)
+			}
+			if waiting != 0 || links != 0 {
+				t.Errorf("%d release mails wait, %d links", waiting, links)
+			}
+		})
+	}
+}
+
+// A release mail queued after a restore that took another key is sealed with
+// that key, so that the next start opens it.
+func TestQueueReleaseSealsForTheRestoredKey(t *testing.T) {
+	t.Parallel()
+	b, bob := resetBox(t)
+	next := bytes.Repeat([]byte{7}, len(b.s.sealKey()))
+	b.s.secretMu.Lock()
+	b.s.replaced = next
+	b.s.secretMu.Unlock()
+	queueReleaseTo(t, b.s, bob)
+	// as the next start holds it
+	b.s.secretMu.Lock()
+	b.s.secret, b.s.replaced = next, nil
+	b.s.secretMu.Unlock()
+	rows, err := b.s.QueuedMail(context.Background())
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	body, err := b.s.MailBody(context.Background(), rows[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Body = body
+	if got, lost := b.s.OpenMailBody(rows[0]); lost || got != "body" {
+		t.Errorf("the body %q, lost %v", got, lost)
+	}
+}
+
+// queueReleaseTo queues a release mail of u's to an address before.
+func queueReleaseTo(t *testing.T, s *Store, u User) {
+	t.Helper()
+	now := s.Now()
+	if _, err := s.db.Exec(`UPDATE users SET email_old = 'old@example.org', email_old_until = ? WHERE id = ?`, formatTime(now.Add(24*time.Hour)), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.QueueRelease(context.Background(), LinkHash("release"), now.Add(time.Hour), OutboxMail{MessageID: "<r@example.org>", Kind: LinkRelease,
+		Class: MailNormal, Recipient: "old@example.org", UserID: u.ID, GiveUp: now.Add(time.Hour), NextTry: now, Created: now}, "body", now.Add(-24*time.Hour),
+		func([]OutboxMail) error { return nil }); err != nil {
+		t.Fatal(err)
 	}
 }

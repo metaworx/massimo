@@ -1830,9 +1830,9 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 			return err
 		}
 	}
-	// a reset was asked of the accounts replaced
+	// no mail goes out with a link that was just removed
 	if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
-		WHERE state IN (?, ?) AND kind = ?`, MailCancelled, r.s.nowText(), MailQueued, MailSending, KindResetMail); err != nil {
+		WHERE state IN (?, ?) AND kind IN (?, ?, ?)`, MailCancelled, r.s.nowText(), MailQueued, MailSending, KindResetMail, LinkVerify, LinkRelease); err != nil {
 		return err
 	}
 	// a provider's address whose identity or provider did not come with it

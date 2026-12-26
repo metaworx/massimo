@@ -1519,6 +1519,8 @@ Notes on the tables:
   A restore never replaces or removes a row of the table, and brings over
   from the backup the waiting security notices alone
   ("Restore by scope", section 7): a restore must not send an old link.
+  One of `users` or `integrations` removes every link, and cancels every waiting mail
+  that carries one (`reset`, `verify`, `release`).
   A server backup carries the table as it is
   (recipients readable, but the forgotten ones, bodies sealed).
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
