@@ -3012,7 +3012,7 @@
   "cap.setpoint": "impostare temperature e modalità",
   "cap.lock": "bloccare e sbloccare i termostati",
   "cap.configure": "temperature, impostazioni dei dispositivi, programmi settimanali",
-  "cap.rename": "rinominare stanze e dispositivi",
+  "cap.rename": "rinominare stanze, dispositivi e impianti",
   "cap.structure": "spostare e rimuovere dispositivi, eliminare stanze",
   "cap.pair": "associare dispositivi",
   "cap.discover": "cercare Cube nella rete",

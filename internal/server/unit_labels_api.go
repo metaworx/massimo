@@ -18,6 +18,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/units"
@@ -31,6 +32,20 @@ func (s *Server) unitLabelRoutes(api func(string, string, func(http.ResponseWrit
 		api("PUT "+base+"/labels/{lang}", "rename", s.putUnitLabel)
 		api("DELETE "+base+"/labels/{lang}", "rename", s.deleteUnitLabel)
 	}
+}
+
+// noDotItems answers 404 where the item of a unit's path is "." or "..",
+// which is no item: the mux would answer a redirect to the path cleaned of
+// it, which for ".." is a route of the unit itself.
+func noDotItems(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// /api/v1/units/{id}/items/{item}/…
+		if p := strings.Split(r.URL.EscapedPath(), "/"); len(p) > 6 && p[3] == "units" && p[5] == "items" && (p[6] == "." || p[6] == "..") {
+			notFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // labelledUnit is the unit a label route names, where the caller sees it,

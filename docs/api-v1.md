@@ -5906,6 +5906,7 @@ so the replay of a new API key's creation answers without the key;
 a refusal keeps its `code`, `params` and `error`.
 The login, the logout, the stream ticket and the preferences take no key
 and are no commands.
+Nor do the writes of a unit's labels ("The owner's labels of a unit").
 
 Finished commands are kept for `commands.keep_days` (`GET`/`PUT /api/v1/settings`),
 0 for ever, the default;
@@ -6135,10 +6136,11 @@ a label also holds no format character but the zero-width joiner.
 
 Each write is an audit row (`unit.label`, `unit.label_remove`)
 without the request's body, a refused one with the error's `code` alone;
-none is a command or a line of the log.
+none is a command or a line of the log, and none takes an `Idempotency-Key`.
 The row's `path` names an item without an option's value
 (`option:<field>:`, of a field's key that holds `:` its part before it),
 and holds `…` for a text that is no item's form.
+An item of `.` or `..` is no route: `404`, with no redirect.
 
 ### GET /api/v1/cubes
 

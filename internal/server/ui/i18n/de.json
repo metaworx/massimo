@@ -3010,7 +3010,7 @@
   "cap.setpoint": "Temperaturen und Modi setzen",
   "cap.lock": "Thermostate sperren und entsperren",
   "cap.configure": "Temperaturen, Geräteeinstellungen, Wochenprogramme",
-  "cap.rename": "Räume und Geräte umbenennen",
+  "cap.rename": "Räume, Geräte und Heizgeräte umbenennen",
   "cap.structure": "Geräte verschieben und entfernen, Räume löschen",
   "cap.pair": "Geräte anlernen",
   "cap.discover": "Cubes im LAN suchen",

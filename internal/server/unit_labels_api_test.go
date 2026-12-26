@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -121,6 +122,9 @@ func TestUnitLabelRights(t *testing.T) {
 	guest := userToken(t, r.st, "gina", store.RoleGuest)
 	_, renames := registerHAAt(t, r.st, strings.Repeat("9", 32), []string{"read", "rename", "units.read"})
 	_, controls := registerHAAt(t, r.st, strings.Repeat("8", 32), []string{"read", "units.read", "units.control"})
+	_, blind := registerHAAt(t, r.st, strings.Repeat("7", 32), []string{"read", "rename"})
+	made := userToken(t, r.st, "made", store.RoleOwner)
+	asAnIntegrations(t, r.st, "made", i)
 
 	type caller struct {
 		who     string
@@ -148,15 +152,41 @@ func TestUnitLabelRights(t *testing.T) {
 		{"the source's own key", key, nil, 404, "unit_unknown"},
 		{"a hidden integration", renames, nil, 404, "unit_unknown"},
 		{"a scoped user", guest, nil, 404, ""},
+		{"rename without units.read", blind, nil, 404, "unit_unknown"},
+		{"the key of a user the source made", made, nil, 404, "unit_unknown"},
 	}
 	for _, c := range hidden {
 		routes(c)
 	}
 	routes(caller{"a viewer", viewer, nil, 403, ""})
+
+	// A hidden unit answers as one that is not there: the status, the
+	// headers but the date, and the body but the id it repeats.
+	unknown := "01a28c24-0000-7000-8000-000000000000"
+	for _, req := range [][3]string{
+		{"GET", "", ""},
+		{"PUT", "/de", `{"label":"Nein"}`},
+		{"DELETE", "/de", ""},
+	} {
+		answer := func(uuid string) (string, http.Header, int) {
+			t.Helper()
+			resp, text := callWith(t, r.ts, req[0], itemLabels(uuid, "field:mode")+req[1], renames, req[2], nil)
+			h := resp.Header.Clone()
+			h.Del("Date")
+			return strings.ReplaceAll(text, uuid, "<id>"), h, resp.StatusCode
+		}
+		hiddenBody, hiddenHead, hiddenCode := answer(u.ID)
+		body, head, code := answer(unknown)
+		if hiddenCode != code || hiddenBody != body || !reflect.DeepEqual(hiddenHead, head) {
+			t.Errorf("%s: hidden %d %v %s, unknown %d %v %s", req[0], hiddenCode, hiddenHead, hiddenBody, code, head, body)
+		}
+	}
 	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
 		t.Fatalf("the flag: %d %s", code, text)
 	}
 	routes(caller{"the source's own key, the flag on", key, nil, 404, "unit_unknown"})
+	routes(caller{"the key of a user the source made, the flag on", made, nil, 404, "unit_unknown"})
+	routes(caller{"rename without units.read, the flag on", blind, nil, 404, "unit_unknown"})
 	routes(caller{"units.control without rename", controls, nil, 403, ""})
 	routes(caller{"a call below the level that renames", renames, asFrom(haAnna, LevelControl, strings.Repeat("9", 32)), 403, ""})
 	routes(caller{"rename without units.control", renames, nil, 200, ""})
@@ -164,8 +194,18 @@ func TestUnitLabelRights(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "PUT", itemLabels(u.ID, "")+"/de", owner, `{"label":"Kessel"}`); code != 200 {
 		t.Fatalf("PUT: %d %s", code, text)
 	}
+	// a log row names the unit, so that the delete keeps its row
+	db := storekit.Raw(t, r.st)
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO log (uuid, time, kind, source, level, data, unit_id)
+		SELECT 'kept', '2026-12-26T00:00:00Z', 'change', 'server', 20, '{}', id FROM units`); err != nil {
+		t.Fatal(err)
+	}
 	if code, text := callAPI(t, r.ts, "DELETE", unitPath, key, ""); code != 200 {
 		t.Fatalf("the delete: %d %s", code, text)
+	}
+	var kept int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM units WHERE uuid = ? AND deleted_at IS NOT NULL`, u.ID).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("the deleted unit's row: %d %v", kept, err)
 	}
 	routes(caller{"a deleted unit", owner, nil, 404, "unit_unknown"})
 }
@@ -196,6 +236,9 @@ func TestUnitLabelRefusals(t *testing.T) {
 		{itemLabels(u.ID, "") + "/de", `{"name":"x"}`, 400, ""},
 		{itemLabels(u.ID, "") + "/de", `{"label":"` + strings.Repeat(" ", 1<<16) + `"}`, 413, "unit_body_too_large"},
 		{itemLabels("none", "") + "/de", ok, 404, "unit_unknown"},
+		// not the redirect of the mux to the unit's own label route
+		{itemLabels(u.ID, "..") + "/de", ok, 404, ""},
+		{itemLabels(u.ID, ".") + "/de", ok, 404, ""},
 	} {
 		if code, text := callAPI(t, r.ts, "PUT", c.path, owner, c.body); code != c.code || c.refusal != "" && answerCode(text) != c.refusal || len(text) > 600 {
 			t.Errorf("PUT %s %.60s: %d %.300s", c.path, c.body, code, text)
@@ -203,6 +246,20 @@ func TestUnitLabelRefusals(t *testing.T) {
 	}
 	if code, text := callAPI(t, r.ts, "DELETE", itemLabels(u.ID, "field:none")+"/de", owner, ""); code != 200 {
 		t.Errorf("DELETE of no item: %d %s", code, text)
+	}
+	for _, item := range []string{".", ".."} {
+		for _, method := range []string{"GET", "DELETE"} {
+			path := itemLabels(u.ID, item)
+			if method == "DELETE" {
+				path += "/de"
+			}
+			if code, text := callAPI(t, r.ts, method, path, owner, ""); code != 404 {
+				t.Errorf("%s %s: %d %s", method, path, code, text)
+			}
+		}
+	}
+	if code, text := callAPI(t, r.ts, "GET", itemLabels(u.ID, ""), owner, ""); code != 200 || strings.Contains(text, "Kessel") {
+		t.Errorf("the unit's own labels after them: %d %s", code, text)
 	}
 }
 
