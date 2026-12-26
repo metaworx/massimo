@@ -1152,6 +1152,13 @@ hence `failed_checks_forgotten`.
   the only one the sign-in left at the server (AP MobileApp, F36),
   and a write so held, by `api()` and by `apiRaw`, fails as not sent,
   no card opening.
+- `test_maintenance.py`, the maintenance mode (AP IncidentTools, Block 3):
+  switched on by `massimo maintenance on` (`helpers.maintenance`),
+  the card takes the sign-in's place and the session is kept,
+  a wrong key is refused, the key enters under the banner,
+  Switch off brings the kept session's page back,
+  a signed-out page gets its sign-in card back by itself,
+  and the connect page lists the server as in maintenance.
 - `test_first_owner.py`, the first owner in the sign-in card (AP FirstOwner),
   `/api/v1/me` stubbed as an open server:
   the card opens at the page's start with the first owner's form,

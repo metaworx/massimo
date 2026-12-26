@@ -644,6 +644,22 @@ A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
 Submitted so, the form says it there only and puts you in the second field.
 
+## Maintenance mode
+
+Whoever runs the server can put it into maintenance mode,
+for example after an incident.
+The page then shows a **Maintenance mode** card instead of the sign-in:
+nobody can sign in, and no change is taken.
+The heating goes on by its programmes.
+Wait; the page returns by itself once the mode has ended,
+and you do not have to sign in again.
+
+The card takes the **maintenance key**,
+which the person who switched the mode on was shown once.
+With it you are in as the user it was made for,
+under a banner **Maintenance mode.**;
+**Switch off** on the banner ends the mode.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

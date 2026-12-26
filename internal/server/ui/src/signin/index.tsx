@@ -14,7 +14,8 @@
  * SecondFactor), the
  * notice of the changes a sign-in did not save into #kept-changes-slot
  * (AP SteadyTests v2.5, Block 18), and the open server's warning into
- * #open-banner-slot, each drawn once as
+ * #open-banner-slot, and the maintenance mode's card and banner
+ * (Maintenance.tsx), each drawn once as
  * parts.js loads, before any sign-in is asked for, and from then on by
  * their signals: who is in (shared/me.ts, state.me underneath, which
  * login.js applyCaps writes at every read of it), and what askLogin and
@@ -32,6 +33,7 @@ import { Banner } from "./Banner";
 import { Card } from "./Card";
 import { FactorMissing } from "./FactorMissing";
 import { FactorReset } from "./FactorReset";
+import { MaintenanceBanner, MaintenanceCard, maint as maintShown, type Maint } from "./Maintenance";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
@@ -40,7 +42,13 @@ import { askChoose, keepCode } from "./Unlock";
 import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
 import type { Step } from "../shared/second";
 
-mounter("login-dialog", () => <Card />)();
+/** Dialog is what the sign-in's dialog holds: the maintenance card while the server's mode shuts the page, else the sign-in card. */
+function Dialog() {
+  return maintShown.value === "card" ? <MaintenanceCard /> : <Card />;
+}
+
+mounter("login-dialog", () => <Dialog />)();
+mounter("maintenance-banner-slot", () => <MaintenanceBanner />)();
 mounter("factor-reset-slot", () => <FactorReset />)();
 mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
 mounter("factor-missing-slot", () => <FactorMissing />)();
@@ -74,6 +82,10 @@ const signIn = register("signIn", {
   /** open takes askLogin's opening: the way chosen, or "owner" for the first owner's form, a provider's refusal to say ("" for none) and the sign-in it answers. */
   open(on: Way | "owner", said: string, ask: SignInAsk): void {
     open(on, said, ask);
+  },
+  /** maintenance shows the maintenance card, or the banner of a session the maintenance key opened (app.js). */
+  maintenance(what: Maint): void {
+    maintShown.value = what;
   },
   /** providerStep takes the step a provider's sign-in came back with, which the card just opened asks (login.js askLogin). */
   providerStep(step: Step): void {

@@ -103,7 +103,7 @@ import type { Passed, Step } from "../shared/second";
 const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"], ["code", "login.otp"]];
 
 /** Menu is the card's ☰: the version, the language and the mode before anyone signs in, as My settings sets them, and in the app Select server last, off while a request of the card is under way. */
-function Menu() {
+export function Menu() {
   useLang(); // the language and the mode chosen are state.settings', signals (shared/data.ts)
   const servers = !!appConnect();
   return (
