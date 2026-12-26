@@ -34,11 +34,23 @@ type Added struct {
 
 // auditedSince are the beginnings of the audit's actions that change who
 // gets in.
-var auditedSince = []string{"user.", "role.", "token.", "identity.", "second_factor.", "provider.", "integration."}
+var auditedSince = []string{"user.", "role.", "token.", "identity.", "second_factor.", "provider.", "integration.", "capability.", "maintenance.", "pairing."}
+
+// AuditedActions are the further actions that AddedSince lists, by their
+// whole names: by each an owner's session can leave a way in, widen one,
+// or weaken what the audit keeps.
+var AuditedActions = []string{
+	"settings.update", "update.start", "password.forget", "push.subscribe", "session.handover",
+	"cube.add", "cube.update", "restore.start",
+	"serverbackup.restore", "serverbackup.newbox_restore", "serverbackup.push",
+	"serverbackup.key_add", "serverbackup.key_confirm", "serverbackup.key_update",
+	"serverbackup.target_add", "serverbackup.target_update",
+}
 
 // AddedSince lists what was added or changed at or after since: users, API
 // keys, linked accounts and second factors, oldest first, and the audit
-// rows of the changes of who gets in, oldest first.
+// rows of the changes of who gets in (auditedSince, AuditedActions),
+// oldest first.
 func (s *Store) AddedSince(ctx context.Context, since time.Time) ([]Added, []AuditEntry, error) {
 	at := formatTime(since)
 	var out []Added
@@ -88,6 +100,7 @@ func (s *Store) AddedSince(ctx context.Context, since time.Time) ([]Added, []Aud
 	for _, p := range auditedSince {
 		audited = append(audited, `a.action LIKE '`+p+`%'`)
 	}
+	audited = append(audited, `a.action IN ('`+strings.Join(AuditedActions, `', '`)+`')`)
 	rows, err := s.auditRows(ctx, `a.time >= ? AND (`+strings.Join(audited, " OR ")+`)`, `a.time, a.id`, at, -1)
 	if err != nil {
 		return nil, nil, err

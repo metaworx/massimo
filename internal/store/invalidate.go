@@ -34,15 +34,16 @@ const (
 	StepKeys      = "keys"
 )
 
-// noPasswordSet empties a user's password record; it takes the time and
-// the node.
-const noPasswordSet = `password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, updated_at = ?, updated_by = NULL, origin = ?, version = version + 1`
+// noPasswordSet empties a user's password record; it takes the node. It
+// leaves updated_at and updated_by as they are: a step for everybody is
+// no change of one user's, and AddedSince would else list every user as
+// changed, a role somebody changed among them.
+const noPasswordSet = `password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, origin = ?, version = version + 1`
 
-// ErrSettingsKeyUnread is the keys' step refused: the store holds a key
-// labelled as the settings file's, and the token the caller read is none
-// of the store's live keys. Ending it would end it for good, since a
-// revoked key's hash stays taken.
-var ErrSettingsKeyUnread = errors.New("store: the settings file's key is in the store, and the MASSIMO_API_TOKEN read is not it")
+// StepRecord is what a step writes of itself inside its own transaction,
+// from what it ended: the audit's row and the log's lines. They are there
+// exactly when the step's changes are.
+type StepRecord func(Invalidation) (AuditEntry, []Event)
 
 // OwnerCode is the one-time code made for an owner, shown once.
 type OwnerCode struct {
@@ -77,8 +78,9 @@ type Invalidation struct {
 	// Keys are the API keys ended, Requests the integrations' requests
 	// closed, which could else still fetch a key.
 	Keys, Requests int
-	// SettingsKey says the settings file's key was found and spared.
-	SettingsKey bool
+	// SettingsKey says the settings file's key was found and spared;
+	// SettingsKeyUnmatched that the file has a token which is no live key.
+	SettingsKey, SettingsKeyUnmatched bool
 	// Ways are the ways back, read before the step.
 	Ways WaysBack
 	// Owners are the enabled owners' one-time codes, made by the steps
@@ -90,26 +92,27 @@ type Invalidation struct {
 // settingsToken is the settings file's MASSIMO_API_TOKEN as the caller
 // read it, "" for none; only the keys' step reads it.
 func (s *Store) InvalidationPlan(ctx context.Context, step, settingsToken string) (Invalidation, error) {
-	return s.invalidate(ctx, step, settingsToken, true)
+	return s.invalidate(ctx, step, settingsToken, true, nil)
 }
 
 // EndAllSessions ends every session of every user, with what each
 // subscribed to push, and every handover.
-func (s *Store) EndAllSessions(ctx context.Context) (Invalidation, error) {
-	return s.invalidate(ctx, StepSessions, "", false)
+func (s *Store) EndAllSessions(ctx context.Context, record ...StepRecord) (Invalidation, error) {
+	return s.invalidate(ctx, StepSessions, "", false, record)
 }
 
 // RemoveAllPasswords is EndAllSessions, and empties every user's password
 // record, a removed user's too, ends every open one-time code, and makes
 // each enabled owner a one-time code, all in one transaction.
-func (s *Store) RemoveAllPasswords(ctx context.Context) (Invalidation, error) {
-	return s.invalidate(ctx, StepPasswords, "", false)
+func (s *Store) RemoveAllPasswords(ctx context.Context, record ...StepRecord) (Invalidation, error) {
+	return s.invalidate(ctx, StepPasswords, "", false, record)
 }
 
 // EndAllKeys is RemoveAllPasswords, and ends every API key but the
-// settings file's, found by settingsToken (ErrSettingsKeyUnread).
-func (s *Store) EndAllKeys(ctx context.Context, settingsToken string) (Invalidation, error) {
-	return s.invalidate(ctx, StepKeys, settingsToken, false)
+// one whose hash is settingsToken's, the settings file's, whatever the
+// labels say.
+func (s *Store) EndAllKeys(ctx context.Context, settingsToken string, record ...StepRecord) (Invalidation, error) {
+	return s.invalidate(ctx, StepKeys, settingsToken, false, record)
 }
 
 // PasswordsRemovedWithin is when every password was last removed, where
@@ -126,7 +129,7 @@ func (s *Store) PasswordsRemovedWithin(ctx context.Context, d time.Duration) (ti
 	return at, s.now().Sub(at) < d, nil
 }
 
-func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan bool) (Invalidation, error) {
+func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan bool, record []StepRecord) (Invalidation, error) {
 	r := Invalidation{Step: step}
 	if err := s.writable(); err != nil {
 		return r, err
@@ -159,14 +162,13 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan
 		return err
 	}
 
-	// The settings file's key first, so that a refusal comes before any
-	// change.
 	var spare string
 	if step == StepKeys {
 		if spare, err = settingsKeyIn(ctx, tx, settingsToken); err != nil {
 			return failed(err)
 		}
 		r.SettingsKey = spare != ""
+		r.SettingsKeyUnmatched = settingsToken != "" && spare == ""
 	}
 
 	// sessions
@@ -200,13 +202,13 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan
 			return failed(err)
 		}
 		if err := run(nil, `UPDATE users SET `+noPasswordSet+`
-			WHERE password_hash <> '' OR opaque_record IS NOT NULL`, now, s.nodeID); err != nil {
+			WHERE password_hash <> '' OR opaque_record IS NOT NULL`, s.nodeID); err != nil {
 			return failed(err)
 		}
 		if err := run(&r.Codes, `UPDATE setup_codes SET expires_at = ? WHERE expires_at > ?`, now, now); err != nil {
 			return failed(err)
 		}
-		if err := s.putSetting(ctx, tx, AuthInvalidatedKey, s.now().UTC().Truncate(time.Second)); err != nil {
+		if err := s.putLatch(ctx, tx, AuthInvalidatedKey); err != nil {
 			return failed(err)
 		}
 		if !plan {
@@ -231,12 +233,23 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan
 		if err := run(&r.Requests, `UPDATE integrations SET request_expires_at = ?, updated_at = ?, origin = ?, version = version + 1 WHERE request_expires_at > ? AND deleted_at IS NULL`, now, now, s.nodeID, now); err != nil {
 			return failed(err)
 		}
-		if err := s.putSetting(ctx, tx, KeysInvalidatedKey, s.now().UTC().Truncate(time.Second)); err != nil {
+		if err := s.putLatch(ctx, tx, KeysInvalidatedKey); err != nil {
 			return failed(err)
 		}
 	}
 	if plan {
 		return r, nil
+	}
+	for _, rec := range record {
+		row, events := rec(r)
+		if _, err := s.writeAudit(ctx, tx, row); err != nil {
+			return failed(err)
+		}
+		for _, e := range events {
+			if err := s.writeEvent(ctx, tx, e); err != nil {
+				return failed(err)
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
@@ -244,38 +257,37 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan
 	return r, nil
 }
 
+// putLatch writes under key the time of a step, in whole seconds: now,
+// and always later than the one before, also with a clock that went
+// backwards, since a restore tells a backup of before the step by the
+// time not being the very one (restore_invalidated.go).
+func (s *Store) putLatch(ctx context.Context, tx *sql.Tx, key string) error {
+	at := s.now().UTC().Truncate(time.Second)
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("setting %s: %w", key, err)
+	}
+	var before time.Time
+	// one that does not read is replaced
+	if err == nil && json.Unmarshal([]byte(raw), &before) == nil && !at.After(before) {
+		at = before.UTC().Truncate(time.Second).Add(time.Second)
+	}
+	return s.putSetting(ctx, tx, key, at)
+}
+
 // settingsKeyIn is the hash of the live API key that is token, the settings
-// file's; "" where the store holds no key that is, or is labelled as, the
-// settings file's.
+// file's; "" where no live key is.
 func settingsKeyIn(ctx context.Context, tx *sql.Tx, token string) (string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT hash, label FROM tokens WHERE kind = ? AND deleted_at IS NULL`, TokenAPI)
-	if err != nil {
-		return "", err
+	if token == "" {
+		return "", nil
 	}
-	defer rows.Close()
-	want, labelled := "", false
-	if token != "" {
-		want = HashToken(token)
+	var hash string
+	err := tx.QueryRowContext(ctx, `SELECT hash FROM tokens WHERE kind = ? AND deleted_at IS NULL AND hash = ?`, TokenAPI, HashToken(token)).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	found := ""
-	for rows.Next() {
-		var hash, label string
-		if err := rows.Scan(&hash, &label); err != nil {
-			return "", err
-		}
-		if hash == want {
-			found = hash
-		}
-		// The label is a content column, so it is compared here, not in SQL.
-		labelled = labelled || label == BootstrapLabel
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	if found == "" && labelled {
-		return "", ErrSettingsKeyUnread
-	}
-	return found, nil
+	return hash, err
 }
 
 // enabledUser is the condition of a user u who signs in: regular, not

@@ -538,6 +538,7 @@
   "err.tls_not_yet_valid": "het certificaat is nog niet geldig: controleer de klokken ({detail})",
   "err.tls_untrusted": "het certificaat wordt niet vertrouwd ({detail})",
   "err.token_label_length": "waar de sleutel voor is, neemt 1 tot {max} bytes",
+  "err.token_label_reserved": "het label {label} is voorbehouden aan de sleutel van het instellingenbestand",
   "err.token_not_found": "deze sleutel bestaat niet (meer)",
   "err.token_settings_key": "dit is de API-sleutel van het instellingenbestand (MASSIMO_API_TOKEN): wijzig of verwijder die in het instellingenbestand",
   "err.token_unknown": "de gebruiker {user} heeft geen token {token}",

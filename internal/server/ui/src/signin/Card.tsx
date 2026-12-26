@@ -346,7 +346,7 @@ export function Card() {
       <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
       <p id="login-passwords-removed" class={"notice small" + hid(owner || !card.removed)} role="note">
-        {card.removed && t("login.passwordsRemoved", { day: fmtDate(card.removed) })}
+        {card.removed && t("login.passwordsRemoved", { day: fmtDate(card.removed + "T00:00") })}
       </p>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">

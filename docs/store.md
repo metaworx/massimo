@@ -2792,6 +2792,12 @@ they run beside the running server, keep the box's keys, CA and push key,
 and `end-keys` ends the API keys as well.
 They write the times `auth.invalidated_at` and `auth.keys_invalidated_at`,
 which no API takes and no restore brings or removes.
+Each is later than the one before, by a second at least,
+also with a clock that went backwards.
+A step writes its audit row and log lines in its own transaction,
+and leaves every user's `updated_at` and `updated_by` as they are,
+so that `massimo user added` lists only the users somebody changed
+(`version` counts up as ever).
 
 ### The box's certificate authority
 

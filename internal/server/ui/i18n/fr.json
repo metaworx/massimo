@@ -539,6 +539,7 @@
   "err.tls_not_yet_valid": "le certificat n'est pas encore valable : vérifiez les horloges ({detail})",
   "err.tls_untrusted": "le certificat n'est pas reconnu comme fiable ({detail})",
   "err.token_label_length": "l'usage de la clé prend de 1 à {max} octets",
+  "err.token_label_reserved": "le libellé {label} est réservé à la clé du fichier de réglages",
   "err.token_not_found": "cette clé n'existe pas (ou plus)",
   "err.token_settings_key": "c'est la clé API du fichier de réglages (MASSIMO_API_TOKEN) : modifiez-la ou retirez-la dans le fichier de réglages",
   "err.token_unknown": "l'utilisateur {user} n'a pas de jeton {token}",

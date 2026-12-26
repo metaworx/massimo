@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -148,35 +149,225 @@ func TestInvalidateSteps(t *testing.T) {
 	}
 }
 
-// The keys' step refuses, and changes nothing, where it cannot tell the
-// settings file's key; a server with none ends every key.
-func TestEndAllKeysWantsTheSettingsKey(t *testing.T) {
+// The keys' step spares the one key that is the settings file's token,
+// whatever the labels say, and says where the token is no live key.
+func TestEndAllKeysSparesTheTokenAlone(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	b := newInvalidateBox(t)
-	keys := b.count(t, liveKeys)
 	for _, token := range []string{"", "another token"} {
-		if _, err := b.s.EndAllKeys(ctx, token); !errors.Is(err, ErrSettingsKeyUnread) {
-			t.Errorf("%q: %v", token, err)
+		b := newInvalidateBox(t)
+		plan, err := b.s.InvalidationPlan(ctx, StepKeys, token)
+		if err != nil || plan.SettingsKey || plan.SettingsKeyUnmatched != (token != "") {
+			t.Fatalf("%q: plan %+v %v", token, plan, err)
 		}
-		if b.count(t, liveKeys) != keys || b.count(t, passwords) == 0 || b.count(t, liveSessions) != 1 {
-			t.Fatalf("%q: something changed", token)
+		if done, err := b.s.EndAllKeys(ctx, token); err != nil || done.SettingsKey || b.count(t, liveKeys) != 0 {
+			t.Errorf("%q: %+v %v", token, done, err)
 		}
 	}
-	s := open(t, t.TempDir())
-	anna, err := s.AddUser(ctx, User{Name: "anna", Role: RoleOwner}, "", 0)
+	b := newInvalidateBox(t)
+	// a key somebody gave the settings file's label, and one that is the
+	// file's token under another
+	if _, _, err := b.s.AddToken(ctx, b.users["vera"].ID, TokenAPI, BootstrapLabel, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	_, other, err := b.s.AddToken(ctx, b.users["vera"].ID, TokenAPI, "a label of its own", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.AddToken(ctx, anna.ID, TokenAPI, "a key", time.Time{}); err != nil {
-		t.Fatal(err)
+	done, err := b.s.EndAllKeys(ctx, other)
+	if err != nil || !done.SettingsKey || done.SettingsKeyUnmatched || b.count(t, liveKeys) != 1 {
+		t.Fatalf("%+v %v", done, err)
 	}
-	if done, err := s.EndAllKeys(ctx, ""); err != nil || done.Keys != 1 || done.SettingsKey {
-		t.Errorf("no settings key: %+v %v", done, err)
+	if _, ok, err := b.s.TokenByHash(ctx, HashToken(other)); err != nil || !ok {
+		t.Errorf("the token's key: %v %v", ok, err)
 	}
 	// an open server has nobody to lose anything
 	if done, err := open(t, t.TempDir()).RemoveAllPasswords(ctx); err != nil || done.Passwords != 0 || len(done.Owners) != 0 {
 		t.Errorf("open server: %+v %v", done, err)
+	}
+}
+
+// What the settings file's key made goes with every other key: a key it
+// made and a session made from it.
+func TestEndAllKeysEndsWhatTheSettingsKeyMade(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newInvalidateBox(t)
+	key, ok, err := b.s.TokenByHash(ctx, HashToken(theSettingsToken))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	_, child, err := b.s.AddKey(ctx, key.UserID, KeyOptions{Label: "made by the file's", Maker: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, session, err := b.s.AddKeySessionAs(ctx, key, "from the file's", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.EndAllKeys(ctx, theSettingsToken); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{child, session} {
+		if _, ok, _ := b.s.TokenByHash(ctx, HashToken(secret)); ok {
+			t.Error("a descendant of the settings file's key lives")
+		}
+	}
+}
+
+// The sessions' step empties the handovers and removes the sessions' push
+// subscriptions.
+func TestEndAllSessionsEndsHandoversAndPush(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newInvalidateBox(t)
+	session, _, err := b.s.AddToken(ctx, b.users["vera"].ID, TokenSession, "another", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.s.SetHandover(ctx, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.s.AddPushSubscription(ctx, PushSubscription{UserID: b.users["vera"].ID, TokenID: session.ID, Endpoint: "https://push.example.invalid/one", P256dh: "k", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	const handovers = `SELECT count(*) FROM tokens WHERE handover_hash IS NOT NULL`
+	const subscriptions = `SELECT count(*) FROM push_subscriptions`
+	if b.count(t, handovers) != 1 || b.count(t, subscriptions) != 1 {
+		t.Fatal("nothing to end")
+	}
+	if done, err := b.s.EndAllSessions(ctx); err != nil || done.Subscriptions != 1 || b.count(t, handovers) != 0 || b.count(t, subscriptions) != 0 {
+		t.Errorf("%+v %v", done, err)
+	}
+}
+
+// A request approved and not collected yields no key after the keys' step.
+func TestEndAllKeysClosesAnApprovedRequest(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newInvalidateBox(t)
+	req, err := b.s.AddIntegrationRequest(ctx, haRequest(instanceB), "M4N7QZ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.ApproveIntegration(ctx, req.UUID, []string{"read"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.EndAllKeys(ctx, theSettingsToken); err != nil {
+		t.Fatal(err)
+	}
+	if key, _, err := b.s.CollectIntegrationKey(ctx, req.UUID, "M4N7QZ"); !errors.Is(err, ErrRequestGone) || key != "" {
+		t.Errorf("the collection: %v", err)
+	}
+}
+
+// The row and the lines of a step are written in its transaction: where
+// one cannot be, nothing of the step is, and no row of it stays.
+func TestStepRecordInItsTransaction(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newInvalidateBox(t)
+	const rows = `SELECT count(*) FROM audit WHERE action = 'auth.test'`
+	const lines = `SELECT count(*) FROM log WHERE kind = 'test_step'`
+	sessions, had, keys := b.count(t, liveSessions), b.count(t, passwords), b.count(t, liveKeys)
+	line := Event{Kind: "test_step", Source: "server", Level: LevelWarn, Data: []byte(`{}`)}
+	broken := line
+	broken.EffectiveUserID = 1 << 40 // no such user
+	for what, rec := range map[string]StepRecord{
+		"the audit row": func(Invalidation) (AuditEntry, []Event) {
+			return AuditEntry{Action: "auth.test", Result: "bogus"}, []Event{line}
+		},
+		"a log line": func(Invalidation) (AuditEntry, []Event) {
+			return AuditEntry{Action: "auth.test"}, []Event{line, broken}
+		},
+	} {
+		if _, err := b.s.EndAllKeys(ctx, theSettingsToken, rec); err == nil {
+			t.Fatalf("%s not written, and no error", what)
+		}
+		if b.count(t, liveSessions) != sessions || b.count(t, passwords) != had || b.count(t, liveKeys) != keys || b.count(t, rows)+b.count(t, lines) != 0 {
+			t.Fatalf("%s not written: something changed", what)
+		}
+		if _, ok, _ := b.s.Setting(ctx, AuthInvalidatedKey); ok {
+			t.Fatalf("%s not written: the step's time stayed", what)
+		}
+	}
+	rec := func(done Invalidation) (AuditEntry, []Event) {
+		return AuditEntry{Action: "auth.test"}, []Event{line}
+	}
+	if _, err := b.s.InvalidationPlan(ctx, StepKeys, theSettingsToken); err != nil || b.count(t, rows) != 0 {
+		t.Fatal("a plan wrote a row", err)
+	}
+	if _, err := b.s.EndAllSessions(ctx, rec); err != nil || b.count(t, rows) != 1 || b.count(t, lines) != 1 {
+		t.Errorf("the step's row and line: %d %d %v", b.count(t, rows), b.count(t, lines), err)
+	}
+}
+
+// The times of the steps only go forward, by a second at least: within
+// one second, and with a clock that went backwards.
+func TestInvalidationTimesGoForward(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	now := time.Date(2026, 12, 26, 12, 0, 0, 500, time.UTC)
+	s.now = func() time.Time { return now }
+	at := func(key string) (v time.Time) {
+		t.Helper()
+		raw, ok, err := s.Setting(ctx, key)
+		if err != nil || !ok {
+			t.Fatal(key, ok, err)
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	var last [2]time.Time
+	for i, clock := range []time.Time{now, now, now.Add(-24 * time.Hour), now.Add(time.Hour)} {
+		now = clock
+		if _, err := s.EndAllKeys(ctx, ""); err != nil {
+			t.Fatal(err)
+		}
+		for n, key := range []string{AuthInvalidatedKey, KeysInvalidatedKey} {
+			got := at(key)
+			if i > 0 && !got.After(last[n]) {
+				t.Errorf("run %d, %s: %v after %v", i, key, got, last[n])
+			}
+			last[n] = got
+		}
+	}
+	if want := now.Truncate(time.Second); !last[0].Equal(want) {
+		t.Errorf("a clock ahead again: %v, want %v", last[0], want)
+	}
+}
+
+// A step is no change of a user's: who was changed since is still whom
+// somebody changed.
+func TestStepLeavesUsersUnchanged(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newInvalidateBox(t)
+	now := time.Now().Add(time.Hour)
+	b.s.now = func() time.Time { return now }
+	since := now.Add(-time.Minute)
+	if _, err := b.s.UpdateUser(ctx, "vera", func(u *User) error { u.Role = RoleManager; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := b.s.EndAllKeys(ctx, theSettingsToken); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := b.s.AddedSince(ctx, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var users []string
+	for _, a := range rows {
+		if a.What == "user" {
+			users = append(users, a.User)
+		}
+	}
+	if len(users) != 1 || users[0] != "vera" {
+		t.Errorf("users changed since: %v", users)
 	}
 }
 
@@ -249,6 +440,12 @@ func TestAddedSince(t *testing.T) {
 	if _, err := b.s.Audit(ctx, AuditEntry{Action: "setpoint", Target: "room:1"}); err != nil {
 		t.Fatal(err)
 	}
+	more := append([]string{"capability.disable", "capability.second_factor", "maintenance.enter", "maintenance.off", "pairing.start", "pairing.stop"}, AuditedActions...)
+	for _, a := range more {
+		if _, err := b.s.Audit(ctx, AuditEntry{Action: a, Target: "server"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rows, audit, err := b.s.AddedSince(ctx, time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +457,11 @@ func TestAddedSince(t *testing.T) {
 	if got["user"] == 0 || got["key"] < 2 || got["provider link"] != 1 || got["integration link"] == 0 || got["second factor"] != 1 {
 		t.Errorf("rows: %v", got)
 	}
-	if len(audit) != 1 || audit[0].Action != "role.add" {
+	var actions []string
+	for _, e := range audit {
+		actions = append(actions, e.Action)
+	}
+	if want := append([]string{"role.add"}, more...); !slices.Equal(actions, want) {
 		t.Errorf("audit: %+v", audit)
 	}
 	if rows, audit, err = b.s.AddedSince(ctx, time.Now().Add(time.Hour)); err != nil || len(rows)+len(audit) != 0 {

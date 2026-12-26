@@ -82,6 +82,14 @@ func TestInvalidateCommands(t *testing.T) {
 		t.Error("the key lives")
 	}
 	code := codeOf.FindStringSubmatch(out)[1]
+	for _, want := range []string{"stays by design", "provider links", "the settings file's key", "the maintenance key", "massimo user added -since"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("end-keys does not say %q: %s", want, out)
+		}
+	}
+	if _, err := runUserWith(t, "", "token", "olga", "-label", store.BootstrapLabel); err == nil {
+		t.Error("a key under the settings file's label")
+	}
 
 	audit, err := st.AuditList(ctx, time.Time{}, 100, "")
 	if err != nil {
@@ -91,7 +99,9 @@ func TestInvalidateCommands(t *testing.T) {
 	for _, e := range audit {
 		if strings.HasPrefix(e.Action, "auth.") {
 			rows[e.Action]++
-			if d := string(e.Detail); strings.Contains(d, "olga") || strings.Contains(d, code) || e.Remote != store.RemoteCLI || e.EffectiveUserID != 0 {
+			if d := string(e.Detail); !strings.Contains(d, `"settings_key_spared":`) {
+				t.Errorf("audit row without the settings key: %s", d)
+			} else if strings.Contains(d, "olga") || strings.Contains(d, code) || e.Remote != store.RemoteCLI || e.EffectiveUserID != 0 {
 				t.Errorf("audit row: %s %s", e.Action, d)
 			}
 		}
@@ -101,7 +111,7 @@ func TestInvalidateCommands(t *testing.T) {
 	}
 
 	out, err = runUserWith(t, "", "added", "-since", "2020-01-02")
-	if err != nil || !strings.Contains(out, "olga") || !strings.Contains(out, "removed since") {
+	if err != nil || !strings.Contains(out, "olga") || !strings.Contains(out, "removed since") || !strings.Contains(out, "retention of 365 days") {
 		t.Errorf("added: %q %v", out, err)
 	}
 	for _, args := range [][]string{{"added"}, {"added", "-since", "yesterday"}, {"added", "-since", "2020-01-02", "olga"}} {
@@ -112,5 +122,35 @@ func TestInvalidateCommands(t *testing.T) {
 	after, err := st.AuditList(ctx, time.Time{}, 100, "")
 	if err != nil || len(after) != len(audit) {
 		t.Errorf("added wrote an audit row: %d %d %v", len(audit), len(after), err)
+	}
+}
+
+// A settings file whose token is no key of the store's is said, and no key
+// is spared.
+func TestEndKeysWithAnUnmatchedToken(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	t.Setenv(tokenVar, "a-token-the-server-never-saw")
+	ctx := context.Background()
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	olga, err := st.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, err := st.AddToken(ctx, olga.ID, store.TokenAPI, store.BootstrapLabel, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := runUserWith(t, "", "end-keys", "-all", "-yes")
+	if err != nil || !strings.Contains(out, "matches no live key") || !strings.Contains(out, "after changing the line, reload or restart the server") {
+		t.Fatalf("end-keys: %q %v", out, err)
+	}
+	if _, ok, _ := st.TokenByHash(ctx, store.HashToken(key)); ok {
+		t.Error("the key lives")
 	}
 }

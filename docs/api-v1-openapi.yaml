@@ -432,10 +432,10 @@ paths:
           headers:
             X-Massimo-Passwords-Removed:
               description: |
-                The time every password was last removed by the server's
-                command line, for 14 days after it; the same for every
-                caller.
-              schema: {type: string, format: date-time}
+                The day, on the server's clock, every password was last
+                removed by the server's command line, for 14 days after
+                it; the same for every caller.
+              schema: {type: string, format: date}
           content:
             application/json:
               schema:

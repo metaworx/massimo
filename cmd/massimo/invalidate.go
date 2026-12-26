@@ -57,41 +57,44 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs
 	}
-	failed := func(err error) error {
-		if errors.Is(err, store.ErrSettingsKeyUnread) {
-			return fmt.Errorf("user %s: %w (settings file read: %s); nothing is changed: give the server's settings file with -env, or, where that key is not the file's, revoke it first (massimo user tokens, massimo user revoke)", cmd, err, file)
-		}
-		return fmt.Errorf("user %s: %w", cmd, err)
-	}
+	failed := func(err error) error { return fmt.Errorf("user %s: %w", cmd, err) }
 	plan, err := u.st.InvalidationPlan(u.ctx, step, token)
 	if err != nil {
 		return failed(err)
 	}
 	printInvalidation(stdout, u.file(), plan)
+	if step == store.StepKeys && !plan.SettingsKey {
+		printNoSettingsKey(stdout, file, plan)
+	}
 	if !*yes {
 		fmt.Fprint(stdout, "Do it now? [y/N] ")
 		if !readYes(stdin) {
 			return fmt.Errorf("user %s: not confirmed; nothing is changed", cmd)
 		}
 	}
+	action := "auth." + strings.ReplaceAll(cmd, "-", "_")
+	// written inside the step's transaction, so that no step is without it;
+	// counts alone: no names, no codes
+	record := func(done store.Invalidation) (store.AuditEntry, []store.Event) {
+		detail := map[string]any{"step": step, "sessions": done.Sessions, "passwords": done.Passwords, "codes": done.Codes,
+			"keys": done.Keys, "integration_requests": done.Requests, "subscriptions": done.Subscriptions, "owner_codes": len(done.Owners),
+			"settings_key_spared": done.SettingsKey}
+		raw, _ := json.Marshal(detail)
+		return store.AuditEntry{Remote: store.RemoteCLI, Action: action, Target: "server", Detail: raw, Result: store.ResultOK},
+			[]store.Event{server.CommandLineChange(action, "server", detail), server.CommandLineInvalidated(step, done.Sessions, done.Passwords, done.Keys)}
+	}
 	var done store.Invalidation
 	switch step {
 	case store.StepSessions:
-		done, err = u.st.EndAllSessions(u.ctx)
+		done, err = u.st.EndAllSessions(u.ctx, record)
 	case store.StepPasswords:
-		done, err = u.st.RemoveAllPasswords(u.ctx)
+		done, err = u.st.RemoveAllPasswords(u.ctx, record)
 	default:
-		done, err = u.st.EndAllKeys(u.ctx, token)
+		done, err = u.st.EndAllKeys(u.ctx, token, record)
 	}
-	// counts alone: no names, no codes
-	detail := map[string]any{"step": step, "sessions": done.Sessions, "passwords": done.Passwords, "codes": done.Codes,
-		"keys": done.Keys, "integration_requests": done.Requests, "subscriptions": done.Subscriptions, "owner_codes": len(done.Owners)}
-	u.audit("auth."+strings.ReplaceAll(cmd, "-", "_"), "server", detail, err)
 	if err != nil {
+		u.audit(action, "server", map[string]any{"step": step}, err)
 		return failed(err)
-	}
-	if ierr := u.st.InsertEvent(u.ctx, server.CommandLineInvalidated(step, done.Sessions, done.Passwords, done.Keys)); ierr != nil {
-		fmt.Fprintf(stderr, "warning: log line not written: %v\n", ierr)
 	}
 	fmt.Fprintf(stdout, "done%s: %d session(s) ended", u.where(), done.Sessions)
 	if step != store.StepSessions {
@@ -105,13 +108,38 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		if done.SettingsKey {
 			fmt.Fprintf(stdout, "the settings file's key is not ended: %s in %s still works; whoever may know it: change that line and reload or restart the server\n", tokenVar, file)
 		} else {
-			fmt.Fprintf(stdout, "no key of the settings file is in the store; where the server's settings set %s (read here: %s), change that line\n", tokenVar, file)
+			printNoSettingsKey(stdout, file, done)
 		}
 	}
+	u.printSurvivors(done)
 	if step != store.StepSessions {
 		u.printOwnerCodes(done)
 	}
 	return nil
+}
+
+// printNoSettingsKey says why the keys' step spares no key.
+func printNoSettingsKey(w io.Writer, file string, p store.Invalidation) {
+	if p.SettingsKeyUnmatched {
+		fmt.Fprintf(w, "the %s line in %s matches no live key, so no key is spared: after changing the line, reload or restart the server\n", tokenVar, file)
+		return
+	}
+	fmt.Fprintf(w, "%s sets no %s, so no key is spared; where the server's settings file is another, give it with -env\n", file, tokenVar)
+}
+
+// printSurvivors says what a step leaves standing by design, and where to
+// look for what somebody else may have added to it.
+func (u *userCmd) printSurvivors(done store.Invalidation) {
+	stays := []string{"provider links (an account linked during the incident still signs in)"}
+	if done.Step != store.StepKeys {
+		stays = append(stays, "API keys and phones' kept logins")
+	} else if done.SettingsKey {
+		stays = append(stays, "the settings file's key")
+	}
+	if m, err := u.st.Maintenance(u.ctx); err == nil && m.On {
+		stays = append(stays, "the maintenance key, which still enters while maintenance mode is on")
+	}
+	fmt.Fprintf(stdout, "stays by design: %s\nsee what was added: massimo user added -since <time>\n", strings.Join(stays, "; "))
 }
 
 // printOwnerCodes shows the owners' one-time codes, the one time there is.
@@ -207,7 +235,15 @@ func (u *userCmd) added(args []string) error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "\nchanges of who gets in, from the audit log (as far back as it is kept):\n")
+	keep, err := u.st.AuditKeepDays(u.ctx)
+	if err != nil {
+		return fmt.Errorf("user added: %w", err)
+	}
+	kept := "it is kept without limit"
+	if keep > 0 {
+		kept = fmt.Sprintf("rows older than its retention of %d days are gone", keep)
+	}
+	fmt.Fprintf(stdout, "\nchanges of who gets in, from the audit log (%s):\n", kept)
 	fmt.Fprintln(w, "TIME\tACTION\tOF\tBY\tFROM\tROLE\tRESULT")
 	for _, e := range audit {
 		var detail struct {

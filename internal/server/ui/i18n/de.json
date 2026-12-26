@@ -537,6 +537,7 @@
   "err.tls_not_yet_valid": "das Zertifikat ist noch nicht gültig: die Uhren prüfen ({detail})",
   "err.tls_untrusted": "dem Zertifikat wird nicht vertraut ({detail})",
   "err.token_label_length": "die Angabe, wofür der Schlüssel ist, braucht 1 bis {max} Bytes",
+  "err.token_label_reserved": "die Bezeichnung {label} ist dem Schlüssel der Einstellungsdatei vorbehalten",
   "err.token_not_found": "diesen Schlüssel gibt es nicht (mehr)",
   "err.token_settings_key": "das ist der API-Schlüssel der Einstellungsdatei (MASSIMO_API_TOKEN): ihn in der Einstellungsdatei ändern oder entfernen",
   "err.token_unknown": "der Benutzer {user} hat kein Token {token}",

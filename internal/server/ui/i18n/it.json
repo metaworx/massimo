@@ -539,6 +539,7 @@
   "err.tls_not_yet_valid": "il certificato non è ancora valido: controlla gli orologi ({detail})",
   "err.tls_untrusted": "il certificato non è attendibile ({detail})",
   "err.token_label_length": "lo scopo della chiave occupa da 1 a {max} byte",
+  "err.token_label_reserved": "l'etichetta {label} è riservata alla chiave del file delle impostazioni",
   "err.token_not_found": "questa chiave non esiste (più)",
   "err.token_settings_key": "è la chiave API del file delle impostazioni (MASSIMO_API_TOKEN): modificala o rimuovila nel file delle impostazioni",
   "err.token_unknown": "l'utente {user} non ha il token {token}",

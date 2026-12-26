@@ -419,28 +419,17 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			return err
 		}
 		defer tx.Rollback()
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		stmt, err := tx.PrepareContext(ctx, insertEvent)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		insert := func(e Event) error {
-			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID),
-				sql.NullString{String: e.SetBy, Valid: e.SetBy != ""})
+			_, err := stmt.ExecContext(ctx, eventValues(e)...)
 			return err
 		}
 		for _, e := range batch {
-			if e.Time.IsZero() {
-				e.Time = s.now()
-			}
-			if e.Visibility == "" {
-				e.Visibility = VisibilityRead
-			}
-			if e.RealUserID == 0 {
-				e.RealUserID = e.EffectiveUserID
-			}
+			e = s.eventDefaults(e)
 			given := e
 			err := insert(e)
 			cleared := false
@@ -524,6 +513,43 @@ const (
 	sqliteConstraint           = 19
 	sqliteConstraintForeignKey = 787
 )
+
+// insertEvent inserts one row of the log, with eventValues.
+const insertEvent = `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+// eventDefaults is e as it is written: its time, visibility and real user
+// filled where not given.
+func (s *Store) eventDefaults(e Event) Event {
+	if e.Time.IsZero() {
+		e.Time = s.now()
+	}
+	if e.Visibility == "" {
+		e.Visibility = VisibilityRead
+	}
+	if e.RealUserID == 0 {
+		e.RealUserID = e.EffectiveUserID
+	}
+	return e
+}
+
+// eventValues are the values of insertEvent for e, with a new uuid.
+func eventValues(e Event) []any {
+	return []any{newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+		nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID),
+		sql.NullString{String: e.SetBy, Valid: e.SetBy != ""}}
+}
+
+// writeEvent writes one event by q, the transaction of the change it is of.
+func (s *Store) writeEvent(ctx context.Context, q execer, e Event) error {
+	if len(e.Data) == 0 || !json.Valid(e.Data) {
+		return errors.New("store: an event without JSON")
+	}
+	if _, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...); err != nil {
+		return fmt.Errorf("store: events: %w", err)
+	}
+	return nil
+}
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.

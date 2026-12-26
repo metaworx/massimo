@@ -748,6 +748,9 @@ func (u *userCmd) token(args []string) error {
 		userUsage()
 		return errors.New("user token: give the name and -label")
 	}
+	if strings.TrimSpace(*label) == store.BootstrapLabel {
+		return fmt.Errorf("user token: the label %s is kept for the settings file's key; give another", store.BootstrapLabel)
+	}
 	if err := u.open(); err != nil {
 		return err
 	}

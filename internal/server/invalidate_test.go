@@ -4,6 +4,9 @@
 package server
 
 import (
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +103,9 @@ func TestPasswordsRemovedHeader(t *testing.T) {
 		if resp.StatusCode != 200 {
 			t.Fatalf("providers: %d %s", resp.StatusCode, body)
 		}
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("Cache-Control: %q", got)
+		}
 		return resp.Header.Get(PasswordsRemovedHeader)
 	}
 	if got := header(); got != "" {
@@ -108,7 +114,7 @@ func TestPasswordsRemovedHeader(t *testing.T) {
 	if _, err := r.st.RemoveAllPasswords(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	want := clock.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	want := clock.Now().Local().Format(time.DateOnly)
 	if got := header(); got != want {
 		t.Errorf("after: %q, want %q", got, want)
 	}
@@ -119,5 +125,46 @@ func TestPasswordsRemovedHeader(t *testing.T) {
 	clock.Add(time.Minute)
 	if got := header(); got != "" {
 		t.Errorf("after 14 days: %q", got)
+	}
+}
+
+// Every action that massimo user added lists by its whole name is one the
+// audit writes.
+func TestAuditedActionsAreActions(t *testing.T) {
+	t.Parallel()
+	written := slices.Collect(maps.Values(actions))
+	for _, a := range store.AuditedActions {
+		if !slices.Contains(written, a) {
+			t.Errorf("%s is no action of a route", a)
+		}
+	}
+}
+
+// A sign-in by a one-time code begun before the passwords were removed
+// gets no session at its end.
+func TestCodeSignInBegunBeforeThePasswordsStep(t *testing.T) {
+	t.Parallel()
+	r := newCodeRig(t)
+	_, code := r.newCodeUser(t, "nina", store.RoleViewer)
+	step := r.passwordStepWith(t, "nina", code)
+	if _, err := r.st.RemoveAllPasswords(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if a := r.choose(t, step, typed); a.status == 200 || a.Token != "" {
+		t.Errorf("finished after the step: %d %s", a.status, a.text)
+	}
+	if r.user(t, "nina").HasPassword {
+		t.Error("a password was set after the step")
+	}
+}
+
+// Nobody makes a key under the label of the settings file's.
+func TestSettingsKeyLabelReserved(t *testing.T) {
+	t.Parallel()
+	r := newCodeRig(t)
+	r.withPassword(t, "anna", store.RoleViewer)
+	status, text := callAPI(t, r.ts, "POST", "/api/v1/users/anna/tokens", r.owner, `{"label":" `+store.BootstrapLabel+` "}`)
+	if status != 400 || !strings.Contains(text, "token_label_reserved") {
+		t.Errorf("%d %s", status, text)
 	}
 }

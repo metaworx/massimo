@@ -1408,6 +1408,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `password_proof_wrong` | 403 | – | the proof of the current password is wrong, used or too old |
 | `password_current_wrong` | 403 | – | `current_password` is wrong |
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
+| `token_label_reserved` | 400 | `label` | a new key's label is `MASSIMO_API_TOKEN`, which is kept for the settings file's key |
 | `token_unknown` | 404 | `user`, `token` | the user has no live token of that id |
 | `token_settings_key` | 409 | – | a revoke of the settings file's `MASSIMO_API_TOKEN`, a change of its life (`PUT …/tokens/{id}`) or a new secret for it (`POST …/tokens/{id}/rekey`) |
 | `user_not_found` | 404 | – | the store has no such user, where the path's name is no longer there |
@@ -2811,7 +2812,8 @@ None of the four routes needs a token.
 For 14 days after every password was removed
 (`massimo user remove-passwords -all` or `end-keys -all`)
 the answer has the header `X-Massimo-Passwords-Removed`,
-the RFC 3339 time of it, the same for every caller.
+its day on the server's clock (`2026-01-02`), the same for every caller.
+The answer is `Cache-Control: no-store`.
 
 `POST /api/v1/login/oidc/{key}` with `{"redirect": "https://massimo.example.com/"}`,
 the page's own address, starts a sign-in:

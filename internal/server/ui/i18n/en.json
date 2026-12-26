@@ -537,6 +537,7 @@
   "err.tls_not_yet_valid": "the certificate is not valid yet: check the clocks ({detail})",
   "err.tls_untrusted": "the certificate is not trusted ({detail})",
   "err.token_label_length": "what the key is for takes 1 to {max} bytes",
+  "err.token_label_reserved": "the label {label} is kept for the settings file's key",
   "err.token_not_found": "this key does not exist (any more)",
   "err.token_settings_key": "this is the settings file's API key (MASSIMO_API_TOKEN): change or remove it in the settings file",
   "err.token_unknown": "the user {user} has no token {token}",

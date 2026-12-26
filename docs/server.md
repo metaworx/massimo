@@ -314,10 +314,18 @@ which the next start would not bring back:
 change that line in the settings file and reload or restart the server.
 It reads the line from the settings file of the command (`-env`),
 which must be the server's:
-where the store holds a key of that name and the line read is not it,
-the command refuses and changes nothing.
+it spares the one key that is that line's token and ends every other,
+whatever its label.
+Where the line matches no live key, or the file has none, the command says so
+before it asks, and goes on: no key is spared,
+and after changing the line reload or restart the server.
 
-What was added since the trouble began, `added` lists and does not remove:
+Stays by design: linked accounts (one linked during the incident still signs in);
+after `end-sessions` and `remove-passwords` the API keys and the phones' kept logins;
+the settings file's key; and, while maintenance mode is on, the maintenance key.
+
+What was added since the trouble began, `added` lists and does not remove.
+Run it **before** the steps, and again after them:
 
     sudo -u _massimo massimo user added -since 2026-01-02
 
@@ -325,7 +333,9 @@ It takes a date, from its local midnight, or an RFC 3339 time
 (`2026-01-02T15:04:05Z`), and lists the users, API keys, linked accounts and
 second factors added or changed since,
 and the changes of who gets in from the audit log,
-as far back as the log is kept.
+those of settings, capabilities, server backups and pairing among them.
+Audit rows older than `audit.keep_days` are gone, and the command says how long
+that is.
 
 A restore from a backup made before these steps
 does not bring the removed passwords and keys back:

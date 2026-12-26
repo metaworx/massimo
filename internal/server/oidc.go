@@ -358,6 +358,7 @@ func (s *Server) loginProviders(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	// The day every password was removed, for the sign-in card's line, the
 	// same for every caller: nothing of any account.
 	if st := s.opts.Store; st != nil {
@@ -365,7 +366,9 @@ func (s *Server) loginProviders(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			logFailed(r.Context(), s.log, slog.LevelWarn, "api: when the passwords were removed not read", err)
 		} else if recent {
-			w.Header().Set(PasswordsRemovedHeader, at.UTC().Format(time.RFC3339))
+			// the day alone, on the server's clock: a caller without a
+			// token learns no time of it
+			w.Header().Set(PasswordsRemovedHeader, at.Local().Format(time.DateOnly))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

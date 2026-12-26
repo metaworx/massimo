@@ -544,6 +544,7 @@
   "err.tls_not_yet_valid": "certyfikat nie jest jeszcze ważny: sprawdź zegary ({detail})",
   "err.tls_untrusted": "certyfikat nie jest zaufany ({detail})",
   "err.token_label_length": "opis przeznaczenia klucza zajmuje od 1 do {max} bajtów",
+  "err.token_label_reserved": "etykieta {label} jest zarezerwowana dla klucza z pliku ustawień",
   "err.token_not_found": "ten klucz nie istnieje (już)",
   "err.token_settings_key": "to klucz API z pliku ustawień (MASSIMO_API_TOKEN): zmień go lub usuń w pliku ustawień",
   "err.token_unknown": "użytkownik {user} nie ma tokenu {token}",

@@ -116,7 +116,7 @@ func (r *restorer) withhold(ctx context.Context) error {
 	}
 	now := r.s.nowText()
 	if r.rep.Invalidated.Passwords != nil {
-		if _, err := r.exec(ctx, `UPDATE main.users SET `+noPasswordSet+` WHERE `+r.fromBackup("users"), now, r.s.nodeID); err != nil {
+		if _, err := r.exec(ctx, `UPDATE main.users SET `+noPasswordSet+` WHERE `+r.fromBackup("users"), r.s.nodeID); err != nil {
 			return err
 		}
 	}
