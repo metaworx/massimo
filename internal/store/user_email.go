@@ -251,6 +251,37 @@ func dropVerifyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
 	return err
 }
 
+// dropVerifyLinksElsewhere drops, in tx, the user's verification links mailed
+// to another address than address. The addresses are compared in Go: no
+// query filters on a content column.
+func dropVerifyLinksElsewhere(ctx context.Context, tx *sql.Tx, userID int64, address string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id, address FROM mail_links WHERE user_id = ? AND kind = ?`, userID, LinkVerify)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var gone []int64
+	for rows.Next() {
+		var id int64
+		var to string
+		if err := rows.Scan(&id, &to); err != nil {
+			return err
+		}
+		if !strings.EqualFold(to, address) {
+			gone = append(gone, id)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, id := range gone {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // dropOld forgets the address before.
 func (e *UserEmail) dropOld() {
 	e.Old, e.OldUntil, e.OldIdentity = "", time.Time{}, 0
@@ -613,8 +644,7 @@ func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpi
 	}
 	// the links mailed to this address before stay, so that asking again
 	// takes none away from its owner; using one removes the others
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ? AND address <> ? COLLATE NOCASE`,
-		m.UserID, LinkVerify, m.Recipient); err != nil {
+	if err := dropVerifyLinksElsewhere(ctx, tx, m.UserID, m.Recipient); err != nil {
 		return failed(err)
 	}
 	if err := addMailLink(ctx, tx, linkHash, LinkVerify, m.UserID, m.Recipient, linkExpires, m.Created); err != nil {
