@@ -3059,6 +3059,7 @@
   "serverbackup.noKeyOwner": "Füge unten unter Schlüssel einen hinzu.",
   "serverbackup.noKeyOther": "Die Schlüssel setzt der Eigentümer.",
   "serverbackup.schedule": "Der Server sichert sich jede Nacht um {time}, nach seiner eigenen Uhr.",
+  "serverbackup.passwordsRemoved": "Am {day} wurden alle Passwörter entfernt. Eine davor gemachte Sicherung stellt kein Passwort wieder her.",
   "serverbackup.now": "Jetzt sichern",
   "serverbackup.upload": "Sicherung hochladen…",
   "serverbackup.uploadFile": "Die hochzuladende Server-Sicherung",

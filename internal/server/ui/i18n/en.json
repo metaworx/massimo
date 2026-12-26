@@ -3059,6 +3059,7 @@
   "serverbackup.noKeyOwner": "Add one under Keys below.",
   "serverbackup.noKeyOther": "The owner sets the keys.",
   "serverbackup.schedule": "The server backs itself up each night at {time}, its own time.",
+  "serverbackup.passwordsRemoved": "All passwords were removed on {day}. A backup made before that restores no password.",
   "serverbackup.now": "Back up now",
   "serverbackup.upload": "Upload a backup…",
   "serverbackup.uploadFile": "The server backup to upload",

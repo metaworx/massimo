@@ -3156,6 +3156,7 @@
   "serverbackup.noKeyOwner": "Dodaj klucz poniżej w sekcji Klucze.",
   "serverbackup.noKeyOther": "Klucze ustawia właściciel.",
   "serverbackup.schedule": "Serwer wykonuje kopię samego siebie co noc o {time}, według własnego zegara.",
+  "serverbackup.passwordsRemoved": "{day} usunięto wszystkie hasła. Kopia zapasowa wykonana wcześniej nie przywraca żadnego hasła.",
   "serverbackup.now": "Utwórz kopię teraz",
   "serverbackup.upload": "Prześlij kopię…",
   "serverbackup.uploadFile": "Kopia zapasowa serwera do przesłania",

@@ -3061,6 +3061,7 @@
   "serverbackup.noKeyOwner": "Ajoutez-en une sous Clés ci-dessous.",
   "serverbackup.noKeyOther": "Le propriétaire définit les clés.",
   "serverbackup.schedule": "Le serveur se sauvegarde chaque nuit à {time}, à sa propre heure.",
+  "serverbackup.passwordsRemoved": "Tous les mots de passe ont été supprimés le {day}. Une sauvegarde faite avant ne restaure aucun mot de passe.",
   "serverbackup.now": "Sauvegarder maintenant",
   "serverbackup.upload": "Téléverser une sauvegarde…",
   "serverbackup.uploadFile": "La sauvegarde du serveur à téléverser",
