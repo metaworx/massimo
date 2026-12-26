@@ -1065,7 +1065,7 @@ the page sees only what follows.
 | `push` | `true`: the user asked for notifications from this server (Block 11) |
 | `start` | `true`: the app opens this server at its start, in place of the connect page, at the address that answers with its node, the LAN one first, and shows the connect page where neither does; one server at most |
 | `session` | the user of the session the app holds for the server, as its last check found it (`session`), `null` for none or none checked yet; read only for `save` |
-| `trusted_at` | when `trust` pinned `fp`, RFC 3339 in UTC, `""` for none or one pinned before version 3; read only for `save` |
+| `trusted_at` | when the user confirmed the server (`trust`, `signInFinish`, or `save` with `link_ca`), RFC 3339 in UTC, `""` for none or one pinned before version 3; read only for `save` |
 | `unrevoked` | the keys of the phone's left valid there whose id is known, each `{user, id}`, its user (a string) and its row at the server (a number), no secret, with `refused: true` where the server refused the key's own revoke, or took its code while the key lived on (D139-A, D145-A; absent in an older file, read as `false`, kept by a later note; the page shows no line for such an entry, D142-A, and the next sign-in asks about it, "The question about a refused key"): where Forget login or Forget all could not revoke one (the server not reached, the prompt dismissed, plain HTTP, the private ranges included, the key not opening, the revoke failing, or the server refusing the key's own revoke (`401`, D137-A), with no code), and where a login is forgotten that the phone no longer opens or whose certificate was trusted anew (Forget login of such a login too); never Remove's, whose server goes with them; the next session the app holds there for that user revokes them; `[]` for none; dropped where `save` changes the node; read only for `save`; an entry whose revoke code waits carries `pending: true`, and one the server took is no more listed (version 6, "The revoke codes") |
 | `opening` | within version 10 (AP AppPages v1.2, Block 12; no new number, version 10 being unreleased): how a tap on the server would open it, the rule of `Opening.of`: `open` (the page, with the session held or at its card), `ask` (the fingerprint first, then the page), `login` (the kept login's key, for a session) or `trade` (the key, for a session owed a trade); the list's ⋯ draws the icon of Open as from it, which the page cannot work out from `login`, `ask` and `session`; read only, never kept; absent from an app before it; a tap makes two exceptions by the address it opens, which the page maps, its probe having chosen the address: over plain HTTP, the home network's included (D36-A, AP ServerTrust D26-A), a `login` opens the card with no prompt and a `trade` opens the page at once, and a login kept before binding (D155-C) opens the card |
 | `capabilities` | within version 12 (AP AppPages v1.4, Block 20, D32-A; no new number, version 12 being unreleased): what the session the app holds for the server may do, the `capabilities` array of the answer of the session's last check (`GET /api/v1/me`, which the check makes anyway: no request of its own), as names, in the server's order; read only, never kept; absent where the server holds no session or its session has not been checked since the app started (a session held from before is not asked for it), so that the page draws no server page for it; as old as the last check, and the server's own page decides on opening what the session may see; absent from an app before it |
@@ -1188,7 +1188,8 @@ the adapter carrying OPAQUE's two messages alone (`proofStart`, `proofFinish`; D
 Where the bridge is there, the page also leaves out the web UI's
 notice of a self-signed certificate, on the sign-in and under the header,
 which asks to compare the fingerprint in the browser's certificate details:
-the app pinned what the user compared when the server was added, the
+the app pinned what the user confirmed when the server was added,
+by the password, a link or a comparison, the
 certificate or the box's CA ("The server's CA"),
 and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
@@ -1286,7 +1287,8 @@ An unknown `type` is ignored by the page.
     a public address that gives no signed answer, a proxy that blocks it
     included, proves nothing), and one with no address that answers
     says so (`connect.noAnswer`);
-  - the link's other addresses are saved beside the proven ones,
+  - one address in the home network and one public are saved at most,
+    the proven ones first, then the link's others,
     which the pinned CA then checks at every request,
     so that the server is reached at home by the box's own address;
     a plain address proves nothing and is never saved (D57-A);
@@ -1693,8 +1695,10 @@ and no trust of the user's replaces the CA for it.
 
 - **Pinning.**
   The CA is read at the first contact: the box's CA, known by its subject,
-  in the chain whose certificate the user trusts (the sheet shows its key's
-  fingerprint), or in the chain of the very certificate pinned already.
+  in the chain of the certificate shown as the user confirms a new server
+  ("The sign-in at a new server") or trusts a saved one's
+  (the sheet shows its key's fingerprint),
+  or in the chain of the very certificate pinned already.
   A server without a CA is trusted as before (D3-A).
   A CA once held is not changed by the user's trust: **No question for a
   server with a CA**, below.
@@ -1803,7 +1807,8 @@ and no trust of the user's replaces the CA for it.
   The ways on are the server's public address, which the system vouches for
   and the key proves,
   and Remove with a new Add at the LAN address,
-  where the first-time sheet compares the box CA key and pins it;
+  where the sign-in that confirms a new server pins the box CA key
+  ("The sign-in at a new server");
   the public address is then added under Connection in the server's settings,
   or by Add, which fills the empty address of a server whose CA is pinned
   where the address passes its check.
