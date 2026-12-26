@@ -682,6 +682,15 @@ func TestMailNoticeWhileMailIsOff(t *testing.T) {
 	}
 }
 
+// reach waits until the smarthost has count mails, a wait for each: a wait
+// covers one send, however many there are and however slow the run.
+func (n *noticeRig) reach(t *testing.T, what string, count int) {
+	t.Helper()
+	for had := len(n.fake.Messages()); had < count; had = len(n.fake.Messages()) {
+		testkit.Eventually(t, what, func() bool { return len(n.fake.Messages()) > had })
+	}
+}
+
 // One user's notices take at most a third of the server's budget, so that
 // another's goes at once.
 func TestMailNoticeShareOfTheBudget(t *testing.T) {
@@ -689,8 +698,10 @@ func TestMailNoticeShareOfTheBudget(t *testing.T) {
 	n := startNotices(t)
 	n.confirmed(t, n.olga, "olga@example.org")
 	n.fake.SetReply(smtpfake.AUTH, "535 5.7.8 no")
-	reserved := slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) })
-	for _, kind := range reserved {
+	// kinds enough for more mails of ann than the hour's budget, all older
+	// than the other's: each send takes its time, so no more than that
+	kinds := slices.DeleteFunc(store.NoticeKinds(), func(k string) bool { return !store.NoticeReserved(k) })[:mailNoticesPerHour/store.MailNoticesPerKind+1]
+	for _, kind := range kinds {
 		for range store.MailNoticesPerKind {
 			n.add(t, outgoingMail{Kind: kind, To: "ann@example.org", UserID: n.ann.ID, Subject: "s", Body: "b\n"}, mailQueued)
 		}
@@ -698,17 +709,15 @@ func TestMailNoticeShareOfTheBudget(t *testing.T) {
 	n.add(t, outgoingMail{Kind: noticeKeyMade, To: "olga@example.org", UserID: n.olga.ID, Subject: "victim", Body: "b\n"}, mailQueued)
 	n.fake.SetReply(smtpfake.AUTH, "")
 	n.s.mailChanged()
-	testkit.Eventually(t, "the victim's mail", func() bool {
-		for _, m := range n.fake.Messages() {
-			if m.To[0] == "olga@example.org" {
-				return true
-			}
-		}
-		return false
-	})
-	testkit.Eventually(t, "a third of the hour, and the first of each reserved kind", func() bool {
-		return len(n.fake.Messages()) == mailNoticesPerHour/3+len(reserved)+1
-	})
+	// a third of the hour, the first of each kind, and the other's
+	want := mailNoticesPerHour/3 + len(kinds) + 1
+	n.reach(t, "the mails of the hour", want)
+	// a pass more: what is left is held
+	n.step(t, "a pass with nothing to send", n.s.wakeMail)
+	sent := n.fake.Messages()
+	if len(sent) != want || !slices.ContainsFunc(sent, func(m smtpfake.Message) bool { return m.To[0] == "olga@example.org" }) {
+		t.Errorf("%d mails sent, want %d with the other's", len(sent), want)
+	}
 }
 
 // A key that acts is said to be one.
@@ -1029,7 +1038,11 @@ func TestMailNoticeFirstOutsideTheBudget(t *testing.T) {
 		}
 	}
 	// the hour's 30, and the first of each of three kinds of three users
-	testkit.Eventually(t, "the hour's mails", func() bool { return len(n.fake.Messages()) == mailNoticesPerHour+9 })
+	n.reach(t, "the hour's mails", mailNoticesPerHour+9)
+	n.step(t, "a pass with nothing to send", n.s.wakeMail)
+	if got := len(n.fake.Messages()); got != mailNoticesPerHour+9 {
+		t.Fatalf("%d mails in the hour", got)
+	}
 	n.queueFor(t, n.ann, noticePasswordChanged, 1)
 	n.sentTo(t, "ann@example.org")
 }
