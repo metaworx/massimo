@@ -1,6 +1,6 @@
 # Dependabot (GUIDELINES/project/CI.md, "Dependabot and the
-# Repository's Settings"): the Go modules the
-# code imports directly, the actions the workflows use, pinned by commit
+# Repository's Settings"): the Go modules the code imports directly,
+# the actions the workflows use, pinned by commit
 # SHA with their version as a comment, and the Android app's Gradle
 # dependencies and plugins, in app/android/gradle/libs.versions.toml;
 # checked monthly, one pull request for each, the app's build tools and
