@@ -3004,7 +3004,8 @@ def test_connect_core_server_started_while_the_page_is_open(new_context, case, w
     page.locator("#core-mode-foreground").click()
     found.wait_for(state="detached")
     page.locator("#core-mode-off").click()
-    assert wait_until(page, "document.getElementById('core-mode-off').checked && window.__fakeBridge.core.running === false", 3)
+    # the line says it once the page has the app's answer: the mode checked and the app's own state change at the click
+    core_says(page, "connect.coreStopped")
     asked = len(loopback_probes(page))
     hear(page, "Phone", OWN_IP, CORE_NODE)
     found.wait_for()
