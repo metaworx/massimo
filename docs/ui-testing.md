@@ -1,4 +1,4 @@
-# Testing the web UI (v1.75.1)
+# Testing the web UI (v1.76.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -407,6 +407,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
+  ("The sign-in")
+- `HIDE_PAGE`:
+  the script that hides the page as a tab gone to the background does,
+  and takes the pretence back.
   ("The sign-in")
 - `expire`:
   the session taken as expired, the sign-in asked for.

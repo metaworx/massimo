@@ -33,7 +33,7 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (AUTO_TILE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (AUTO_TILE, HIDE_PAGE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
@@ -844,6 +844,7 @@ def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context,
     page = own_page(new_context, guard, watch, **LEAVING)
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        assert start_pushed(page), "the page's start has pushed its settings"
         before = api_call("GET", "api/v1/me/preferences")
         before["schemes"] = {"format": "massimo-schemes/1", "schemes": []}
         if ending == "superseded":  # changed on another device: the poll, and a scheme of the same name in other colours
@@ -961,6 +962,7 @@ def test_a_scheme_waiting_behind_a_refused_save_stays_with_the_card(new_context,
     page = own_page(new_context, guard, watch, **LEAVING)
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        assert start_pushed(page), "the page's start has pushed its settings"
         Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
         schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
         page.evaluate("""(n) => { setSetting('poll', 41); const d = schemeDoc(schemeById('massimo'));
@@ -1027,10 +1029,6 @@ def test_a_waiting_scheme_does_not_go_to_the_next_user(new_context, case, watch,
 
 # --- the save a hidden page sends, failing late (AP PageLeftovers, Block 9)
 
-HIDE = """() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-  document.dispatchEvent(new Event('visibilitychange'));
-  delete document.visibilityState; }"""
-
 PUT_SCHEME = "(n) => { const d = schemeDoc(schemeById('massimo')); putCustomScheme(n, d.light, d.dark); }"
 
 
@@ -1047,7 +1045,7 @@ def flush_held(page, name):
     held, sent = [], []
     hold(page, "**/api/v1/me/preferences/schemes", "PUT", held, sent)
     page.evaluate(PUT_SCHEME, name)
-    page.evaluate(HIDE)
+    page.evaluate(HIDE_PAGE)
     assert wait_held(page, held), "the scheme sent as the page is hidden"
     return held
 
@@ -1067,6 +1065,7 @@ def test_a_save_of_a_hidden_page_failing_under_the_card_stays_with_it(new_contex
     theirs = None
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        assert start_pushed(page), "the page's start has pushed its settings"
         saves = flush_held(page, name)
         schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
         watch.expected.append(("/api/v1/me/preferences/schemes", 500))
@@ -1148,7 +1147,7 @@ def test_a_log_out_past_a_failing_save_empties_nothing_on_the_server(new_context
         assert wait_held(page, reads), "the settings' read after the sign-in, still out"
         token = page.evaluate("state.token")
         pause_clock(page)
-        page.evaluate(HIDE)
+        page.evaluate(HIDE_PAGE)
         page.clock.run_for(2000)
         assert not schemes, f"nothing of the schemes is sent: {[p.post_data_json for p in schemes]}"
         assert scheme_names(token) == [old], f"the server keeps the schemes: {scheme_names(token)}"
