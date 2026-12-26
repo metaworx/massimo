@@ -49,14 +49,16 @@ func (rt *runtime) proxyEvent(pe proxy.Event) {
 	rt.emit(ev)
 }
 
-// proxyCommand is the proxy's Command for the Cube: a commands row for
-// the client's line, before it is queued, and its outcome after; none
-// for a Cube without a row in the store.
-func (s *Server) proxyCommand(rt *runtime) func(remote string, m cube.Message, target cube.RFAddress) (string, func(engine.Result)) {
-	return func(remote string, m cube.Message, target cube.RFAddress) (string, func(engine.Result)) {
+// proxyCommand is the proxy's Command for the Cube: who asks, the
+// client's address, and a commands row for the client's line, before it
+// is queued, with its outcome after; no row for a Cube without one in the
+// store.
+func (s *Server) proxyCommand(rt *runtime) func(remote string, m cube.Message, target cube.RFAddress) (string, any, func(engine.Result)) {
+	return func(remote string, m cube.Message, target cube.RFAddress) (string, any, func(engine.Result)) {
+		asked := &askedBy{by: setByProxy, remote: remote}
 		st, cubeID := rt.store, rt.storeID.Load()
 		if st == nil || cubeID == 0 || st.ReadOnly() {
-			return "", nil
+			return "", asked, nil
 		}
 		action, ok := proxyActions[m.Type]
 		if !ok {
@@ -66,14 +68,17 @@ func (s *Server) proxyCommand(rt *runtime) func(remote string, m cube.Message, t
 		if target != 0 {
 			c.Target = "device:" + target.String()
 		}
-		c.Request, _ = json.Marshal(map[string]any{"remote": remote, "line": string(m.Type)})
+		req := map[string]any{"remote": remote, "line": string(m.Type)}
+		rt.decodedLine(m, req)
+		c.Request, _ = json.Marshal(req)
 		ctx := context.Background()
 		row, err := st.AddCommand(ctx, c)
 		if err != nil {
 			s.log.Error("commands: a proxy client's row not written", "action", action, "error", err)
-			return "", nil
+			return "", asked, nil
 		}
-		return row.UUID, func(res engine.Result) {
+		asked.commandID = row.ID
+		return row.UUID, asked, func(res engine.Result) {
 			state, result := store.StateAcknowledged, map[string]any{"discarded": res.Discarded}
 			switch {
 			case res.Discarded:
@@ -91,6 +96,32 @@ func (s *Server) proxyCommand(rt *runtime) func(remote string, m cube.Message, t
 				s.log.Error("commands: a proxy client's row not finished", "command", row.UUID, "error", err)
 			}
 		}
+	}
+}
+
+// decodedLine adds to a proxy client's row what a set temperature line
+// asks: its mode, its temperature where it has one and its room.
+func (rt *runtime) decodedLine(m cube.Message, req map[string]any) {
+	rc, err := cube.ParseRadioCommand(m.Data)
+	if m.Type != 's' || err != nil {
+		return
+	}
+	st, err := rc.SetTemperature()
+	if err != nil {
+		return
+	}
+	req["mode"] = st.Mode.String()
+	if st.Setpoint != 0 {
+		req["temp"] = st.Setpoint
+	}
+	room := rc.Target.RoomID
+	if !rc.Target.Room {
+		if c := rt.client.Snapshot().Config(rc.Target.RFAddress); c != nil {
+			room = c.RoomID
+		}
+	}
+	if room != 0 {
+		req["room"] = room
 	}
 }
 

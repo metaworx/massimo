@@ -96,20 +96,20 @@ func sortedCopy(l []string) []string {
 	return l
 }
 
-// Migration 0305 takes every capability outside the guest set from every
+// Migration 0405 takes every capability outside the guest set from every
 // guest role: the built-in guest loses configure, the others' sets are not
-// touched, and the down part still takes the file to 304 (it does not give
+// touched, and the down part still takes the file to 404 (it does not give
 // the capability back).
 func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
 	at304 := t.TempDir()
-	migrateOnly(t, at304, migrationsUpTo(t, 304), clock)
+	migrateOnly(t, at304, migrationsUpTo(t, 404), clock)
 	dir := copyStore(t, at304)
 	before := map[string][]string{}
 	{
-		s := newStore(dir, Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 304), readerVersion: 304})
+		s := newStore(dir, Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 404), readerVersion: 404})
 		if err := s.open(false); err != nil {
 			t.Fatal(err)
 		}
@@ -129,9 +129,9 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 		s.Close()
 	}
 	if !slices.Contains(before[RoleGuest], "configure") {
-		t.Fatalf("the guest of 304 holds %v", before[RoleGuest])
+		t.Fatalf("the guest of 404 holds %v", before[RoleGuest])
 	}
-	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 305)}
+	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 405)}
 	s, err := Open(dir, up)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 			want = slices.DeleteFunc(slices.Clone(was), func(c string) bool { return c == "configure" })
 		}
 		if got := capsOf(t, s, k); !slices.Equal(got, want) {
-			t.Errorf("role %s holds %v after 0305, want %v", k, got, want)
+			t.Errorf("role %s holds %v after 0405, want %v", k, got, want)
 		}
 	}
 	if r, _, _ := s.Role(ctx, RoleGuest); !r.Guest || r.Version != 1 {
@@ -157,7 +157,7 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE roles SET guest = 1 WHERE key = 'visitor'`); err != nil {
 		t.Fatal(err)
 	}
-	sql, err := fs.ReadFile(embeddedMigrations(), "0305_scope_bound.sql")
+	sql, err := fs.ReadFile(embeddedMigrations(), "0405_scope_bound.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,10 +178,10 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if d, err := Downgrade(dir, 304, up); err != nil || d.To != 304 {
+	if d, err := Downgrade(dir, 404, up); err != nil || d.To != 404 {
 		t.Fatalf("downgrade %+v %v", d, err)
 	}
-	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 304), readerVersion: 304})
+	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 404), readerVersion: 404})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@
 package server
 
 // The apartments (docs/api-v1.md, "Apartments: /api/v1/apartments"; AP
-// Apartments v1.4, Block 4; docs/store.md, migration 0302): an apartment
+// Apartments v1.4, Block 4; docs/store.md, migration 0402): an apartment
 // is a name and a short key, the rooms that belong to it and the users
 // that stay in it, each stay a row with its dates, local date-times that
 // are read in the apartment's zone (D51-E): its own, else the server's

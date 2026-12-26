@@ -101,6 +101,10 @@ class View:
         apartment_tile(self.page, LOFT).wait_for()
         return apartment_tile(self.page, LOFT)
 
+    def last_put(self, path):
+        """The body of the last PUT to the path: the page may have read the path again since, which is the last request then."""
+        return [body for m, p, body in self.sent if (m, p) == ("PUT", path)][-1]
+
     def wait(self, method, path, seconds=5):
         """Waits until the request (method, the path after the apartment's) was recorded."""
         assert _poll(self.page, lambda: any((m, p) == (method, path) for m, p, _ in self.sent), seconds), \
@@ -225,7 +229,7 @@ def test_the_writes_go_to_the_apartments_paths(page, case, after_pages):
     loft = view.open()
     loft.locator(".mode-auto").click()
     view.wait("PUT", f"rooms/{LOFT}/setpoint")
-    assert view.sent[-1][2] == {"mode": "auto"}, f"AUTO: {view.sent[-1]}"
+    assert view.last_put(f"rooms/{LOFT}/setpoint") == {"mode": "auto"}, f"AUTO: {view.sent}"
     assert loft.locator(".tile-result").inner_text(), "the tile says how it went"
     # a lock of the room: its thermostats, by their uids
     thermostats = [d["uid"] for d in loft_devices(page) if d["type"] in ("radiator_thermostat", "wall_thermostat")]
@@ -244,7 +248,7 @@ def test_the_writes_go_to_the_apartments_paths(page, case, after_pages):
     field.fill("22.5")
     loft.locator(".config-body button[type=submit]").click()
     view.wait("PUT", f"rooms/{LOFT}/config")
-    assert view.sent[-1][2] == {"comfort_temp": 22.5}, f"the temperature sent: {view.sent[-1]}"
+    assert view.last_put(f"rooms/{LOFT}/config") == {"comfort_temp": 22.5}, f"the temperature sent: {view.sent}"
     loft.locator(".config-tabs [role=tab][data-tab=program]").click()
     time_input = loft.locator(".prog-point input[type=time]").first
     time_input.wait_for()
@@ -252,7 +256,7 @@ def test_the_writes_go_to_the_apartments_paths(page, case, after_pages):
     page.keyboard.type("0115A")
     loft.locator(".config-body button[type=submit]").click()
     view.wait("PUT", f"rooms/{LOFT}/program")
-    assert next(iter(view.sent[-1][2].values()))[0]["until"] == "01:15", f"the programme sent: {view.sent[-1]}"
+    assert next(iter(view.last_put(f"rooms/{LOFT}/program").values()))[0]["until"] == "01:15", f"the programme sent: {view.sent}"
     loft.locator(".config-tabs .close").click()
     # a real room's configuration is the server's, read by its uid
     real = view.real[0]["room_uid"]

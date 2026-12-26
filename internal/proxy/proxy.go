@@ -36,6 +36,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/slogx"
 	"go.metaworx.ch/massimo/internal/view"
@@ -94,8 +95,9 @@ type Options struct {
 	// Command, when set, is asked for the command a client's line
 	// passed on to the Cube is (the server's commands row), before it is
 	// queued: it returns the command's id, which the queue's steps
-	// carry, and done, which takes the outcome.
-	Command func(remote string, m cube.Message, target cube.RFAddress) (id string, done func(engine.Result))
+	// carry, what says who asked (engine.Command.Asked), and done, which
+	// takes the outcome; done is nil where there is no row to finish.
+	Command func(remote string, m cube.Message, target cube.RFAddress) (id string, asked any, done func(engine.Result))
 	Logger  *slog.Logger
 }
 
@@ -585,7 +587,7 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 	}
 	var done func(engine.Result)
 	if p.opts.Command != nil {
-		cmd.ID, done = p.opts.Command(remote, m, cmd.Target)
+		cmd.ID, cmd.Asked, done = p.opts.Command(remote, m, cmd.Target)
 	}
 	res := w.Do(wctx, cmd)
 	if done != nil {
@@ -1155,7 +1157,7 @@ func broadcast(n *net.IPNet) net.IP {
 // hostNetworks returns the host's IPv4 networks, but the loopback's,
 // each with the host's address in it.
 func hostNetworks() []*net.IPNet {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := netif.InterfaceAddrs()
 	if err != nil {
 		return nil
 	}

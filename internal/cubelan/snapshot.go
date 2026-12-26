@@ -23,6 +23,9 @@ type Snapshot struct {
 	metadata *cube.Metadata
 	configs  map[cube.RFAddress]*cube.DeviceConfig
 	states   map[cube.RFAddress]cube.DeviceState
+	// configAt is when each C line was last read, listAt the latest L line.
+	configAt map[cube.RFAddress]time.Time
+	listAt   time.Time
 	times    map[cube.RFAddress]*StateTimes
 	// lastTemp is each thermostat's last measured temperature and when it
 	// appeared, kept while its entries report none (keptTemp).
@@ -36,6 +39,9 @@ type Snapshot struct {
 	// fresh collects the devices it sent a C line for.
 	greeting bool
 	fresh    map[cube.RFAddress]bool
+	// held is set when the client begins to hold a lost connection
+	// (noteHold), until the next device list is applied.
+	held bool
 	// forgotten are the devices Forget dropped: an L line does not bring
 	// one back, a C line for it or a new greeting does.
 	forgotten map[cube.RFAddress]bool
@@ -182,6 +188,15 @@ func (s *Snapshot) beginGreeting() {
 	s.mparts = s.mparts[:0]
 }
 
+// noteHold says that the client holds a lost connection: what the next
+// device list shows may have changed unseen, as what a greeting's does,
+// and a hold that resumes brings no greeting.
+func (s *Snapshot) noteHold() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = true
+}
+
 // endGreetingLocked drops what the greeting did not repeat; listed are
 // the devices of its L line.
 func (s *Snapshot) endGreetingLocked(listed map[cube.RFAddress]bool) {
@@ -253,6 +268,10 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 			return nil, fmt.Errorf("%w: %w", ErrKeptAsReceived, err)
 		}
 		s.configs[c.RFAddress] = c
+		if s.configAt == nil {
+			s.configAt = map[cube.RFAddress]time.Time{}
+		}
+		s.configAt[c.RFAddress] = now
 		delete(s.forgotten, c.RFAddress)
 		if s.greeting {
 			s.fresh[c.RFAddress] = true
@@ -266,6 +285,7 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.listAt = now
 		// The first device list's values were there when the server
 		// first heard from the Cube: they get exactly that time, the
 		// Cube's observed_since, not the moment the line arrived.
@@ -290,9 +310,11 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 			}
 			s.states[st.RFAddress] = st
 		}
+		// Both marks to here: noteTimesLocked reads them.
 		if s.greeting {
 			s.endGreetingLocked(listed)
 		}
+		s.held = false
 		return evs, nil
 	}
 	return nil, nil
@@ -444,6 +466,21 @@ func (s *Snapshot) Config(rf cube.RFAddress) *cube.DeviceConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.configs[rf]
+}
+
+// ConfigAt is when rf's C line was last read, the zero time for none.
+func (s *Snapshot) ConfigAt(rf cube.RFAddress) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.configAt[rf]
+}
+
+// ListAt is when the latest device list (L) was read, the zero time for
+// none.
+func (s *Snapshot) ListAt() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.listAt
 }
 
 // Serial returns a device's serial number: its entry in the room and

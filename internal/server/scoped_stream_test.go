@@ -68,6 +68,7 @@ func checkStripped(t *testing.T, v viewRig, clock *testkit.Clock, w aptStream, c
 	u := &eventUser{Name: "someone", DisplayName: "Someone Else"}
 	ev := nEvent("change", 1, "", 7, clock.Now())
 	ev.Command = 7
+	ev.SetBy = setByProxy
 	ev.Serial, ev.CubeSerial, ev.By, ev.EffectiveUser, ev.RealUser = "MEQ0000001", "KEQ0000100", u, u, u
 	v.rt.send(ev)
 	e, after := w.Await(t, c, "the event that names the house", func(e testkit.Event) bool { return nOf(t, e) == 7 })
@@ -75,7 +76,7 @@ func checkStripped(t *testing.T, v viewRig, clock *testkit.Clock, w aptStream, c
 	if err := json.Unmarshal([]byte(e.Data), &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"serial", "cube_serial", "by", "effective_user", "real_user"} {
+	for _, k := range []string{"serial", "cube_serial", "by", "effective_user", "real_user", "set_by"} {
 		if _, has := m[k]; has {
 			t.Errorf("a scoped subscriber's event has %q: %s", k, e.Data)
 		}
@@ -411,7 +412,7 @@ func TestScopedNotificationsCarryTheLabels(t *testing.T) {
 	if _, _, err := v.st.SetLabel(t.Context(), store.LabelDevice, life.ID, "", "Bedside", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := v.st.SetLabel(t.Context(), store.LabelRoom, v.rt.roomRowID(1), "", "Sleeping", 0); err != nil {
+	if _, _, err := v.st.SetLabel(t.Context(), store.LabelRoom, v.rt.roomRow(1), "", "Sleeping", 0); err != nil {
 		t.Fatal(err)
 	}
 	p1, p2 := mustPart(t, v, "KEQ0000100"), mustPart(t, v, "KEQ0000300")

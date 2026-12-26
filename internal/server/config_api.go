@@ -45,6 +45,11 @@ func (s *Server) configRoutes(api func(pattern, capability string, h func(http.R
 	api("GET /api/v1/cubes/{sn}/devices/{rf}/labels", "rename", s.getLabels(s.deviceLabelTarget))
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}", "rename", s.putLabel(s.deviceLabelTarget))
 	api("DELETE /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}", "rename", s.deleteLabel(s.deviceLabelTarget))
+	api("GET /api/v1/cubes/{sn}/config", "read", s.getConfigOverview)
+	api("POST /api/v1/cubes/{sn}/config/plan", "configure", s.planConfigRun)
+	api("POST /api/v1/cubes/{sn}/config/run", "configure", s.startConfigRun)
+	api("GET /api/v1/cubes/{sn}/config/run", "read", s.getConfigRun)
+	api("DELETE /api/v1/cubes/{sn}/config/run", "configure", s.abortConfigRun)
 	api("GET /api/v1/cubes/{sn}/rooms/{id}/config", "read", s.getRoomConfig)
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}/config", "configure", s.setRoomConfig)
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/config", "configure", s.setDeviceConfig)
@@ -246,7 +251,8 @@ func (s *Server) renameRoom(w http.ResponseWriter, r *http.Request) error {
 // such as one just paired, needs a room_id and is added to the room the
 // way the original software adds a new device (cubeio.Writer.AddDevice),
 // without a name under the default "<room name> <type> <n>" (D200-A).
-// Either way a thermostat then gets the room's state and configuration
+// Into a room that was there before, a thermostat then gets the room's
+// state and configuration
 // (cubeio.Writer.CopySettings), which needs the capability configure as
 // well, unless the body says "copy": false. The links and the metadata
 // are written under the Cube's structure lock (lockStructure), which
@@ -255,6 +261,10 @@ func (s *Server) renameRoom(w http.ResponseWriter, r *http.Request) error {
 // device's own cannot reach the room's members first, and held for the
 // room checks once a radiogram of the link half reached them
 // (roomBefore; AP RoomMajority, D8-A).
+// In place of room_id the body may have {"room_name": "…"}, with which a
+// device in no room yet is added too: it makes a room of that name
+// (withNewRoom) and moves or adds the device into it, without a copy,
+// there being nothing to copy from; the answer names it as room_id.
 func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
@@ -268,17 +278,21 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req struct {
-		Name   *string `json:"name"`
-		RoomID *int    `json:"room_id"`
-		Copy   *bool   `json:"copy"`
-		Life   *string `json:"life"`
+		Name     *string `json:"name"`
+		RoomID   *int    `json:"room_id"`
+		RoomName *string `json:"room_name"`
+		Copy     *bool   `json:"copy"`
+		Life     *string `json:"life"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Name == nil && req.RoomID == nil) {
-		return fail(http.StatusBadRequest, "body must have \"name\" and/or \"room_id\"")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Name == nil && req.RoomID == nil && req.RoomName == nil) {
+		return fail(http.StatusBadRequest, "body must have \"name\" and/or \"room_id\" or \"room_name\"")
+	}
+	if req.RoomID != nil && req.RoomName != nil {
+		return fail(http.StatusBadRequest, "body must have \"room_id\" or \"room_name\", not both")
 	}
 	// A move keeps the device's life unless the body says "new" (AP
 	// Apartments v1.1, Block 2; devicelife_api.go).
-	newLife, err := lifeOnMove(req.Life, req.RoomID)
+	newLife, err := lifeOnMove(req.Life, req.RoomID, req.RoomName != nil)
 	if err != nil {
 		return err
 	}
@@ -289,13 +303,16 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if req.RoomID != nil {
+	if req.RoomID != nil || req.RoomName != nil {
 		if err := s.require(r, "structure"); err != nil {
 			return err
 		}
 	}
-	if req.Name != nil {
-		if err := checkName(*req.Name); err != nil {
+	for _, name := range []*string{req.Name, req.RoomName} {
+		if name == nil {
+			continue
+		}
+		if err := checkName(*name); err != nil {
 			return err
 		}
 	}
@@ -325,10 +342,23 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	if idx >= 0 {
 		fromRoom = md.Devices[idx].RoomID
 	}
-	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat()
+	roomID, made := req.RoomID, uint8(0)
+	if req.RoomName != nil {
+		if err := s.roomsInStep(ctx, rt); err != nil { // no deleted room's row for the new room
+			return err
+		}
+		// md from here on lists the new room, which the move or add writes.
+		if md, made, err = withNewRoom(rt.client.Snapshot(), md, *req.RoomName); err != nil {
+			return err
+		}
+		rt.forgetRoomState(made)
+		id := int(made)
+		roomID = &id
+	}
+	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat() && made == 0
 	var life store.Device
 	if newLife {
-		if life, err = s.prepareLifeOnMove(ctx, rt, md, idx, rf, *req.RoomID); err != nil {
+		if life, err = s.prepareLifeOnMove(ctx, rt, md, idx, rf, *roomID); err != nil {
 			return err
 		}
 	}
@@ -339,17 +369,28 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	var at placement
 	if idx < 0 {
-		at, err = s.addDevice(ctx, r, rt, md, c, req.Name, req.RoomID, withCopy)
+		at, err = s.addDevice(ctx, r, rt, md, c, req.Name, roomID, withCopy)
 	} else {
-		at, err = s.moveDevice(ctx, r, rt, md, idx, c, req.Name, req.RoomID, withCopy)
+		at, err = s.moveDevice(ctx, r, rt, md, idx, c, req.Name, roomID, withCopy)
 	}
 	if err != nil {
 		return err
 	}
+	// A copy takes the config lock before the structure is released, so
+	// that nothing that holds both, such as a settings run's next command,
+	// comes between.
+	copies := at.room != 0 && withCopy
+	var lockErr error
+	if copies {
+		var unlockConfig func()
+		if unlockConfig, lockErr = rt.lockConfig(ctx); lockErr == nil {
+			defer unlockConfig()
+		}
+	}
 	unlock()
 	locked = false
 	answer := map[string]any{"ok": true}
-	if req.RoomID != nil && (at.room != 0 || *req.RoomID == 0 && fromRoom != 0) && rt.store != nil && rt.storeID.Load() != 0 {
+	if roomID != nil && (at.room != 0 || *roomID == 0 && fromRoom != 0) && rt.store != nil && rt.storeID.Load() != 0 {
 		// a move of the device (not a stay in its room): what the server
 		// remembered of an earlier move whose new life was not started is
 		// no longer so (S2, D49-A)
@@ -357,11 +398,16 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 			rt.forgetMove(cur.ID)
 		}
 	}
+	if made != 0 {
+		s.log.Info("room made", "cube", rt.cubeSerial(), "room", made, "remote", s.clientIP(r))
+		answer["room_id"] = made
+		s.syncRooms(ctx, rt) // the new room's row, for a new life in it
+	}
 	if newLife {
 		s.finishLifeOnMove(ctx, rt, rf, life, fromRoom, at.room, answer)
 	}
-	if at.room != 0 && withCopy {
-		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at))
+	if copies {
+		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at), lockErr)
 		if err != nil {
 			return err
 		}
@@ -455,6 +501,7 @@ func (b before) hold(rt *runtime, reached bool) {
 // state is read before the links and held once they reached a member of
 // the room (roomBefore). It returns the placement, its room 0 when the
 // room stayed.
+// md lists the room, also one just made (withNewRoom).
 func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, md *cube.Metadata, idx int, c *cube.DeviceConfig, name *string, roomID *int, withCopy bool) (placement, error) {
 	cur := md.Devices[idx]
 	newRoom := cur.RoomID
@@ -487,14 +534,16 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 // it. The copy runs as one of the Cube's configuration writes
 // (lockConfig), built over those still on their way (written), and what
 // it sent is held for the next (noteSent).
-func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddress, typ cube.DeviceType, room uint8, state *cubeio.RoomState) (cubeio.Copied, error) {
-	unlock, err := rt.lockConfig(ctx)
+func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddress, typ cube.DeviceType, room uint8, state *cubeio.RoomState, err error) (cubeio.Copied, error) {
+	// err is why the caller did not get the config lock, which it holds
+	// otherwise.
 	if err != nil {
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings were not copied: %v", rf, room, err)
 		return cubeio.Copied{Temperatures: []cube.RFAddress{}}, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(err))
 	}
-	defer unlock()
-	copied, res, err := rt.writerOf(ctx).CopySettings(ctx, rf, typ, room, rt.hidden(), state, rt.written)
+	w := rt.writerOf(ctx)
+	w.Asked = askedVia(w.Asked, viaPlacement)
+	copied, res, err := w.CopySettings(ctx, rf, typ, room, rt.hidden(), state, rt.written)
 	if err != nil {
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings cannot be copied: %v", rf, room, err)
 		return copied, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(passed(http.StatusBadGateway, err, codeConfigNotEncodable)))
@@ -536,6 +585,7 @@ func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddres
 // follows, which needs configure. A thermostat's room's state is read
 // before the links and held once they reached a member of the room
 // (roomBefore). It returns the placement.
+// md lists the room, also one just made (withNewRoom).
 func (s *Server) addDevice(ctx context.Context, r *http.Request, rt *runtime, md *cube.Metadata, c *cube.DeviceConfig, name *string, roomID *int, withCopy bool) (placement, error) {
 	if roomID == nil {
 		return placement{}, refuse(http.StatusConflict, codeDeviceRoomNeeded, c.RFAddress.String())
@@ -1031,24 +1081,31 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// roomConfigValues are a room's settings as the API shows them
+// (roomConfig): those of GET /rooms/{id}/config and of a room's value in
+// GET /config.
+type roomConfigValues struct {
+	Source         string       `json:"source,omitempty"` // device the common fields come from
+	ComfortTemp    float64      `json:"comfort_temp"`
+	EcoTemp        float64      `json:"eco_temp"`
+	MaxSetpoint    float64      `json:"max_setpoint"`
+	MinSetpoint    float64      `json:"min_setpoint"`
+	WindowOpenTemp float64      `json:"window_open_temp"`
+	WindowOpenMins int          `json:"window_open_minutes"`
+	BoostMinutes   int          `json:"boost_minutes"`
+	BoostValvePct  int          `json:"boost_valve_pct"`
+	DecalcDay      cube.Weekday `json:"decalc_day"`
+	DecalcHour     int          `json:"decalc_hour"`
+	MaxValvePct    int          `json:"max_valve_pct"`
+	ValveOffsetPct int          `json:"valve_offset_pct"`
+}
+
 // roomConfigView is the answer of GET /rooms/{id}/config.
 type roomConfigView struct {
-	ID             uint8              `json:"id"`
-	Name           string             `json:"name"`
-	Source         string             `json:"source,omitempty"` // device the common fields come from
-	ComfortTemp    float64            `json:"comfort_temp"`
-	EcoTemp        float64            `json:"eco_temp"`
-	MaxSetpoint    float64            `json:"max_setpoint"`
-	MinSetpoint    float64            `json:"min_setpoint"`
-	WindowOpenTemp float64            `json:"window_open_temp"`
-	WindowOpenMins int                `json:"window_open_minutes"`
-	BoostMinutes   int                `json:"boost_minutes"`
-	BoostValvePct  int                `json:"boost_valve_pct"`
-	DecalcDay      cube.Weekday       `json:"decalc_day"`
-	DecalcHour     int                `json:"decalc_hour"`
-	MaxValvePct    int                `json:"max_valve_pct"`
-	ValveOffsetPct int                `json:"valve_offset_pct"`
-	Devices        []roomConfigDevice `json:"devices"`
+	ID   uint8  `json:"id"`
+	Name string `json:"name"`
+	roomConfigValues
+	Devices []roomConfigDevice `json:"devices"`
 }
 
 type roomConfigDevice struct {
@@ -1116,6 +1173,9 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	radiators, walls := roomThermostats(rt, room.ID)
 	for _, rf := range append(append([]cube.RFAddress(nil), radiators...), walls...) {
 		c := snap.Config(rf)
+		if c == nil { // removed since roomThermostats listed it
+			continue
+		}
 		d := roomConfigDevice{RFAddress: rf.String(), Type: c.Type, Name: names[rf]}
 		switch {
 		case c.Thermostat != nil:
@@ -1128,18 +1188,34 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 		}
 		v.Devices = append(v.Devices, d)
 	}
-	if len(v.Devices) == 0 {
-		writeJSON(w, http.StatusOK, v)
-		return nil
+	v.roomConfigValues, _, _ = rt.roomValues(room.ID, nil)
+	writeJSON(w, http.StatusOK, v)
+	return nil
+}
+
+// roomValues are a room's settings and week programme (roomConfig) over
+// its thermostats' configurations, config's (the snapshot's where config
+// is nil), with the thermostat the settings come from: the first of the
+// room's order that has the room's temperatures, else the first of the
+// order. False, and no values, for a room without a thermostat or without
+// a configuration.
+func (rt *runtime) roomValues(room uint8, config func(cube.RFAddress) *cube.DeviceConfig) (roomConfigValues, cube.WeekProgram, bool) {
+	var v roomConfigValues
+	var prog cube.WeekProgram
+	radiators, walls := roomThermostats(rt, room)
+	if len(radiators)+len(walls) == 0 {
+		return v, prog, false
 	}
-	rs, order, ok := rt.roomConfig(room.ID, nil)
-	if !ok {
-		writeJSON(w, http.StatusOK, v)
-		return nil
+	if config == nil {
+		config = rt.client.Snapshot().Config
+	}
+	rs, order, ok := rt.roomConfig(room, config)
+	if !ok || len(order) == 0 {
+		return v, prog, false
 	}
 	source := order[0]
 	for _, rf := range order {
-		if rs.SameTemperatures(snap.Config(rf)) {
+		if rs.SameTemperatures(config(rf)) {
 			source = rf
 			break
 		}
@@ -1150,8 +1226,7 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	v.WindowOpenMins = rs.WindowOpenMins
 	v.BoostMinutes, v.BoostValvePct, v.DecalcDay, v.DecalcHour = vs.BoostMinutes, vs.BoostValvePct, vs.DecalcDay, vs.DecalcHour
 	v.MaxValvePct, v.ValveOffsetPct = vs.MaxValvePct, vs.ValveOffsetPct
-	writeJSON(w, http.StatusOK, v)
-	return nil
+	return v, rs.Program, true
 }
 
 // Week programmes.
@@ -1210,6 +1285,8 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
+	// Held from the tag's check until what was sent is recorded, so that a
+	// repair neither overwrites it nor misses it (lockConfig).
 	unlock, err := rt.lockConfig(ctx)
 	if err != nil {
 		return err
@@ -1254,22 +1331,23 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	addr, ok := cubeio.RoomAddressee(rt.client.Snapshot(), room.ID, rt.hidden())
-	if !ok {
-		return noThermostat(rt, http.StatusConflict, room.ID)
-	}
-	radiators, walls := roomThermostats(rt, room.ID)
 	body, err := readBody(r)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := rt.lockConfig(ctx) // as setDeviceProgram holds it
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	// The room's addressee and members as they are under the lock.
+	addr, ok := cubeio.RoomAddressee(rt.client.Snapshot(), room.ID, rt.hidden())
+	if !ok {
+		return noThermostat(rt, http.StatusConflict, room.ID)
+	}
+	radiators, walls := roomThermostats(rt, room.ID)
 	before, _ := rt.programOfRoom(room.ID)
 	if err := checkIfMatch(r, before.etag); err != nil {
 		return err

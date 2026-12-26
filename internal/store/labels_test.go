@@ -367,12 +367,12 @@ func TestRestoreLabels(t *testing.T) {
 	}
 }
 
-// Migration 0303 is additive, and its down part drops the four tables,
-// taking the file back to 302; a binary for 202 to 302 reads the file.
-func TestAdditiveMigration0303Labels(t *testing.T) {
+// Migration 0403 is additive, and its down part drops the four tables,
+// taking the file back to 402; a binary for 202 to 402 reads the file.
+func TestAdditiveMigration0403Labels(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
-	additiveMigration(t, 302, 303, "0303_labels", func(ctx context.Context, db *sql.DB) {
+	additiveMigration(t, 402, 403, "0403_labels", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {

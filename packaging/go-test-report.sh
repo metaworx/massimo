@@ -5,7 +5,9 @@
 # and writes the log while the tests run: each package's line, a failed
 # test's output as `go test -v` writes it, the build's errors, and any line
 # that is not go test's JSON as it came. Passed and skipped tests say
-# nothing, as without -v.
+# nothing, as without -v. The race detector's report is written as it
+# comes, whatever test it is filed under: -json files it under the test
+# that happens to run, which may pass, and the report would be lost with it.
 # Once stdin ends, it adds to the summary (GITHUB_STEP_SUMMARY; stderr
 # where it is not set) how many named tests skipped, each with its
 # package and its reason, the test's own lines, so that a skip where the
@@ -65,7 +67,9 @@ tee --output-error=warn-nopipe "$raw" | jq -R -n -j --unbuffered --argjson first
 		| .buf |= with_entries(select(.key | startswith($p + "\t") | not)) | fresh
 		| del(.ends[$p]);
 	def handle($e):
-		if $e.Action == "raw" or $e.Action == "build-output" then .out = ($e.Output // "")
+		if $e.Action == "output" and (.racing or (($e.Output // "") | startswith("WARNING: DATA RACE"))) then
+			.out = ($e.Output // "") | .racing = (.out != "==================\n")
+		elif $e.Action == "raw" or $e.Action == "build-output" then .out = ($e.Output // "")
 		elif ($e.Test // "") == "" then
 			"\($e.Package // "")" as $p
 			| if $e.Action == "output" then

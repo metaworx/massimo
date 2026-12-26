@@ -358,18 +358,32 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   );
 }
 
+/** nameOf is the name of a device of the Cube's rooms by its radio address, else the address. */
+function nameOf(rf: string): string {
+  const d = state.rooms.flatMap((r) => r.devices).find((x) => x.rf_address === rf);
+  return d ? deviceName(d) : rf;
+}
+
 /**
  * Preview is a repair's preview, drawn by the shared PlanPreview (AP
- * Apartments v1.4, Block 3, D32-A): its cost, its notes, the lines in
- * expert mode, a refusal for now, and Run…, which asks before it sends.
- * "unlink all and re-link" warns first, with what it costs, that it has
- * not yet run on hardware, and what a run that stops halfway leaves;
- * Continue then asks once more, by its own words, in the same box.
+ * Apartments v1.4, Block 3, D32-A): its cost, the device it copies from
+ * where it copies from one, the devices that have not confirmed their last
+ * change, its notes, the lines in expert mode, a refusal for now, and
+ * Run…, which asks before it sends. "unlink all and re-link" warns first,
+ * with what it costs, that it has not yet run on hardware, and what a run
+ * that stops halfway leaves; Continue then asks once more, by its own
+ * words, in the same box.
  */
 function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: RepairPlan }) {
   return (
     <PlanPreview p={p} st={item} what={t("repair." + r.key)} kind={r.confirm} warn={r.warn} refused={p.refused ? whyText(box, p.refused, p) : ""}
-      busy={item.state === "running"} run={() => runRepair(box, r, item)} />
+      busy={item.state === "running"} run={() => runRepair(box, r, item)}
+      info={(
+        <>
+          {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(String(p.details.source)) })}</p>}
+          {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(rf) })}</p>)}
+        </>
+      )} />
   );
 }
 

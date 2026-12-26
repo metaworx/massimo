@@ -103,6 +103,9 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/devices/{rf}/wakeup":                "device.wakeup",
 	"POST /api/v1/cubes/{sn}/restore/plan":                       "restore.plan",
 	"POST /api/v1/cubes/{sn}/restore":                            "restore.start",
+	"POST /api/v1/cubes/{sn}/config/plan":                        "config.plan",
+	"POST /api/v1/cubes/{sn}/config/run":                         "config.run",
+	"DELETE /api/v1/cubes/{sn}/config/run":                       "config.abort",
 	"POST /api/v1/cubes/{sn}/backups":                            "backup.take",
 	"DELETE /api/v1/cubes/{sn}/backups/{id}":                     "backup.delete",
 	"POST /api/v1/cubes/{sn}/events/ticket":                      "", // a read in disguise
@@ -247,10 +250,10 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "session.handover": "", "session.handover_check": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "session.handover": "", "session.handover_check": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "", "config.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
-	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
+	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
@@ -339,6 +342,9 @@ type auditInfo struct {
 	commandID   int64
 	commandUUID string
 	skip        bool
+	// room is the room of the device the path names, as the request
+	// found it, for the log's room_id of one removed by it.
+	room uint8
 	// sn is the Cube the path names; changes and subject what a handler
 	// tells the log's change line (auditChange, auditSubject).
 	sn      string
@@ -510,6 +516,7 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
+		a.room = s.deviceRoomOf(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized && !streamedBodies[pattern] {
 		a.body = s.readAhead(r)
@@ -789,6 +796,7 @@ func (s *Server) logChange(a *auditInfo) {
 	if room, ok := strings.CutPrefix(a.target, "room:"); ok {
 		if n, err := strconv.Atoi(room); err == nil && n >= 1 && n <= 255 {
 			ev.room = uint8(n)
+			ev.deletion = a.action == "room.delete"
 		}
 	}
 	sn := a.sn
@@ -800,10 +808,15 @@ func (s *Server) logChange(a *auditInfo) {
 	s.mu.RUnlock()
 	if rt != nil && rt.storeID.Load() != 0 {
 		if ev.Serial != "" {
-			// the device's radio address too, so that a stream resolves the
-			// event's room by it
+			// A device's own change line names it by its serial alone: its
+			// radio address too, so that the log has its life and a stream
+			// resolves it, and its room for one that has left the list.
 			if rf, ok := rt.client.Snapshot().BySerial(ev.Serial); ok {
 				ev.Device = rf.String()
+			}
+			ev.room = rt.serialRoom(ev.Serial)
+			if ev.room == 0 {
+				ev.room = a.room // it has left the list since
 			}
 		}
 		s.emitBy(rt, ev)

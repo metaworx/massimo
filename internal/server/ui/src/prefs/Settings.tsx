@@ -21,6 +21,7 @@ import { NumberField, numberNorm, Select, Switch, useDraft } from "../shared/fie
 import { languageOptions } from "../shared/lang";
 import { ColumnHead } from "../shared/column";
 import { DevRow } from "./rows";
+import { SlideChoice } from "../shared/slide";
 import { useLook } from "../shared/look";
 
 /** Language is the language's choice: from the browser, then every language with a translation table, by its own name, and the note of a machine translation. */
@@ -75,13 +76,13 @@ export function Settings() {
         <Switch id="toast-stay-toggle" label={t("settings.toastStay")} help="toastStay" checked={s.toastStay} onChange={(on) => setSetting("toastStay", on)} />
       </DevRow>
       <DevRow setting="readingSpeed">
-        <Select label={t("settings.readingSpeed")} id="reading-speed-select" wide help="readingSpeed" value={s.readingSpeed}
+        <SlideChoice label={t("settings.readingSpeed")} id="reading-speed-select" wide help="readingSpeed" value={s.readingSpeed}
           options={[["fast", t("settings.readingSpeed.fast")], ["medium", t("settings.readingSpeed.medium")], ["slow", t("settings.readingSpeed.slow")]]}
           onChange={(v) => setSetting("readingSpeed", validSetting("readingSpeed", v) || "medium")} />
       </DevRow>
       <DevRow setting="toastShown">
-        <Select label={t("settings.toastShown")} id="toast-shown-select" wide help="toastShown" value={String(s.toastShown)}
-          options={[25, 40, 60].map((pct): [string, string] => [String(pct), t("settings.toastShownPct", { pct })])}
+        <SlideChoice label={t("settings.toastShown")} id="toast-shown-select" wide help="toastShown" value={String(s.toastShown)}
+          options={[25, 40, 60].map((pct): [string, string] => [String(pct), t("settings.toastShownShort", { pct })])}
           onChange={(v) => setSetting("toastShown", validSetting("toastShown", v) || 40)} />
       </DevRow>
     </>

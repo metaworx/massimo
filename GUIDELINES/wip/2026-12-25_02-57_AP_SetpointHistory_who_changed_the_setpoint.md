@@ -1,4 +1,4 @@
-# AP SetpointHistory v1.1: Who changed the setpoint
+# AP SetpointHistory v1.2: Who changed the setpoint
 
 ## TL;DR
 
@@ -19,7 +19,7 @@ Built with constants first, measured before 0.21 is released.
 ### Blocks
 
 1. Measure at real devices, last, before the release of 0.21
-2. Store: migration 0400, room and source on log rows
+2. Store: migration 0300, room and source on log rows
 3. Who sent it: the record of requests
 4. What nobody sent: end, window, programme, device, not seen
 5. API: two filters and the source on both log routes
@@ -42,7 +42,7 @@ Decisions of the owner, 2026-12-24 and 2026-12-25:
 | D8-D | 0.21, based on `feat/0.21`, before Apartments. |
 | D9-B | Every change counts towards the 3, after folding. |
 | D10-A | Borrow the room part of Apartments' commit by hand. |
-| D11-A | Any later multiple of 100 starts a migration block. |
+| D11-D | Migration 0300; Apartments takes 04xx. No change of the numbering rule. |
 | D12-A | `packaging/line` on `feat/0.21` says 0.21, by a pull request of its own. |
 
 The special view keeps the log's own reach dropdown (D2-D).
@@ -61,32 +61,20 @@ On 0.21 there are no stays: everyone with `read` sees the list.
 It shows nothing the log hides today, but one tap on a room now says
 who was at home and when.
 
-### D11-A: how 0400 can follow 0204
+### D11-D: the migration is 0300
 
 `nextVersion` (`internal/store/migrate.go`) takes only the last number plus 1
-or the next hundred. `feat/0.21` ends at 0204, as `main`: 0400 is refused.
+or the next hundred. `feat/0.21` ends at 0204, as `main`.
 
-- **D11-A (taken).** Any later multiple of 100 starts a block, in Block 2.
-  Each release has a block of its own, and one may have no migration.
-  Cost: `nextVersion`, its error text and comments;
-  in `TestMigrationBlocksRefused` 0002 → 0200 moves to the accepted cases;
-  `docs/store.md` ("Migrations", "Two lines of releases") and `README.md`;
-  `make freeze` (`Makefile`) prints the next hundred as `main`'s next number,
-  wrong while a higher block is held elsewhere; it and
-  `GUIDELINES/project/CI.md`, which says so too, are reworded.
-  Lost: a mistyped hundred is no longer caught.
-- **D11-B.** Wait for a 03xx in 0.20, merged through `main`. No code.
-  None exists and none may come: Block 2 and all after it wait without a date.
-- **D11-C.** A migration in 0.20 that changes nothing. No rule change,
-  but a file and down part in another release, `store.sql`,
-  a schema version in every store, and the release session's consent.
-- **D11-D.** Take 0300 now, which today's rule accepts. No code.
-  It departs from the numbers the release session gave; a 0.20 migration
-  before its cut would force ours to be renumbered and break test stores
-  at 0300.
-
-Under every option, a 03xx that 0.20 adds later is skipped by a store
-already at 0400 and needs a guarded copy in the 04xx block.
+- **D11-D (taken).** 0300, which today's rule accepts. No code.
+  0.21 has the 03xx block, HouseSettings the next free number in it;
+  Apartments moves its 0300 to 0305 to 0400 to 0405.
+  A migration that 0.20 still gets before its cut takes no 03xx number.
+- **D11-A.** 0400, and any later multiple of 100 starts a block.
+  Taken in v1.1 and replaced: it changed the rule only to fit numbers
+  that can be moved, and a mistyped hundred would no longer be caught.
+- **D11-B.** Wait for a 03xx in 0.20. None exists and none may come.
+- **D11-C.** A migration in 0.20 that changes nothing.
 
 ### D12-A: the changelog line on `feat/0.21`
 
@@ -249,7 +237,7 @@ For every block:
 
 - A worktree and branch of its own, one pull request into `feat/0.21`;
   `main` is merged in, never a rebase.
-- Commits signed, naming `AP SetpointHistory v1.1, Block <n>`,
+- Commits signed, naming `AP SetpointHistory v<x.y>, Block <n>`,
   `Assisted-by:` last, no `Co-Authored-By`.
 - Its docs, tests and fragment `CHANGELOG.d/0.21/<Heading>/<slug>.md` (D12).
 - Tests by the kit (`docs/testing.md`), against the fake Cube. Focused ones run
@@ -292,11 +280,11 @@ no release of 0.21 before that.
 
 ### Block 2: Store
 
-1. D11-A: `nextVersion`, `loadMigrations` (`migrate.go`), `Makefile` `freeze`.
-2. `migrations/0400_log_setpoints.sql` and `.down.sql`,
+1. D11-D: 0300, the first number of the next block; the rule stays.
+2. `migrations/0300_log_setpoints.sql` and `.down.sql`,
    `min_reader` unchanged at 202:
    - `log.room_id` and `log_room_time`, word for word as in Apartments'
-     `0300_devices.sql`. That index is for Apartments alone: the list is
+     `0300_devices.sql` (0400 once it moves). That index is for Apartments alone: the list is
      ordered by id, and with it SQLite still walks the whole Cube;
    - `log.set_by TEXT`, NULL but on setpoint changes (`source` is taken);
    - `log_set_room ON log (cube_id, room_id) WHERE set_by IS NOT NULL`,
@@ -308,15 +296,18 @@ no release of 0.21 before that.
    `set_by IS NOT NULL`, or SQLite cannot use the partial indexes.
 4. The borrow (see "The borrow"): room rows are written from here on.
 5. `storedEvent` (`log.go`) carries both.
+   A line whose room row a restore removed is written without its room
+   (`clearGone`, borrowed from Apartments for the room alone),
+   and the rooms are read again after a restore without a restart.
 6. `go test ./internal/store -run TestStoreSQL -update`;
    `tools/store-fixture/make.sh` sends what gives a later release's dump
    a value in the new columns.
 
-Docs: `docs/store.md` section 5 (columns, numbering), and in section 7 what a
+Docs: `docs/store.md` section 5 (columns), and in section 7 what a
 restore of the history without the Cubes does with a line's room.
 Fragment: `Changed/`, the log keeps each line's room.
 
-Tests: `migrate_test.go` (blocks, refused cases, `TestStoreSQL`,
+Tests: `migrate_test.go` (`TestStoreSQL`,
 `TestMigrationFilesNamed`), `releases_test.go`, `downgrade_test.go`;
 an additive-migration test as `TestSessionHandoverMigration`
 (`handover_test.go`); `restore_test.go`: history without the Cubes leaves
@@ -525,11 +516,12 @@ and More … opens that room's view.
 
 Apartments' own work, noted here for it:
 
-1. Renumber 0300 → 0305 to 0500 → 0505, in documents and tests too.
+1. Renumber 0300 → 0305 to 0400 → 0405, in documents and tests too.
 2. Take `room_id` and `log_room_time` out of its first migration and down part.
    **Git does not report this**: the store would not start (duplicate column).
 3. Resolve the conflicts: keep both columns, take its own way to a device's room.
-   A trial on an older base had 2 files, 7 places; not measured again.
+   With Block 2 as built: 8 files, 21 places; `store/events.go` has 7.
+   A device's change line: keep its `ev.Device` and our `ev.room`.
 4. Guests (D7-A): its scoped log drops `by`, the users and the summary, keeps
    `set_by` and gives back the allowed names. Its stream (`scopedEvent`) drops
    every name, so a guest's own change reads "someone else" live and their name
@@ -543,20 +535,22 @@ Apartments' own work, noted here for it:
 - The record is in memory: a change asked before a restart reads `unseen`.
 - `from` as the last known value changes what a log row says today.
 - Rows from before the update have no room and no source.
-- A line that names a user a restore removed while it waited is dropped whole
+- A line that names a user or command a restore removed while it waited is dropped whole
   (`refusedRow`, `store/events.go`); state rows can now be such lines.
 
 ## Proposed commit message
 
-    chore(aps): SetpointHistory v1.1, measured last
+    chore(aps): SetpointHistory v1.2, migration 0300
 
-    The rules are built with constants and measured before 0.21 is released, since the owner cannot measure now; D11-A and D12-A are taken.
+    The store's numbering rule stays: 0.21 takes the 03xx block and AP Apartments moves to 04xx, so D11-D replaces D11-A.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.1::2026-12-25::1::Measuring moves behind the build, with start values; D11-A and D12-A taken
+    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.2::2026-12-25::1::Migration 0300 (D11-D replaces D11-A); Block 2 as built
     Assisted-by: claude-code:claude-opus-5-6
 
 ## Change History
 
+- **v1.2** (2026-12-25): migration 0300, D11-D replaces D11-A;
+  Block 2 keeps a line whose room is gone; the merge with Apartments counted.
 - **v1.1** (2026-12-25): measuring moves to before the release, the rules
   start with constants; D11-A and D12-A taken.
 - **v1.0** (2026-12-25): first revision, after the evaluation

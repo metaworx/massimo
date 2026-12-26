@@ -347,6 +347,17 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   types a value into a field and commits it once.
   ("A value typed and committed once")
 
+**helpers.py, the sliding switch**
+
+- `slide_choice`:
+  the option of a sliding switch (`ui/src/shared/slide.tsx`) tapped,
+  and the value chosen.
+- `slide_look`:
+  a sliding switch as it is drawn:
+  whether its filled part is measured and glides,
+  how far that part is from the chosen label,
+  the labels not whole and the rows they take.
+
 **helpers.py, the bubble**
 
 - `bubble`:
@@ -374,8 +385,16 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, one moment**
 
+- `HEAD_ROW`, `ends_by_menu`:
+  a head row (a panel's, a Cube's, a device's) against its ⋯:
+  nothing of it over ⋯,
+  its badges beside ⋯ or under it and ending where it does.
 - `boxes`:
   the boxes of several targets read at one moment.
+  ("One moment for several boxes")
+- `assert_over_rooms`:
+  a notice at the top of the page lies over the first room,
+  the two boxes read at one moment and looked at until they hold.
   ("One moment for several boxes")
 
 **helpers.py, a fold**
@@ -1633,6 +1652,11 @@ Block 7):
   where one was drawn anew between its finding and the read, all are read again.
   A box compared with nothing else the page draws,
   the place of a click or the window's width, is read alone.
+  Where the page may still be drawing as the test reads (after a click,
+  an animation or a list drawn above), the read is the look of `settled`
+  (`under_dots` of `test_cube_menu.py`):
+  one `boxes` call is one moment, not a still layout.
+  `assert_over_rooms(page, target)` is that look for a notice above the rooms.
 - **A result line's ×** (`x_room`, `assert_error_x` of `helpers.py`;
   AP UiCleanup, Block 6):
   the × of a result line (`shared/result.tsx`) makes nothing taller:

@@ -189,8 +189,10 @@ func TestProviderAtThePasswordStepRefused(t *testing.T) {
 	family := []string{"family"}
 
 	for reason, run := range map[string]func() oidcRun{
-		"denied": func() oidcRun { return callback(t, r.ts, "error=access_denied&state="+stateOf(t, r.start(t, step))) },
-		"failed": func() oidcRun { return callback(t, r.ts, "code=wrong&state="+stateOf(t, r.start(t, step))) },
+		"denied": func() oidcRun {
+			return callback(t, r.ts, "error=access_denied&state="+providerStateOf(t, r.start(t, step)))
+		},
+		"failed": func() oidcRun { return callback(t, r.ts, "code=wrong&state="+providerStateOf(t, r.start(t, step))) },
 		"group":  func() oidcRun { return r.idp.grant(t, r.ts, r.start(t, step), map[string]any{"sub": "a1"}) },
 		"taken": func() oidcRun {
 			return r.idp.grant(t, r.ts, r.start(t, step), map[string]any{"sub": "bert-sub", "groups": family})
@@ -244,7 +246,7 @@ func TestProviderStartsOfAStep(t *testing.T) {
 	if v := back(t, step, r.idp.grant(t, r.ts, third, claims)); v.Get("invite-back") == "" {
 		t.Errorf("the newest flow: %v", v)
 	}
-	if run := callback(t, r.ts, "code=x&state="+stateOf(t, third)); run.status != 400 {
+	if run := callback(t, r.ts, "code=x&state="+providerStateOf(t, third)); run.status != 400 {
 		t.Errorf("the same state twice: %+v", run)
 	}
 	r.start(t, step)
@@ -417,8 +419,8 @@ func TestProviderConfirmNeedsItsStep(t *testing.T) {
 	r.wantSession(t, "its own step", r.link(t, step, confirm), false)
 }
 
-// stateOf is the state of the authorization URL a start answered.
-func stateOf(t *testing.T, answer string) string {
+// providerStateOf is the state of the authorization URL a start answered.
+func providerStateOf(t *testing.T, answer string) string {
 	t.Helper()
 	var s struct{ URL string }
 	if err := json.Unmarshal([]byte(answer), &s); err != nil {

@@ -4,7 +4,7 @@
 package store
 
 // Apartments (AP Apartments v1.4, Block 4; docs/store.md section 5,
-// migration 0302): an apartment is a name and a short key with the rooms
+// migration 0402): an apartment is a name and a short key with the rooms
 // that belong to it and the users that stay in it, each stay one row with
 // its dates (D41-A, D43-A). The rooms and the users are held by uuid, not
 // by a foreign key, since they are in other restore scopes; the store

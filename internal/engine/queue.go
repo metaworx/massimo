@@ -51,6 +51,9 @@ type Command struct {
 	// software does before configuration writes.
 	RoomID uint8
 	Wakeup bool
+	// LogRoom is the room a command concerns where RoomID does not say
+	// it, for the server's log alone; the queue does not read it.
+	LogRoom uint8
 	// WakeTarget sends z: for the Target device itself, after the room's
 	// wakeup: a room's wakeup reaches only the devices whose C line names
 	// the room (the test Cube, firmware 1.1.3, 2026-11-26,
@@ -79,6 +82,10 @@ type Command struct {
 	// row), for the Observer; empty for work of the server's own, which
 	// is not observed.
 	ID string
+	// Asked says who or what asked for the command, set where it is
+	// built and read by Options.OnRadio alone: the queue does not look
+	// into it.
+	Asked any
 	// Seq is the queue's number of the command, set by Enqueue, which
 	// tells the Observer's calls for one command from another's.
 	Seq uint64
@@ -207,6 +214,14 @@ type Options struct {
 	// queue's own lines of such a command's outcome go to debug then,
 	// since the observer records it.
 	Observer Observer
+	// OnRadio, when set, is called right before each radio line of a
+	// command's Lines is sent, after every hold and prelude, a line sent
+	// again after a reset too; the r: resets of the queue's own are not
+	// its lines. The function it returns, where not nil, is told what
+	// became of that send: the Cube's S line, or the error. Both run in
+	// the queue: they must not block, wait for the store or call the
+	// queue.
+	OnRadio func(cmd Command, line cube.Message) func(*cube.SendResult, error)
 	// OnHold, when set, is told of each time radio commands wait for the
 	// duty cycle or for free memory slots, and the queue's own warning of
 	// it goes to debug.
@@ -590,7 +605,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 			res.Replies = append(res.Replies, reply)
 			continue
 		}
-		r, err := q.gw.SendRadio(ctx, l)
+		r, err := q.sendLine(ctx, cmd, l)
 		if err != nil {
 			res.Err = err
 			break
@@ -630,7 +645,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 					break
 				}
 			}
-			if r, err = q.gw.SendRadio(ctx, l); err != nil {
+			if r, err = q.sendLine(ctx, cmd, l); err != nil {
 				res.Err = err
 				break
 			}
@@ -650,6 +665,20 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 	}
 	res.Budget = q.gw.Budget()
 	return res
+}
+
+// sendLine sends a radio line of cmd's, telling OnRadio of it before and
+// of its result after.
+func (q *Queue) sendLine(ctx context.Context, cmd Command, l cube.Message) (*cube.SendResult, error) {
+	var done func(*cube.SendResult, error)
+	if q.opts.OnRadio != nil {
+		done = q.opts.OnRadio(cmd, l)
+	}
+	r, err := q.gw.SendRadio(ctx, l)
+	if done != nil {
+		done(r, err)
+	}
+	return r, err
 }
 
 // sendResultLine rebuilds the S line the Cube answered with.

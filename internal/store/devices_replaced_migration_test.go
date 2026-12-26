@@ -9,12 +9,12 @@ import (
 	"testing"
 )
 
-// Migration 0301 is additive, and its down part drops devices.replaced_as,
-// taking the file back to 300; a binary for 202 and 300 reads the file.
-func TestAdditiveMigration0301DevicesReplaced(t *testing.T) {
+// Migration 0401 is additive, and its down part drops devices.replaced_as,
+// taking the file back to 400; a binary for 202 and 400 reads the file.
+func TestAdditiveMigration0401DevicesReplaced(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
-	additiveMigration(t, 300, 301, "0301_devices_replaced", func(ctx context.Context, db *sql.DB) {
+	additiveMigration(t, 400, 401, "0401_devices_replaced", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {

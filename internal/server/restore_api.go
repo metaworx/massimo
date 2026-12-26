@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/backup"
+	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -168,7 +169,7 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	// removal does, so that neither overwrites the other
 	// (lockStructure). The run releases it when it is over.
 	lockCtx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	unlock, err := s.lockForRestore(lockCtx, rt)
+	unlock, err := s.lockForRestore(lockCtx, rt, "restore")
 	cancel()
 	if err != nil {
 		return s.refuseRestore(rt, err)
@@ -189,6 +190,11 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	}
 	if v.RadioCommands > 0 && v.Budget.DutyCyclePct > maxRestoreDutyPct {
 		return s.refuseRestore(rt, refuse(http.StatusConflict, codeRestoreDutyCycle, v.Budget.DutyCyclePct, maxRestoreDutyPct))
+	}
+	// A settings run holds the structure lock for one command at a time:
+	// the restore may get it between two.
+	if rt.runs.live() != nil {
+		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
 	}
 	// A Cube with a row in the store keeps its configuration before the
 	// restore, and the file the restore was sent (docs/store.md 9 (e)).
@@ -227,7 +233,7 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 			defer s.wg.Done()
 		}
 		defer unlock()
-		s.runRestore(ctx, rt, run, p, commandOf(r.Context()), backup.ConfigHash(src.file))
+		s.runRestore(ctx, rt, run, p, commandOf(r.Context()), askedVia(askedOf(r.Context()), viaRestore), backup.ConfigHash(src.file))
 	}()
 	writeJSON(w, http.StatusAccepted, restoreAnswer(run.ID, len(p.Steps)))
 	return nil
@@ -317,7 +323,7 @@ func (s *Server) makeRestorePlan(r *http.Request, rt *runtime, src *restoreSourc
 		return restorePlan{}, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupOfOther, f.Cube.Serial, h.Serial))
 	}
 	opts.Hidden, opts.ShowHidden = rt.config().Hidden, rt.showHidden
-	cur := backup.Current{Snapshot: snap}
+	cur := backup.Current{Snapshot: snap, Written: rt.written}
 	var ntpErr error
 	if !opts.SkipClock {
 		cur.NTP, ntpErr = s.readNTP(r.Context(), rt)
@@ -506,13 +512,13 @@ const restoreLockPoll = 200 * time.Millisecond
 // restore started while this one waited is refused as running (409
 // restore_running) rather than after the wait: the other restore holds
 // the lock from its plan to its end.
-func (s *Server) lockForRestore(ctx context.Context, rt *runtime) (func(), error) {
+func (s *Server) lockForRestore(ctx context.Context, rt *runtime, what string) (func(), error) {
 	select {
 	case rt.structure <- struct{}{}:
 		return func() { <-rt.structure }, nil
 	default:
 	}
-	s.log.Info("restore waits for the structure lock", "cube", rt.cubeSerial())
+	s.log.Info(what+" waits for the structure lock", "cube", rt.cubeSerial())
 	tick := time.NewTicker(restoreLockPoll)
 	defer tick.Stop()
 	for {
@@ -563,6 +569,31 @@ func (rt *runtime) restoreStatus() (restoreRun, bool) {
 	return cp, true
 }
 
+// restoreSender sends a restore's steps: one with radiograms as every
+// configuration write does, on its own (lockConfig), and held for the
+// write after it (noteSent; AP ConfigWrites v1.3). The lock is taken for
+// each step, so that a user's write goes between two of them.
+type restoreSender struct {
+	rt *runtime
+	w  cubeio.Writer
+}
+
+func (r restoreSender) Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result {
+	if radioLines(cmd) == 0 {
+		return r.w.Do(ctx, cmd, reread...)
+	}
+	unlock, err := r.rt.lockConfig(ctx)
+	if err != nil {
+		return engine.Result{Err: err}
+	}
+	defer unlock()
+	res := r.w.Do(ctx, cmd, reread...)
+	if res.Err == nil {
+		r.rt.noteSent(cmd.Lines)
+	}
+	return res
+}
+
 // runRestore sends the plan's steps one after the other and reports
 // each as a restore_step event, then restore_done; it stops at the
 // first failure, as the command does. Devices whose configuration was
@@ -571,12 +602,12 @@ func (rt *runtime) restoreStatus() (restoreRun, bool) {
 // reference before the run reads done, so that no backup check in
 // between compares the restored Cube with its state before the restore
 // (backups.go).
-func (s *Server) runRestore(ctx context.Context, rt *runtime, run *restoreRun, p *backup.Plan, command, hash string) {
+func (s *Server) runRestore(ctx context.Context, rt *runtime, run *restoreRun, p *backup.Plan, command string, asked any, hash string) {
 	var configured []cube.RFAddress
 	radio := false
 	w := rt.writer()
-	w.ID = command // every step is a step of the request's command
-	_, err := p.Run(ctx, w, func(i int, st backup.Step, r engine.Result) {
+	w.ID, w.Asked = command, asked // every step is a step of the request's command
+	_, err := p.Run(ctx, restoreSender{rt, w}, func(i int, st backup.Step, r engine.Result) {
 		res := &stepResult{OK: r.Err == nil, Discarded: r.Discarded, failure: asFailure(r.Err), Budget: r.Budget, Time: time.Now()}
 		rt.restoreMu.Lock()
 		run.Steps[i].Result = res

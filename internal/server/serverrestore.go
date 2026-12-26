@@ -325,6 +325,10 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			ans.Restart.Started, ans.Restart.By = true, v.By
 		}
 	}
+	if !ans.Restart.Started {
+		s.refreshRooms(r.Context())
+		s.forgetAsked()
+	}
 	// TLS files put in place may hold another box's certificate, which the
 	// server would show at once: without a restart, whose start would
 	// check it, it is checked now, so that the next handshake shows one of

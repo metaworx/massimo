@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The add-on's one screen: plain Android views, light and, with values-night's twin, dark. -->
+    <style name="Theme.MassimoServer" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

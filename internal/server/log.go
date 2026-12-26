@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -38,7 +39,7 @@ import (
 // same; TestLogKinds holds the three together.
 var eventKinds = []string{
 	"connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "disagree", "drift",
+	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
 	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned",
@@ -68,22 +69,26 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		vis = store.VisibilityAudit
 	}
 	return store.Event{CubeID: cubeID, Time: ev.Time, Kind: ev.Kind, Source: ev.Source, Level: level, Device: ev.Device, Serial: ev.Serial,
-		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, Visibility: vis}
+		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis}
 }
 
 // learnStoreID finds the row of a runtime that has none yet, at its
 // connection: the plain settings-file Cube once seeded, or a Cube of this
-// run that discovery has noted.
-func (s *Server) learnStoreID(ctx context.Context, rt *runtime) {
+// run that discovery has noted. It returns why the row could not be read;
+// a Cube the store has no row of is no error.
+func (s *Server) learnStoreID(ctx context.Context, rt *runtime) error {
 	st := s.opts.Store
 	if st == nil || rt.storeID.Load() != 0 || rt.cubeSerial() == "" {
-		return
+		return nil
 	}
 	row, ok, err := st.Cube(ctx, rt.cubeSerial())
-	if err != nil || !ok {
-		return
+	if err != nil {
+		return fmt.Errorf("the cube's row not read: %w", err)
 	}
-	rt.storeID.Store(row.ID)
+	if ok {
+		rt.storeID.Store(row.ID)
+	}
+	return nil
 }
 
 // logSources are the sources an event comes from (event.settle).
@@ -555,7 +560,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 			continue
 		}
 		ev.ID, ev.Source, ev.Level, ev.By, ev.EffectiveUser, ev.RealUser = rows[i].ID, rows[i].Source, store.LevelName(rows[i].Level), nil, nil, nil
-		ev.Command = rows[i].CommandID
+		ev.Command, ev.SetBy = rows[i].CommandID, rows[i].SetBy
 		ev.moved = lq.windows != nil && rows[i].ReadRoomID != rows[i].RoomID
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial

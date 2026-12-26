@@ -511,6 +511,9 @@ type Options struct {
 	// user's flags among them. nil in
 	// production.
 	writeJudged func()
+	// run are the settings run's waits and limits, for the tests; the zero
+	// value takes the defaults (runTimes).
+	run runTimes
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -795,6 +798,7 @@ type runtime struct {
 
 	// restore is the Cube's last restore, running or over, see
 	// restore_api.go.
+	runs      configRuns // the settings run (config_run.go)
 	restoreMu sync.Mutex
 	restore   *restoreRun
 
@@ -809,6 +813,9 @@ type runtime struct {
 	// sentTo names, per device, the command last sent to it, for the
 	// device's next state line (proxylog.go).
 	sentTo stateCommands
+	// asked is who asked for what of each device, for the source of its
+	// setpoint changes (asked.go).
+	asked askedRecord
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
@@ -944,6 +951,10 @@ type event struct {
 	// discard and a retry, its outcome), GET /api/v1/commands/{id}; 0
 	// for none, and once the command is pruned.
 	Command int64 `json:"command,omitempty"`
+	// SetBy says who or what changed a setpoint, on the event of a setpoint
+	// change that is explained (setby.go): "user", "proxy" or "server";
+	// absent for any other. It names nobody: By does.
+	SetBy string `json:"set_by,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of
 	// every Cube's log (GET /api/v1/log); absent elsewhere, and for the
 	// server's own events.
@@ -963,10 +974,13 @@ type event struct {
 	audit bool
 	// room is the Cube's room number of a room's own event (a room
 	// setpoint, configuration, programme, rename or repair), set where
-	// the event is emitted; 0 for a device's or the Cube's own. The log's
-	// room_id is set from it (remember) when the event names no device
+	// the event is emitted; 0 for the Cube's own. A device's event, and
+	// its change line, may carry the room it is or was in. The log's
+	// room_id is set from it (remember, eventRoom)
 	// (AP Apartments v1.1, Block 1).
 	room uint8
+	// deletion marks the change line of a room's deletion (ofDeletion).
+	deletion bool
 	// needs are the capabilities a stream's caller must hold to get the
 	// event: for a notification notifications, and the kind's own where
 	// only its holders get it (notifyCaps); none for any other event.
@@ -1042,17 +1056,18 @@ const logSize = 500
 func (rt *runtime) remember(ev event) {
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
 		se := storedEvent(id, ev)
-		// The room and the device's life, from the caches the pump keeps
-		// (devices.go, vwt.go): a device's event names its life and its
-		// room, a room's own event its room alone.
-		switch {
-		case ev.Device != "":
+		// The room as the log has it (eventRoom), and a device's life, from
+		// the cache the pump keeps (devices.go), whose room holds where it
+		// says one.
+		room := rt.eventRoom(ev)
+		se.RoomID = rt.roomRowID(room, rt.ofDeletion(ev, room))
+		if ev.Device != "" {
 			if d, ok := rt.deviceOf(ev.Device); ok {
 				se.DeviceID = d.ID
-				se.RoomID = d.RoomID
+				if d.RoomID != 0 {
+					se.RoomID = d.RoomID
+				}
 			}
-		case ev.room != 0:
-			se.RoomID = rt.roomRowID(ev.room)
 		}
 		rt.store.AddEvent(se)
 		return
@@ -1434,7 +1449,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						// runtime for a serial. The plain lines are the
 						// other's Cube's from now on.
 						if rt.config().SeedFromFile {
-							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address())
+							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address(), "row_addr", other.config().Addr)
 							go s.plainServedAlready(rt)
 							return
 						}
@@ -1444,7 +1459,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					}
 					s.seedLearned(ctx, rt)
 				}
-				s.learnStoreID(ctx, rt)
+				_ = s.learnStoreID(ctx, rt)        // tried again at the next connection, and before a room is made (roomsInStep)
 				s.seedErrorWatch(ctx, rt, s.now()) // where the greeting's states could not
 			}
 			switch e.Kind {
@@ -1491,9 +1506,11 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					// the snapshot knew of it.
 					ev.Serial = g.Serial
 					ev.State = view.Device{RFAddress: ev.Device, Type: g.Type, Name: g.Name, RoomID: g.RoomID, Serial: g.Serial}
+					ev.room = g.RoomID
 				}
 				if e.Kind == cubelan.EventConfig {
 					confirmed = s.checkConfig(rt, e.Device, false).events // confirm_config.go
+					rt.seenLate(e.Device)                                 // followup.go
 				}
 				if _, ok := rt.client.Snapshot().State(e.Device); ok {
 					dv := view.DeviceOf(rt.client.Snapshot(), e.Device, s.staleness())
@@ -1537,6 +1554,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				rt.follow.forget(e.Device)
 				rt.confirms.forget(e.Device)
 				rt.errWatch.forget(e.Device)
+				rt.asked.forget(e.Device)
 			}
 			if e.Kind == cubelan.EventPaired {
 				// The metadata does not change by pairing; the device's C
@@ -1549,7 +1567,17 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			after := s.detail(ctx, rt, e, &ev)
 			ev.settle()
+			// Who changed the setpoint, around the event's line: its command
+			// goes on the line, the names and the proxy's address stay out of
+			// the server's log.
+			source, explained := s.setpointSource(rt, e, &ev)
+			if explained {
+				ev.Command = source.commandID
+			}
 			rt.line(ev)
+			if explained {
+				s.setBy(ctx, source, &ev)
+			}
 			rt.remember(ev)
 			s.notifyEvent(rt, ev)
 			rt.subsMu.Lock()
@@ -2800,8 +2828,8 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deleteRoom removes an empty room from the Cube's metadata. A room
-// with devices, visible or hidden, is refused: the devices would have to
-// be moved first, which the API does not do yet.
+// with devices, visible or hidden, is refused: the devices have to be
+// moved first (updateDevice).
 func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {

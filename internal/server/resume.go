@@ -285,6 +285,14 @@ func (rt *runtime) markRoom(ev *event) {
 		ev.ofCube = cubeKinds[ev.Notification.Kind] && strings.EqualFold(ev.Notification.Cube, rt.cubeSerial())
 	case ev.room != 0:
 		ev.inRoom = ev.room
+		// A device's step is of the room the device is in, as its log line
+		// is (eventRoom): a move's "move-in" names the room it goes to,
+		// whose guests are not told of it before it is there.
+		if ev.Source == "queue" && ev.Device != "" {
+			if n := rt.deviceRoom(ev.Device); n != 0 {
+				ev.inRoom = n
+			}
+		}
 	case ev.virtual:
 		switch st := ev.State.(type) {
 		case view.Device:

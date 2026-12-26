@@ -62,7 +62,9 @@ func scopedRoom(r view.Room) view.Room {
 // it: without the serial of the device or the Cube it is of, without its
 // summary (a battery's level excepted) and its error text, and without who
 // started it (by, effective_user, real_user: other people's names; nor that
-// a restore removed that user, user_lost).
+// a restore removed that user, user_lost) or what changed a setpoint
+// (set_by: it goes with those names, and says of the house that a proxy or
+// a user did it; D64-A).
 // The state of a device is a scoped one; a state of another shape is left
 // out. The event is the ring's, shared by every subscriber: it is copied
 // where it changes.
@@ -81,6 +83,7 @@ func scopedEvent(ev event) event {
 	}
 	ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil
 	ev.UserLost = false
+	ev.SetBy = ""
 	// A metadata line lists the Cube's rooms and devices by serial, a
 	// pairing, a found Cube and a restore name the Cube's own: none of them
 	// is a room's line a guest reads (AP Apartments v1.5, Block 12).

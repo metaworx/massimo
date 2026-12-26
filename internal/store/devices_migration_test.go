@@ -9,16 +9,16 @@ import (
 	"testing"
 )
 
-// Migration 0300 is additive, and its down part drops the devices table
-// and the log's room_id and device_id columns, taking the file back to
-// 203. The down part leaves the devices table out of the row comparison
+// Migration 0400 is additive, and its down part drops the devices table
+// and the log's device_id column, taking the file back to 300, whose
+// room_id and index stay (0300_log_setpoints). The down part leaves the devices table out of the row comparison
 // through dropped; the log row it names keeps its room reference cleared.
-func TestAdditiveMigration0300Devices(t *testing.T) {
+func TestAdditiveMigration0400Devices(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
 	at := formatTime(clock())
-	dir := additiveMigration(t, 204, 300, "0300_devices", func(ctx context.Context, db *sql.DB) {
+	dir := additiveMigration(t, 300, 400, "0400_devices", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {

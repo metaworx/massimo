@@ -70,7 +70,7 @@ const cubeColumns = `id, uuid, serial, configured, name, address, follow_discove
 
 // cubeCols is cubeColumns for the file as it is. A file opened read-only
 // is not migrated (massimo config reads a store the next start has yet to
-// migrate): where it has no column proxy_enabled yet (migration 0304) the
+// migrate): where it has no column proxy_enabled yet (migration 0404) the
 // switch reads as on. q is the connection the caller reads with, which
 // the one connection of a transaction must be.
 func (s *Store) cubeCols(ctx context.Context, q queryer) string {

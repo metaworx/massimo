@@ -315,7 +315,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		accountRow
 		created string
 		expires sql.NullString
-		// the scope's flags travel with the account (migration 0305): an
+		// the scope's flags travel with the account (migration 0405): an
 		// account that was scoped is not unscoped by a restricted restore
 		bound, scoped bool
 		// whether its role is a guest role in the backup: where this box's
