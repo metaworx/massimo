@@ -197,14 +197,26 @@ func (c *mismatchCube) waitChecks(t *testing.T, n int) {
 	testkit.Eventually(t, fmt.Sprintf("check %d", n), func() bool { return c.checks() >= n })
 }
 
-// greet makes the server read greeting and waits for its check.
+// greet makes the server read greeting and waits until the pump has
+// handled its lines and the check they run, so that what the test reads
+// next is what that check made of the greeting. A greeting can run two
+// checks, one at a state that gained or lost its report and one at the
+// connected line; the pump runs them after the client has read the whole
+// greeting, and a check of the greeting before may still be running while
+// this one is read. The count n is taken once the pump has handled what
+// came before, so that a check of the greeting before, which judged the
+// snapshot as it was then, is not taken for this greeting's, and the wait
+// for the pump is the one that tells the greeting's checks are over
+// (docs/testing.md, "The pump").
 func (c *mismatchCube) greet(t *testing.T, greeting []cube.Message) {
 	t.Helper()
+	c.rt.pumpSync(t)
 	n := c.checks()
 	c.fc.SetGreeting(greeting)
 	if res := c.rt.queue.Enqueue(engine.Command{Key: "refresh", Reconnect: true}).Wait(context.Background()); res.Err != nil {
 		t.Fatal(res.Err)
 	}
+	c.rt.pumpSync(t)
 	c.waitChecks(t, n+1)
 }
 
