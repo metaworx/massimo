@@ -1557,12 +1557,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return userFail(err)
 			}
 			auditChange(r, "bound_by_maker", true, false)
+			s.tellAccount(u.ID, noticeBoundCleared, s.requestBy(r), nil)
 		}
 		if req.Scoped != nil && u.Scoped {
 			if u, err = st.ClearScoped(ctx, u.Name, by); err != nil {
 				return userFail(err)
 			}
 			auditChange(r, "scoped", true, false)
+			s.tellAccount(u.ID, noticeScopeCleared, s.requestBy(r), nil)
 		}
 		s.streamNudge.nudge()
 	}

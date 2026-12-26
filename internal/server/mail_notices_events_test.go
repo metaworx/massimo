@@ -48,6 +48,36 @@ func TestMailNoticeUserDisabledAndRole(t *testing.T) {
 	want(put(`{"role":"viewer"}`), noticeRoleLowered)
 }
 
+// The user's end moved later or removed is told, an earlier one is not; so
+// are a limit to the rooms given to it, and one of its maker's, lifted.
+func TestMailNoticeUserWidened(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	put := func(body string) []noticed {
+		t.Helper()
+		return n.told(t, func() { n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, body, n.olgaProof(t)) })
+	}
+	want := func(got []noticed, kind string) {
+		t.Helper()
+		n.want(t, got, "ann@example.org", "olga", nil, kind)
+	}
+	for _, body := range []string{`{"expires_at":"2028-02-01T00:00:00Z"}`, `{"expires_at":"2028-01-01T00:00:00Z"}`} {
+		if got := put(body); len(got) != 0 {
+			t.Errorf("%s: %v", body, got)
+		}
+	}
+	want(put(`{"expires_at":"2028-03-01T00:00:00Z"}`), noticeUserEndLater)
+	want(put(`{"expires_at":null}`), noticeUserEndLater)
+	if _, err := storekit.Raw(t, n.st).Exec(`UPDATE users SET scoped = 1, bound_by_maker = 1 WHERE id = ?`, n.ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	want(put(`{"scoped":false}`), noticeScopeCleared)
+	want(put(`{"bound_by_maker":false}`), noticeBoundCleared)
+	if got := put(`{"scoped":false,"bound_by_maker":false}`); len(got) != 0 {
+		t.Errorf("lifted already: %v", got)
+	}
+}
+
 // A role's rights changed, or the role switched off or on, is told to every
 // user of it, and to no other.
 func TestMailNoticeRoleChanged(t *testing.T) {
@@ -127,7 +157,13 @@ func TestMailNoticeKeyWidened(t *testing.T) {
 		{`{"expires_at":"2027-01-01T00:00:00Z"}`, false},
 		{`{"expires_at":"2027-02-01T00:00:00Z"}`, true},
 		{`{"expires_at":null}`, true},
+		{`{"idle_exempt":true}`, true},
+		{`{"idle_exempt":false}`, false},
 	} {
+		// a kind has five a day: each step starts with none
+		if _, err := storekit.Raw(t, n.st).Exec(`DELETE FROM mail_outbox`); err != nil {
+			t.Fatal(err)
+		}
 		got := n.told(t, func() { n.ok(t, 200, "PUT", path, n.olgaSession, c.body, n.olgaProof(t)) })
 		if !c.wider {
 			if len(got) != 0 {
@@ -135,7 +171,6 @@ func TestMailNoticeKeyWidened(t *testing.T) {
 			}
 			continue
 		}
-		// a kind has five a day
 		if len(got) == 0 {
 			t.Errorf("%s: not told", c.body)
 			continue
@@ -161,6 +196,9 @@ func TestWiderKey(t *testing.T) {
 	}
 	if !widerKey(held, store.Token{AllowedFrom: list("192.0.2.0/24", "198.51.100.1/32")}) || !widerKey(held, store.Token{}) {
 		t.Error("an address more")
+	}
+	if !widerKey(held, store.Token{AllowedFrom: held.AllowedFrom, IdleExempt: true}) {
+		t.Error("kept from the idle limit")
 	}
 }
 
@@ -368,5 +406,53 @@ func TestMailNoticeRestoredUnderAnotherKey(t *testing.T) {
 	}
 	if body, lost := st.OpenMailBody(rows[0]); lost || !strings.Contains(body, "Backup of: ") || strings.Contains(body, "Done by") {
 		t.Errorf("the body does not open at the next start: %q", body)
+	}
+}
+
+// A new box started from a backup tells the users it brought, naming nobody.
+func TestMailNoticeRestoredOnANewBox(t *testing.T) {
+	t.Parallel()
+	file, keyFile := boxBackup(t, func(old *store.Store) {
+		if _, _, err := old.SetMail(t.Context(), func(m *store.Mail) error {
+			m.On, m.Host, m.From = true, "smtp.example.org", "massimo@example.org"
+			return nil
+		}, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		olga, err := old.AddUserOpaque(t.Context(), store.User{Name: "olga", Role: store.RoleOwner}, oldBoxPassword, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if took, err := old.ProviderEmail(t.Context(), olga.ID, "olga@example.org", time.Now()); err != nil || !took {
+			t.Fatal(took, err)
+		}
+	})
+	backup, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := openBoxOptions(t, t.TempDir())
+	o.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	o.Restart = RestartOptions{By: "systemd", Restart: func() error { return nil }}
+	r := startServer(t, withOptions(o))
+	post := func(path string, body []byte) string {
+		t.Helper()
+		code, text := lanCall(t, r.ts.URL, "POST", path, "", body)
+		if code != http.StatusOK {
+			t.Fatalf("POST %s: %d %s", path, code, text)
+		}
+		return text
+	}
+	var up struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	json.Unmarshal([]byte(post("/api/v1/setup/backup", backup)), &up)
+	post("/api/v1/setup/backup/restore", jsonBody(map[string]any{"backup": up.Backup.UUID, "key_file": keyFile}))
+	r.s.notices.Wait()
+	rows, err := o.Store.OutboxMails(t.Context())
+	if err != nil || len(rows) != 1 || rows[0].Kind != noticeRestored || rows[0].Recipient != "olga@example.org" {
+		t.Fatal(rows, err)
 	}
 }

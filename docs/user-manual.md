@@ -826,12 +826,15 @@ or what it may do:
 - a sign-in provider's account is linked to yours or removed from it,
   also because the provider itself was removed;
 - your e-mail address is changed or removed (to the old address too);
-- your account is disabled or enabled again;
+- your account is disabled or enabled again,
+  or its end date is moved later or removed;
+- a limit of your account to certain rooms, or one from whoever made it, is lifted;
 - your role is changed, or what your role may do,
   also when the role is switched off or on;
 - the second factor after a provider sign-in is turned on or off for you;
 - an API key of yours is changed so that it can do more:
-  usable from more addresses, allowed to manage users, or ending later;
+  usable from more addresses, allowed to manage users,
+  kept from the limit on unused keys, or ending later;
 - a sign-in provider you have an account at is changed to another issuer or client;
 - a session of yours is ended by another,
   or you end all your other sessions and keys
@@ -860,6 +863,7 @@ Massimo never asks you by mail to call a number, open a link or send a password.
   The password, the address, turning off or resetting the second factor,
   a one-time code in place of the password, a linked account
   and what widens a way into your account (enabled again, more rights,
+  a later end, a limit lifted,
   no second factor after a provider sign-in, a key that can do more,
   a changed provider) are held by the five alone.
   When a notice is left out, a mail says that more changes followed:

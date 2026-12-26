@@ -5493,9 +5493,10 @@ and for 7 days after a change or removal to the old one,
 when the password, a one-time code, the second factor or its recovery codes,
 an API key, a provider's account or the address changes,
 or a session is unlocked;
-also when the user is disabled or enabled, its role or its role's rights change,
+also when the user is disabled or enabled, its end moves later or goes,
+its `scoped` or `bound_by_maker` is cleared, its role or its role's rights change,
 the second factor after a provider sign-in is switched,
-a key is widened (`allowed_from`, `manages_users`, `expires_at`),
+a key is widened (`allowed_from`, `manages_users`, `idle_exempt`, `expires_at`),
 a provider's issuer or client changes,
 sessions are ended by another or all by the user,
 or the users are restored from a backup
@@ -5509,7 +5510,8 @@ At most 5 of one kind go to a user and address in a day.
 The recipient's 20 a day leave out password set, changed and removed,
 address changed and removed, factor turned off and reset,
 a one-time code in place of the password, a linked account,
-the user enabled again, more rights of its role,
+the user enabled again, its end later, a limit of it lifted,
+more rights of its role,
 no second factor after a provider sign-in, a key widened
 and a provider changed,
 which are also sent first and are queued however many wait.

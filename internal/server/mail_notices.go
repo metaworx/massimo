@@ -66,6 +66,9 @@ const (
 	noticeProviderChanged   = store.NoticeProviderChanged
 	noticeSessionsEnded     = store.NoticeSessionsEnded
 	noticeRestored          = store.NoticeRestored
+	noticeUserEndLater      = store.NoticeUserEndLater
+	noticeScopeCleared      = store.NoticeScopeCleared
+	noticeBoundCleared      = store.NoticeBoundCleared
 )
 
 // noticeTimeout bounds the queueing of a notice, which goes on although the
@@ -421,10 +424,13 @@ func (s *Server) requestBy(r *http.Request) toldBy {
 }
 
 // tellUserChanged tells the user that was that it is disabled or enabled
-// again, and that its role is another: more where the new one gives anything
+// again, that its end is later or gone, and that its role is another: more where the new one gives anything
 // the old one did not (roleBeyond).
 func (s *Server) tellUserChanged(r *http.Request, roles []store.Role, was, now store.User) {
 	by := s.requestBy(r)
+	if laterEnd(was.ExpiresAt, now.ExpiresAt) {
+		s.tellAccount(now.ID, noticeUserEndLater, by, nil)
+	}
 	switch {
 	case now.Disabled && !was.Disabled:
 		s.tellAccount(now.ID, noticeUserDisabled, by, nil)
@@ -464,10 +470,10 @@ func (s *Server) tellRole(r *http.Request, key string, gains bool) {
 }
 
 // widerKey reports whether the key now can do more than it was: held to
-// fewer addresses or none, switched to manage users, or its end later or
-// removed.
+// fewer addresses or none, switched to manage users, kept from the idle
+// limit, or its end later or removed.
 func widerKey(was, now store.Token) bool {
-	if now.ManagesUsers && !was.ManagesUsers || laterEnd(was.ExpiresAt, now.ExpiresAt) {
+	if now.ManagesUsers && !was.ManagesUsers || now.IdleExempt && !was.IdleExempt || laterEnd(was.ExpiresAt, now.ExpiresAt) {
 		return true
 	}
 	if len(was.AllowedFrom) == 0 {
