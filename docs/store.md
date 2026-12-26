@@ -1390,15 +1390,20 @@ Notes on the tables:
   Only `Store.VerifyEmail`, within the transaction that redeems a `verify` link
   and after checking that the link's address is the one that waits,
   and `Store.ProviderEmail`, for an address a provider vouches for,
-  write `email`; `Store.SetEmail` writes `email_pending` alone.
+  set `email` to an address; `Store.SetEmail` writes `email_pending`,
+  and at a removal it also empties `email` and fills `email_old`.
   A change or a removal moves the verified address to `email_old`
   for 7 days (`email_old_until`), after which the mail worker clears it.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
   in the same transaction.
+  The verification mail, its link and the cancelling of the one before are written
+  in one transaction (`Store.QueueVerification`).
   The three addresses are content columns: no index, no filter; they are matched in Go.
   A removed user's are cleared.
+  An older binary that removes a user does not know the columns
+  and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
 - `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
   "Mailed links") holds the links that can still be used, the token's hash only.
@@ -1421,10 +1426,13 @@ Notes on the tables:
   and a row whose columns differ from it is not sent.
   The `recipient` is a content column: no query or index names it,
   and the server counts a recipient's limit in Go.
+  Once an address is removed or replaced, or its user removed,
+  the user's rows that no longer wait hold in its place a keyed hash of it
+  (under `opaque.key`), which the limits still count.
   A row sent, failed or cancelled goes after 30 days.
   A user removed or disabled, by a restore too, has its waiting mails cancelled.
   The table is never restored: a restore must not send old mail.
-  A server backup carries the table as it is (recipients readable, bodies sealed),
+  A server backup carries the table as it is (recipients readable, but the forgotten ones, bodies sealed),
   as it carries other never-restored tables, and a restore never brings it back.
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
   model of section 6;

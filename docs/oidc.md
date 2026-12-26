@@ -99,6 +99,13 @@ and confirms the same address where it waits (AP Mail v1.0, Block 6);
 it never replaces an address the user has.
 The provider's switch **Its confirmed e-mail address counts as the user's**
 (`email_counts`) turns that off, for a provider whose word on addresses is not trusted.
+It is on for a new provider and, at the upgrade that brings it, for every provider set up before.
+A provider that marks an address verified without having checked it
+(one a person typed into a profile there, say)
+thus gives that address to the user who signs in with it:
+whoever reads it then receives what the server mails that user.
+Turn the switch off for such a provider before its users sign in again.
+The address is taken once the sign-in's session is made, after a second factor where one is asked.
 
 Massimo reads the claims from the `id_token`,
 and from the provider's userinfo endpoint where its discovery document names one,

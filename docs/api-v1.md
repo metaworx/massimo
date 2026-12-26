@@ -3558,7 +3558,12 @@ an address that waits receives the mail with its link and nothing else.
   `PUT /api/v1/users/{name}` (or `/api/v1/me/profile`) with `{"email": "user@example.org"}`,
   in a request of its own: beside `email` only `current_password`, `code` and `proof`
   are taken (`400 email_alone`).
-  The address is one plain ASCII address (`400 mail_address_bad`), kept in lower case.
+  The address is one plain ASCII address (`400 mail_address_bad`), kept in lower case,
+  of a mail domain of two labels or more (no `[…]`, no IP address),
+  with a local part of at most 64 bytes without `%` and `!`.
+  `POST /api/v1/users` takes no `email` (`400 email_alone`).
+  The write keeps no command row, which would hold a hash of the address:
+  a repeated `Idempotency-Key` runs it again.
   One's own is set with `current_password` or a proof,
   with the app's `code` for a user with a second factor,
   and never on a session's mark, however fresh;
@@ -3576,8 +3581,9 @@ an address that waits receives the mail with its link and nothing else.
   The server checks again, in the write that confirms it,
   that the link's address is the one that waits.
   Nothing else confirms an address but a provider's verified one (below).
-  A new address, a mail sent again and a removal
-  void the link before it and cancel its mail, in the same write.
+  A new address and a removal void the link before it and cancel its mail, in the same write.
+  A mail sent again does the same, in the write that queues the new mail;
+  where no mail is queued, the link before stays.
 - **Changing it.**
   While the new address waits, `email` stays the one in effect.
   Once the new one is confirmed, the one before receives the notices too for 7 days.
@@ -3587,12 +3593,20 @@ an address that waits receives the mail with its link and nothing else.
 - **The mail.**
   The answer's `email_mail` says whether the mail was handed to the outbox (`sent`),
   or why not: `off` (the e-mail is off), `no_public_address` (no `https` public address
-  for the link), `limited`. The address is stored either way.
+  for the link), `user_off` (the user is disabled or ended),
+  `limited` (the account's limit), `failed` (it could not be queued, as with too many mails waiting).
+  The address is stored either way.
+  While an address waits and no mail can go to it, the user's `email_blocked` says why:
+  `off`, `no_public_address` or `user_off`.
   `POST /api/v1/users/{name}/email/verify` mails a new link for the address that waits
-  (`409 email_none_pending` where none does), and asks for no password.
+  and answers `{"email_mail": …}` alone
+  (`409 email_none_pending` where none waits); it asks for no password,
+  and a limited session is refused (`403 2fa_full_session`).
   An address set and a mail sent again count together,
-  3 an hour and 6 a day for one account (`429 email_verify_limit`, with `Retry-After`).
-  An unconfirmed address receives at most 2 mails a day, over all accounts;
+  3 an hour and 6 a day for one account (`429 email_verify_limit`,
+  with `Retry-After` until the account has room again).
+  One account's mails to an unconfirmed address are at most 2 a day,
+  all accounts' together at most 6;
   a mail held back by that is answered `sent` all the same,
   so that the answer never tells whether another account has the address.
 - **Who is shown it.**
@@ -3605,6 +3619,8 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
+  It is taken once the sign-in's session is made, after the second factor where one is asked;
+  a limited session, one that has not given the factor its user needs, takes none.
 - **Backups.**
   The addresses travel with the user. Links are never restored:
   a restored address that waits has no link, and `…/email/verify` mails a new one.
