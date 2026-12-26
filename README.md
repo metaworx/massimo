@@ -68,7 +68,8 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ### Using it
 
-- [README.md](README.md): what Massimo is, and where each part is described
+- [README.md](README.md): what Massimo is, installing it in short,
+  and where each part is described
 - [docs/install/overview.md](docs/install/overview.md):
   installing: which binary, what its checks prove, the first settings
 - [docs/install/linux.md](docs/install/linux.md):
@@ -154,17 +155,24 @@ nor named in `packaging/site/site.py` as left unlisted.
 Massimo is one binary per platform with the web UI inside.
 [docs/install/overview.md](docs/install/overview.md) says which binary fits which box,
 what a download's checks prove and the first settings.
-One command per platform, and its page:
+In short; each page has the steps before and after:
 
-- Linux, as a service: `sudo ./massimo-linux-arm64 install`
+- Linux: download the binary for the box and make it executable, then
+  `sudo ./massimo-linux-arm64 install` (here a 64-bit Raspberry Pi);
+  or install the Debian package,
+  from the project's apt repository or the release's `.deb`
   ([Linux](docs/install/linux.md));
-- Windows, as a service: `.\massimo-windows-amd64.exe install`
-  ([Windows](docs/install/windows.md));
-- macOS, as a service: `sudo ./massimo-darwin-arm64 install`
-  ([macOS](docs/install/macos.md));
+- Windows: download the binary, then, in PowerShell run as administrator,
+  `.\massimo-windows-amd64.exe install` ([Windows](docs/install/windows.md));
+- macOS, with Homebrew: `brew install metaworx/massimo/massimo-alpha`,
+  then `brew services start massimo-alpha` ([macOS](docs/install/macos.md));
 - Android: add the repository `massimo.metaworx.ch` in F-Droid's app
-  ([Android](docs/install/android.md));
-- from source: `make` ([From source](docs/install/source.md)).
+  and compare its fingerprint ([Android](docs/install/android.md));
+- from source: `make` in a checkout of a release's tag
+  ([From source](docs/install/source.md)).
+
+A service newly installed on Linux or Windows waits for its first owner:
+the page says how to create one and start it.
 
 ### Linux
 

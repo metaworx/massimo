@@ -76,7 +76,7 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `SHA256SUMS`, a signed manifest and the build record, `massimo-build.txt`;
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
-release workflow built it (`gh` 2.67.0 or newer; README.md, "Installing").
+release workflow built it (`gh` 2.67.0 or newer; docs/install/overview.md).
 A release carries the Android files too, where the app's signing keys are set:
 the app, `massimo-android.apk` (`massimo-android-play.aab` for Google Play),
 and the add-on that runs a server on the phone, Massimo Server,

@@ -1,18 +1,21 @@
 # Installing
 
-Which binary fits which box, what a download's checks prove and the first settings;
-each platform then has a page of its own: [Linux](linux.md),
-[Windows](windows.md), [macOS](macos.md), [Android](android.md)
-and [from source](source.md).
+Which binary fits which box,
+what a download's checks prove and the first settings;
+each platform then has a page of its own:
+[Linux](linux.md), [Windows](windows.md), [macOS](macos.md),
+[Android](android.md) and [from source](source.md).
 
 Massimo is one binary per platform with the web UI inside;
 there is nothing else to install.
 Every [release](https://github.com/metaworx/massimo/releases) carries the binaries below,
 `SHA256SUMS`, the signed manifest that `massimo update` verifies,
 and the build record, `massimo-build.txt`.
-Every release so far is a pre-release of the flavour `alpha` (see [Versions](../releasing.md)),
+Every release so far is a pre-release of the flavour `alpha`
+(see [Versions](../releasing.md)),
 which `releases/latest` skips,
-so take the newest release from the page and put its tag in place of `<tag>` below.
+so take the newest release from the page
+and put its tag in place of `<tag>` on the platforms' pages.
 
 | Asset | For |
 |---|---|
@@ -53,7 +56,7 @@ the rolling repository of the nightly app has a key and a certificate of its own
 where the site has the repository.
 Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
-[From source](https://github.com/metaworx/massimo/blob/main/docs/install/source.md).
+[From source](https://massimo.metaworx.ch/#from-source).
 <!-- END GENERATED PARTIAL docs/fragments/_trust.md -->
 
 The build record says how a release was built:
@@ -122,8 +125,8 @@ from then on they connect to the server's proxy instead of the Cube,
 see [Server](../admin/server.md#one-client-at-a-time-serve-as-a-cube).
 The proxy needs TCP port 62910 and discovery UDP port 23272 open to the LAN,
 the announcement UDP port 5353,
-and the API its port (8099 below) when it listens on a LAN address;
-each subsection says what that means for the firewall.
+and the API its port (8099 on the platforms' pages) when it listens on a LAN address;
+the pages for Linux, Windows and macOS say what that means for the firewall.
 WSL 2 in its default network mode has no LAN broadcast and takes no inbound LAN
 connections, so a `serve` there can neither find Cubes nor answer as one,
 and `massimo discover` finds nothing (mirrored networking mode on Windows 11 lifts that);

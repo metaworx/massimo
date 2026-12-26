@@ -2,6 +2,8 @@
 
 Massimo built from a signed release tag,
 where [Installing](overview.md) lists the released binaries.
+`<tag>` stands for the newest release's tag,
+from the [releases page](https://github.com/metaworx/massimo/releases).
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_build.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 Every release can be built from its signed tag,

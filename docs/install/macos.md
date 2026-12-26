@@ -1,7 +1,9 @@
 # Installing on macOS
 
-Massimo on a Mac, tried, as a service or with Homebrew,
-with the table of binaries and the `.env` named below in [Installing](overview.md).
+Massimo on a Mac, tried, as a service or with Homebrew;
+the table of binaries and the `.env` file are in [Installing](overview.md).
+`<tag>` stands for the newest release's tag,
+from the [releases page](https://github.com/metaworx/massimo/releases).
 
 **Try it.**
 On macOS 12 Monterey or newer,
@@ -17,7 +19,8 @@ chmod +x massimo-darwin-arm64
 ```
 
 The two hashes must match.
-With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
+With the `.env` of [Installing](overview.md) in the same folder,
+open http://127.0.0.1:8099/.
 The `arm64` binary is ad-hoc signed, the `amd64` one not signed,
 and neither is notarized:
 a download with `curl` runs as it is,
@@ -38,7 +41,7 @@ sudo ./massimo-darwin-arm64 install
 installs the Linux layout: the binary `/usr/local/bin/massimo`,
 the hidden user `_massimo`,
 the settings `/etc/massimo/env` (the commented template,
-and the first start is then the owner's, as on Linux:
+and the first start is then the owner's, as on [Linux](linux.md):
 `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
 then `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
 with `-settings .env` on both lines, a copy of your `.env`),
@@ -68,7 +71,7 @@ copy those you want to keep off the Mac first.
 A local backup target in another directory is left alone.
 
 The button under ☰ → Maintenance → Software update in the web UI
-works as on Linux,
+works as on [Linux](linux.md),
 through the helper (its log is `/var/log/massimo-update.log`).
 Details: [macOS](../../packaging/README.md#macos).
 

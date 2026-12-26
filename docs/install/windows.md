@@ -1,7 +1,9 @@
 # Installing on Windows
 
-Massimo on Windows, tried, as a service and updated,
-with the table of binaries and the `.env` named below in [Installing](overview.md).
+Massimo on Windows, tried, as a service and updated;
+the table of binaries and the `.env` file are in [Installing](overview.md).
+`<tag>` stands for the newest release's tag,
+from the [releases page](https://github.com/metaworx/massimo/releases).
 
 **Try it.**
 In PowerShell, in a folder of your choice (`curl.exe` comes with Windows 10 and 11):
@@ -15,7 +17,8 @@ Select-String massimo-windows-amd64.exe SHA256SUMS
 ```
 
 The two hashes must match.
-With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
+With the `.env` of [Installing](overview.md) in the same folder,
+open http://127.0.0.1:8099/.
 The binary is not code-signed.
 A download with `curl.exe` starts without a word;
 one made with a browser carries the mark of the web,
@@ -41,7 +44,7 @@ In PowerShell opened with "Run as administrator", in that folder:
 
 installs the binary as `C:\Program Files\Massimo\massimo.exe`,
 the settings as `C:\ProgramData\Massimo\env` (the commented template,
-and the first start is then the owner's, as on Linux:
+and the first start is then the owner's, as on [Linux](linux.md):
 `& "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add <name> -role owner`,
 then `sc.exe start massimo`;
 with `-settings .env` on both lines, a copy of your `.env`)
@@ -119,7 +122,7 @@ in
 Running `install` again from a newer downloaded binary also replaces the binary
 and keeps the settings.
 The Update button under ☰ → Maintenance → Software update
-works as on Linux (with
+works as on [Linux](linux.md) (with
 a user created or `MASSIMO_API_TOKEN` set):
 the server starts the same `update` in the background,
 which stops and starts the service,

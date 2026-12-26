@@ -1,7 +1,9 @@
 # Installing on Linux
 
-Massimo on Linux, tried, as a service or as a package,
-with the table of binaries and the `.env` named below in [Installing](overview.md).
+Massimo on Linux, tried, as a service or as a package;
+the table of binaries and the `.env` file are in [Installing](overview.md).
+`<tag>` stands for the newest release's tag,
+from the [releases page](https://github.com/metaworx/massimo/releases).
 
 A Raspberry Pi is enough, a Pi 1 included
 ([resource use](../../packaging/README.md#resource-use));
@@ -9,7 +11,7 @@ A Raspberry Pi is enough, a Pi 1 included
 sets one up without a screen.
 
 **Try it.**
-On the box, with the asset for it from the table (here the arm64 one):
+On the box, with the asset for it from [the table](overview.md) (here the arm64 one):
 
 ```bash
 curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-linux-arm64
@@ -19,7 +21,7 @@ chmod +x massimo-linux-arm64
 ./massimo-linux-arm64 serve -listen 127.0.0.1:8099
 ```
 
-with the `.env` from above in the same directory, if any,
+with the `.env` of [Installing](overview.md) in the same directory, if any,
 then open http://127.0.0.1:8099/ and enter the token or create the first owner;
 `-listen :8099` serves the page to the LAN as well,
 `-proxy off` leaves the proxy out for a first run.
@@ -47,8 +49,8 @@ and enables them;
 it removes the logrotate file an older install wrote,
 since `serve` rotates its log itself.
 On the template's settings it does not start a new service:
-a server without users answers every device on the local network
-(see [docs/admin/server.md](../admin/server.md#the-api-and-who-may-use-it),
+a server without users answers every device on the local network (see
+[docs/admin/server.md](../admin/server.md#the-api-and-who-may-use-it),
 "The API and who may use it"),
 so the first start is the owner's:
 
