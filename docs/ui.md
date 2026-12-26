@@ -4135,7 +4135,7 @@ settings forms and have none of it.
   **disabled** and **creates users** as badges, with its name on the button,
   issuer, client ID, client secret (written only:
   the line under it says whether one is set, or that it no longer opens,
-  `opaque.key` lost, and is to be entered again), scopes,
+  `identity.key` lost, and is to be entered again), scopes,
   **Allowed groups** (comma-separated,
   any where empty) and the **Groups claim** they are read from (`groups` where empty),
   **Enabled**, and **Create users who sign in** with their role,
@@ -5106,7 +5106,7 @@ hides nothing.
 
 ## In the apps
 
-The apps for Android and iOS (docs/app.md) open on a page of their own,
+The Android app (docs/app.md) opens on a page of its own,
 `ui/connect.html`, or on the server marked **Open at start**,
 its cards at the page's full width, up to 1100 px: the servers the app keeps,
 sorted by the name shown, case and accents ignored and numbers by their value,
@@ -5126,21 +5126,22 @@ Sign out, Forget login…, the settings at a tab and Remove server…, and, for
 a server whose session is held and checked, under a rule the pages of the
 server's ☰ that the session may open ("A server's pages in the row's ⋯",
 below);
+the page links **Servers**, **Add server** and **Settings** above the list;
 the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
-a tap copying it whole and closing ☰, then **Add server…**, **Sign out of all**,
+a tap copying it whole and closing ☰, then **Sign out of all**,
 **Forget all stored credentials** where a login is kept, asked first
 in the shared box, a warning under the ☰ (**Sign out of all** asks so too),
 which revokes each login's key at its server and signs out there,
 as **Forget login…** does, its message naming the servers that keep a key,
-**App settings** and **Exit**,
+and **Exit**,
 which ends the app as a swipe from the recent apps does,
 the sessions it held ended by their codes at the next start;
 the Servers card keeps ↻,
 and pulling the list down in the app does what it does;
-the card that adds a server, shown while the list is empty or from the ☰,
-with × and closed once a server is added: the servers on the network,
+the page of the **Add server** link, shown first while the list is empty,
+until a server is added or another link is chosen: the servers on the network,
 searched for as it opens, and an address typed;
 and the fingerprint of a self-signed certificate,
 compared with the server's log or `massimo tls show` before it is trusted.
@@ -5188,7 +5189,8 @@ the toasts of Sign out, Forget login and Remove that left a code say so.
 names, validity, fingerprint and since when it is trusted,
 the fingerprint pinned while the server does not answer,
 and over plain HTTP that there is none.
-**App settings** hold the **Appearance**, as the phone, light or dark,
+The **Settings** link's page, the app's settings,
+holds the **Appearance**, as the phone, light or dark,
 for that page and for every server's page set to "as the system";
 it is disabled until the app has answered what it keeps.
 A server's page that fails to load gives way to the list,
@@ -6205,17 +6207,13 @@ a Cube's rooms read by a part of their own beside the page's,
 the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
 which could be one store of them beside `state.rooms`;
-the stepped setpoint's end, `apiUntil` of `rooms.js`,
-which stays with its users beside `time.ts`; a room's write's outcome in words,
+a room's write's outcome in words,
 built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
 `configuration.ts` `sendCopy`);
 a failed save's error with its unsaved form's item (its tooltip),
 which `actionRunner`'s `run` does not hand back:
 it says only whether the request was taken,
-and the error is in the message line; the page's modal dialog:
-`FormsDialog` is the list of forms with a title,
-and a later modal takes its shell out of it (its opening by a property,
-the focus, its closing);
+and the error is in the message line;
 a sign-in through a provider after a 401 leaves the page while drafts are kept,
 so the browser's prompt asks there too,
 and staying shows the dialog above the sign-in,

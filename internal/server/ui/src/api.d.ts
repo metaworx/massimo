@@ -599,8 +599,8 @@ export interface Provider {
   /** The client secret is set; it is never answered */
   has_secret: boolean;
   /**
-   * The client secret is set and sealed, and the key of opaque.key does not
-   * open it: it is to be entered again
+   * The client secret is set and sealed, and the key derived from identity.key
+   * does not open it: it is to be entered again
    */
   secret_lost: boolean;
   scopes: string;
@@ -2249,6 +2249,11 @@ export interface Budget {
   duty_cycle_pct?: number;
   /** Free slots for unacknowledged radiograms (about 50) */
   free_memory_slots?: number;
+  /**
+   * The most free memory slots this Cube has reported, at least 50: its
+   * capacity as far as it is known; absent until it has reported
+   */
+  max_memory_slots?: number;
   /** @format date-time */
   updated_at: string;
 }

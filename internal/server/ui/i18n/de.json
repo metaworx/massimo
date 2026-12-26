@@ -152,7 +152,7 @@
   "err.backup_target_no_copy": "dieses Ziel hält keine Kopie dieser Sicherung mehr",
   "err.backup_target_not_found": "das Ziel gibt es nicht, oder es ist ausgeschaltet",
   "err.backup_target_secret_again": "diese Einstellungen sagen, wohin das Geheimnis des Ziels geht: das Geheimnis mit der Änderung erneut eingeben",
-  "err.backup_target_secret_lost": "das Geheimnis des Ziels {target} lässt sich nicht öffnen, weil sich opaque.key geändert hat: erneut eingeben",
+  "err.backup_target_secret_lost": "das Geheimnis des Ziels {target} lässt sich nicht öffnen, weil sich identity.key geändert hat: erneut eingeben",
   "err.backup_target_settings_bad": "die Einstellungen des Ziels werden nicht angenommen: {reason}",
   "err.backup_target_unknown": "es gibt kein Ziel {target}: es wurde wohl inzwischen entfernt",
   "err.backup_unknown": "der Cube {cube} hat keine Sicherung {backup}: sie wurde wohl inzwischen gelöscht",
@@ -1268,7 +1268,7 @@
   "discover.failed": "Suche fehlgeschlagen: {error}",
   "discover.show": "Anzeigen",
   "discover.hint": "„Hinzufügen“ bedient einen Cube sofort, hier. Ein Massimo-Proxy gehört einem anderen Server: Er steht hier, damit sein Cube nicht zweimal hinzugefügt wird. Der andere Weg ist die Einstellungsdatei des Servers, mit einem Neustart:",
-  "discover.hintFile": "Die Einstellungsdatei ist /etc/massimo/env bei einem mit „massimo install“ installierten Server, sonst .env im Arbeitsverzeichnis des Servers oder die mit -env angegebene Datei. Bei mehreren Cubes braucht jeder auch eine _PROXY-Adresse; README.md beschreibt die Variablen.",
+  "discover.hintFile": "Die Einstellungsdatei ist /etc/massimo/env bei einem mit „massimo install“ oder dem Debian-Paket installierten Server (unter Windows C:\\ProgramData\\Massimo\\env), sonst .env im Arbeitsverzeichnis des Servers oder die mit -env angegebene Datei. Bei mehreren Cubes braucht jeder auch eine _PROXY-Adresse; die Variablen sind unter https://massimo.metaworx.ch/docs/ beschrieben, im README unter „Cube variables“.",
   "discover.log": "Cube {serial} unter {address}, nicht eingerichtet",
 
   "cubes.title": "Cubes",
@@ -2231,7 +2231,7 @@
 
   "providers.secretNone": "Noch keines.",
 
-  "providers.secretLost": "Gesetzt, öffnet sich aber nicht mehr: opaque.key neben dem Speicher fehlt oder ist ein anderes. Gib das Geheimnis neu ein.",
+  "providers.secretLost": "Gesetzt, öffnet sich aber nicht mehr: identity.key neben dem Speicher fehlt oder ist ein anderes. Gib das Geheimnis neu ein.",
 
   "providers.scopes": "Scopes",
 
@@ -3090,7 +3090,7 @@
   "serverbackup.target.warned": "Prüfe diesen Wert: Der Server warnt davor.",
   "serverbackup.target.kindUnknown": "Diese Seite kennt die Art {kind} nicht: Ihre Felder bleiben, wie sie sind. Lade die Seite neu, um sie zu ändern.",
 
-  "connect.noBridge": "Diese Seite gehört zur Massimo-App für Android und iOS. Im Browser ist Massimo die Weboberfläche unter der Adresse des Servers.",
+  "connect.noBridge": "Diese Seite gehört zur Massimo-App für Android. Im Browser ist Massimo die Weboberfläche unter der Adresse des Servers.",
   "connect.toWebUI": "Weboberfläche öffnen",
   "connect.servers": "Server",
   "connect.pageAdd": "Server hinzufügen",

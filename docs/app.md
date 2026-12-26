@@ -1,7 +1,7 @@
 # The apps
 
-The apps for Android and iOS are the web UI in a thin native shell
-(roadmap items 16 and 17).
+The app for Android is the web UI in a thin native shell
+(roadmap item 16); one for iOS is planned (item 17).
 The shell shows one page of the project's own, the connect page,
 and then the page of the server the user chose, as a browser would.
 What a page cannot do itself, the shell's adapter does: the list of servers,
@@ -1081,9 +1081,9 @@ An unknown `type` is ignored by the page.
   the page shows the link's name and addresses as text, sends nothing,
   and has a button that opens the release app with the link's data.
   They are published by a workflow of the host's own repository,
-  `metaworx/massimo-app-host`, which the owner runs once the DNS record is there
-  and Google Play's signing fingerprint is given;
-  until the host serves `assetlinks.json`, the `https://` link does not open
+  `metaworx/massimo-app-host`, which the owner runs by hand.
+  The published `assetlinks.json` names no certificate of Google Play yet,
+  so that for an install from Play the `https://` link does not open
   the app by itself, and a link is pasted into the Add form.
 
   A pasted `https://` address that holds no data is probed as a server's address;

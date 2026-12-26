@@ -1,4 +1,4 @@
-# Testing the web UI (v1.75.0)
+# Testing the web UI (v1.75.1)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -17,7 +17,8 @@ the other runners on the same footing,
 how each would take a fixed set of screenshots,
 a recommendation with the steps to get there,
 and the questions left for the owner.
-Nothing of sections 3 to 9 is implemented; no test code changes with them.
+Of sections 3 to 9, what section 8 marks as done is in place
+(the suite in pytest, run by CI); the rest is the evaluation as written.
 Their figures were measured on 2026-11-06 on the development machine (WSL 2)
 and on the CI runs of that day, unless a section says otherwise.
 

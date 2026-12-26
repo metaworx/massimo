@@ -44,7 +44,8 @@ type cubeRequest struct {
 	ProxyAddress    *string   `json:"proxy_address"`
 	ProxySerial     *string   `json:"proxy_serial"`
 	Hidden          *[]string `json:"hidden"`
-	// ProxyVirtual is kept apart from the Cube's row (proxy_virtual.go).
+	// ProxyVirtual is the Cube's option proxy_virtual, a column of its row
+	// (proxy_virtual.go).
 	ProxyVirtual *bool `json:"proxy_virtual"`
 }
 
