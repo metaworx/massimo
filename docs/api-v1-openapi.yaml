@@ -9018,7 +9018,7 @@ components:
         id: {type: string}
         kind: {type: string, enum: [send]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
-        why: {type: string, enum: [cube, budget, queue, reading, silent, idle, stopped]}
+        why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, idle, stopped, away, starter]}
         by: {type: string}
         started: {type: string, format: date-time}
         ceiling_pct: {type: integer}

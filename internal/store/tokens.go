@@ -1511,3 +1511,10 @@ func (s *Store) TouchToken(ctx context.Context, id int64, from string, expires t
 	}
 	return nil
 }
+
+// LiveToken is the token id while it lives under the rule TokenByHash
+// holds to; false for one that does not: revoked, past its end, ended
+// unused, or its user removed.
+func (s *Store) LiveToken(ctx context.Context, id int64) (Token, bool, error) {
+	return s.liveToken(ctx, `t.id = ?`, id)
+}

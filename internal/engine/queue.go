@@ -99,6 +99,10 @@ type Command struct {
 	// queue for one wait at most. It is called without the queue's lock
 	// held and may ask the queue.
 	Wanted func() bool
+	// Quiet marks one more try of a command that did not get through: the
+	// server's log has no line for it unless it is acknowledged. The queue
+	// does not read it.
+	Quiet bool
 	// Radio marks a command with radio traffic of its own that its lines
 	// do not show: a v: with the time, which the Cube answers A: and then
 	// pushes to its devices by radio on its own (AP ClockWakeup v1.1,
