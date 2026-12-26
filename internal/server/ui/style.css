@@ -2536,6 +2536,18 @@ massimo-week-program { display: contents; }
 .log-older { display: flex; justify-content: center; padding: 0 14px 10px; }
 .log .tile-head h2 { flex: 0 0 auto; }
 #log-filter { flex: 1; min-width: 8em; }
+/* the view of setpoint changes (ui/src/log/Setpoints.tsx): its title wraps,
+   the list is as long as it is, so that a tip has room, and a middle dot
+   parts an entry's values */
+.log .tile-head.sp-head h2 { flex: 1 1 12em; white-space: normal; }
+.log-lines.sp-lines { max-height: none; overflow: visible; overflow-anchor: auto; min-height: 3em; }
+.sp-entry { column-gap: 6px; align-items: baseline; }
+.sp-entry > :not(:last-child)::after { content: "·"; margin-left: 6px; color: var(--muted); font-weight: 400; }
+.sp-change { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sp-source { color: var(--muted); min-width: 0; }
+.sp-help { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.sp-help .hi { flex: none; width: 1em; height: 1em; }
+.sp-none { margin: 6px 0; }
 /* newest first: the log's part (ui/src/log/store.ts) keeps the place of a
    view scrolled down itself,
    so the browser's own scroll anchoring stays out */
