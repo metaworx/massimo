@@ -139,6 +139,7 @@ var modeTable = []struct {
 		"GET /api/v1/mail",
 		"PUT /api/v1/mail",
 		"POST /api/v1/mail/test",
+		"POST /api/v1/mail/dismiss",
 		"GET /api/v1/apartments",
 		"POST /api/v1/apartments",
 		"DELETE /api/v1/apartments/{id}",

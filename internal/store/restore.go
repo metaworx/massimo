@@ -216,7 +216,7 @@ const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.s
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + MailRestoreKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -276,6 +276,8 @@ var scopeTables = []scopeTable{
 	// that the server has had a way in: a restore sets it and never clears
 	// it (keepWayIn)
 	{table: "settings", where: `key = '` + WayInKey + `'`},
+	// that a restore switched mail off (mail_off.go)
+	{table: "settings", where: `key = '` + MailRestoreKey + `'`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},
@@ -410,6 +412,23 @@ type RestoreReport struct {
 	AccountsOnly *AccountsOnly `json:"accounts_only,omitempty"`
 	// Cubes are the Cubes of ScopeCubes, as the store holds them after.
 	Cubes []RestoredCube `json:"cubes"`
+	// MailOff is set where the restore switched mail off.
+	MailOff *RestoreMailOff `json:"mail_off,omitempty"`
+	// Untied are the users whose addresses stood on a sign-in provider's
+	// account that did not come with the restore, for their notices.
+	Untied []Untied `json:"-"`
+}
+
+// RestoreMailOff is what a restore left behind that switched mail off:
+// Waiting mails that wait for it to be switched on again.
+type RestoreMailOff struct {
+	Waiting int `json:"waiting"`
+}
+
+// Untied is a user's addresses before and after the restore untied them.
+type Untied struct {
+	UserID  int64
+	Was, Is UserEmail
 }
 
 // RestoreTable is a table's rows in a scope: Restored taken from the
@@ -931,6 +950,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.bringNotices(ctx); err != nil {
+		return err
+	}
+	if err := r.mailOff(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1740,13 +1762,27 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 			return err
 		}
 	}
+	// a provider's address whose identity or provider did not come with it
+	// is removed
+	before, err := userEmails(ctx, r.tx)
+	if err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	if err := r.s.dropUnvouched(ctx, r.tx, 0); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	after, err := userEmails(ctx, r.tx)
+	if err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	for id, was := range before {
+		if is := after[id]; is != was {
+			r.rep.Untied = append(r.rep.Untied, Untied{UserID: id, Was: was, Is: is})
+		}
+	}
 	// a restore mails no release link
 	if _, err := r.exec(ctx, `UPDATE main.users SET email_release_due = 0`); err != nil {
 		return err
-	}
-	// a provider's address whose identity or provider did not come with it
-	if err := r.s.dropUnvouched(ctx, r.tx, 0); err != nil {
-		return fmt.Errorf("store: restore: %w", err)
 	}
 	rows, err := r.tx.QueryContext(ctx, `SELECT DISTINCT user_id FROM main.mail_outbox WHERE user_id IS NOT NULL`)
 	if err != nil {

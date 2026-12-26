@@ -710,6 +710,15 @@ export interface MailSettings {
    * or was sealed for another server
    */
   password: "none" | "set" | "lost";
+  /** Security notices are queued */
+  security_notices: boolean;
+  /**
+   * A restore of the users switched mail off and nobody has answered it: on is
+   * then false, and nothing is sent
+   */
+  off_by_restore: boolean;
+  /** The mails that wait while off_by_restore, 0 otherwise */
+  waiting: number;
   /**
    * The https address mailed links go to; empty where there is none, and no
    * link is mailed
@@ -766,6 +775,8 @@ export interface MailWrite {
   per_day?: number;
   /** Stored sealed; "" removes it */
   password?: string;
+  /** Switch the security notices; the owners are mailed of either change */
+  security_notices?: boolean;
 }
 
 export interface MailTest {
@@ -813,6 +824,11 @@ export interface Provider {
    * replaces none. True by default
    */
   email_counts: boolean;
+  /**
+   * In the list: how many addresses of users stand on an identity at the
+   * provider, the account's and the one before; absent for none
+   */
+  confirmed_addresses?: number;
   /** The redirect URI's path under the page's address */
   callback: string;
   /** @format date-time */
@@ -841,6 +857,12 @@ export interface ProviderWrite {
   groups_claim?: string;
   allowed_groups?: string[];
   enabled?: boolean;
+  /**
+   * In a change after which the provider no longer vouches for addresses
+   * (email_counts off, another issuer or client id): true removes them, false,
+   * the default, keeps them as the users' own
+   */
+  remove_addresses?: boolean;
   /** true where absent in POST */
   email_counts?: boolean;
 }
@@ -1003,6 +1025,12 @@ export interface Identity {
   bound_at?: string;
   /** @format date-time */
   last_used_at?: string;
+  /**
+   * The user's e-mail addresses that stand on this identity, in the list and in
+   * a pending link's replaces, to the user and to who may set them; its removal
+   * asks whether they go
+   */
+  addresses?: string[];
 }
 
 export interface PendingLink {
@@ -1179,12 +1207,13 @@ export interface User {
   /** With email: true */
   email_verified?: boolean;
   /**
-   * A removed address that is still in effect, for its 7 days; only where no
-   * address is confirmed. Shown as email is
+   * A removed address that still receives the account's security notices, for
+   * its 7 days; only where no address is confirmed. Not the account's address.
+   * Shown as email is
    */
   email_kept?: string;
   /**
-   * With email_kept: until when it is in effect
+   * With email_kept: until when it receives the notices
    * @format date-time
    */
   email_kept_until?: string;
@@ -4350,6 +4379,11 @@ export interface ServerRestoreReport {
   removed?: ServerRestoreCount[];
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
+  /** Present where the restore switched mail off */
+  mail_off?: {
+    /** Mails that wait for mail to be switched on again */
+    waiting?: number;
+  };
   cubes?: ServerRestoreCube[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A

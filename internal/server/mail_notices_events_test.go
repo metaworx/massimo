@@ -299,7 +299,11 @@ func TestMailNoticeRestored(t *testing.T) {
 	if got := n.told(t, func() { n.ok(t, 200, "POST", path+"/plan", a.olgaSession, string(body), n.olgaProof(t)) }); len(got) != 0 {
 		t.Errorf("a plan: %v", got)
 	}
-	got := n.told(t, func() { n.ok(t, 200, "POST", path, a.olgaSession, string(body), n.olgaProof(t)) })
+	got := n.told(t, func() {
+		n.ok(t, 200, "POST", path, a.olgaSession, string(body), n.olgaProof(t))
+		a.s.notices.Wait()
+		switchMailOn(t, a)
+	})
 	n.want(t, got, "ann@example.org", "olga", []string{made.Backup.UUID}, noticeRestored)
 	if len(got) == 1 && !strings.Contains(got[0].body, "Backup of: ") {
 		t.Errorf("no time: %q", got[0].body)

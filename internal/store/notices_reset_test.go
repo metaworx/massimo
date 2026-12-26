@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// The notices queued before their address was last confirmed count no more
-// against its day.
-func TestNoticeFullCountsAnewAfterAConfirmation(t *testing.T) {
+// A confirmation of the address starts no limit of the security notices
+// anew: a mail of before it counts into the day's as before.
+func TestNoticeFullCountsThroughAConfirmation(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	now := s.Now()
@@ -23,7 +23,7 @@ func TestNoticeFullCountsAnewAfterAConfirmation(t *testing.T) {
 		t.Error("a full day is not full")
 	}
 	rows[0].Reset = true
-	if full() {
-		t.Error("a mail of before the confirmation counts")
+	if !full() {
+		t.Error("a mail of before the confirmation does not count")
 	}
 }

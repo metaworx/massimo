@@ -57,7 +57,15 @@ func (r *restorer) bringNotices(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)
 	}
+	// with the security notices switched off, as restored, none comes over
+	settings := DefaultMail()
+	if err := readSettingIn(ctx, r.tx, MailKey, &settings); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
 	brought, left := 0, 0
+	if settings.NoticesOff {
+		waiting, left = nil, len(waiting)
+	}
 	for _, m := range waiting {
 		if brought >= maxBrought {
 			left++
@@ -112,7 +120,7 @@ func (r *restorer) bringNotice(ctx context.Context, m OutboxMail) (bool, error) 
 		return false, nil
 	case err != nil:
 		return failed(err)
-	case !e.Holds(m.Recipient, now):
+	case !e.Receiving(m.Recipient, now):
 		return false, nil
 	}
 	recent, err := r.s.recentMail(ctx, r.tx, now.Add(-mailDay))

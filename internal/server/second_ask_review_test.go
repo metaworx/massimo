@@ -485,3 +485,76 @@ func TestAskManagerNeverTheOldAddress(t *testing.T) {
 		t.Errorf("picked %v %v", got, err)
 	}
 }
+
+// While a restore of the users holds mail off, the request is as on a server
+// that sends none: the step offers none and takes none, and nothing is
+// queued. The restore cancels the one that waited, so its day of life never
+// runs on into the hold or past it; once mail is on again it is asked anew.
+func TestAskManagerHeldByRestore(t *testing.T) {
+	t.Parallel()
+	a := startAsk(t)
+	a.clock.Add(time.Since(a.clock.Now()))
+	// taken before the request, so the restored account has asked nobody
+	dir := backupDir(t, a.addressRig)
+	a.held(t)
+	a.addressRig.step(t, "the restore", func() {
+		if _, err := a.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir}); err != nil {
+			t.Fatal(err)
+		}
+		a.s.wakeMail()
+	})
+	cancelled := func() {
+		t.Helper()
+		rows := a.askRows(t, kindFactorAsk)
+		if len(rows) != 1 || rows[0].State != store.MailCancelled {
+			t.Fatalf("the requests: %+v", rows)
+		}
+	}
+	cancelled()
+
+	step := a.annStep(t)
+	if strings.Contains(step.text, "ask_manager") {
+		t.Errorf("the request is offered while mail is held: %s", step.text)
+	}
+	before := len(a.rows(t))
+	if status, text := a.ask(t, step.Pending); status != 409 || !strings.Contains(text, `"mail_off"`) {
+		t.Errorf("ask while held: %d %s", status, text)
+	}
+	a.s.notices.Wait()
+	if got := len(a.rows(t)); got != before {
+		t.Errorf("a held request queued %d mails", got-before)
+	}
+
+	a.fake.SetReply(smtpfake.AUTH, "")
+	switchMailOn(t, a.addressRig)
+	cancelled()
+	step = a.annStep(t)
+	if !strings.Contains(step.text, "ask_manager") {
+		t.Errorf("the request is not offered again: %s", step.text)
+	}
+	if have := a.recipients(t, a.asked(t, step.Pending), kindFactorAsk); !slices.Equal(have, []string{"olga"}) {
+		t.Errorf("mailed after the hold: %q", have)
+	}
+}
+
+// The switch of the security notices silences the asking user's notice and
+// not the request to the managers, which is no notice.
+func TestAskManagerNoticesOff(t *testing.T) {
+	t.Parallel()
+	a := startAsk(t)
+	if _, _, err := a.st.SetMail(t.Context(), func(m *store.Mail) error { m.NoticesOff = true; return nil }, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	a.s.mailChanged()
+	step := a.annStep(t)
+	got := a.asked(t, step.Pending)
+	if have := a.recipients(t, got, kindFactorAsk); !slices.Equal(have, []string{"olga"}) {
+		t.Errorf("mailed %q", have)
+	}
+	if have := a.recipients(t, got, noticeFactorAsked); len(have) != 0 {
+		t.Errorf("a notice with notices off goes to %q", have)
+	}
+	if rows := a.askRows(t, noticeFactorAsked); len(rows) != 0 {
+		t.Errorf("queued: %+v", rows)
+	}
+}

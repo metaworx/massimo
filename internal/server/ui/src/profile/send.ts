@@ -234,8 +234,9 @@ export async function startLink(name: string, key: string): Promise<void> {
 }
 
 /** confirmLink stores the link shown (POST); taken, it goes, and My profile is read again. */
-export function confirmLink(name: string, c: { code: string; p: PendingLink }): Promise<boolean> {
-  return run(name, () => api("POST", pendingPath(name, c.code)), t("profile.linkDone", { name: c.p.provider_name || "" })).then((ok) => {
+export function confirmLink(name: string, c: { code: string; p: PendingLink }, address?: boolean): Promise<boolean> {
+  const choice = address === undefined ? "" : "?remove_address=" + address;
+  return run(name, () => api("POST", pendingPath(name, c.code) + choice), t("profile.linkDone", { name: c.p.provider_name || "" })).then((ok) => {
     if (ok && profile.confirm === c) profile.confirm = null;
     return ok;
   });

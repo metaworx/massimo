@@ -50,6 +50,12 @@ const (
 	// NoticeFactorAsked says that a reset of the second factor was asked
 	// for after the password (AP Mail v1.0, Block 8).
 	NoticeFactorAsked = "notice_factor_asked"
+	// NoticeAddressUnvouched tells of an address whose provider account
+	// no longer confirms it: removed or kept.
+	NoticeAddressUnvouched = "notice_address_unvouched"
+	// The two of the security notices' own switch, told to the owners.
+	NoticeNoticesOff = "notice_notices_off"
+	NoticeNoticesOn  = "notice_notices_on"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -61,7 +67,9 @@ func NoticeKinds() []string {
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
 		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
-		NoticeBoundCleared, NoticeAddressReleased, NoticeFactorAsked, NoticeMore}
+		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched,
+		NoticeNoticesOff, NoticeNoticesOn,
+		NoticeFactorAsked, NoticeMore}
 }
 
 // NoticeReserved reports whether a kind of notice tells of a takeover: it
@@ -72,7 +80,8 @@ func NoticeReserved(kind string) bool {
 	case NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeAddressChanged, NoticeAddressRemoved,
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
-		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeFactorAsked:
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched,
+		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked:
 		return true
 	}
 	return false
@@ -93,7 +102,7 @@ func (s *Store) NoticeFull(rows []OutboxMail, since time.Time, kind, to string) 
 	}
 	n := 0
 	for _, m := range rows {
-		counts := !m.Reset && m.Class == MailNotice && !NoticeReserved(m.Kind) && (m.Kind == NoticeMore) == (kind == NoticeMore)
+		counts := m.Class == MailNotice && !NoticeReserved(m.Kind) && (m.Kind == NoticeMore) == (kind == NoticeMore)
 		if counts && m.State != MailCancelled && m.Created.After(since) && s.SentTo(m, to) {
 			n++
 		}

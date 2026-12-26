@@ -2685,6 +2685,8 @@ massimo-week-program { display: contents; }
 .link-confirm-replaces { margin: 0; }
 /* System settings → Sign-in providers; the sign-in card's provider buttons */
 .provider-form, .mail-form, .mail-test { display: flex; flex-direction: column; gap: 6px; }
+.mail-restored { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.mail-restored p { flex: 1 1 18em; margin: 0; }
 .providers-callback .mono { overflow-wrap: anywhere; }
 /* System settings → Apartments (ui/src/apartments/) */
 .apartments-settings h4 { font-size: 0.95rem; margin: 12px 0 6px; }

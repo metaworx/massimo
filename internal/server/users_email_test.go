@@ -162,6 +162,16 @@ func (a *addressRig) linkMailed(t *testing.T, address string, do func()) (token,
 
 var linkToken = regexp.MustCompile(regexp.QuoteMeta(linkPublic) + `#mail=([A-Za-z0-9_-]+)`)
 
+// keySession is a session made from the API key secret, as a phone's is.
+func (a *addressRig) keySession(t *testing.T, secret string) string {
+	t.Helper()
+	key, ok, err := a.st.TokenByHash(t.Context(), store.HashToken(secret))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	return keySession(t, a.st, key.ID)
+}
+
 // mailBodyText is the text of a mail the fake smarthost took.
 func mailBodyText(t *testing.T, m smtpfake.Message) string {
 	t.Helper()
@@ -208,8 +218,8 @@ func (a *addressRig) verify(t *testing.T, address string) {
 
 // An address set waits and its mail goes out; the link, redeemed with the
 // user's own session, makes it the verified one. A change leaves the
-// verified one in effect until the new one is verified, and then it gets
-// notices for seven days more; a removal keeps it in effect for seven days.
+// verified one the account's until the new one is verified, and then it gets
+// notices for seven days more; so does a removed one.
 func TestEmailSetVerifyChangeRemove(t *testing.T) {
 	t.Parallel()
 	a := startAddress(t)
@@ -236,14 +246,14 @@ func TestEmailSetVerifyChangeRemove(t *testing.T) {
 		t.Fatalf("verified: %s", got.text)
 	}
 
-	// a change: the old one stays in effect until the new one is verified
+	// a change: the verified one stays until the new one is verified
 	a.advance(t, time.Hour)
 	token = a.mailed(t, "new@example.org", func() { got = a.own(t, "new@example.org") })
 	if got.Email != "ann@example.org" || !got.EmailVerified || got.EmailPending != "new@example.org" {
 		t.Fatalf("changed: %s", got.text)
 	}
-	if e := a.stored(t, a.ann); e.InEffect(a.clock.Now()) != "ann@example.org" || e.Holds("new@example.org", a.clock.Now()) {
-		t.Errorf("in effect while the new one waits: %+v", e)
+	if e := a.stored(t, a.ann); e.InEffect(a.clock.Now()) != "ann@example.org" || e.Receiving("new@example.org", a.clock.Now()) {
+		t.Errorf("while the new one waits: %+v", e)
 	}
 	if code, why := a.redeem(t, a.annSession, token); code != 204 {
 		t.Fatalf("redeem of the new one: %d %s", code, why)
@@ -251,7 +261,7 @@ func TestEmailSetVerifyChangeRemove(t *testing.T) {
 	changed := a.clock.Now()
 	e := a.stored(t, a.ann)
 	if e.Verified() != "new@example.org" || e.Old != "ann@example.org" || !e.ChangedSince().Equal(changed) {
-		t.Fatalf("the new one in effect: %+v", e)
+		t.Fatalf("the new one verified: %+v", e)
 	}
 	a.advance(t, 7*24*time.Hour-time.Second)
 	if got := a.stored(t, a.ann).Receives(a.clock.Now()); len(got) != 2 || got[1] != "ann@example.org" {
@@ -265,14 +275,14 @@ func TestEmailSetVerifyChangeRemove(t *testing.T) {
 		t.Errorf("notices after seven days go to %v", got)
 	}
 
-	// a removal: in effect for seven days more, nothing waits
+	// a removal: notices for seven days more, the account no address
 	got = a.own(t, "")
 	if got.status != 200 || got.Email != "" || got.EmailVerified || got.EmailPending != "" || got.EmailMail != "" {
 		t.Fatalf("removed: %d %s", got.status, got.text)
 	}
 	removed := a.clock.Now()
 	e = a.stored(t, a.ann)
-	if e.InEffect(removed) != "new@example.org" || e.InEffect(removed.Add(7*24*time.Hour)) != "" {
+	if e.InEffect(removed) != "" || !slices.Equal(e.Receives(removed), []string{"new@example.org"}) || len(e.Receives(removed.Add(7*24*time.Hour))) != 0 {
 		t.Errorf("after the removal: %+v", e)
 	}
 }
@@ -401,7 +411,7 @@ func TestEmailVerifyNeedsOwnSession(t *testing.T) {
 			t.Fatalf("the owner's set: %d %s", got.status, got.text)
 		}
 	})
-	for what, bearer := range map[string]string{"no session": "", "the setter's": a.olgaSession, "an API key": a.annKey, "the setter's key": a.olgaKey} {
+	for what, bearer := range map[string]string{"no session": "", "the setter's": a.olgaSession, "an API key": a.annKey, "the setter's key": a.olgaKey, "a key's session": a.keySession(t, a.annKey)} {
 		if code, why := a.redeem(t, bearer, token); code != 403 || why != "mail_link_sign_in" {
 			t.Errorf("%s: %d %s", what, code, why)
 		}

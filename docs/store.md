@@ -425,7 +425,8 @@ CREATE TABLE users (
     email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
     email_identity INTEGER,                      -- migration 0312: the identity that verified email; NULL for a link
     email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0314: 1, email_old is still to be mailed its release link
-    factor_asked_at TEXT                         -- migration 0315: when a reset of the factor was last asked for
+    email_old_identity INTEGER,                  -- migration 0315: the identity that verified email_old; NULL for a link
+    factor_asked_at TEXT                         -- migration 0316: when a reset of the factor was last asked for
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -907,7 +908,7 @@ CREATE TABLE mail_outbox (                    -- migration 0306: account mail qu
     recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
     user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up
-    asked_factor TEXT,                        -- migration 0315: a request to a manager's factor, its uuid
+    asked_factor TEXT,                        -- migration 0316: a request to a manager's factor, its uuid
     state      TEXT    NOT NULL,             -- queued, sending, sent, failed or cancelled
     tries      INTEGER NOT NULL DEFAULT 0,
     reply_code INTEGER NOT NULL DEFAULT 0,
@@ -1384,8 +1385,10 @@ Notes on the tables:
   `GET /api/v1/settings` does not show it.
   Account mail is two settings (AP Mail, docs/api-v1.md, "Mail"):
   `mail`, a JSON object of the switch, the smarthost's host, port, mode,
-  user and CA certificate, the sender and reply addresses
-  and the server's two limits,
+  user and CA certificate, the sender and reply addresses,
+  the server's two limits
+  and `notices_off`, the switch of the security notices turned off
+  (left out while they are on),
   and `mail.password`, sealed as `push.vapid` is, its key its additional data;
   the box holds the password with a mark of the host, port, mode, user
   and CA it was entered for, and reads as lost beside any other,
@@ -1405,12 +1408,18 @@ Notes on the tables:
   and at a removal it also empties `email` and fills `email_old`.
   A change or a removal moves the verified address to `email_old`
   for 7 days (`email_old_until`), after which the mail worker clears it.
+  `email_old` receives the security notices and the `release` mail alone
+  and never counts as the account's address
+  (`UserEmail.InEffect` and `Owns` are the verified `email`;
+  `Receives` and `Receiving` take in `email_old`).
   While `email_old` lasts it is not replaced:
-  an address that was in effect between it and now goes at once,
+  an address that was the account's between it and now goes at once,
   and its recipient in `mail_outbox` is forgotten as a removed one's.
-  `email_changed_at` is written by every change of the address in effect,
+  `email_changed_at` is written by every change of the account's address,
   a first verification and a removal included, never moves back,
-  and is what `UserEmail.ChangedSince` returns.
+  and is what `UserEmail.ChangedSince` returns;
+  `UserEmail.SettledAt`, the later of it and `email_verified_at`,
+  is what counts the time the account's address has stood.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
@@ -1422,24 +1431,39 @@ Notes on the tables:
   A removal that leaves a user no address sets `email_removed`,
   and every `SetEmail` of an address clears it;
   `ProviderEmail` records the identity in `email_identity`,
-  and `Store.dropUnvouched` takes the address away once that identity
-  is deleted, its provider is, or the provider's `email_counts` is off:
-  in the transaction of each such write, and in a restore's;
-  while it stands, `Store.ProviderEmail` writes nothing.
+  and `Store.settleDistrusted` unties the address once that identity
+  is deleted or replaced, its provider is removed, the provider's `email_counts` is off
+  or the provider gets another issuer or client id,
+  in the transaction of each such write, as the action said (`AddressFate`):
+  removed, as a removal of the user's does it (it becomes `email_old`,
+  `email_removed` set where nothing waits), or kept, the column cleared.
+  Nothing vanishes without trace but by the rule that the oldest address keeps its end.
+  Where nobody is asked, in a restore's transaction and at the server's start
+  (`DropUnvouched`, for what an older binary unlinked),
+  the address is removed.
+  While the identity stands, `Store.ProviderEmail` writes nothing.
+  An address that becomes the one before through a change of the user's keeps its identity
+  in `email_old_identity`: an action that removes drops it at once,
+  any other clears the column and leaves it its time.
+  `email_changed_at` stays where the account's address does not change.
   A removed user's are cleared, the mark with them.
-  Every change of the address in effect that leaves `email_old` sets
+  Every change of the account's address that leaves `email_old` sets
   `email_release_due` and voids the user's `release` link and waiting mail;
   the mail worker mails the old address a new link
-  and clears the mark, and a restore clears it unsent.
+  and clears the mark once the mail is queued or never goes,
+  and a restore clears it unsent.
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
+  After a restore the addresses, the address before with its end
+  and the time of the last change are those of the backup.
 - `mail_address_resets` (migration 0313; AP Mail, Block 6) holds,
   for an address confirmed within the last 24 hours,
   its keyed mark (as a forgotten recipient of `mail_outbox`) and when.
   It is written in the transaction that confirms the address,
   and the mails to the address queued until then
-  count into no limit of the address.
+  count no more into the share of an unverified address,
+  and still into every other limit of the address.
   The mail worker removes a row after 24 hours.
   The table is never restored.
 - `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
@@ -2261,7 +2285,8 @@ and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column: a provider may then fill a removed address again.
 
 `0311_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
-and keeps `min_reader` 305: additive, NULL where not written.
+and keeps `min_reader` 305: additive, NULL where not written
+but for an address verified before, which takes `email_verified_at`.
 Its down part drops the column.
 
 `0312_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,
@@ -2277,7 +2302,12 @@ Its down part drops the table.
 and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column.
 
-`0315_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
+`0315_users_email_old_identity.sql` (AP Mail v1.0, Block 6)
+adds `users.email_old_identity`, and keeps `min_reader` 305.
+Its down part drops the column:
+an address before that a provider verified then stays when its identity goes.
+
+`0316_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
 and `users.factor_asked_at`,
 when the user last asked a manager to reset the second factor
 (docs/api-v1.md, "Asking a manager to reset the factor"),
@@ -4656,7 +4686,7 @@ A row of the backup is brought over where all of this holds:
 - the restore brings its user, who is not removed after it
   (a disabled user's notices come over);
 - that user holds the recipient's address after the restore
-  (the one in effect or the old one of the last seven days);
+  (the confirmed one or the old one of the last seven days);
 - the live table has no row of its `uuid`, or a cancelled one,
   which is queued again;
   a notice sent, failed or still waiting is not queued a second time;
@@ -4679,6 +4709,30 @@ A notice whose body does not open with the backup's key is left;
 the log says how many were queued and how many left.
 The server's limits of an hour and a day hold for it as for any other mail.
 A restricted restore brings none: its backup is not trusted.
+With the security notices switched off, as the settings are after the restore,
+none is brought over either, and the line counts them as left.
+
+##### Mail off by a restore
+
+A restore of `users` (`internal/store/mail_off.go`), where the mail settings
+after it name a smarthost and a sender, writes in its own transaction:
+
+- the switch of `mail` off;
+- the setting `mail.off_by_restore`,
+  `{"off": true, "since": …, "lifted": …, "logged": …}`.
+  It is the box's own, restored by no restore, so that restored settings
+  with mail on neither switch it on nor lift it,
+  and it survives restarts, a key taken by the restore included
+  (the outbox is then held until the restart, and off by the restore after it);
+- the waiting mails that carry a link cancelled: the restore removed the links.
+
+While `off` is true nothing is sent, no waiting mail is given up by its age,
+and no release mail is made.
+Switching mail on or dismissing the warning sets `off` false and `lifted`,
+and gives every waiting mail 24 hours from then;
+the 72 hours of a mail run from `lifted` where that is later than its making.
+The server writes the `mail` warning of state `restored` once (`logged`),
+at its next start where the restore ran without one.
 
 A restore that gives the store another key holds the outbox
 until the server's restart, and a `mail` warning says that it is paused:
@@ -4687,7 +4741,7 @@ while the running server still holds the key of before.
 A mail queued in that time is sealed with the restore's key,
 so that the next start sends it;
 a row past its expiry or 72 hours old goes although the outbox is held,
-but no security notice.
+but no security notice, and none while mail is off by the restore.
 Until that restart, the server refuses any further restore and its plan
 (`server_restore_key_waits`, 409):
 it would seal with the key of before.

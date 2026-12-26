@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,10 +50,14 @@ type providerView struct {
 	Enabled     bool     `json:"enabled"`
 	// EmailCounts says that an address the provider vouches for counts as
 	// the user's verified one (AP Mail v1.0, Block 6, D6-A).
-	EmailCounts bool      `json:"email_counts"`
-	Callback    string    `json:"callback"` // the redirect URI's path under the page's address
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	EmailCounts bool `json:"email_counts"`
+	// ConfirmedAddresses counts the users' addresses that stand on an
+	// identity at the provider, in GET /api/v1/providers: what a change that
+	// stops it vouching asks about.
+	ConfirmedAddresses int       `json:"confirmed_addresses,omitempty"`
+	Callback           string    `json:"callback"` // the redirect URI's path under the page's address
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 func viewProvider(p store.AuthProvider) providerView {
@@ -98,6 +103,9 @@ type providerRequest struct {
 	Allowed      *[]string `json:"allowed_groups"`
 	Enabled      *bool     `json:"enabled"`
 	EmailCounts  *bool     `json:"email_counts"`
+	// RemoveAddresses says, of a change after which the provider no longer
+	// vouches for addresses, whether they are removed; absent keeps them.
+	RemoveAddresses *bool `json:"remove_addresses"`
 }
 
 // apply writes the fields given onto p.
@@ -158,9 +166,15 @@ func (s *Server) listProviders(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	confirmed, err := st.ProviderAddresses(r.Context())
+	if err != nil {
+		return userFail(err)
+	}
 	out := []providerView{}
 	for _, p := range list {
-		out = append(out, viewProvider(p))
+		v := viewProvider(p)
+		v.ConfirmedAddresses = confirmed[p.ID]
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -273,17 +287,21 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	fate := store.AddressKeep
+	if req.RemoveAddresses != nil && *req.RemoveAddresses {
+		fate = store.AddressRemove
+	}
 	dropped := s.watchProviderAddresses(r.Context())
 	p, err := st.UpdateProvider(r.Context(), key, func(p *store.AuthProvider) error {
 		req.apply(p)
 		p.Issuer = now.Issuer
 		return nil
-	}, principalOf(r).userID())
+	}, principalOf(r).userID(), fate)
 	if err != nil {
 		return providerFail(err)
 	}
 	s.wakeMail()
-	dropped(r)
+	dropped(s.requestBy(r))
 	// who signs in by it is another's word now: each user linked is told
 	if p.Issuer != before.Issuer || p.ClientID != before.ClientID {
 		linked, err := st.ProviderUsers(context.WithoutCancel(r.Context()), p.Key)
@@ -314,13 +332,17 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
+	fate, err := addressFate(r, "remove_addresses", store.AddressKeep)
+	if err != nil {
+		return err
+	}
 	dropped := s.watchProviderAddresses(r.Context())
-	_, linked, err := st.RemoveProvider(r.Context(), key, principalOf(r).userID())
+	_, linked, err := st.RemoveProvider(r.Context(), key, principalOf(r).userID(), fate)
 	if err != nil {
 		return providerFail(err)
 	}
 	s.wakeMail() // for an address that went with it
-	dropped(r)
+	dropped(s.requestBy(r))
 	// the accounts at it went with it: each user is told
 	by := toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(principalOf(r)), viaKey: keyActs(principalOf(r))}
 	for _, id := range linked {
@@ -347,6 +369,9 @@ type identityView struct {
 	Groups     []string   `json:"groups"`
 	BoundAt    *time.Time `json:"bound_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// Addresses are the user's addresses that stand on this identity, shown
+	// to the user and to who may set them: what its removal asks about.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 func viewIdentity(i store.Identity) identityView {
@@ -388,7 +413,7 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, true)
+	u, a, err := s.targetUser(r, st, true)
 	if err != nil {
 		return err
 	}
@@ -396,9 +421,15 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	stands, err := s.standingAddresses(r.Context(), st, u, a)
+	if err != nil {
+		return userFail(err)
+	}
 	out := []identityView{}
 	for _, i := range list {
-		out = append(out, viewIdentity(i))
+		v := viewIdentity(i)
+		v.Addresses = stands[i.ID]
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -522,15 +553,93 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 			return refuse(http.StatusConflict, codeIdentityLastWayIn)
 		}
 	}
+	// the address the identity's provider verified goes with it, so that the
+	// unlink asks what a removal of the address asks
+	if drops, err := s.vouchesFor(r.Context(), st, u.ID, id); err != nil {
+		return userFail(err)
+	} else if drops {
+		if err := s.asksAddressDrop(w, r, st, u, a); err != nil {
+			return err
+		}
+	}
+	fate, err := addressFate(r, "remove_address", store.AddressRemove)
+	if err != nil {
+		return err
+	}
 	dropped := s.watchProviderAddresses(r.Context())
-	if err := st.DeleteIdentity(r.Context(), u.ID, id); err != nil {
+	if err := st.DeleteIdentity(r.Context(), u.ID, id, fate); err != nil {
 		return providerFail(err)
 	}
-	dropped(r)
+	dropped(s.requestBy(r))
 	s.wakeMail() // for an address that went with it
 	auditSubject(r, identitySubject(gone, u))
 	s.log.Info("identity removed", "user", u.Name, "provider", gone.Provider, "remote", s.clientIP(r))
 	s.tellIdentity(r, u, noticeAccountRemoved, gone.Provider)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 	return nil
+}
+
+// addressFate reads the choice name of an action that unties addresses from
+// an identity: "true" removes them, "false" keeps them as the users' own,
+// none is absent.
+func addressFate(r *http.Request, name string, absent store.AddressFate) (store.AddressFate, error) {
+	switch v := r.URL.Query().Get(name); v {
+	case "":
+		return absent, nil
+	case "true":
+		return store.AddressRemove, nil
+	case "false":
+		return store.AddressKeep, nil
+	default:
+		return absent, fail(http.StatusBadRequest, "%s is \"true\" or \"false\"", name)
+	}
+}
+
+// standingAddresses are u's addresses that stand on an identity, by the
+// identity's id, for a caller that is shown them.
+func (s *Server) standingAddresses(ctx context.Context, st *store.Store, u store.User, a access) (map[int64][]string, error) {
+	if !a.self && !a.mayEmail(u, false) {
+		return nil, nil
+	}
+	e, _, err := st.UserEmail(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	if e.Identity != 0 && e.Email != "" {
+		out[e.Identity] = append(out[e.Identity], e.Email)
+	}
+	if old := e.OldAt(s.mailClock().Now()); e.OldIdentity != 0 && old != "" && !strings.EqualFold(old, e.Email) {
+		out[e.OldIdentity] = append(out[e.OldIdentity], old)
+	}
+	return out, nil
+}
+
+// vouchesFor reports whether an address of the user stands on one of the
+// identities ids, and so goes with it.
+func (s *Server) vouchesFor(ctx context.Context, st *store.Store, userID int64, ids ...int64) (bool, error) {
+	e, _, err := st.UserEmail(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return e.Identity != 0 && slices.Contains(ids, e.Identity) ||
+		e.OldAt(s.mailClock().Now()) != "" && e.OldIdentity != 0 && slices.Contains(ids, e.OldIdentity), nil
+}
+
+// asksAddressDrop asks, of a change that takes a verified address of u with
+// an identity, what a removal of the address asks (putUserEmail): one's own
+// with the password, never on a session's mark; another's by one who may set
+// it, asked as any change that gives. A limited session makes neither.
+func (s *Server) asksAddressDrop(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access) error {
+	if principalOf(r).limited {
+		return refuse(http.StatusForbidden, code2FAFullSession)
+	}
+	if a.self {
+		_, err := s.provesOwn(w, r, st, u, userRequest{})
+		return err
+	}
+	if !a.mayEmail(u, false) {
+		return a.manageFail(u, "passwords")
+	}
+	return s.asks(r, askGive)
 }

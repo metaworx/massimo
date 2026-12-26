@@ -305,6 +305,12 @@ function logServerBackupText(s: Loose): string {
   return t("log.sum.serverBackupCopied", { id, target });
 }
 
+/** MAIL_SWITCHES are the mail lines of the card's two switches, by state. */
+const MAIL_SWITCHES: Record<string, string> = {
+  restored: "log.sum.mailRestored", switched_on: "log.sum.mailSwitchedOn", dismissed: "log.sum.mailDismissed",
+  notices_off: "log.sum.mailNoticesOff", notices_on: "log.sum.mailNoticesOn",
+};
+
 /**
  * logSummaryText is what a line says of itself where it names no
  * differences: a connection's devices, rooms, firmware, budget and how
@@ -368,6 +374,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return logServerBackupText(s);
     case "mail":
       if (s.state === "ok") return t("log.sum.mailOk");
+      if (MAIL_SWITCHES[s.state]) return t(MAIL_SWITCHES[s.state]);
       return t(s.state === "paused" ? "log.sum.mailPaused" : s.state === "refusing" ? "log.sum.mailRefusing" : "log.sum.mailFailing", { stage: (s.stage || "–") + (s.code ? " " + s.code : "") });
     case "log_pruned":
       return t("log.sum.logPruned", { n: s.removed, days: s.keep_days });

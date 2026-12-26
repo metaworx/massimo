@@ -74,6 +74,7 @@ var actions = map[string]string{
 	"PUT /api/v1/settings":                                       "settings.update",
 	"PUT /api/v1/mail":                                           "mail.update",
 	"POST /api/v1/mail/test":                                     "mail.test",
+	"POST /api/v1/mail/dismiss":                                  "mail.dismiss",
 	"POST /api/v1/mail-links/open":                               "", // consumes nothing
 	"POST /api/v1/mail-links/register":                           "", // nothing is kept
 	"POST /api/v1/mail-links/redeem":                             "mail_link.redeem",
@@ -260,7 +261,7 @@ var changeLines = map[string]string{
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	// a test mail changes nothing
-	"mail.update": "change", "mail.test": "",
+	"mail.update": "change", "mail.test": "", "mail.dismiss": "change",
 	// what a link does is its own change's to say (Blocks 6, 9 and 10)
 	"mail_link.redeem": "",
 	// it changes nothing: the audit row says that it was asked

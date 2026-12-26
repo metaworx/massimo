@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// moved records, in tx, a change of the address in effect of e at now: its
+// moved records, in tx, a change of the account's address of e at now: its
 // time, the release link and mail of the change before void, and a fresh one
 // due where an address before is left.
 func (s *Store) moved(ctx context.Context, tx *sql.Tx, userID int64, e *UserEmail, now time.Time) error {
@@ -126,7 +126,8 @@ func (s *Store) ReleaseOldAddress(ctx context.Context, tx *sql.Tx, l MailLink, n
 	if old := e.OldAt(now); old == "" || !strings.EqualFold(old, l.Address) {
 		return ErrEmailChanged
 	}
-	e.Old, e.OldUntil, e.ReleaseDue = "", time.Time{}, false
+	e.dropOld()
+	e.ReleaseDue = false
 	failed := func(err error) error { return fmt.Errorf("store: release address of user %d: %w", l.UserID, err) }
 	if err := s.writeEmail(ctx, tx, l.UserID, e, l.UserID); err != nil {
 		return failed(err)
