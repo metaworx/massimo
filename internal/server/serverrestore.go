@@ -310,6 +310,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		}
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
+	s.unitStreamReset() // the units and integrations are the backup's now
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),
 		Serials: orEmpty(res.Selection.Serials), Report: res.Report, Files: orEmpty(res.Files), Cubes: orEmpty(res.Report.Cubes)}

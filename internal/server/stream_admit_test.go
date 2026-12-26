@@ -54,13 +54,20 @@ func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, header
 	return openCubeStream(t, ts, "KEQ0000100", query, token, headers)
 }
 
-// openCubeStream is openStreamAt of the Cube of the serial sn. It sends
-// through testkit.Request, with the body left open for the watch, the
-// token's header only where token is not "" and no content type.
+// openCubeStream is openStreamAt of the Cube of the serial sn
+// (openEventStream).
 func openCubeStream(t *testing.T, ts *httptest.Server, sn, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
+	return openEventStream(t, ts, "/api/v1/cubes/"+sn+"/events"+query, token, headers)
+}
+
+// openEventStream opens the event stream of path, its query included. It
+// sends through testkit.Request, with the body left open for the watch, the
+// token's header only where token is not "" and no content type.
+func openEventStream(t *testing.T, ts *httptest.Server, path, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
+	t.Helper()
 	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.OpenBody(), testkit.WithHeaders(headers), testkit.WithoutEmptyToken()}
-	resp, _ := testkit.Request(t, ts.URL, "GET", "/api/v1/cubes/"+sn+"/events"+query, token, "", opts...)
+	resp, _ := testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 		t.Fatalf("stream: %d", resp.StatusCode)

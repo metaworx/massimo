@@ -293,7 +293,7 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 // user, a role disabled, an unlink or a link end the stream (AP
 // LinkedRemoval, Block 1), and so does another installation id accepted
 // (D4-A).
-func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Time) (*principal, bool) {
+func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Time, need string) (*principal, bool) {
 	st := s.opts.Store
 	integ, ok, err := st.IntegrationOfUser(ctx, np.user.ID)
 	if err != nil || !ok || integ.State != store.IntegrationActive || p.integration == nil || integ.ID != p.integration.ID {
@@ -310,7 +310,7 @@ func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Ti
 	}
 	caps := withinIntegration(np.caps, integ)
 	q, refused := s.actingFor(ctx, np, caps, &integ, &id, p.actsFor.LastLevel, now)
-	if refused != nil || !q.has("read") {
+	if refused != nil || !q.has(need) {
 		return nil, false
 	}
 	return q, true

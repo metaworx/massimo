@@ -111,6 +111,7 @@ var actions = map[string]string{
 	"DELETE /api/v1/cubes/{sn}/backups/{id}":                     "backup.delete",
 	"POST /api/v1/cubes/{sn}/events/ticket":                      "", // a read in disguise
 	"POST /api/v1/apartments/{id}/events/ticket":                 "", // a read in disguise
+	"POST /api/v1/units/events/ticket":                           "", // a read in disguise
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
 	"POST /api/v1/cubes/{sn}/pairing":                            "pairing.start",
 	"DELETE /api/v1/cubes/{sn}/pairing":                          "pairing.stop",

@@ -48,7 +48,7 @@ func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *
 // request: its caller, and what they have read and decided of it, so that
 // a list reads the caller's integration and each source once, and decides
 // each unit once, however many controls it asks about. It lives no longer
-// than the decision it is made for: a later stream makes one per event.
+// than the decision it is made for: the units' stream makes one per event.
 type unitViewer struct {
 	p       *principal
 	read    func(context.Context, int64) (store.Integration, bool, error) // an integration by its id
@@ -396,6 +396,7 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+u.UUID)
+	s.announceUnit(r.Context(), u.UUID, unitEvent, false)
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
 	return nil
 }
@@ -436,6 +437,7 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
+	s.announceUnit(r.Context(), u.UUID, unitStateEvent, false)
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
 	return nil
 }
@@ -444,7 +446,7 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 // its unit, which is then in no read and counts no more against
 // units.MaxUnits; its row stays for the history that names it
 // (store.DeleteUnit). It writes an audit row, no command row and no log line.
-// The units' stream (the plan's Block 4) is to send its unit_gone from here.
+// The units' stream sends unit_gone to who saw it (unit_events.go).
 func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	p, err := unitSource(r)
 	if err != nil {
@@ -463,6 +465,7 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+uuid)
+	s.announceUnit(r.Context(), uuid, unitStateEvent, false)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }

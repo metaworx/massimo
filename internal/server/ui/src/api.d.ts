@@ -3286,6 +3286,13 @@ export interface UnitAction {
   params: UnitValue[];
 }
 
+/** The data of a unit_gone event of the units' stream. */
+export interface UnitGone {
+  /** The unit's uuid */
+  id: string;
+  reason: "removed" | "unavailable";
+}
+
 /**
  * A write not confirmed yet: the device, or members of the room, do not show
  * what it set. Present while one is open

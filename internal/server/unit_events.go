@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The heating units' stream (AP HeatSource v1.3, Block 4;
+// docs/api-v1.md, "GET /api/v1/units/events"): one for the whole server,
+// beside the Cubes' own, with a ring of its own (event_ring.go).
+//
+// A write announces the unit it changed (unitChanged, announceUnit,
+// unitsChanged). The stream keeps what each unit was last announced as,
+// and the ring keeps of each change only the unit and what decided its
+// visibility before. Each subscriber renders a change for itself, outside
+// the lock, from the unit as it is now: unitVisible decides what it was
+// and is to this caller, so that one who loses sight of a unit is told
+// unit_gone and one who gains it unit, live and in a replay alike, and
+// nothing a caller may no longer see is replayed.
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+// unitsTarget is the ticket target of the units' stream, and
+// unitEventsRoute the route that opens it.
+const (
+	unitsTarget     = "units"
+	unitEventsRoute = "GET /api/v1/units/events"
+)
+
+// The events of the units' stream: a unit whose description or labels
+// changed, or that the caller sees from now on; one whose values or
+// availability changed; and one that the caller is to take away, or to
+// show as unavailable.
+const (
+	unitEvent      = "unit"
+	unitStateEvent = "unit_state"
+	unitGoneEvent  = "unit_gone"
+)
+
+// The reasons of unit_gone.
+const (
+	unitGoneRemoved     = "removed"     // deleted, or the caller sees it no more
+	unitGoneUnavailable = "unavailable" // still there, but not reachable
+)
+
+// unitGone is the data of a unit_gone event.
+type unitGone struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+// unitSubscriberBuffer is how many changes a subscriber may be behind
+// before its stream is ended.
+const unitSubscriberBuffer = 256
+
+// unitSnap is a unit as announced, with the integration that provides it,
+// which decides who sees it. It is replaced, never changed.
+type unitSnap struct {
+	unit   store.Unit
+	source store.Integration
+}
+
+// sameAs is whether two snapshots say the same of a unit: its row, and
+// what of its source decides who sees it.
+func (a *unitSnap) sameAs(b *unitSnap) bool {
+	return a.unit.Version == b.unit.Version && a.unit.Available == b.unit.Available &&
+		a.source.ID == b.source.ID && a.source.InstanceID == b.source.InstanceID &&
+		a.source.UnitsToIntegrations == b.source.UnitsToIntegrations
+}
+
+// judged is what of a snapshot unitVisible asks, which the ring keeps.
+func (a *unitSnap) judged() *unitSnap {
+	u := a.unit
+	return &unitSnap{unit: store.Unit{ID: u.ID, UUID: u.UUID, IntegrationID: u.IntegrationID, Available: u.Available}, source: a.source}
+}
+
+// unitChange is one change in the ring: the unit's uuid, the event it is
+// to one who saw it before and sees it now, and the unit as it was judged
+// before, nil for a new one.
+type unitChange struct {
+	seq  uint64
+	id   string
+	kind string
+	was  *unitSnap
+}
+
+// unitStream is the units' stream: its ring, the units as last announced
+// and its subscribers. The zero value is ready: the ring and the units are
+// made at the first subscription, and until then nothing is announced,
+// since nobody holds an id of the ring.
+type unitStream struct {
+	mu sync.Mutex
+	eventRing[unitChange]
+	known map[string]*unitSnap // by uuid; nil until loaded
+	subs  map[chan unitChange]chan struct{}
+}
+
+// publish numbers a change, keeps it and hands it to the subscribers. One
+// whose channel is full is told to end, so that it reconnects and
+// resumes. mu must be held.
+func (h *unitStream) publish(c unitChange) {
+	c.seq = h.next()
+	h.keep(c)
+	for ch, gone := range h.subs {
+		select {
+		case ch <- c:
+		default:
+			delete(h.subs, ch)
+			close(gone)
+		}
+	}
+}
+
+// reset forgets the ring and ends every stream, so that each client starts
+// over with a resync. mu must be held.
+func (h *unitStream) reset() {
+	for ch, gone := range h.subs {
+		delete(h.subs, ch)
+		close(gone)
+	}
+	h.eventRing, h.known = eventRing[unitChange]{}, nil
+}
+
+// readUnit reads the snapshot of a unit, nil where no read shows it.
+func (s *Server) readUnit(ctx context.Context, uuid string) (*unitSnap, error) {
+	u, ok, err := s.opts.Store.UnitByUUID(ctx, uuid)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return s.snapUnit(ctx, u, map[int64]store.Integration{})
+}
+
+// snapUnit is u with its source, read once into sources.
+func (s *Server) snapUnit(ctx context.Context, u store.Unit, sources map[int64]store.Integration) (*unitSnap, error) {
+	i, ok := sources[u.IntegrationID]
+	if !ok {
+		var err error
+		if i, ok, err = s.opts.Store.IntegrationByID(ctx, u.IntegrationID); err != nil || !ok {
+			return nil, fmt.Errorf("unit %s: its integration %d is not read (%v)", u.UUID, u.IntegrationID, err)
+		}
+		sources[u.IntegrationID] = i
+	}
+	return &unitSnap{unit: u, source: i}, nil
+}
+
+// readUnits reads the snapshots of all units.
+func (s *Server) readUnits(ctx context.Context) (map[string]*unitSnap, error) {
+	list, err := s.opts.Store.Units(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, sources := map[string]*unitSnap{}, map[int64]store.Integration{}
+	for _, u := range list {
+		if out[u.UUID], err = s.snapUnit(ctx, u, sources); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// unitChanged announces that the unit uuid changed in what its answers
+// say: it is what a write that the unit's row does not show, such as one of
+// its labels, calls, and its subscribers get the unit again.
+func (s *Server) unitChanged(ctx context.Context, uuid string) {
+	s.announceUnit(ctx, uuid, unitEvent, true)
+}
+
+// announceUnit announces the unit uuid after a write of it, as the event
+// kind to who saw it already. Without force, a write that changed nothing
+// announces nothing.
+func (s *Server) announceUnit(ctx context.Context, uuid, kind string, force bool) {
+	ctx = context.WithoutCancel(ctx) // the write is made, whoever waits
+	h := &s.unitStream
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.known == nil {
+		return
+	}
+	now, err := s.readUnit(ctx, uuid)
+	if err != nil {
+		logFailed(ctx, s.log, slog.LevelError, "units stream: a unit not read, its streams start over", err, "unit", uuid)
+		h.reset()
+		return
+	}
+	s.announce(h, uuid, kind, now, force)
+}
+
+// unitsChanged announces what a write of an integration changed of the
+// units: who sees them, and whether they are available.
+func (s *Server) unitsChanged(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	h := &s.unitStream
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.known == nil {
+		return
+	}
+	now, err := s.readUnits(ctx)
+	if err != nil {
+		logFailed(ctx, s.log, slog.LevelError, "units stream: the units not read, its streams start over", err)
+		h.reset()
+		return
+	}
+	ids := slices.Collect(maps.Keys(h.known))
+	for id := range now {
+		if h.known[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		s.announce(h, id, unitStateEvent, now[id], false)
+	}
+}
+
+// announce keeps now as the unit's snapshot and publishes the change from
+// the one before. h.mu must be held.
+func (s *Server) announce(h *unitStream, uuid, kind string, now *unitSnap, force bool) {
+	was := h.known[uuid]
+	switch {
+	case now == nil:
+		if was == nil {
+			return
+		}
+		delete(h.known, uuid)
+	default:
+		h.known[uuid] = now
+		if was != nil && !force && was.sameAs(now) {
+			return
+		}
+	}
+	c := unitChange{id: uuid, kind: kind}
+	if was != nil {
+		c.was = was.judged()
+	}
+	h.publish(c)
+}
+
+// unitStreamReset ends every units stream and forgets the ring, for a write
+// that may change who sees any unit on either side, such as an
+// integration's installation id: each client starts over with a resync.
+func (s *Server) unitStreamReset() {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	s.unitStream.reset()
+}
+
+// unitSubscription is a stream's place in the units' stream: what it
+// resumes, or the units as they are, and the changes that come after.
+type unitSubscription struct {
+	ch      chan unitChange
+	gone    chan struct{}
+	epoch   string
+	replay  []unitChange
+	resumed bool
+	units   []*unitSnap // where not resumed, the oldest first
+	head    string      // the id of the newest change so far
+}
+
+// id is the stream id of a change of the subscription.
+func (u *unitSubscription) id(c unitChange) string {
+	return (&eventRing[unitChange]{epoch: u.epoch}).streamID(c.seq)
+}
+
+// subscribeUnits subscribes to the units' stream after the id last, "" for
+// none, under one lock, so that no change falls between what is returned
+// and what comes.
+func (s *Server) subscribeUnits(ctx context.Context, last string) (*unitSubscription, error) {
+	h := &s.unitStream
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.known == nil {
+		known, err := s.readUnits(ctx)
+		if err != nil {
+			return nil, err
+		}
+		h.eventRing, h.known = eventRing[unitChange]{epoch: "u" + newEpoch()}, known
+	}
+	sub := &unitSubscription{ch: make(chan unitChange, unitSubscriberBuffer), gone: make(chan struct{}), epoch: h.epoch, head: h.streamID(h.seq)}
+	if kept, ok := h.after(last); ok {
+		sub.replay, sub.resumed = slices.Clone(kept), true
+	} else {
+		sub.units = slices.SortedFunc(maps.Values(h.known), func(a, b *unitSnap) int { return cmp.Compare(a.unit.ID, b.unit.ID) })
+	}
+	if h.subs == nil {
+		h.subs = map[chan unitChange]chan struct{}{}
+	}
+	h.subs[sub.ch] = sub.gone
+	return sub, nil
+}
+
+// unsubscribeUnits ends a subscription.
+func (s *Server) unsubscribeUnits(sub *unitSubscription) {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	delete(s.unitStream.subs, sub.ch)
+}
+
+// currentUnit is the unit as last announced, nil for one gone; false where
+// the ring of epoch is no more.
+func (s *Server) currentUnit(uuid, epoch string) (*unitSnap, bool) {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	if s.unitStream.epoch != epoch {
+		return nil, false
+	}
+	return s.unitStream.known[uuid], true
+}
+
+// unitSeen says whether p sees the unit of the snapshot, as its source was
+// then, and returns the viewer that decided, for its view.
+func (s *Server) unitSeen(ctx context.Context, p *principal, snap *unitSnap) (bool, *unitViewer, error) {
+	v := s.newUnitViewer(p)
+	v.sources[snap.unit.IntegrationID] = snap.source
+	visible, err := s.unitVisible(ctx, v, snap.unit)
+	return visible, v, err
+}
+
+// renderUnit is the event a change is to the caller p, now being the unit
+// as it is; "" where p is told nothing.
+func (s *Server) renderUnit(ctx context.Context, p *principal, c unitChange, now *unitSnap) (string, any, error) {
+	var was, is bool
+	var viewer *unitViewer
+	var err error
+	if c.was != nil {
+		if was, _, err = s.unitSeen(ctx, p, c.was); err != nil {
+			return "", nil, err
+		}
+	}
+	if now != nil {
+		if is, viewer, err = s.unitSeen(ctx, p, now); err != nil {
+			return "", nil, err
+		}
+	}
+	switch {
+	case !is && was:
+		return unitGoneEvent, unitGone{ID: c.id, Reason: unitGoneRemoved}, nil
+	case !is:
+		return "", nil, nil
+	case was && c.was.unit.Available && !now.unit.Available:
+		return unitGoneEvent, unitGone{ID: c.id, Reason: unitGoneUnavailable}, nil
+	}
+	view, err := s.viewUnit(ctx, viewer, now.unit)
+	if err != nil {
+		return "", nil, err
+	}
+	if !was {
+		return unitEvent, view, nil
+	}
+	return c.kind, view, nil
+}
+
+// writeUnitEvent writes an event of the units' stream.
+func writeUnitEvent(w http.ResponseWriter, kind string, data any, id string) {
+	raw, _ := json.Marshal(data)
+	if id != "" {
+		fmt.Fprintf(w, "id: %s\n", id)
+	}
+	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, raw)
+}
+
+// unitStreamRoutes registers the units' stream. It is unscoped, as the
+// units' routes are (H2).
+func (s *Server) unitStreamRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
+	api(unitEventsRoute, "units.read", s.unitEvents)
+	api("POST /api/v1/units/events/ticket", "units.read", s.issueUnitTicket)
+}
+
+// issueUnitTicket handles POST /api/v1/units/events/ticket: a single-use
+// ticket that opens the units' stream within TicketLifetime.
+func (s *Server) issueUnitTicket(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.userStore(); err != nil {
+		return err
+	}
+	return s.writeTicket(w, unitsTarget, principalOf(r))
+}
+
+// unitEvents handles GET /api/v1/units/events: the units the caller sees,
+// and then their changes, each filtered for this caller and named in its
+// language. It resumes and ends as a Cube's stream does (server.go,
+// events), but asks units.read, not read, at each keep-alive.
+func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.userStore(); err != nil {
+		return err
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		return fail(http.StatusNotImplemented, "streaming not supported")
+	}
+	p := principalOf(r)
+	ls := labelsOf(r.Context())
+	if lang := r.URL.Query().Get("lang"); lang != "" {
+		ls = s.newLabels(r.Context(), p.userID(), lang)
+	}
+	ctx := context.WithValue(r.Context(), labelsKey{}, ls)
+	last := r.Header.Get("Last-Event-ID")
+	if last == "" {
+		last = r.URL.Query().Get("last_event_id")
+	}
+	// Taken before the answer's headers, as for a Cube's stream.
+	nudged := s.streamNudge.wait()
+	sub, err := s.subscribeUnits(ctx, last)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	defer s.unsubscribeUnits(sub)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	ls.reset()
+	// who is the caller as it is now: taken again at each keep-alive
+	who := p
+	// write writes the event of a change; false ends the stream, which is
+	// logged here where it is a failure.
+	write := func(c unitChange) bool {
+		now, live := s.currentUnit(c.id, sub.epoch)
+		if !live {
+			return false
+		}
+		kind, data, err := s.renderUnit(ctx, who, c, now)
+		if err != nil {
+			logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not judged", err, "unit", c.id)
+			return false
+		}
+		if kind != "" {
+			writeUnitEvent(w, kind, data, sub.id(c))
+		}
+		return true
+	}
+	if sub.resumed {
+		for _, c := range sub.replay {
+			if !write(c) {
+				return nil
+			}
+		}
+	} else {
+		if last != "" {
+			writeEvent(w, event{Kind: "resync", Source: "system", Level: "info", Time: time.Now()}, "")
+		}
+		var views []unitView
+		for _, snap := range sub.units {
+			visible, viewer, err := s.unitSeen(ctx, who, snap)
+			if err != nil {
+				logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not judged", err, "unit", snap.unit.UUID)
+				return nil
+			}
+			if !visible {
+				continue
+			}
+			view, err := s.viewUnit(ctx, viewer, snap.unit)
+			if err != nil {
+				logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not shown", err, "unit", snap.unit.UUID)
+				return nil
+			}
+			views = append(views, view)
+		}
+		// the last carries the newest id, where a reconnection resumes
+		for i, view := range views {
+			id := ""
+			if i == len(views)-1 {
+				id = sub.head
+			}
+			writeUnitEvent(w, unitEvent, view, id)
+		}
+	}
+	fl.Flush()
+	keep := time.NewTicker(time.Duration(s.streamKeepAlive.Load()))
+	defer keep.Stop()
+	keepAlive := func() bool {
+		q, ok := s.streamAdmittedHolding(r, p, "units.read")
+		if !ok {
+			s.log.Info("units stream ended: its caller is not let in any more", "remote", s.clientIP(r))
+			return false
+		}
+		who = q
+		ls.refreshLanguage(q.userID())
+		ls.reset()
+		fmt.Fprint(w, ": keep-alive\n\n")
+		fl.Flush()
+		return true
+	}
+	stopped := s.runContext().Done()
+	for {
+		select {
+		case <-r.Context().Done():
+			return nil
+		case <-stopped:
+			return nil
+		case c := <-sub.ch:
+			if !write(c) {
+				return nil
+			}
+			fl.Flush()
+		case <-sub.gone:
+			// Fell behind, or the ring was reset: the changes still
+			// queued go out where the ring is there, then the stream
+			// ends, and the client's reconnection resumes or resyncs.
+			for drained := false; !drained; {
+				select {
+				case c := <-sub.ch:
+					drained = !write(c)
+				default:
+					drained = true
+				}
+			}
+			fl.Flush()
+			s.log.Info("units stream ended: its client fell behind, or the stream started over", "remote", s.clientIP(r))
+			return nil
+		case <-keep.C:
+			if !keepAlive() {
+				return nil
+			}
+		case <-nudged:
+			nudged = s.streamNudge.wait()
+			if !keepAlive() {
+				return nil
+			}
+		}
+	}
+}

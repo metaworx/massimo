@@ -328,6 +328,11 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	// IntegrationLeftovers, D29-A), also where the read after the commit
 	// failed: attach names the integration, which i then does not.
 	s.auditRevokedKeys(r, req.Attach, revoked)
+	// An attach gives the integration another installation id, which decides
+	// who sees units on both sides.
+	if req.Attach != "" {
+		s.unitStreamReset()
+	}
 	if errors.Is(err, store.ErrRequestFromUnknown) {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
@@ -377,6 +382,7 @@ func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return integrationFail(err)
 	}
+	s.unitStreamReset() // another installation id: who sees units, on both sides
 	writeJSON(w, http.StatusOK, s.viewIntegration(r, i))
 	return nil
 }
@@ -487,6 +493,7 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		}
 		return nil
 	}, principalOf(r).userID())
+	s.unitsChanged(r.Context()) // also where only the read after the commit failed
 	if err != nil {
 		return integrationFail(err)
 	}
@@ -508,6 +515,7 @@ func (s *Server) deleteIntegration(w http.ResponseWriter, r *http.Request) error
 	revoked, err := st.RevokeIntegration(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
 	// Also where only the read after the commit failed: the keys are gone.
 	s.auditRevokedKeys(r, r.PathValue("uuid"), revoked)
+	s.unitsChanged(r.Context()) // the units became unavailable (H1)
 	if err != nil {
 		return integrationFail(err)
 	}
