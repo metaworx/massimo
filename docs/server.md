@@ -1,5 +1,7 @@
 # The server mode: encryption at rest, the public server, sync
 
+> A record of 2026-11-06: it may not describe the current state.
+
 The owner's questions after the first version of docs/store.md,
 with the answers from the design conversation of 2026-11-05 and 2026-11-06,
 kept here so that the server mode starts from them:

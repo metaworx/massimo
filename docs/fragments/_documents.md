@@ -7,7 +7,7 @@ The documents of the project, in the README and on the site's docs index.
 and fails on a document under `docs/` that is neither listed here
 nor named in `packaging/site/site.py` as left unlisted.
 
-## Using it
+## Start
 
 - [README.md](README.md): what Massimo is, installing it in short,
   and where each part is described
@@ -26,6 +26,17 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/troubleshooting.md](docs/troubleshooting.md):
   symptom, check and fix: the Cube not found, one client at a time,
   the certificate warning, a public network on Windows, the logs
+
+## Use
+
+- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
+  and screenshots
+- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
+  chapter the app's login by fingerprint
+- [docs/ui.md](docs/ui.md): using the web UI
+
+## Run
+
 - [docs/admin/server.md](docs/admin/server.md): running `massimo serve`:
   the API, the log, restarts, the Cubes, the proxy, the original software
 - [docs/admin/https.md](docs/admin/https.md): HTTPS,
@@ -36,14 +47,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   and `massimo user` included
 - [docs/admin/configuration.md](docs/admin/configuration.md): the settings file
   and every variable
-- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
-  and screenshots
 - [packaging/README.md](packaging/README.md): the packages and services,
   the apt repository, Homebrew, updates
-- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
-  chapter the app's login by fingerprint
-- [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the Android app
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -56,15 +61,15 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/known-issues.md](docs/known-issues.md):
   what a release is known to do wrong, and the line that fixes it
 
-## The API
+## Reference
 
 - [docs/api-v1.md](docs/api-v1.md),
   [docs/api-v1-openapi.yaml](docs/api-v1-openapi.yaml): the HTTP API
+- [docs/cube-protocol.md](docs/cube-protocol.md):
+  everything learned about the Cube, the portal and the radio commands
 
 ## How it works
 
-- [docs/cube-protocol.md](docs/cube-protocol.md):
-  everything learned about the Cube, the portal and the radio commands
 - [docs/background.md](docs/background.md): the evaluation before the project,
   licence reasoning, routes to a public server, sources
 - [docs/design.md](docs/design.md): the design proposal, target environments,
@@ -95,3 +100,4 @@ nor named in `packaging/site/site.py` as left unlisted.
   its kit first, for the page's own reads and its stream, and the guard of
   the page's parts; then the evaluation of 2026-11-06, the smoke test,
   Cypress and Playwright compared, screenshots, the recommendation
+- [docs/app.md](docs/app.md): the Android app
