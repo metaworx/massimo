@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.2: small faults of the page
+# AP PageLeftovers v1.3: small faults of the page
 
 ## TL;DR
 
@@ -103,9 +103,15 @@ In this plan `ui/` is `internal/server/ui/`.
   - A (not taken): `maint/0.20`, merged into `main`:
     one merge less, but 0.19 keeps switches that stay disabled
     without saying why.
-- **D10.** The personal page's cut title, found by AP TestLeftovers
-  (TestLeftovers.D12), is fixed by a new block of this plan, Block 8
+- **D10-A.** The personal page's cut title, found by AP TestLeftovers
+  and put to the owner as TestLeftovers.D12
   (the owner, 2026-12-25).
+  - A (taken): a new block of this plan, Block 8, on the lowest of
+    `maint/0.19`, `maint/0.20` and `main` that shows the fault,
+    AP TestLeftovers' Block 5 landing after it.
+  - B (not taken): that block lands the headings walk with this case
+    under Known gaps of `docs/ui.md`, and the fix goes on the roadmap.
+  - C (not taken): the long-heading check is dropped from that block.
 
 ### Not in this plan
 
@@ -115,9 +121,16 @@ In this plan `ui/` is `internal/server/ui/`.
   they are written over only where a sign-in held changes of them.
 - A settings push that was already sent before the settings' read began.
 - A read of the settings begun between the two `PUT`s of
-  `pushPreferences`: it could write the server's schemes over a change
-  that still waits.
-  Known from reading only; no path is known that starts a read there.
+  `pushPreferences`: it writes the server's schemes over a change that
+  still waits, and that change is lost.
+  The path: the first `PUT` is slow, another request's `401` opens the
+  card, the same user signs in, and the sign-in starts a read.
+- Another tab of the same browser that reads the settings while this
+  tab's change still waits.
+- The newer of two reads fails and the older succeeds:
+  the older takes nothing, so the settings are not read.
+- A read fails, and a push then meets a `401`: the page says the change
+  was not saved, and the next sign-in still sends it.
 - A tooltip shown by the keyboard's focus or a held finger:
   no pointer is involved.
 
@@ -461,6 +474,17 @@ there the fault is read, not seen.
     So `holdPushes` gives every read under way the names it holds
     (`settingChanges`, `heldSchemeChanges`), which the read takes out of
     its mark and lays over its answer;
+  - what the card holds: the scheduled preferences, and each preference
+    of which a read under way notes a change or has a mark, such as a
+    held one that no push waits for. `holdPushes` returns these as
+    `prefs`, so that the sign-in judges them; a preference that the card
+    does not hold stays the read's;
+  - for the names the card holds, the value that held before the answer
+    stays in `prefsSync.held`, so that the sign-in judges the change
+    against what it replaced and finds it superseded where the server
+    holds another value by then;
+  - the read is over once its answer is taken, before a language's table
+    is fetched, which has no time limit;
   - `loadPreferences`: after its early return, add a read
     before `await api("GET", "api/v1/me/preferences")`.
     It starts with the noted names of the reads under way,
@@ -470,7 +494,8 @@ there the fault is read, not seen.
     which write nothing of it then;
     take it away and resolve `done` in a `finally` around the whole rest,
     so that the failed read and the ended session do so too.
-    The resolve comes after the values are laid over;
+    The resolve comes after the values are laid over,
+    and before a language's table is fetched;
   - after the answer or its failure: a read that a newer read of the same
     session has followed takes nothing of it and writes nothing,
     `HELD_KEY` neither;
@@ -484,7 +509,8 @@ there the fault is read, not seen.
   - after the server's values and the judged changes are taken,
     lay them over (`takeSettings`, `takeSchemeChanges`)
     and `schedulePreferences` for each of `ui` and `schemes` that had one;
-    `prefsSync.held` stays the server's, set before;
+    `prefsSync.held` stays the server's, set before,
+    but for the names the card holds;
   - `pushPreferences`: while a read is under way, await the `done` of all
     of them and look again (a loop, not one wait),
     then `takeScheduled()`.
@@ -538,6 +564,16 @@ there the fault is read, not seen.
   browser's values; without a session the server refuses them and the
   page says so).
   It fails where `holdPushes` gives the reads nothing.
+  Its ending with both values changed on another device expects both told
+  as superseded and neither sent; it fails where the held values are the
+  answer's.
+- Test, `tools/ui-test/test_sign_in_resend.py`,
+  `test_a_held_change_a_read_is_judging_stays_with_the_card`:
+  a sign-in's read out with a held poll, a `401`, the answer while the
+  card is open, the sign-in: the server gets the poll.
+- Tests, `tools/ui-test/test_preferences.py`:
+  `test_a_failed_read_keeps_no_value_that_was_changed_again` and
+  `test_a_language_table_that_does_not_come_holds_no_push`.
   The file's other tests must stay green: they cover the held changes.
 - Docs: `docs/ui.md`, "Personal settings", beside the sign-in's judging:
   a change made while the settings are being read is kept and sent after.
@@ -752,8 +788,11 @@ Registration, made:
 Revision v1.1, made:
 `chore(aps): PageLeftovers v1.1` -
 "The lines are 0.19, 0.20 and main, and every decision is taken."
-This revision:
+Revision v1.2, made:
 `chore(aps): +PageLeftovers v1.2`.
+This revision:
+`chore(aps): PageLeftovers v1.3` -
+"What the sign-in card holds beside a read, and D10's options."
 
 One per block:
 
@@ -770,6 +809,10 @@ One per block:
 
 ## Change History
 
+- v1.3 (2026-12-26): from Block 4's review: what `holdPushes` returns, the held
+  values of what the card holds, the read's end, their tests,
+  and the holes that stay, the window between the two `PUT`s with its path.
+  D10 has its options.
 - v1.2 (2026-12-26): Block 4 keeps what the sign-in card holds when a read
   answers meanwhile, and a newer read clears the mark it takes over,
   with their tests.
