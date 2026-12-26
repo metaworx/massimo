@@ -2155,7 +2155,7 @@
   "integrations.name": "Nom",
   "integrations.nameHint": "Ses utilisateurs apparaissent sous ce nom : Nom › utilisateur.",
   "integrations.saveName": "Enregistrer le nom",
-  "integrations.nameSaved": "Intégration renommée {name}",
+  "integrations.nameSaved": "Intégration renommée {name}.",
   "integrations.nameFormName": "Intégration {name}, son nom",
   "integrations.reportedName": "Nom dans Home Assistant",
   "integrations.uuid": "Id",
