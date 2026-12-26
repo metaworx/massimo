@@ -6,24 +6,25 @@ package server
 // Writes confirmed by the devices (AP RoomConfirm v1.0, Block 1). The
 // Cube answers a radio write once it has taken it, but a device's L entry
 // takes a new setpoint, mode, key lock or display mode only when the
-// device has acknowledged the radiogram (K1, docs/cube-protocol.md), and
-// the members of a room take a room command each at its own wakeup (T134,
-// T135). So a write is pending from the Cube's answer until every device
-// it is for shows what it set: checked at each state of theirs (the pump)
-// and at the deadline, confirmWithin after the answer. Then it is not
-// confirmed: an unconfirmed event names the devices that do not show it,
-// what they show, and their flags, and the devices and their room say so
-// in the API until the devices show it, a line then saying so, or a newer
-// write of the same kind to them replaces it. A temperature in auto
-// lasts until the next switch point, so from there on a device may show
-// its programme's new one instead (missingOf; AP SetpointModes v1.0,
-// Block 1). An entry the Cube marks out of date confirms nothing until
-// the device is heard again (T131). It is all kept in memory, for the
-// writes of the API and of the LAN proxy's clients whose payload decodes
-// (proxyWrote). A configuration write is
-// confirmed by the device's C line instead, at the follow-up's re-reads
-// (Block 2, confirm_config.go). A room setpoint of the API's that is not
-// confirmed is sent once more (AP RadioHealth v1.3, Block 8, resend.go).
+// device has acknowledged the radiogram (docs/cube-protocol.md), and
+// the members of a room take a room command each at its own wakeup
+// (docs/cube-protocol.md, 2026-11-15). So a write is pending from the Cube's
+// answer until every device it is for shows what it set:
+// checked at each state of theirs (the pump) and at the deadline,
+// confirmWithin after the answer. Then it is not confirmed:
+// an unconfirmed event names the devices that do not show it, what they show,
+// and their flags, and the devices and their room say so in the API until the
+// devices show it, a line then saying so, or a newer write of the same kind to
+// them replaces it. A temperature in auto lasts until the next switch point,
+// so from there on a device may show its programme's new one instead
+// (missingOf; AP SetpointModes v1.0, Block 1). An entry the Cube marks out of
+// date confirms nothing until the device is heard again (docs/cube-protocol.md,
+// 2026-11-15). It is all kept in memory, for the writes of the API and of the
+// LAN proxy's clients whose payload decodes (proxyWrote).
+// A configuration write is confirmed by the device's C line instead,
+// at the follow-up's re-reads (Block 2, confirm_config.go).
+// A room setpoint of the API's that is not confirmed is sent once more (AP
+// RadioHealth v1.3, Block 8, resend.go).
 
 import (
 	"context"

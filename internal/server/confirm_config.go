@@ -5,22 +5,22 @@ package server
 
 // Configuration writes compared with the C line (AP RoomConfirm v1.0,
 // Block 2). The Cube changes a device's C line only once the device has
-// acknowledged a configuration write: in T130 a written day was in it
-// exactly as sent within 17 s. So the follow-up's re-reads of the C line
-// (followup.go) compare it with what was written, field by field: the
-// preset temperatures, the offset and the window-open settings of 0x11,
-// the boost, decalcification and valve settings of 0x12, and the days of
-// the week programme of 0x10. Each written device is a write of its own,
+// acknowledged a configuration write: in a test of 2026-11-15
+// (docs/cube-protocol.md) a written day was in it exactly as sent within 17 s.
+// So the follow-up's re-reads of the C line (followup.go) compare it with what
+// was written, field by field: the preset temperatures,
+// the offset and the window-open settings of 0x11, the boost,
+// decalcification and valve settings of 0x12, and the days of the week
+// programme of 0x10. Each written device is a write of its own,
 // confirmed once its C line shows every field, and not confirmed after the
-// follow-up's last re-read, about six minutes on: the same unconfirmed
-// event as a setpoint's names the fields, and the device's confirmation
-// holds them until a later C line shows them, a line at info then, or a
-// newer write sets them. A write whose radiograms do not decode, a room
-// group's among them, keeps the follow-up's "changed at all". A write
-// that changes nothing, whose every radiogram decodes to values the C line
-// held already before it, to a device with no configuration write still
-// open, has its follow-up end at the first re-read (changesNothing, AP
-// SteadyTests v1.12, Block 58, D59-B).
+// follow-up's last re-read, about six minutes on: the same unconfirmed event as
+// a setpoint's names the fields, and the device's confirmation holds them until
+// a later C line shows them, a line at info then, or a newer write sets them.
+// A write whose radiograms do not decode, a room group's among them,
+// keeps the follow-up's "changed at all". A write that changes nothing,
+// whose every radiogram decodes to values the C line held already before it,
+// to a device with no configuration write still open, has its follow-up end at
+// the first re-read (changesNothing, AP SteadyTests v1.12, Block 58, D59-B).
 
 import (
 	"context"

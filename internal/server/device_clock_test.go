@@ -186,7 +186,7 @@ func TestDeviceClockHandAndManual(t *testing.T) {
 // New batteries marked make the device's clock not known since then, and
 // "Set the clocks" every device's; the clock event at warn stays an
 // alert until the device's next clock event at ok, which two switch
-// points on time give and which settles it (D10-A).
+// points on time give and which settles it (ClockWakeup.D10-A).
 func TestDeviceClockResetsAndSettles(t *testing.T) {
 	t.Parallel()
 	r := startClocks(t, dayAt(0, "17:00"))
@@ -286,7 +286,7 @@ func TestDeviceClockRebuild(t *testing.T) {
 }
 
 // The levels are the settings clock_warn and clock_error, which apply at
-// once; the error must be above the warning (D9-A).
+// once; the error must be above the warning (ClockWakeup.D9-A).
 func TestDeviceClockLimits(t *testing.T) {
 	t.Parallel()
 	r := startClocks(t, dayAt(0, "17:00"))

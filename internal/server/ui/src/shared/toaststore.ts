@@ -18,11 +18,12 @@
  * The plan (plan) is the one place that says which time runs: a preview
  * that is bound for the pile runs its own 5 s from its arrival, the lowest
  * preview of those that will be gone counts its full time, and the front
- * card waits for it (D79-A, D91-A); a card's own time runs only while it is
- * seen and not held, hidden cards and waiting arrivals count nothing, and no
- * time runs while a card moves, and none while the help is open (D90-A,
- * setHelp): the store knows its own moves (moveUntil) and the ticker counts
- * when all rested at its two last ticks.
+ * card waits for it (UiCleanup.D79-A, UiCleanup.D91-A);
+ * a card's own time runs only while it is seen and not held,
+ * hidden cards and waiting arrivals count nothing, and no time runs while a
+ * card moves, and none while the help is open (UiCleanup.D90-A, setHelp):
+ * the store knows its own moves (moveUntil) and the ticker counts when all
+ * rested at its two last ticks.
  *
  * A move the page makes by itself guards the cards that moved (their buttons
  * do nothing and look dimmed for a moment), the user's own close shields
@@ -142,7 +143,11 @@ export interface ToastEntry {
    * again); a message put under its key again is "new" again.
    */
   told: "new" | "told" | "quiet";
-  /** Withdrawn by what showed it (cancel) while the pile was open: the card stays, marked resolved, until it is closed or the pile is (D108-A). */
+  /**
+   * Withdrawn by what showed it (cancel) while the pile was open:
+   * the card stays, marked resolved, until it is closed or the pile is
+   * (UiCleanup.D108-A).
+   */
   resolved?: boolean;
   /** How it left: gone off to the right, its time up ("ran"), or closed ("away"); undefined while it is there. */
   leave?: "ran" | "away";
@@ -158,14 +163,21 @@ export const leaving = signal<readonly ToastEntry[]>([]);
 export const frame = signal(0);
 /** Raised at every tick, for the lines that show the times. */
 export const ticks = signal(0);
-/** How high the column stands, px, 0 for none: the page's "back to top" button stands above it (D98-A). */
+/**
+ * How high the column stands, px, 0 for none: the page's "back to top" button
+ * stands above it (UiCleanup.D98-A).
+ */
 export const columnExtent = signal(0);
 /** Whether the user's own close is quick: the next card is there at once. */
 export const quick = signal(false);
 let quickTimer: ReturnType<typeof setTimeout> | undefined;
-/** Whether the system asks for less motion, followed live (D96-A). */
+/** Whether the system asks for less motion, followed live (UiCleanup.D96-A). */
 export const lessMotion = signal(false);
-/** Whether the pile is open: every card in one column that scrolls, the page dimmed behind it, and no time running (D95-A, "the open pile"). */
+/**
+ * Whether the pile is open: every card in one column that scrolls,
+ * the page dimmed behind it, and no time running (UiCleanup.D95-A,
+ * "the open pile").
+ */
 export const pileOpen = signal(false);
 /** The cards that flash: the one that was tapped, and the one on the other side of a gap that was. */
 export const flashing = signal<ReadonlySet<number>>(new Set());
@@ -201,7 +213,11 @@ export function stayHost(read: () => boolean): void {
 /** messagesStay says whether every message stays until closed now, as the user chose (the help tells which it is, toasthelp.tsx); a signal read where the setting is one. */
 export const messagesStay = (): boolean => stays();
 
-/** How much of the window the previews may take: 40 % until the web page says where to read the setting (shownHost); the apps' connect page has none (D106-A). */
+/**
+ * How much of the window the previews may take: 40 % until the web page says
+ * where to read the setting (shownHost); the apps' connect page has none
+ * (UiCleanup.D106-A).
+ */
 let shownAt: () => number = () => SHOWN_DEFAULT;
 
 /** shownHost registers where the user's "Shown in full" is read (the web page's index.ts). */
@@ -286,7 +302,10 @@ let closedAt = -1e9;
 export const frontOf = (): ToastEntry | null => pileTop;
 /** sinceClose is how long ago the user closed a card, in ms. */
 export const sinceClose = (): number => now() - closedAt;
-/** The oldest held preview and where it stands: it and the newer previews stay (D79-A, "Holding"). */
+/**
+ * The oldest held preview and where it stands: it and the newer previews stay
+ * (UiCleanup.D79-A, "Holding").
+ */
 let hold: Held | null = null;
 /** The bar's room the front card stands on now, px; null: whatever it is owed. */
 let stood: number | null = null;
@@ -297,9 +316,15 @@ let owed = 0;
 let frozenAll = false;
 /** The column steps aside (a question box is open), the page's window is hidden: no time runs. */
 let aside = false;
-/** The help of the bar is open: all times stand (D90-A, toasthelp.tsx). */
+/**
+ * The help of the bar is open: all times stand (UiCleanup.D90-A,
+ * toasthelp.tsx).
+ */
 let helped = false;
-/** Until when something of the column moves, performance.now: no time runs meanwhile (D90-A). */
+/**
+ * Until when something of the column moves, performance.now:
+ * no time runs meanwhile (UiCleanup.D90-A).
+ */
 let moveUntil = 0;
 /** When the last tick was, whether something moved at it, and whether it counted. */
 let lastTick = 0;
@@ -474,9 +499,9 @@ function settling(): { done: Promise<ToastEnd>; resolve: (why: ToastEnd) => void
 
 /**
  * addMessage adds message to the column, or puts it in the place of the one
- * of key, its time started anew (D109-A); timeout as timeOf's, from as
- * ToastEntry's. The message is waiting until its card is drawn and measured
- * (arrived).
+ * of key, its time started anew (UiCleanup.D109-A); timeout as timeOf's,
+ * from as ToastEntry's. The message is waiting until its card is drawn and
+ * measured (arrived).
  */
 export function addMessage(message: Message, { key, timeout, from }: { key?: string; timeout?: number; from: HTMLElement | null }): ToastEntry {
   const same = key === undefined ? undefined : messages.peek().find((e) => e.key === key);
@@ -776,7 +801,10 @@ export function lineOf(e: ToastEntry): Line | null {
   return { ...share, idle: halted || !planned.runs.has(e) };
 }
 
-/** moving: whether something of the column moves, by what the store has set going (D90-A). */
+/**
+ * moving: whether something of the column moves, by what the store has set
+ * going (UiCleanup.D90-A).
+ */
 export function moving(): boolean {
   return now() < moveUntil;
 }
@@ -788,7 +816,11 @@ export function setAside(on: boolean): void {
   bump();
 }
 
-/** setHelp tells the store that the help of the bar is open, or has closed (toasthelp.tsx): all times stand meanwhile (D90-A), and the lines are gray. */
+/**
+ * setHelp tells the store that the help of the bar is open,
+ * or has closed (toasthelp.tsx): all times stand meanwhile (UiCleanup.D90-A),
+ * and the lines are gray.
+ */
 export function setHelp(on: boolean): void {
   if (helped === on) return;
   helped = on;
@@ -1179,9 +1211,9 @@ function nothingMoves(on: boolean): void {
 }
 
 /**
- * openPile opens the pile (D95-A): every card in one column from the front
- * card at its foot, the page dimmed, no time running, nothing guarded, every
- * text in full. card, the one a tap or the keyboard came by, keeps its
+ * openPile opens the pile (UiCleanup.D95-A): every card in one column from the
+ * front card at its foot, the page dimmed, no time running, nothing guarded,
+ * every text in full. card, the one a tap or the keyboard came by, keeps its
  * vertical place on the screen (toastscroll.ts keepPlace, as far as it then
  * shows in full) and also, the card on the other side of the gap a tap fell
  * in, flash with it. Nothing for an open pile or an empty column; says
@@ -1283,9 +1315,9 @@ function layoutOpen(): void {
 }
 
 /**
- * clearKinds takes away the messages of some kinds (Clear all, D86-A), the
- * user's own act: the pile stays open, and closes with the last card. It
- * says how many went.
+ * clearKinds takes away the messages of some kinds (Clear all,
+ * UiCleanup.D86-A), the user's own act: the pile stays open,
+ * and closes with the last card. It says how many went.
  */
 export function clearKinds(kinds: readonly ToastKind[]): number {
   const gone = messages.peek().filter((e) => kinds.includes(e.message.kind));
