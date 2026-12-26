@@ -18,8 +18,8 @@ Block 4).
 import json
 import re
 
-from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until, Device,
-                     change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
+from helpers import (ECO_BUTTON, OPEN, STALE, boxes, expert, look_ms, named_buttons, open_details, open_vwt, safe_route, scroll_width, settled, vwt_room,
+                     wait_held, wait_until, Device, change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js), which
 # the fixture reads answers with what a test puts in.
@@ -566,6 +566,23 @@ def test_virtual_wall_thermostat(page, case):
     assert virtual.locator("input[name=rf_address]").get_attribute("placeholder") == room["vwt"]["rf_address"], "its address as the placeholder"
     named_buttons(page, "the virtual wall thermostat")
     page.evaluate("() => { state.settings.expert = false; applySettings(); }")
+
+
+def test_the_virtual_wts_address_field_stays_in_its_row(page):
+    """The virtual wall thermostat's radio address, a text field on a line
+    of its own under its label, starts where the label does and ends
+    within its form (AP PageLeftovers, Block 7): not wide, it wrapped
+    there and went to the right of its line."""
+    expert(page)
+    form = open_vwt(page, vwt_room(page))
+    field = form.locator(".field", has=page.locator("input[name=rf_address]"))
+
+    def placed(got):
+        entry, label, around = got
+        return abs(entry["x"] - label["x"]) <= 0.5 and entry["x"] + entry["width"] <= around["x"] + around["width"] + 0.5
+
+    ok, got = settled(page, lambda: boxes(page, field.locator("input"), field.locator("label"), form), placed)
+    assert ok, f"the input, its label and the form: {got}"
 
 
 def test_battery_levels(page, case, reads):
