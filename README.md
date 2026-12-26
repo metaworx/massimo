@@ -8,6 +8,8 @@ One program, `massimo serve`, on a small box on the Cubes' network
 (a Raspberry Pi 1 is enough) gives them a web UI for phone and desktop,
 a JSON API, and a proxy through which the original MAX! software keeps working.
 It runs on your own hardware, with no account and no cloud.
+[Start here](docs/start.md): what it needs, what is supported
+and what it writes to your Cube.
 
 ![The Rooms page](docs/screenshots/rooms-1100-light-en.png)
 
@@ -42,20 +44,24 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
   ([docs/api-v1.md](docs/api-v1.md)).
 - **Pairing** a new device from the web UI or the API,
   put into a room with the room's settings as the original software does,
-  and a device removed from the Cube again ([docs/ui.md](docs/ui.md)).
+  and a device removed from the Cube again, with care:
+  take a backup first, since removal factory-resets the device
+  ([docs/ui.md](docs/ui.md)).
 - **Backup and restore** of a Cube's configuration as YAML or JSON,
   from the command line and the API.
 - **The server as a Cube** for other clients, the original software included:
   one Cube, many clients ([docs/proxy.md](docs/proxy.md)).
 - **Discovery and network configuration** of Cubes on the LAN.
-- **The radio duty cycle respected**:
-  a command queue per Cube, the Cube's budget in the log.
+- **The radio duty cycle watched**:
+  a command queue per Cube holds the server's own radio commands back
+  near the limit, and the log shows the Cube's budget.
 - **A service** on Linux (systemd), Windows and macOS,
   with signed updates from the web UI or `massimo update`.
 - **The original software** run with a protocol log (`massimo legacy`).
 
-Platforms: Linux on amd64 and ARM (a Raspberry Pi 1 is enough),
-Windows 64-bit, macOS on Apple silicon and Intel;
+Platforms: Linux on amd64 and on a Raspberry Pi, 32 and 64 bit
+(a Raspberry Pi 1 is enough), Windows 10/11 64-bit,
+macOS 12 or newer on Apple silicon; for Intel Macs built, not tested;
 the web UI in any current browser, on a phone or a desktop.
 
 ## Documentation
@@ -68,6 +74,8 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ### Start
 
+- [docs/start.md](docs/start.md): start here: what Massimo needs,
+  what is supported, what it writes to the Cube, and going back
 - [README.md](README.md): what Massimo is, installing it in short,
   and where each part is described
 - [docs/install/overview.md](docs/install/overview.md):

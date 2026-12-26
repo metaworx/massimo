@@ -1,5 +1,7 @@
 # Troubleshooting
 
+New to Massimo? [Start here](start.md).
+
 Each part says what you see, what to check and how to fix it:
 [the Cube is not found](#the-cube-is-not-found),
 [the Cube takes one client at a time](#the-cube-takes-one-client-at-a-time),

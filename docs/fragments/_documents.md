@@ -9,6 +9,8 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ## Start
 
+- [docs/start.md](docs/start.md): start here: what Massimo needs,
+  what is supported, what it writes to the Cube, and going back
 - [README.md](README.md): what Massimo is, installing it in short,
   and where each part is described
 - [docs/install/overview.md](docs/install/overview.md):
