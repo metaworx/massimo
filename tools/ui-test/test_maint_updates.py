@@ -16,7 +16,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import frames, held_timers, hold, mark, owner_page, replaced, safe_route, scaled, show_view, unhold, update_json, wait_held, wait_until
+from helpers import ApiReads, frames, held_timers, hold, mark, owner_page, replaced, safe_route, scaled, show_view, unhold, update_json, wait_held, wait_until
 from test_admin_updates import across
 from test_unsaved import expire
 from test_reboot import RebootStub, iso, reboot_text
@@ -1046,16 +1046,21 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
     """The poll's interval chosen, its PUT held; the change event of a PUT
     comes meanwhile: it reads the settings not at all while the page's
     own request is under way, and 30 s stays chosen throughout. The
-    server's own change event of the reset is waited for before the
-    reads are counted, so that it adds none."""
+    server's own change event of the reset is waited for, and every read
+    that showing Maintenance starts has answered, before the reads are
+    counted, so that none of them is counted (Software reads the channel
+    once its read of the versions has answered, after Maintenance's own
+    read of the settings)."""
     m = stream.mark()
     api_call("PUT", "api/v1/settings", {"poll_interval": None})
     stream.wait("the reset's change", "change", match=settings_change(poll_interval=None), mark=m, server=True)
     held = []
+    shown = ApiReads(page)
     try:
         show_view(page, "maint")
         sel = page.locator("#interval-poll")
         assert wait_until(page, "document.querySelector('#interval-poll-text').textContent.length > 0", 5), "the line is filled"
+        assert shown.answered(), f"the reads of Maintenance answered: {[r.url for r in shown.open]}"
         reads = counted(page, "**/api/v1/settings")
         safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.evaluate("""() => { window.__seen = []; const sel = document.getElementById('interval-poll');
@@ -1085,15 +1090,20 @@ def test_another_setting_changed_during_the_own_put_is_read_after_it(page, case,
     own PUT's before the page has its answer, so that every one of them
     has come while the PUT runs and the reads are counted after them: an
     event that came later would read once more, as the page does for a
-    change it learns of after its own request."""
+    change it learns of after its own request. Every read that showing
+    Maintenance starts has answered before they are counted too:
+    Software's read of the channel starts only once its read of the
+    versions has answered."""
     m = stream.mark()
     api_call("PUT", "api/v1/settings", {"poll_interval": None, "announce": None})
     stream.wait("the reset's change", "change", match=settings_change(poll_interval=None, announce=None), mark=m, server=True)
     held = []
+    shown = ApiReads(page)
     try:
         show_view(page, "maint")
         assert wait_until(page, "document.querySelector('#announce-text').textContent.length > 0", 5), "the settings read"
         assert page.locator("#announce-mode").input_value() == "auto"
+        assert shown.answered(), f"the reads of Maintenance answered: {[r.url for r in shown.open]}"
         reads = counted(page, "**/api/v1/settings")
         safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.locator("#interval-poll").select_option("30")
