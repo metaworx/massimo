@@ -2246,7 +2246,7 @@ func (s *Server) routes() {
 	// server that asks for no key would serve it.
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(s.crossOriginRefused))
-	inner := cop.Handler(mux)
+	inner := cop.Handler(noDotItems(mux))
 	s.handler = inner
 	if s.opts.TLS != nil {
 		s.handler = s.atPort(inner)

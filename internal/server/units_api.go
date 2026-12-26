@@ -42,6 +42,7 @@ func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *
 	api("PUT /api/v1/units/{id}", capAny, s.putUnit) // {id}: the source's key
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
 	api("DELETE /api/v1/units/{id}", capAny, s.deleteUnit) // {id}: the source's key
+	s.unitLabelRoutes(api)
 }
 
 // unitViewer is what unitVisible and unitItemAllowed keep for one
@@ -225,8 +226,19 @@ type unitView struct {
 
 // viewUnit is u as the caller of the request is told it.
 func (s *Server) viewUnit(ctx context.Context, viewer *unitViewer, u store.Unit) (unitView, error) {
-	d, names := u.Description, labelsOf(ctx)
+	d, names, items := u.Description, labelsOf(ctx), u.Description.Items()
+	// name is the source's label of a part, or raw
 	name := func(l units.Labels, raw string) string { return names.source(l, d.Lang, raw) }
+	// owned puts the owner's label of item in front of it, where the item
+	// names one part alone
+	owned := func(item string, l units.Labels, raw string) string {
+		if items[item] != 1 {
+			return name(l, raw)
+		}
+		return names.unit(u.ID, item, name(l, raw))
+	}
+	// value is what a field and a parameter share; the owner's labels name
+	// no parameter and none of its options
 	value := func(v units.Value) unitValueView {
 		out := unitValueView{Key: v.Key, Label: name(v.Labels, v.Key), Type: v.Type, Unit: v.Unit, Min: v.Min, Max: v.Max, Step: v.Step}
 		for _, o := range v.Options {
@@ -234,27 +246,32 @@ func (s *Server) viewUnit(ctx context.Context, viewer *unitViewer, u store.Unit)
 		}
 		return out
 	}
-	out := unitView{ID: u.UUID, Kind: u.Kind, Label: name(d.Labels, u.SourceKey), Available: u.Available, UpdatedAt: u.UpdatedAt,
+	out := unitView{ID: u.UUID, Kind: u.Kind, Label: owned("", d.Labels, u.SourceKey), Available: u.Available, UpdatedAt: u.UpdatedAt,
 		Groups: []unitGroupView{}, Fields: []unitFieldView{}, Actions: []unitActionView{}, Values: u.State}
 	if out.Values == nil {
 		out.Values = map[string]any{}
 	}
 	for _, g := range d.Groups {
-		out.Groups = append(out.Groups, unitGroupView{Key: g.Key, Label: name(g.Labels, g.Key)})
+		out.Groups = append(out.Groups, unitGroupView{Key: g.Key, Label: owned(units.ItemGroup+g.Key, g.Labels, g.Key)})
 	}
 	for _, f := range d.Fields {
 		control, err := s.unitItemAllowed(ctx, viewer, u, unitFieldItem+f.Key)
 		if err != nil {
 			return unitView{}, err
 		}
-		out.Fields = append(out.Fields, unitFieldView{unitValueView: value(f.Value), Role: f.Role, Group: f.Group, Writable: f.Writable, Control: control})
+		fv := value(f.Value)
+		fv.Label = owned(units.ItemField+f.Key, f.Labels, f.Key)
+		for i, o := range f.Options {
+			fv.Options[i].Label = owned(units.OptionItem(f.Key, o.Value), o.Labels, o.Value)
+		}
+		out.Fields = append(out.Fields, unitFieldView{unitValueView: fv, Role: f.Role, Group: f.Group, Writable: f.Writable, Control: control})
 	}
 	for _, a := range d.Actions {
 		control, err := s.unitItemAllowed(ctx, viewer, u, unitActionItem+a.Key)
 		if err != nil {
 			return unitView{}, err
 		}
-		av := unitActionView{Key: a.Key, Label: name(a.Labels, a.Key), Confirm: a.Confirm, Control: control, Params: []unitValueView{}}
+		av := unitActionView{Key: a.Key, Label: owned(units.ItemAction+a.Key, a.Labels, a.Key), Confirm: a.Confirm, Control: control, Params: []unitValueView{}}
 		for _, param := range a.Params {
 			av.Params = append(av.Params, value(param))
 		}

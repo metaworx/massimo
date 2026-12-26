@@ -1141,6 +1141,145 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/labels:
+    get:
+      summary: The owner's labels of a heating unit
+      x-capability: rename
+      description: |
+        The owner's labels by language; default is the one for no language.
+        A unit the caller does not see, a deleted one among them, answers as
+        one that does not exist (docs/api-v1.md, "The owner's labels of a
+        unit").
+      parameters: [{name: id, in: path, required: true, description: "The unit's uuid", schema: {type: string}}]
+      responses:
+        "200":
+          description: The labels
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Labels"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/labels/{lang}:
+    put:
+      summary: Set an owner's label of a heating unit
+      x-capability: rename
+      description: |
+        The label in a language, trimmed, 1 to 64 bytes of text without
+        control or format characters but the zero-width joiner (400
+        label_bad); the language is one of de, en, fr, it, nl, pl or default
+        (400 label_language_bad).
+        The caller needs to see the unit; units.control is not needed.
+      parameters: [{name: id, in: path, required: true, description: "The unit's uuid", schema: {type: string}}, {$ref: "#/components/parameters/labelLang"}]
+      requestBody:
+        required: true
+        description: At most 65536 bytes; a larger body is 413.
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LabelWrite"}
+      responses:
+        "200":
+          description: The label as stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Label"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove an owner's label of a heating unit
+      x-capability: rename
+      description: |
+        One that was not set is no error.
+      parameters: [{name: id, in: path, required: true, description: "The unit's uuid", schema: {type: string}}, {$ref: "#/components/parameters/labelLang"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/items/{item}/labels:
+    get:
+      summary: The owner's labels of a part of a heating unit
+      x-capability: rename
+      description: |
+        The owner's labels by language; default is the one for no language.
+        A unit the caller does not see, a deleted one among them, answers as
+        one that does not exist (docs/api-v1.md, "The owner's labels of a
+        unit").
+      parameters: [{name: id, in: path, required: true, description: "The unit's uuid", schema: {type: string}}, {$ref: "#/components/parameters/unitItem"}]
+      responses:
+        "200":
+          description: The labels
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Labels"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/items/{item}/labels/{lang}:
+    put:
+      summary: Set an owner's label of a part of a heating unit
+      x-capability: rename
+      description: |
+        The label in a language, trimmed, 1 to 64 bytes of text without
+        control or format characters but the zero-width joiner (400
+        label_bad); the language is one of de, en, fr, it, nl, pl or default
+        (400 label_language_bad). An item that the unit's description does not have, or has twice, is 400 unknown_item.
+        The caller needs to see the unit; units.control is not needed.
+      parameters: [{name: id, in: path, required: true, description: "The unit's uuid", schema: {type: string}}, {$ref: "#/components/parameters/unitItem"}, {$ref: "#/components/parameters/labelLang"}]
+      requestBody:
+        required: true
+        description: At most 65536 bytes; a larger body is 413.
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LabelWrite"}
+      responses:
+        "200":
+          description: The label as stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Label"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove an owner's label of a part of a heating unit
+      x-capability: rename
+      description: |
+        One that was not set is no error. The label of an item that has left the description can be removed.
+      parameters: [{name: id, in: path, required: true, description: "The unit's uuid", schema: {type: string}}, {$ref: "#/components/parameters/unitItem"}, {$ref: "#/components/parameters/labelLang"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/units/{source_key}/state:
     patch:
       summary: Patch a unit's state
@@ -9045,6 +9184,12 @@ components:
       required: true
       description: A role's key
       schema: {type: string, example: operator}
+    unitItem:
+      name: item
+      in: path
+      required: true
+      description: "group:<key>, field:<key>, option:<field>:<value> or action:<key>, as one path segment; <value> is base64url (RFC 4648 section 5, no padding) of the option value's UTF-8 bytes, any other form 400 unit_item_encoding"
+      schema: {type: string}
     labelLang:
       name: lang
       in: path
