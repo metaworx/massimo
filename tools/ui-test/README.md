@@ -282,6 +282,9 @@ hence `failed_checks_forgotten`.
   and the device list shows the stale badge and the values' ages,
   with the type, the radio address, the exact times
   and the server's start time in expert mode;
+  at 320 to 390 px, with a wide font's letters too,
+  the longest values of an RT, a WT and the virtual WT stay in their row,
+  Set and Actual under the others at 320 px;
   a state event while a device's name is typed in the configuration keeps every key,
   and the tile is the one it was, also once the focus has left;
   a switch point's time typed part by part keeps the focus,
