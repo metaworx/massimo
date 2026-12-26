@@ -1639,6 +1639,33 @@ which copies; the rooms the server still has stay under it.
 Without a Cube, it says that none is configured.
 For a role with `cubes` its button opens System settings → Cubes.
 
+**A write goes to the Cube of the tile it was made on**,
+whichever Cube the header has chosen by then:
+a value stepped, a form opened before the choice,
+the House tile's Send and Copy to their last room.
+A room number is one Cube's,
+so what a tile keeps and the House panel's unticked rooms are kept by Cube and room.
+Choosing another Cube closes what is open on the tiles as that Cube's rooms are drawn,
+and keeps a value waiting to be sent, a write under way
+and a wait for the thermostats for the Cube they are of.
+Where a tile's setpoint, mode or lock, **Wake up**, **Delete room**, **New batteries**,
+a device's **Lock**, **Remove** or **Put into a room** without a room,
+**Make them match**, the House tile's Send or Copy
+is answered for a Cube that is not the one shown,
+the page's message line says how it went,
+with the Cube's name and, where there is one, the room's
+(for **New batteries** the device's),
+as they were at the tap.
+The latest five failures stay, a line each,
+until another message takes the line, its × or a sign-out;
+a success goes after its time and takes no failure away.
+Of the House tile's Send it names the rooms that failed,
+or, where none did, every room.
+A failed read of the rooms is said below them and taken back once a read works.
+A form's **Save** is not said there: the header's problem list names it.
+As the rooms of another Cube are drawn, the House tile's panel closes
+and forgets its temperature and end.
+
 Every room has a tile:
 
 - **The setpoint row** under the room's name holds IS, SET and the chevrons:
@@ -1836,7 +1863,6 @@ Every room has a tile:
   that is neither its own nor one from before it, as another was set since;
   a change back to a mode from before it cannot be told from a late report.
   Another tab does not see the write that waits.
-  More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
   the chevron stands exactly under the value's ° (under the last letter of OFF).
@@ -1906,16 +1932,64 @@ Every room has a tile:
   **MORE** opens a menu, at ArrowDown and Alt+ArrowDown too,
   the focus then on its first item;
   the arrow keys move in it, Escape closes it:
-  - **Eco** and **Comfort** set the room's eco or comfort temperature,
+  - **Eco** and **Comfort**, the room's eco or comfort temperature,
     its presets as SET's mark has them,
-    shown under each (OFF for 4.5 °C), and keep the room's mode:
-    in Auto until the next switch point,
-    in Manual held, on holiday until the holiday's end;
-    the mode is the one the chevrons' value keeps,
-    in a boost too, which ends with it.
-  - **Hold (Manual)**, a switch shown while the room is in Auto:
-    on, Eco and Comfort put the room into Manual, holding the temperature.
-    It stays as set for the tile until the page is loaded again.
+    shown under each (OFF for 4.5 °C).
+    A click or a tap on one, or Enter or Space there,
+    opens a box under it that says how long the temperature is to stay,
+    the menu staying open:
+    - **Permanently (Manu)** puts the room into Manual, holding it;
+    - **Until {time or date} (then Auto)**, one entry:
+      what ends it depends on the room.
+
+    Outside a holiday that entry carries a clock and sends the temperature in Auto,
+    held until the next switch point of the room's week programme,
+    read as MORE opens, every minute while it stays open
+    and right after that time.
+    It says "Until the next switch point (then Auto)" where that is not known,
+    as for a programme that never changes its temperature.
+    A press reads the switch point once more,
+    and where the entry would then name another time,
+    it follows and nothing is sent.
+    While the room is on holiday the entry carries a suitcase,
+    as a holiday does elsewhere on the page, names the holiday's end
+    and sends the temperature until then, holiday mode kept;
+    once the Cube took it, a message under the room's name says
+    "Holiday mode is still on until …".
+    The next switch point is not offered then.
+    Permanently, and **AUTO** and **MANU**, end the holiday.
+    A holiday whose end the page does not know is offered none,
+    and the box is as outside a holiday.
+
+    Both ends are told by the Cube's clock,
+    whatever the browser's clock and time zone are.
+    Since that clock as the page knows it runs up to a minute behind,
+    an end counts as come from a minute before it:
+    the holiday then counts as over, and its entry gives way to the clock's,
+    and a switch point is no longer named,
+    "Until the next switch point (then Auto)" in its place
+    until the following one is read.
+    An end within the next 24 hours is written as its time of day alone,
+    in the entry and in that message,
+    tomorrow's 06:00 seen at 20:00 among them;
+    a later one with its date, and every one with its date
+    where the Cube's time is unknown.
+    For half a second after the box's entry is another
+    or comes to mean another time,
+    a press in it does nothing,
+    and an entry that goes leaves the focus on Eco or Comfort,
+    so that a second press sends nothing that was not read.
+    Permanently and Until the next switch point write the whole room,
+    so they end a holiday also where only another of its thermostats is on one,
+    for which the box has no entry to keep it.
+    A choice closes the menu and sends it.
+    Whether the room is on holiday is taken as the chevrons' value takes the mode:
+    by the tile's latest write the Cube took while the thermostats do not all show it,
+    else by the room thermostat;
+    a boost has ended a holiday.
+    The arrow keys move between the box's entries, round at its ends,
+    Escape closes the box alone, the focus back on Eco or Comfort,
+    and a click or a tap outside it, or Tab out of it, closes it too.
   - **Holiday…** opens the holiday form:
     a temperature kept until a date and time, then back to Auto.
   A room on holiday has MORE pressed, saying until when:
@@ -2439,6 +2513,10 @@ until the rooms are loaded, by the name a state line kept,
 else its type or serial number.
 The serial number is the name's tooltip and, with the radio address after it,
 shows in expert mode only; the Cube's own configuration reads "Cube KEQ0000000".
+Expert mode shows each line's id too, such as "#4711",
+once the line was read from the log: a line that just came in has none.
+A line that counts a proxy client's repeated ones reads
+"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
 A removed device reads "Removed radiator thermostat MEQ0000101 (Window)",
 with its name as it was.
 A device's state line says what changed ("window opened", "set 18.0 → 21.0",
@@ -4636,7 +4714,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   A sign-out ends the reading while the helper works and takes the question back;
   the next user who opens Maintenance reads it again.
   While Maintenance is shown,
-  the section follows the server's events (`docs/api-v1.md`, "Events"),
+  the section follows the server's events (`docs/api-v1.md`, "GET /api/v1/events"),
   each read drawn in place:
 
   | Event | When the server sends it | What Software update reads |
@@ -5855,7 +5933,9 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 | `state.me` | `loadMe` and a sign-out's `forgetSession` (login.js) | the signal `me` of `shared/me.ts` itself |
 | `themeState.custom`, `.draft`, `.base` | `themeState.custom` by theme.js (the schemes taken, saved, imported, forgotten, taken back at a refused push) and the scheme editor's Delete; `.draft` and `.base` by the scheme editor (`prefs/scheme.ts`) | signals |
 
-What stays plain, and why: `state.details` (a cache of a device's detail,
+What stays plain, and why: `state.details` (a cache of a device's detail
+by its path in the API, which names its Cube,
+as two Cubes can give one radio address;
 no part draws from it;
 `deviceDetail` fills it, taking the read of a device under way,
 and a write that changes one calls `forgetDetails`,
@@ -6104,7 +6184,8 @@ are states in the colours of their own classes: `plain`, a sixth parameter of
 A text says an error or a success by `ok`, and `state` marks a state or a hint,
 which has neither × nor end: "cannot load" on the message line is one,
 which a read that works takes back (`takeBackState`),
-and so does a write that was not sent, which waited for the sign-in the read follows.
+and so does a write that was not sent, which waited for the sign-in the read follows,
+except one kept for a Cube not shown.
 Any other result stays until its time or its × takes it away,
 or until the page's script takes it back by name,
 as a runner's empty text does, a field's next valid entry,
@@ -6121,7 +6202,7 @@ A user who is gone takes back every line the plain scripts wrote
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
 a Cube chosen (`selectCube`) takes back the message line alone,
-since it is about the Cube left;
+since it is about the Cube left, but for the outcomes that name their Cube;
 a read that works and a reconnect of the stream leave it.
 A server's settings let go of their line as they close (`dropResult`,
 `MassimoParts.resultOut`).
@@ -6398,7 +6479,7 @@ caption inside takes the caption's look.
 | `Caption` | `caption.tsx` | the caption, the fourth level of the headers (AP UiCleanup, Block 8, "Headers and their levels"): the small title over a list or a set of fields, in a group, a panel, a form or a box, an `h4` of the class `caption` (0.9 rem, weight 600, no line; its place is the context's, in `style.css`), or with `group` an `h5` for one that stands under a group's title; used by a room's configuration (**Radiator thermostats of the room**, **Devices**, the week program's day copy, the copy's choices), the users inside an Integrations panel, a repair's name, the sections of the help of the messages; the plain scripts write the same `h4.caption`; it reads no global of the web page | `title` (its text), `group` (an `h5`), `cls` (a class of the caller's, besides `caption`), `id` |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `icon` (the summary shows an icon or a character and no word: its tooltip is the page's, `data-tip`, and it has no `title`; ☰, Sections, ⋯ and the Cube choice at its narrow widths), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
-| `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
+| `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; for an item with a floating box of its own, `buttonRef` (the box's button) and `box` (`{ id, open }`, which gives it `aria-haspopup`, `aria-expanded` and `aria-controls`), with `keepOpen`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
 | `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server's row in the app's list (`MassimoParts.serverHead`, AP AppPages v1.2, Block 12; Block 14), whose ⋯ sits in the row's frame instead (AP AppPages v1.4, Block 21), a server backup key's first line (the device rows', the device head's, the key's and Your devices' through `ListRow`, AP Dropdowns v1.5, Block 19), and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `ListRow`, `RowHead` | `listrow.tsx` | a list row's head as one part (AP Dropdowns v1.5, Block 19; D54-A, D55-B): the head's left to right, the icon (a sprite symbol in a `span` of the class `iconCls`; with an `iconLabel` the span is an image named by it: its `title`, `aria-label` and `role="img"`, as the device row's type icon; without one, or with the empty text, the icon is decorative, the span `aria-hidden="true"` with no role, `title` or `aria-label`, which a screen reader skips and axe's `role-img-alt` has no image to ask a name for, as the app's server row's (AP Dropdowns v1.5, Block 19; D60-A), so that its button's name begins with the server's name; the same span either way, the attributes alone differ; no `icon`, none drawn), the who (`title`, then `badges`; a `title` given as a text, which is the plain code's, is drawn in a `span` of the classes `titleCls` and `list-row-title`, a node is drawn as it is and never wrapped, so that the five rows' markup is as it was) and the menu **⋯** (`Dots` of the caller's `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`; no item, no ⋯), which is always the head's right-most item, stated once in style.css (`.list-row-head`, `.list-row-who`, `.list-row-icon`); the sub-line (`sub`) under the head, a sibling of it (a text in a `span` of the classes `subCls` and `list-row-sub`, as the title); with `main` `"button"` and `onOpen` the icon, the title, the sub-line and the badges are ONE `button` (`openCls`, `.list-row-open`) with ⋯ beside it, outside it, so that the sub-line is phrasing content there; `headCls` and `whoCls` beside the part's own. `RowHead` is the head alone, and the sub-line after it where the head is plain; `ListRow` is the root, the head and what follows it as children: `as` (`div`, `li` or `form`), `cls` (the root's classes, first, the part's `list-row` after them), `rootRef`, `rootProps` (its other attributes: `data-…`, a form's `onSubmit` and `useForm`'s props but the ref), and the row's focus, `useHandover` with `dots` (the head's own ⋯ where not given) and `fallback`, and `useFocusReturn` for `focusBack`, so that no row keeps its own selector. A redraw is an update in place: every slot keeps its place, so that the same nodes, the focus on ⋯ and an open ⋯ stay. The app's server row (`serverhead.tsx`, AP AppPages, Block 14, D27-D: `main` `"button"`, its own `Dots` items and hand-over), the device row (`rooms/Devices.tsx`), a device's head in a room's settings (`rooms/ConfigDevices.tsx`), a server backup key's row (`serverbackups/Keys.tsx`), a device of Your devices (`notify/Notify.tsx`, whose head gained `div.notify-device-head`) and a target's state (`TargetState`, `serverbackups/Targets.tsx`, whose who gained `span.sb-target-what`; it has no ⋯) draw it, each with the classes it had. | `icon`, `iconCls`, `iconLabel`, `title`, `titleCls`, `badges`, `sub`, `subCls`, `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`, `main`, `onOpen`, `openCls`, `headCls`, `whoCls`; `ListRow`: `as`, `cls`, `rootRef`, `rootProps`, `dots`, `fallback`, `focusBack`, the row's children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
@@ -6538,7 +6619,7 @@ caption inside takes the caption's look.
 | `DeviceIds` | `device.tsx` | a device's serial and radio address | `serial`, `rf`, `always` |
 | `fmtSetpoint`, `TEMP_OFF` | `setpoint.tsx` | a setpoint as the devices' displays show it, OFF for 4.5 °C without a unit, else as `fmtTemp` gives it, no ON for 30.5 °C, in every text that shows one (a tile's SET, a device row, More, a write's result, the log's "OFF (4.5 °C)"); the number fields keep 4.5; `fmtSetpoint` of `app.js` is the plain scripts' | `v`, `unit` |
 | `presetOf`, `presetMarkLabel`, `PresetMark` | `setpoint.tsx` | a setpoint at a thermostat's presets (a device's `eco_temp` and `comfort_temp`): eco, comfort, or both where the two are the same, null otherwise; its name, in the configuration's words; its mark, the moon, the sun or the two (`icon-eco`, `icon-comfort`, `icon-eco-comfort`), an image named by its label and with it as its tooltip (a tile's SET and its members' line, a device row's Set) | `setpoint`, `eco`, `comfort`; `preset`; `preset`, `cls` (its icon's class: `ti`, `di`) |
-| `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
+| `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; the plain code's writes go by `roomPath` and `devicePath` of `app.js`, which name the Cube of the room or the device; `base()` there is the chosen Cube's, for what is of that one, such as the log | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (RadioHealth.D200-A) and marked where it is too long for the Cube (RadioHealth.D201), the room or a new one by its name (`RoomChoice`), offered at once where there is no room and, while the rooms are not read, a line saying so, for a thermostat put into a room that is there the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room, the new room's name and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
 | `RepairBox`, `toggleRepair`, `repairOpen`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the box of a scope while it is open, opened and closed by `toggleRepair` from an item of a menu ⋯ (a Cube's, a room tile's, a device row's: Repair…, marked current by `repairOpen(scope)`), each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from an item of ⋯ (a tile's, a Cube's, a device row's, whose item reads `repairOpen(scope)` to mark itself current); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`; `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `{ skip (the repairs it leaves out), names(room) (the names of a room's devices, for the name a listing offers) }`; `scope` (whether its box is open); `serial`, `kind`, `id`; – |
@@ -6770,6 +6851,8 @@ across its close too, and the timer of an open window's next state by the clock;
 the problems of a tile's head and of a device's row with their label,
 the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
+`Presets.tsx` MORE's Eco and Comfort with their boxes,
+and the next switch point they name (`useNextSwitch`),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,

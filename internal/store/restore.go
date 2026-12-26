@@ -1418,6 +1418,14 @@ func (r *restorer) replace(ctx context.Context) error {
 			` FROM bk.`+q(t)+` b WHERE b.rowid IN (SELECT rowid FROM bk.`+q(t)+` WHERE `+r.selOf(t, "bk")+`)`); err != nil {
 			return fmt.Errorf("%w (the table %s)", err, t)
 		}
+		// A line that counts a proxy's repeated ones names another line by
+		// its id (LogRef), which moved with the log's.
+		if t == "log" && r.offset[t] > 0 {
+			if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.like', json_extract(data, '$.summary.like') + ?)
+				WHERE id > ? AND source = 'proxy' AND json_type(data, '$.summary.like') = 'integer'`, r.offset[t], r.offset[t]); err != nil {
+				return fmt.Errorf("%w (the log's counts)", err)
+			}
+		}
 	}
 	return nil
 }
