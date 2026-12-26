@@ -109,6 +109,7 @@ Massimo shows both.
 `serve` queues its own radio commands for each Cube.
 At a duty cycle of 95 % or more, or with fewer than 5 free slots,
 they wait, so many changes at once take a while.
+The error reset above does not wait: it costs no radio time.
 Programs connected through the proxy, and `massimo cube`,
 are not held to all of these limits.
 
