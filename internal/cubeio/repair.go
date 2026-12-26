@@ -88,17 +88,17 @@ func RoomDisagreement(snap *cubelan.Snapshot, room uint8, skip view.Hidden) []cu
 	return out
 }
 
-// RelinkCommands builds the re-link of room, adding only (D163-A): for
-// each member that takes part in links (Linkable), after a wakeup of the
+// RelinkCommands builds the re-link of room, adding only (RadioHealth.D163-A):
+// for each member that takes part in links (Linkable), after a wakeup of the
 // room, the placement's link half (AP DeviceUnPairingFix v1.3, D170-A):
 // one 0x20 with the room flag naming it, to the room's addressee, one
 // to each window contact among its partners, one to the member for each
 // partner, then 0x22, its group. Each is a command of its own with the
 // member its target, so that the queue resets it where flagged and
 // retries a discard once; the first command resets the room's other
-// flagged members (D161-B), at no radio cost. Nothing is unlinked. The
-// members are the devices whose C line names room, the devices in skip
-// left out.
+// flagged members (DeviceUnPairingFix.D161-B), at no radio cost.
+// Nothing is unlinked. The members are the devices whose C line names room,
+// the devices in skip left out.
 func RelinkCommands(snap *cubelan.Snapshot, room uint8, skip view.Hidden) []engine.Command {
 	return relink(snap, room, skip, true)
 }
@@ -124,13 +124,13 @@ func relink(snap *cubelan.Snapshot, room uint8, skip view.Hidden, reset bool) []
 	return out
 }
 
-// UnlinkRelinkCommands builds "unlink all and re-link" of room (D163-B,
-// a step of its own behind a warning): for each member that takes part
-// in links, after a wakeup of the room, the 0x21s of a move's unlink
-// half without its 0x23 (one with the room flag naming it, to the room's
-// addressee, one to each window contact among its partners, one to the
-// member for each partner), which leaves the member in its room, its
-// group kept, with no partner; then the re-link of every member
+// UnlinkRelinkCommands builds "unlink all and re-link" of room
+// (RadioHealth.D163-B, a step of its own behind a warning):
+// for each member that takes part in links, after a wakeup of the room,
+// the 0x21s of a move's unlink half without its 0x23 (one with the room flag
+// naming it, to the room's addressee, one to each window contact among its
+// partners, one to the member for each partner), which leaves the member in its
+// room, its group kept, with no partner; then the re-link of every member
 // (RelinkCommands), whose 0x22 sets the group again. The first command
 // resets the room's other flagged members. Not yet run on hardware.
 func UnlinkRelinkCommands(snap *cubelan.Snapshot, room uint8, skip view.Hidden) []engine.Command {
@@ -166,7 +166,7 @@ func MasterCandidate(snap *cubelan.Snapshot, room uint8, skip view.Hidden) (cube
 
 // MasterValid reports whether the metadata's master of room is a
 // thermostat whose C line names the room, which a room command may
-// name (D167).
+// name (DeviceUnPairingFix.D167).
 func MasterValid(snap *cubelan.Snapshot, room uint8, skip view.Hidden) bool {
 	m := RoomMaster(snap, room)
 	if m == 0 {
@@ -222,8 +222,8 @@ type Temperatures struct {
 }
 
 // RoomAgreement is the configuration of room that rf's is re-sent from
-// (D163-A, as AP RoomMajority's D9 and AP SetpointModes' D6-B change
-// it): RoomConfig over the thermostats whose C line names the room, the
+// (RadioHealth.D163-A, as AP RoomMajority's D9 and AP SetpointModes' D6-B
+// change it): RoomConfig over the thermostats whose C line names the room, the
 // devices in skip left out, the room's master the metadata's. Where the
 // room has exactly two thermostats by their C lines, rf and one other the
 // Cube holds a valid state for, rf is left out, so that the configuration
@@ -309,15 +309,16 @@ type Resent struct {
 }
 
 // ResendCommands builds the re-sent configuration of rf, a thermostat
-// of room, from its room's (RoomAgreement: D163-A as AP RoomMajority's
-// D9 and AP SetpointModes' D6-B change it): after a wakeup of the room, the days of the room's
-// week programme that differ from its own, then 0x11 with the room's
-// temperatures, its own offset and window-open minutes kept, where its
-// own temperatures or a day differ, as a copy of a room's settings sends
-// them (CopyCommands). others counts the room's other thermostats the
-// Cube holds a valid state for. The error is a NoMajorityError where the
-// room has none; nothing is built where rf has the room's configuration
-// already. The configurations are config's, snap.Config where it is nil.
+// of room, from its room's (RoomAgreement: RadioHealth.D163-A as AP
+// RoomMajority's D9 and AP SetpointModes' D6-B change it):
+// after a wakeup of the room, the days of the room's week programme that differ
+// from its own, then 0x11 with the room's temperatures,
+// its own offset and window-open minutes kept, where its own temperatures or a
+// day differ, as a copy of a room's settings sends them (CopyCommands).
+// others counts the room's other thermostats the Cube holds a valid state for.
+// The error is a NoMajorityError where the room has none;
+// nothing is built where rf has the room's configuration already.
+// The configurations are config's, snap.Config where it is nil.
 func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (cmds []engine.Command, sent Resent, a RoomSettings, others int, err error) {
 	if config == nil {
 		config = snap.Config

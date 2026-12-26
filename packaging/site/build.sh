@@ -75,7 +75,8 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                        release/<channel> branch or tag of origin there is, and main=origin/main
   --no-docs            no documentation: the apt repository and the pages alone (packaging/apt/test.sh)
   --strict <ch>        fail where a document under docs/ of <ch> is missing from
-                       docs/fragments/_documents.md (default main)
+                       docs/fragments/_documents.md and not left unlisted by site.py
+                       (default main)
   --repo <o/n>         the GitHub repository (default metaworx/massimo)
 
 A site that holds the F-Droid repository needs the JDK's jarsigner and keytool (JDK 17 or later) on the PATH.

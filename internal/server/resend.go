@@ -177,6 +177,14 @@ func roomBusy(rt *runtime, snap *cubelan.Snapshot, room uint8, key string) bool 
 // room's re-send of the day and sends it in the background.
 func (s *Server) resendUnconfirmed(ctx context.Context, rt *runtime, r confirmReport) {
 	room, sent := r.w.room, *r.w.sent
+	// confirmStep counted the re-send as under way: it ends here where
+	// nothing is sent, else with sendOnceMore.
+	going := false
+	defer func() {
+		if !going {
+			rt.confirms.resendDone(room)
+		}
+	}()
 	key := resendKey(room)
 	snap := rt.client.Snapshot()
 	now := s.roomNow()
@@ -232,7 +240,11 @@ func (s *Server) resendUnconfirmed(ctx context.Context, rt *runtime, r confirmRe
 			delete(d.resent, room)
 		}
 	}
-	go s.sendOnceMore(ctx, rt, r, m, st, program, giveBack)
+	going = true
+	go func() {
+		defer rt.confirms.resendDone(room) // the re-send's own write is open by then, where one went
+		s.sendOnceMore(ctx, rt, r, m, st, program, giveBack)
+	}()
 }
 
 // resendState is what a re-send of w sets: st as it went, but auto with

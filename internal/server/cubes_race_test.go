@@ -27,13 +27,20 @@ func TestConcurrentAddCube(t *testing.T) {
 		t.Fatal(code)
 	}
 	body := `{"serial":"KEQ0000100","address":"` + before.Address + `"}`
-	codes := make([]int, 2)
+	replies := make([]reply, 2)
 	var wg sync.WaitGroup
-	for i := range codes {
+	for i := range replies {
 		wg.Add(1)
-		go func() { defer wg.Done(); codes[i], _ = do(t, ts, "POST", "/api/v1/cubes", body) }()
+		go func() { defer wg.Done(); replies[i] = tryDo(ts, "POST", "/api/v1/cubes", body) }()
 	}
 	wg.Wait()
+	var codes []int
+	for _, a := range replies {
+		if a.err != nil {
+			t.Fatal(a.err)
+		}
+		codes = append(codes, a.code)
+	}
 	sort.Ints(codes)
 	if codes[0] != 201 || codes[1] != 409 {
 		t.Fatalf("codes %v", codes)

@@ -259,35 +259,51 @@ func TestConfigRunEnds(t *testing.T) {
 	}
 }
 
-// The server's stop ends a run, waiting or with a command on its way, and
-// no goroutine of it outlives the stop.
+// The server's stop ends the goroutine of a run, waiting or with a command
+// on its way: a run held in memory ends with it, one in the store stays
+// live, its command unfinished (config_run_store_test.go).
 func TestConfigRunAndTheServersStop(t *testing.T) {
 	t.Parallel()
-	for _, sending := range []bool{false, true} {
-		r := startServer(t, rooms(), stored(), quick(nil))
-		body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`}, [3]string{"1", "0a0202", `{"eco_temp":17}`})
-		from := r.lines.Mark()
-		if sending {
-			r.fc.SetSilent(true)
-		} else {
-			r.fc.SetDuty(69)
-			r.fc.Drop()
-			testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
-		}
-		r.startRun(body)
-		run := r.rt.runs.current()
-		if sending {
-			r.lines.Await(t, from, "the wakeup", cubewatch.Type('z'))
-		} else {
-			r.awaitRun(runWaiting, whyBudget)
-		}
-		r.stop()
-		r.rt.runs.wg.Wait() // closed by the stop
-		run.mu.Lock()
-		state, why := run.state, run.why
-		run.mu.Unlock()
-		if _, result := r.commandRow(run); state != runInterrupted || why != whyStopped || !strings.Contains(result, `"state":"interrupted"`) {
-			t.Errorf("sending %v: %s %s %s", sending, state, why, result)
+	for _, kept := range []bool{false, true} {
+		for _, sending := range []bool{false, true} {
+			opts := []startOpt{rooms(), quick(nil)}
+			if kept {
+				opts = append(opts, stored())
+			}
+			r := startServer(t, opts...)
+			body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`}, [3]string{"1", "0a0202", `{"eco_temp":17}`})
+			from := r.lines.Mark()
+			if sending {
+				r.fc.SetSilent(true)
+			} else {
+				r.fc.SetDuty(69)
+				r.fc.Drop()
+				testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
+			}
+			r.startRun(body)
+			run := r.rt.runs.current()
+			if sending {
+				r.lines.Await(t, from, "the wakeup", cubewatch.Type('z'))
+			} else {
+				r.awaitRun(runWaiting, whyBudget)
+			}
+			r.stop()
+			r.rt.runs.wg.Wait() // closed by the stop
+			run.mu.Lock()
+			state, why := run.state, run.why
+			run.mu.Unlock()
+			if !kept {
+				if state != runInterrupted || why != whyStopped {
+					t.Errorf("sending %v: %s %s", sending, state, why)
+				}
+				continue
+			}
+			if c, _, err := r.st.CommandByUUID(context.Background(), run.command); err != nil || c.State != store.StateSent {
+				t.Errorf("sending %v: command %s %v", sending, c.State, err)
+			}
+			if got := r.keptRun(); !got.Live() {
+				t.Errorf("sending %v: stored %s %s", sending, got.State, got.Why)
+			}
 		}
 	}
 }
@@ -629,7 +645,7 @@ func TestConfigRunAndASilenceBeforeTheSend(t *testing.T) {
 	r.kill(0x0a0204)
 	from := r.lines.Mark()
 	sent := r.rt.runs.current().units[0].send(t.Context(), t.Context(),
-		func(runNext) bool { return true }, runHooks{sending: func() {}, replied: func() {}})
+		func(runNext) bool { return true }, runHooks{sending: func() error { return nil }, replied: func() {}})
 	if sent.held != whySilent || len(r.sentTo(from)) > 0 {
 		t.Errorf("held %q, sent %v", sent.held, r.sentTo(from))
 	}
