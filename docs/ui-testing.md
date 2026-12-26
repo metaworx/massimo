@@ -72,6 +72,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until the page has not scrolled for ten animation frames.
 - `scrolled_to`:
   scrolls to a position at once and waits until the page rests there.
+- `scroll_at_rest`:
+  `scroll_settled` for a page whose clock is paused:
+  waits until four looks 100 ms apart at the page's scroll, or a scroller's, agree.
 - `animations_done`:
   waits until the transitions and animations under an element have ended,
   before a test reads the style a change leads to;
@@ -1864,6 +1867,12 @@ Block 7):
   which makes the column's scroll at once, and waits for what it checks;
   one test lets the scroll run,
   and waits until the column stands where the instant one ended.
+  The page's own smooth scroll, by Page Down or by the wheel,
+  is waited to its end before the next key, wheel or script's scroll,
+  by `scroll_at_rest` where the clock is paused,
+  as `scroll_settled` counts frames, which a paused clock never runs:
+  one that comes while it runs is lost to it, as measured:
+  a wheel up to 60 ms after Page Down was lost 17 times of 18.
   The open pile's own animations (the card's flash, its ring,
   its move in the column) end before a box is read (`toast_open`, `toast_box`:
   `toasts_placed`),
