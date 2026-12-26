@@ -659,6 +659,9 @@ type Server struct {
 	// proxiesShut says, under proxyMu, that the maintenance mode holds
 	// the proxy listeners closed (maintenance_follow.go).
 	proxiesShut bool
+	// shutUnread says, under proxyMu, that they are held because the
+	// mode could not be read at the start, for the log.
+	shutUnread bool
 	// staleAfter and staleAfterWall are the stale thresholds in effect,
 	// in nanoseconds.
 	staleAfter, staleAfterWall atomic.Int64

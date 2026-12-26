@@ -355,11 +355,17 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 	// The mode as read now, and as the tick last applied it: a listener
 	// held closed by either is opened by the tick once the mode is off.
 	if s.proxiesShut || read && shut {
-		s.proxies = append(s.proxies, shutProxyRun(rt, pl))
+		done := make(chan struct{})
+		close(done)
+		s.proxies = append(s.proxies, shutProxyRun(rt, pl, done))
+		why := "maintenance mode"
+		if s.shutUnread {
+			why = "maintenance mode not read"
+		}
 		s.proxyMu.Unlock()
 		pr.cancel()
 		s.wg.Done() // track's
-		s.log.Info("proxy listener not started: maintenance mode", "addr", pl.Addr, "serial", rt.cubeSerial())
+		s.log.Info("proxy listener not started: "+why, "addr", pl.Addr, "serial", rt.cubeSerial())
 		return false
 	}
 	s.proxies = append(s.proxies, pr)
@@ -393,10 +399,9 @@ func (s *Server) openProxy(ctx context.Context, pr *proxyRun) bool {
 }
 
 // shutProxyRun is the place of a listener the maintenance mode holds
-// closed.
-func shutProxyRun(rt *runtime, pl ProxyListener) *proxyRun {
-	done := make(chan struct{})
-	close(done)
+// closed. done is closed once its port is free: the run's before it,
+// where it had one, so that stopProxies waits for that too.
+func shutProxyRun(rt *runtime, pl ProxyListener, done chan struct{}) *proxyRun {
 	return &proxyRun{pl: pl, rt: rt, cancel: func() {}, done: done, shut: true}
 }
 
@@ -412,7 +417,7 @@ func (s *Server) shutProxies() {
 	for i, pr := range s.proxies {
 		if !pr.shut {
 			stop = append(stop, pr)
-			s.proxies[i] = shutProxyRun(pr.rt, pr.pl)
+			s.proxies[i] = shutProxyRun(pr.rt, pr.pl, pr.done)
 		}
 	}
 	s.proxyMu.Unlock()

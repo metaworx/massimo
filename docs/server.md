@@ -275,6 +275,8 @@ A server started while the mode is on opens no proxy.
 The connection to each Cube, its polls and everything scheduled stay;
 a write that a proxy client had handed over before the switch
 may still be sent.
+A pairing already running at the switch is not stopped:
+the Cube stays in pairing until its own timer ends.
 No restore of a backup switches the mode on or off.
 
 ## One name at home and away

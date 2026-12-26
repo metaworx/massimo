@@ -377,6 +377,11 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			"proxy: cube not connected, refusing client", "remote", remote)
 		return
 	}
+	// The Cube is connected even where the listener has stopped
+	// meanwhile: a client accepted at the stop gets no greeting.
+	if ctx.Err() != nil {
+		return
+	}
 	p.note(Event{Kind: EventConnected, Level: slog.LevelInfo, Remote: remote}, "proxy: client connected", "remote", remote)
 	for _, m := range p.greeting() {
 		if err := s.write(m); err != nil {
@@ -386,14 +391,15 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	p.mu.Lock()
 	p.conns[s] = struct{}{}
 	p.mu.Unlock()
-	// A stop that closed the clients before this one was listed: ctx is
-	// done by then.
-	if ctx.Err() != nil {
-		return
-	}
 
 	r := cube.NewReader(conn)
 	for {
+		// Once the listener has stopped, nothing more of the client's is
+		// passed on: the reader holds lines read before the connection
+		// closed, and a stop before the client was listed closed none.
+		if ctx.Err() != nil {
+			return
+		}
 		conn.SetReadDeadline(time.Now().Add(24 * time.Hour))
 		line, err := r.ReadRaw()
 		if err != nil {
@@ -579,8 +585,10 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 	// A metadata write is mirrored into the snapshot, which the Cube
 	// does not echo it to. The C line of a c: is in the snapshot when Do
 	// returns, a device the server did not know yet, such as one just
-	// paired, included: the Cube client's Send applied it.
-	w := cubeio.Writer{Client: p.opts.Client, Queue: p.opts.Queue}
+	// paired, included: the Cube client's Send applied it. A command that
+	// runs as the listener stops is waited for (Stopped), so that its row
+	// and its follow-up are those of the Cube's answer.
+	w := cubeio.Writer{Client: p.opts.Client, Queue: p.opts.Queue, Stopped: ctx}
 	cmd := engine.Command{Priority: engine.PriorityNormal, Passthrough: true, Lines: lines}
 	if m.Type == 's' {
 		// The device the line is for: the step's, and its new state's.

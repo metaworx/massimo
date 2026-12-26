@@ -1256,3 +1256,113 @@ func TestProxyBeforeWriteEndsForAClientGone(t *testing.T) {
 		t.Fatalf("the Cube received %v", got)
 	}
 }
+
+// A client accepted as the listener stops is not greeted, the Cube being
+// connected all the same.
+func TestProxyGreetsNoClientOfAStoppedListener(t *testing.T) {
+	_, p, _, ctx := setup(t)
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	client, served := net.Pipe()
+	t.Cleanup(func() { client.Close() })
+	go p.serve(stopped, served)
+	client.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	closedByProxy(t, cube.NewReader(client), "a client accepted at the stop")
+}
+
+// A client's line that waits behind the greeting as the listener stops
+// does not reach the Cube.
+func TestProxyStopWhileGreetingPassesNothingOn(t *testing.T) {
+	fc, p, _, ctx := setup(t)
+	lines := cubewatch.Lines(fc)
+	evs := proxyEvents(p)
+	var greeting testkit.Gate
+	release := greeting.Hold()
+	t.Cleanup(release)
+	p.opts.HiddenList = func() []cube.RFAddress { greeting.Pass(); return nil }
+	lctx, stop := context.WithCancel(ctx)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(lctx, ln)
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	if _, err := conn.Write([]byte(strings.TrimSpace(line) + "\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	greeting.Held(t, "the client in its greeting")
+	stop()
+	release()
+	r := cube.NewReader(conn)
+	for {
+		_, err := r.Read()
+		if err == nil {
+			continue
+		}
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Fatal("the client was not closed")
+		}
+		break
+	}
+	evs.Await(t, 0, "the client gone", ofKind(EventDisconnected))
+	lines.HasNot(t, 0, "a command at the Cube", cubewatch.Type('s', 'n'))
+}
+
+// Of the lines a client sent at once, the one under way as the listener
+// stops is the last: it is waited for and followed up with the Cube's
+// answer, and no other reaches the Cube.
+func TestProxyStopPassesNoFurtherLineOn(t *testing.T) {
+	fc, p, _, ctx := setup(t)
+	lines := cubewatch.Lines(fc)
+	var answer testkit.Gate
+	release := answer.Hold()
+	t.Cleanup(release)
+	fc.OnReceive(func(m cube.Message) {
+		if m.Type == 's' {
+			answer.Pass()
+		}
+	})
+	evs := proxyEvents(p)
+	results := testkit.NewWatch[engine.Result](nil)
+	p.opts.Command = func(string, cube.Message, cube.RFAddress) (string, any, func(engine.Result)) {
+		return "", nil, func(res engine.Result) { results.Add(res) }
+	}
+	written := testkit.NewWatch[cube.RadioCommand](nil)
+	p.opts.OnWrite = func(c cube.RadioCommand) { written.Add(c) }
+	lctx, stop := context.WithCancel(ctx)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(lctx, ln)
+	conn, r := greetedClient(t, p, ln)
+	line := strings.TrimSpace(cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{}))
+	if _, err := conn.Write([]byte(strings.Repeat(line+"\r\n", 20))); err != nil {
+		t.Fatal(err)
+	}
+	answer.Held(t, "the first write at the Cube")
+	stop()
+	closedByProxy(t, r, "the client of a stopped listener")
+	// The Cube has not answered: the write's outcome is not known yet.
+	if testkit.Within(100*time.Millisecond, func() bool { return results.Count(0, nil) > 0 }) {
+		t.Fatalf("the write under way ended before the Cube's answer: %+v", results.Since(0, nil))
+	}
+	release()
+	evs.Await(t, 0, "the client gone", ofKind(EventDisconnected))
+	if got := results.Since(0, nil); len(got) != 1 || got[0].Err != nil || len(got[0].Replies) != 1 {
+		t.Errorf("results %+v, want the Cube's answer to the one write", got)
+	}
+	if n := written.Count(0, nil); n != 1 {
+		t.Errorf("%d writes followed up, want 1", n)
+	}
+	if n := lines.Count(0, cubewatch.Type('s')); n != 1 {
+		t.Errorf("the Cube received %d s: lines, want the one under way", n)
+	}
+}

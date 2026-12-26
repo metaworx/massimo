@@ -60,6 +60,10 @@ func (s *Server) startMaintenance(ctx context.Context) maintenanceSeen {
 	m, err := s.opts.Store.Maintenance(ctx)
 	if err != nil && !errors.Is(err, store.ErrMaintenanceValue) {
 		seen.unread = true
+		logFailed(ctx, s.log, slog.LevelWarn, "maintenance mode not read; the proxies stay shut until it can be", err)
+		s.proxyMu.Lock()
+		s.shutUnread = true
+		s.proxyMu.Unlock()
 		s.shutProxies()
 		return seen
 	}
@@ -81,6 +85,9 @@ func (s *Server) followMaintenance(ctx context.Context, seen *maintenanceSeen) {
 		seen.unread = true
 		return
 	}
+	s.proxyMu.Lock()
+	s.shutUnread = false
+	s.proxyMu.Unlock()
 	// At every tick, not at a change alone: a listener startProxyOn held
 	// closed for a mode that went off within one tick opens too.
 	if m.On && !m.KeepProxies {
