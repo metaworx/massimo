@@ -1207,7 +1207,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on, or any such reset where the call is through an integration |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -7742,6 +7742,11 @@ A reset on the server's command line (`via: "cli"`, no user) any holder of
 That holds while `auth.reset_settle_by_other` is on, as it is by default;
 off, whoever made the reset settles it too, with `audit` all the same.
 Key only writes the same line and goes by the same rule.
+A call through an integration, its key or a key of one of its users,
+settles no such finding, whoever made the reset and whether
+`auth.reset_settle_by_other` is on or off:
+whoever made it could else settle it
+with the key of an integration they approved.
 A refused settle is `403 alert_settle_forbidden`.
 It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
 dismissing it settles nothing.

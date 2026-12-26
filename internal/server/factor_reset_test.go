@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // resetsOf are the resets an answer of GET /api/v1/me, or of a sign-in,
@@ -398,6 +399,10 @@ func TestFactorResetSettlesRule(t *testing.T) {
 	line := &event{Kind: kindFactorReset, userID: 7, Summary: map[string]any{"user": "vic"}}
 	cli := &event{Kind: kindFactorReset, Summary: map[string]any{"user": "vic"}}
 	reach := func(v bool) func() bool { return func() bool { return v } }
+	viaKey := user(1, "a", store.RoleIntegration, "audit")
+	viaKey.integration = &store.Integration{}
+	viaUser := user(1, "a", store.RoleIntegration, "audit")
+	viaUser.user.IntegrationID = 3
 	for _, c := range []struct {
 		what    string
 		p       *principal
@@ -406,6 +411,10 @@ func TestFactorResetSettlesRule(t *testing.T) {
 		reaches bool
 		want    bool
 	}{
+		{"an integration's key, a holder of audit", viaKey, line, true, false, false},
+		{"an integration's key, the setting off", viaKey, line, false, false, false},
+		{"an integration's key, the command line's", viaKey, cli, true, false, false},
+		{"a key of an integration's user", viaUser, line, false, false, false},
 		{"users and guests without audit", user(1, "a", "keeper", "users", "guests"), line, true, false, false},
 		{"users without audit, the setting off", user(1, "a", "keeper", "users"), line, false, false, false},
 		{"the one who made it, without audit, the setting off", user(7, "m", "keeper", "users"), line, false, false, false},
@@ -426,6 +435,51 @@ func TestFactorResetSettlesRule(t *testing.T) {
 		if got := factorResetSettles(c.p, c.line, c.byOther, reach(c.reaches)); got != c.want {
 			t.Errorf("%s: %v, want %v", c.what, got, c.want)
 		}
+	}
+}
+
+// The key of an integration settles no reset, so that whoever made one does
+// not settle it through an integration they approved themselves, the setting
+// on or off; the finding stays for a person (ANALYSIS ReviewThree, M3).
+func TestAnIntegrationSettlesNoReset(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	r.role(t, "integrator", append(slices.Clone(roleSets[store.RoleOperator]), "users", "audit", "integrations")...)
+	ina := r.session(t, r.withPassword(t, "ina", "integrator"), true)
+	r.withSecond(t, "vic", store.RoleViewer)
+	r.resetBy(t, ina, "vic")
+	id := lineOf(t, r, "vic")
+
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/integrations/requests", "",
+		`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789abcdef0123456789abcdef"}`)
+	var req struct{ ID, Code string }
+	testkit.DecodeInto(t, text, &req)
+	if code != 201 {
+		t.Fatalf("request: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/integrations/"+req.ID+"/approve", ina, `{"max_caps":["read","audit"]}`); code != 200 {
+		t.Fatalf("the maker approves it: %d %s", code, text)
+	}
+	code, text = callAPI(t, r.ts, "GET", "/api/v1/integrations/requests/"+req.ID+"?code="+req.Code, "", "")
+	var got struct{ Key string }
+	testkit.DecodeInto(t, text, &got)
+	if code != 200 || got.Key == "" {
+		t.Fatalf("collect: %d %s", code, text)
+	}
+
+	for _, byOther := range []bool{true, false} {
+		if err := r.st.SetSetting(t.Context(), store.ResetSettleByOtherKey, byOther); err != nil {
+			t.Fatal(err)
+		}
+		if listed, settle := settleOf(t, r.ts, got.Key, id); !listed || settle {
+			t.Errorf("the integration's key, setting on %v: listed %v, settle %v", byOther, listed, settle)
+		}
+		if status, code := settleAlert(t, r.ts, got.Key, id); status != 403 || code != "alert_settle_forbidden" {
+			t.Errorf("settled with the integration's key, setting on %v: %d %q", byOther, status, code)
+		}
+	}
+	if _, settle := settleOf(t, r.ts, r.owner, id); !settle {
+		t.Error("the finding is not left for the owner")
 	}
 }
 

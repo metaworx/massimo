@@ -395,7 +395,10 @@ var signInKinds = []string{"login_failed"}
 func ofName(kind string) bool { return slices.Contains(namedKinds, kind) }
 
 // factorResetSettles reports whether p may settle the finding of a reset of
-// a user's second factor, the line: a holder of audit alone, never the user
+// a user's second factor, the line: a holder of audit alone, never a call
+// through an integration, whoever's reset it is and whatever byOther says
+// (whoever made a reset could else settle it with the key of an integration
+// they approved themselves; ANALYSIS ReviewThree, M3), never the user
 // the line names (whoever made the reset could else sign in as them and settle
 // it); and, with byOther (the setting auth.reset_settle_by_other, on by
 // default), not the user who made the reset, who is the line's user, unless p
@@ -408,7 +411,7 @@ func ofName(kind string) bool { return slices.Contains(namedKinds, kind) }
 // role outranks p's; it reads the store, and is asked only where it decides.
 func factorResetSettles(p *principal, line *event, byOther bool, reaches func() bool) bool {
 	switch {
-	case !p.has("audit"):
+	case !p.has("audit"), p.throughIntegration():
 		return false
 	case p.named() && signInName(line) == store.NormalName(p.user.Name):
 		return false
