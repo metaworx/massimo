@@ -76,14 +76,14 @@ type linkKind struct {
 	// serve the kind, or the block that does is not built yet.
 	act func(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) error
 	// done, where not nil, is run once act's transaction is committed.
-	done func(s *Server, r *http.Request, l store.MailLink)
+	done func(s *Server, r *http.Request, l store.MailLink, was store.UserEmail)
 }
 
 // linkKinds are the kinds of link and their longest lives. A verification
 // link's act is Block 6's (verifyLink); Blocks 9 and 10 give the others
 // theirs.
 var linkKinds = map[string]linkKind{
-	store.LinkVerify:  {life: verifyLife, session: true, act: verifyLink, done: verifiedByLink},
+	store.LinkVerify:  {life: verifyLife, session: true, factor: true, act: verifyLink, done: verifiedByLink},
 	store.LinkReset:   {life: 30 * time.Minute, register: true},
 	store.LinkRelease: {life: releaseLife, session: true, factor: true, act: releaseLink, done: releasedByLink},
 	store.LinkInvite:  {life: 7 * 24 * time.Hour},
@@ -401,6 +401,13 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	// the addresses before the act, for what done tells
+	var was store.UserEmail
+	if k.done != nil {
+		if was, _, err = s.opts.Store.UserEmail(ctx, l.UserID); err != nil {
+			return userFail(err)
+		}
+	}
 	if _, _, err := s.redeemMailLink(ctx, l.Kind, req.Token, func(tx *sql.Tx, l store.MailLink) error {
 		return k.act(s, ctx, tx, l)
 	}); err != nil {
@@ -416,7 +423,7 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if k.done != nil {
-		k.done(s, r, l)
+		k.done(s, r, l, was)
 	}
 	auditTarget(r, "user:"+l.UserName)
 	w.WriteHeader(http.StatusNoContent)
@@ -434,7 +441,7 @@ func (s *Server) ownSession(r *http.Request, userID int64, factor bool) error {
 	}
 	proof, _ := readKeyProof(r)
 	p, err := s.resolve(r.Context(), modeUsers, secret, s.fromOf(r), proof)
-	if err != nil || p == nil || p.userID() != userID || p.token.Kind != store.TokenSession {
+	if err != nil || p == nil || p.userID() != userID || p.token.Kind != store.TokenSession || p.token.ParentID != 0 {
 		return refuse(http.StatusForbidden, codeMailLinkSignIn)
 	}
 	if p.limited {

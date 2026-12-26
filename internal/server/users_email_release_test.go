@@ -7,6 +7,7 @@ package server
 // AP Mail v1.0, Block 6).
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 	}
 	first, text := a.confirmed(t, b, v)
 	until := a.clock.Now().Add(7 * 24 * time.Hour)
-	for _, want := range []string{"was replaced by another one", "ann", until.Format("2006-01-02")} {
+	for _, want := range []string{"was replaced by another one", "may have told you so", "ann", until.Format("2006-01-02")} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in %q", want, text)
 		}
@@ -79,7 +80,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 			t.Fatalf("open: %d %s", code, body)
 		}
 	}
-	for what, bearer := range map[string]string{"no session": "", "an API key": a.annKey, "a manager's key": a.olgaKey, "a manager's session": a.olgaSession} {
+	for what, bearer := range map[string]string{"no session": "", "an API key": a.annKey, "a manager's key": a.olgaKey, "a manager's session": a.olgaSession, "a key's session": a.keySession(t, a.annKey)} {
 		if code, body := a.releaseCall(t, redeemRoute, bearer, second); code != 403 {
 			t.Errorf("%s: %d %s", what, code, body)
 		}
@@ -89,7 +90,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 		t.Fatalf("release: %d %s", code, body)
 	}
 	e, now := a.stored(t, a.ann), a.clock.Now()
-	if e.Old != "" || e.Holds(v, now) || len(e.Receives(now)) != 1 || !e.ChangedSince().Equal(changed) {
+	if e.Old != "" || e.Receiving(v, now) || len(e.Receives(now)) != 1 || !e.ChangedSince().Equal(changed) {
 		t.Errorf("released: %+v, changed %v", e, changed)
 	}
 	for _, m := range a.rows(t) {
@@ -103,7 +104,7 @@ func TestEmailReleaseDropsTheOldAddress(t *testing.T) {
 	a.noAddress(t)
 }
 
-// After a removal the link leaves no address in effect; past the old
+// After a removal the link leaves no address at all; past the old
 // address's time it opens nothing, and a disabled user gets neither mail nor
 // link.
 func TestEmailReleaseAfterARemovalAndItsEnd(t *testing.T) {
@@ -123,7 +124,7 @@ func TestEmailReleaseAfterARemovalAndItsEnd(t *testing.T) {
 	if code, body := a.releaseCall(t, redeemRoute, a.annSession, token); code != 204 {
 		t.Fatalf("release: %d %s", code, body)
 	}
-	if e := a.stored(t, a.ann); e.InEffect(a.clock.Now()) != "" || !e.Removed {
+	if e := a.stored(t, a.ann); len(e.Receives(a.clock.Now())) != 0 || !e.Removed {
 		t.Errorf("after a removal and a release: %+v", e)
 	}
 
@@ -194,7 +195,7 @@ func TestEmailReleaseTwoADay(t *testing.T) {
 	}
 	for i, address := range []string{"a@example.org", "", "b@example.org", ""} {
 		if address != "" {
-			// a change of the address in effect, as its link would
+			// a change of the account's address, as its link would
 			if _, err := a.st.SetEmail(t.Context(), a.ann.ID, address, a.clock.Now(), a.ann.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -205,13 +206,137 @@ func TestEmailReleaseTwoADay(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.clock.Add(time.Minute)
-		a.s.wakeMail()
-		testkit.Eventually(t, "the due ended", func() bool {
+		// a mail held back shows nothing: two waits of the worker, so that a
+		// pass begun after the change has ended before the clock moves on
+		a.step(t, "the change", a.s.wakeMail)
+		a.step(t, "a pass after the change", a.s.wakeMail)
+		// past the day's two, the mail stays due
+		testkit.Eventually(t, "the release mail handled", func() bool {
 			due, err := a.st.ReleaseDue(t.Context())
-			return err == nil && len(due) == 0 && len(a.fake.Messages()) == released()
+			return err == nil && (len(due) == 0) == (i < releasePerDay) && len(a.fake.Messages()) == released()
 		})
 		if got, want := released(), min(i+1, releasePerDay); got != want {
 			t.Errorf("change %d: %d release mails, want %d", i+1, got, want)
 		}
+	}
+	// once the day has room, the old address gets its link
+	a.clock.Add(25 * time.Hour)
+	a.s.wakeMail()
+	testkit.Eventually(t, "the release mail that was held back", func() bool {
+		due, err := a.st.ReleaseDue(t.Context())
+		return err == nil && len(due) == 0 && released() == releasePerDay+1
+	})
+}
+
+// With mail off or no public address the release mail stays due, and goes
+// once both are there.
+func TestEmailReleaseWaitsForMail(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		public string
+		off    bool
+	}{"mail off": {linkPublic, true}, "no public address": {"", false}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t, func(o *Options) { o.PublicURL = c.public })
+			mailOn := func(on bool) {
+				t.Helper()
+				if _, _, err := a.st.SetMail(t.Context(), func(m *store.Mail) error { m.On = on; return nil }, nil, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mailOn(!c.off)
+			identity := mailIdentityOf(t, a.st, a.ann.ID)
+			for _, address := range []string{"v@example.org", ""} {
+				var err error
+				if address != "" {
+					_, err = a.st.ProviderEmail(t.Context(), a.ann.ID, identity, address, a.clock.Now())
+				} else {
+					_, err = a.st.SetEmail(t.Context(), a.ann.ID, "", a.clock.Now(), a.ann.ID)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			// two passes: one may have begun before the writes
+			a.step(t, "a pass", a.s.wakeMail)
+			a.step(t, "a second pass", a.s.wakeMail)
+			if due, err := a.st.ReleaseDue(t.Context()); err != nil || len(due) != 1 {
+				t.Fatalf("due: %v %v", due, err)
+			}
+			if !c.off {
+				return
+			}
+			mailOn(true)
+			a.s.mailChanged()
+			testkit.Eventually(t, "the release mail", func() bool {
+				due, err := a.st.ReleaseDue(t.Context())
+				return err == nil && len(due) == 0 && len(a.fake.Messages()) == 1
+			})
+		})
+	}
+}
+
+// A link to the address before lives as long as that address still lasts,
+// not seven days anew, and the profile names no kept address while a
+// verified one stands.
+func TestEmailReleaseLinkLivesAsLongAsTheOldAddress(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	const v = "v@example.org"
+	a.confirmed(t, v, "")
+	a.clock.Add(time.Hour)
+	a.confirmed(t, "b@example.org", v)
+	a.clock.Add(3 * 24 * time.Hour)
+	second, _ := a.confirmed(t, "c@example.org", v)
+	if got := a.call(t, "GET", ownRoute, a.annSession, "", ""); got.status != 200 || strings.Contains(got.text, "email_kept") {
+		t.Errorf("the profile: %d %s", got.status, got.text)
+	}
+	a.clock.Add(4*24*time.Hour - time.Second)
+	if code, body := a.releaseCall(t, openRoute, "", second); code != 200 {
+		t.Errorf("before the old address's end: %d %s", code, body)
+	}
+	a.clock.Add(time.Second)
+	if code, body := a.releaseCall(t, openRoute, "", second); code != 404 {
+		t.Errorf("at its end: %d %s", code, body)
+	}
+}
+
+// The address before gets the security notices and the release mail alone,
+// after a change and a removal and after a removal alone: it is not the
+// account's, so no reset and no other mail goes to it, and the account has
+// no address once the current one is removed.
+func TestEmailAddressBeforeGetsNoticesOnly(t *testing.T) {
+	t.Parallel()
+	const v = "v@example.org"
+	for name, changed := range map[string]bool{"changed and removed": true, "removed": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t)
+			a.confirmed(t, v, "")
+			if changed {
+				a.clock.Add(time.Hour)
+				a.confirmed(t, "a@example.org", v)
+			}
+			a.clock.Add(time.Hour)
+			a.mailed(t, v, func() { a.own(t, "") })
+			e, now := a.stored(t, a.ann), a.clock.Now()
+			if e.InEffect(now) != "" || !slices.Equal(e.Receives(now), []string{v}) {
+				t.Fatalf("after the removal: %+v", e)
+			}
+			queue := func(kind string) mailQueueResult {
+				got, err := a.s.queueMail(t.Context(), outgoingMail{Kind: kind, To: v, UserID: a.ann.ID, Subject: kind, Body: "text"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			if got := queue("reset"); got != mailUnverified {
+				t.Errorf("a reset to the address before: %v", got)
+			}
+			if got := queue("notice"); got != mailQueued {
+				t.Errorf("a notice to the address before: %v", got)
+			}
+		})
 	}
 }

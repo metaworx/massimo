@@ -397,3 +397,35 @@ func TestRestoreNoticesOfTheFurtherKinds(t *testing.T) {
 		t.Errorf("brought %v, want %v", got, kinds)
 	}
 }
+
+// A restore that leaves an address without its provider's account says so in
+// its report, for the notices: the addresses before and after.
+func TestRestoreReportsUntiedAddresses(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	ctx := context.Background()
+	bob, _, err := b.s.User(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bob.ID == 0 {
+		if bob, err = b.s.AddUser(ctx, User{Name: "bob", Role: "heater"}, "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took, err := b.s.ProviderEmail(ctx, bob.ID, mailIdentityOf(t, b.s, bob.ID), "bob@example.org", b.s.Now()); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	dst := open(t, t.TempDir())
+	report, err := dst.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, b.s)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Untied) != 1 {
+		t.Fatalf("untied: %+v", report.Untied)
+	}
+	u := report.Untied[0]
+	if u.Was.Verified() != "bob@example.org" || u.Was.Identity == 0 || u.Is.Verified() != "" || u.Is.OldAt(dst.Now()) != "bob@example.org" {
+		t.Errorf("was %+v, is %+v", u.Was, u.Is)
+	}
+}

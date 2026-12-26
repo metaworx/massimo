@@ -2839,7 +2839,7 @@ and a change taken after it takes the message away with the line's failure:
   "confirmed" in green, "not confirmed" in the warning colour while an address waits,
   none where the user has no address.
   Open, it shows the confirmed address where there is one,
-  a removed one that is still in effect with its end,
+  a removed one that still receives security notices, with until when,
   and for an address that waits a line saying that the link in the mail to it
   is to be opened, signed in, within 24 hours, with **Send again**;
   under it, always, a line saying the limit of the mails to such an address;
@@ -3060,7 +3060,16 @@ and a change taken after it takes the message away with the line's failure:
   **Link Nextcloud again** for a bound account at an enabled provider
   (below), and **Remove**, last, which asks first
   and is refused for the last way the user signs in (no password and no other
-  linked account); a user's panel under System settings (manager) has
+  linked account);
+  where the user's e-mail address was confirmed through the account
+  (AP Mail v1.0, Block 6), the question holds a switch,
+  **Also remove the address … that this account confirmed**, on as it opens,
+  and Yes opens the password's dialog
+  ("The password asked again", below), one's own at every time,
+  the manager's in a user's panel as any change that asks,
+  and a user without a password is told in the line under the card
+  to set one first, the account staying;
+  a user's panel under System settings (manager) has
   **Change…**, first, for an account no sign-in used yet, whose form floats
   from the **⋯**, and no **Link again** and no **?**, which only My profile has;
   My profile's **?** that explains the group is in the title's row,
@@ -3074,6 +3083,7 @@ and a change taken after it takes the message away with the line's failure:
   which shows the account before it is linked: its e-mail, name, user name,
   user ID and groups,
   and "This replaces your link to …" where the user has one there,
+  with the same switch, on, where that one holds the address,
   with **Link** and **Cancel**; an account another user has,
   or one in none of the provider's groups, comes back refused, saying so.
   The app shows no **Link** buttons and no **Link again**, as no provider buttons
@@ -3323,7 +3333,9 @@ Block 30),
 and at every such change on a page signed in by a pasted key (AP KeyLife v1.3,
 Block 9; docs/api-v1.md, "The password asked again"):
 a change of a key under My profile or in a user's panel, one's own password,
-a link to a provider confirmed, and the idle limit under System settings;
+a link to a provider confirmed, a linked account removed or replaced
+where an e-mail address stands on it (AP Mail v1.0, Block 6),
+and the idle limit under System settings;
 and from Block 10 every other change that gives access,
 wherever its form is drawn: a user added with a password, another's password,
 a role beyond the user's,
@@ -4201,6 +4213,12 @@ settings forms and have none of it.
   is wrong where the issuer is not reached or named otherwise, **Reset**,
   and, in the menu **⋯** at the top right of its head (AP Dropdowns v1.3,
   Block 10), **Remove**, which asks first, under ⋯, and opens a closed panel to do so;
+  where the provider confirmed e-mail addresses of users (AP Mail v1.0, Block 6),
+  the question holds a switch, **Also remove the … addresses this provider confirmed**,
+  off as it opens,
+  and **Save** of a change after which the provider vouches for them no more
+  (its e-mail no longer counting, another issuer or client id)
+  asks first, under the button, with the same switch;
   a client secret typed stays in its field alone, in no draft;
   **Add a provider…**, an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18),
@@ -4481,6 +4499,7 @@ one of them used, the code entry closed or a session unlocked by a one-time code
 an API key is made or given a new secret,
 a provider's account linked or removed (by removing the provider too),
 the address changed or removed,
+a provider's account no longer vouching for an address (kept or removed),
 the user disabled or enabled, its end later, a limit of it lifted,
 its role or its role's rights changed,
 the second factor after a provider sign-in switched, a key widened,

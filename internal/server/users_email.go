@@ -12,7 +12,7 @@ package server
 //
 // and their twins under /api/v1/me/profile. An address set is stored as the
 // one that waits (store.SetEmail) and its verification mail is queued; the
-// verified address in effect stays in effect until the user redeems the
+// verified address stays the account's until the user redeems the
 // mailed link with a session of its own (verifyLink), and nothing but that
 // link, or a provider that vouches for the address (takeVouched), ever
 // makes an address the verified one.
@@ -86,9 +86,9 @@ func (a access) mayEmail(u store.User, self bool) bool {
 // no mail can go to it now, where none can.
 func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
 	v.Email, v.EmailVerified, v.EmailPending = e.Email, e.Verified() != "", e.Pending
-	// removed, and still in effect for its seven days
-	if now := s.mailClock().Now(); e.Verified() == "" && e.InEffect(now) != "" {
-		v.EmailKept, v.EmailKeptUntil = e.InEffect(now), e.OldUntil.UTC().Format(time.RFC3339)
+	// removed, and mailed the account's security notices for its seven days
+	if kept := e.OldAt(s.mailClock().Now()); e.Verified() == "" && kept != "" {
+		v.EmailKept, v.EmailKeptUntil = kept, e.OldUntil.UTC().Format(time.RFC3339)
 	}
 	if e.Pending == "" {
 		return
@@ -234,7 +234,7 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 		sent, _ = s.sendVerification(ctx, u, e.Pending)
 	}
 	if was.Verified() != "" && e.Verified() == "" {
-		s.tellAddress(u.ID, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)})
+		s.tellAddress(u.ID, was, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)})
 	}
 	// what changed, without the address: whether one waits, and whether one
 	// is in effect
@@ -405,10 +405,10 @@ func verifyLink(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) er
 
 // verifiedByLink logs a verification that is written and tells the change it
 // made, where it replaced an address.
-func verifiedByLink(s *Server, r *http.Request, l store.MailLink) {
+func verifiedByLink(s *Server, r *http.Request, l store.MailLink, was store.UserEmail) {
 	s.wakeMail()
 	s.log.Info("address verified by its link", "user", l.UserName, "address", mail.Mask(l.Address))
-	s.tellAddress(l.UserID, l.Address, toldBy{cause: causeSession, from: s.clientIP(r), actor: l.UserName})
+	s.tellAddress(l.UserID, was, l.Address, toldBy{cause: causeSession, from: s.clientIP(r), actor: l.UserName})
 }
 
 // vouchedAddress is an address a sign-in provider says it verified, kept
@@ -453,6 +453,11 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 			return
 		}
 	}
+	was, _, err := s.opts.Store.UserEmail(ctx, u.ID)
+	if err != nil {
+		s.log.Warn("api: a provider's address not taken", "provider", v.provider, "user", u.Name, "error", err)
+		return
+	}
 	took, err := s.opts.Store.ProviderEmail(ctx, u.ID, v.identity, v.address, s.mailClock().Now())
 	if err != nil {
 		s.log.Warn("api: a provider's address not taken", "provider", v.provider, "user", u.Name, "error", err)
@@ -461,14 +466,15 @@ func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vo
 	if took {
 		s.wakeMail()
 		s.log.Info("address verified by a provider", "provider", v.provider, "user", u.Name, "address", mail.Mask(v.address))
-		s.tellAddress(u.ID, v.address, toldBy{cause: causeSignIn, from: s.clientIP(r), actor: u.Name})
+		s.tellAddress(u.ID, was, v.address, toldBy{cause: causeSignIn, from: s.clientIP(r), actor: u.Name})
 	}
 }
 
-// addressVerified reports whether address is a verified one of the user at
-// now, by what the store holds: the one in effect or the one before. No
-// caller of the outbox says so itself.
-func (s *Server) addressVerified(ctx context.Context, userID int64, address string, now time.Time) (bool, error) {
+// addressVerified reports whether address is a verified one of the user for
+// a mail at now, by what the store holds: the account's, and, for a mail the
+// address before gets too (a security notice, the release link), that one.
+// No caller of the outbox says so itself.
+func (s *Server) addressVerified(ctx context.Context, userID int64, address string, before bool, now time.Time) (bool, error) {
 	if userID == 0 || s.opts.Store == nil {
 		return false, nil
 	}
@@ -476,5 +482,5 @@ func (s *Server) addressVerified(ctx context.Context, userID int64, address stri
 	if err != nil || !ok {
 		return false, err
 	}
-	return e.Holds(address, now), nil
+	return e.Owns(address) || before && e.Receiving(address, now), nil
 }

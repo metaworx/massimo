@@ -4,15 +4,16 @@
 package store
 
 // A user's e-mail address (AP Mail v1.0, Block 6; docs/store.md section 6).
-// The row of users holds three: the one in effect (email) with the time it
-// was verified, one that waits for its verification (email_pending), and
-// the one before (email_old), which receives notices until email_old_until.
+// The row of users holds three: the account's (email) with the time it was
+// verified, one that waits for its verification (email_pending), and the
+// one before (email_old), which receives security notices until
+// email_old_until and never counts as the account's.
 //
 // An address becomes the verified one in two ways alone: VerifyEmail, in the
 // transaction that consumes the user's verification link, and
 // ProviderEmail, for an address a sign-in provider vouches for. Nothing
 // else writes email_verified_at. Setting an address stores it as pending
-// and leaves the one in effect as it is; removing it keeps a verified one
+// and leaves the verified one as it is; removing it keeps a verified one
 // for emailOldLife, as the old address.
 //
 // The addresses are content columns: no query filters on one, they are
@@ -29,9 +30,8 @@ import (
 )
 
 // emailOldLife is how long an address that was replaced or removed still
-// receives notices, and a removed one stays in effect. The oldest address
-// keeps that time through later changes and removals: one that was in
-// effect between it and now goes at once.
+// receives notices. The oldest address keeps that time through later changes
+// and removals: one that was the account's between it and now goes at once.
 const emailOldLife = 7 * 24 * time.Hour
 
 // ErrEmailChanged is a verification of an address that is no longer the one
@@ -40,7 +40,7 @@ var ErrEmailChanged = errors.New("store: the address is no longer the one to ver
 
 // UserEmail are the addresses of a user.
 type UserEmail struct {
-	// Email is the address in effect, verified where VerifiedAt is set.
+	// Email is the account's address, verified where VerifiedAt is set.
 	Email      string
 	VerifiedAt time.Time
 	// Pending waits for its verification; "" for none.
@@ -51,27 +51,30 @@ type UserEmail struct {
 	// Removed says that the address was removed and none was set since: no
 	// sign-in provider fills one in (ProviderEmail).
 	Removed bool
-	// ChangedAt is when the address in effect last changed, its first
+	// ChangedAt is when the account's address last changed, its first
 	// verification and its removal included; zero where it never did.
 	ChangedAt time.Time
 	// Identity is the user's identity through whose provider Email was
 	// verified, 0 for a mailed link's: the address goes with it
 	// (dropUnvouched).
 	Identity int64
+	// OldIdentity is the same of Old: kept with it, so that it goes with
+	// that identity too.
+	OldIdentity int64
 	// ReleaseDue says that Old is still to be mailed the link that drops it.
 	ReleaseDue bool
 }
 
-// keepOld keeps was, the verified address in effect that goes at now, as
+// keepOld keeps was, the verified address that goes at now, as
 // the address before, unless an older one still lasts.
 func (e *UserEmail) keepOld(was string, now time.Time) {
 	e.expireOld(now)
 	if e.Old == "" {
-		e.Old, e.OldUntil = was, now.Add(emailOldLife)
+		e.Old, e.OldUntil, e.OldIdentity = was, now.Add(emailOldLife), e.Identity
 	}
 }
 
-// changed records a change of the address in effect at now; the time never
+// changed records a change of the account's address at now; the time never
 // moves back.
 func (e *UserEmail) changed(now time.Time) {
 	if now.After(e.ChangedAt) {
@@ -79,11 +82,23 @@ func (e *UserEmail) changed(now time.Time) {
 	}
 }
 
+// SettledAt is since when the address has stood: the later of the last
+// change and the verification, never zero while an address is confirmed or
+// the one before lasts. What holds an act back for a while after a change of
+// the address counts from it (AP Mail v1.0, Block 10), not from ChangedSince
+// alone, which a write that knew no change time may have left behind.
+func (e UserEmail) SettledAt() time.Time {
+	if e.VerifiedAt.After(e.ChangedAt) {
+		return e.VerifiedAt
+	}
+	return e.ChangedAt
+}
+
 // Nothing writes Email without VerifiedAt: the branches for an address in
 // effect that was never verified keep a row written by another way from
 // counting as verified, and are not reached through the store's own writes.
 
-// Verified is the verified address in effect, "" for none.
+// Verified is the verified address, "" for none.
 func (e UserEmail) Verified() string {
 	if e.VerifiedAt.IsZero() {
 		return ""
@@ -99,20 +114,15 @@ func (e UserEmail) OldAt(now time.Time) string {
 	return e.Old
 }
 
-// InEffect is the address that notices and a reset go to at now: the
-// verified one, or, where it was removed, the one before while it lasts.
-func (e UserEmail) InEffect(now time.Time) string {
-	if v := e.Verified(); v != "" {
-		return v
-	}
-	if e.Email == "" {
-		return e.OldAt(now)
-	}
-	return ""
+// InEffect is the account's address at now, the one a reset goes to: the
+// confirmed one, "" for none. The address before never is it, after a
+// removal neither: it only receives security notices.
+func (e UserEmail) InEffect(_ time.Time) string {
+	return e.Verified()
 }
 
-// Receives are the addresses a notice goes to at now: the one in effect
-// and the one before, each once.
+// Receives are the addresses a security notice goes to at now: the
+// account's and the one before, each once.
 func (e UserEmail) Receives(now time.Time) []string {
 	var out []string
 	for _, a := range []string{e.InEffect(now), e.OldAt(now)} {
@@ -123,31 +133,34 @@ func (e UserEmail) Receives(now time.Time) []string {
 	return out
 }
 
-// Holds reports whether address is a verified one of the user at now: the
-// one in effect or the one before.
-func (e UserEmail) Holds(address string, now time.Time) bool {
-	if address == "" {
-		return false
-	}
-	return strings.EqualFold(e.Verified(), address) || strings.EqualFold(e.OldAt(now), address)
+// Owns reports whether address is the account's: the confirmed one. It is
+// who may be mailed as the account, a reset among it.
+func (e UserEmail) Owns(address string) bool {
+	return address != "" && strings.EqualFold(e.Verified(), address)
 }
 
-// ChangedSince is when the address in effect last changed, as stored
+// Receiving reports whether address gets the account's security notices at
+// now: the account's, or the one before while it lasts.
+func (e UserEmail) Receiving(address string, now time.Time) bool {
+	return e.Owns(address) || address != "" && strings.EqualFold(e.OldAt(now), address)
+}
+
+// ChangedSince is when the account's address last changed, as stored
 // (ChangedAt); the zero time where it never did. A reset by mail waits
 // from it (D25-A).
 func (e UserEmail) ChangedSince() time.Time { return e.ChangedAt }
 
-const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed, email_changed_at, email_identity, email_release_due`
+const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed, email_changed_at, email_identity, email_release_due, email_old_identity`
 
 func scanEmail(row scanner, more ...any) (UserEmail, error) {
 	var e UserEmail
 	var verified, until, changed sql.NullString
-	var identity sql.NullInt64
-	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed, &changed, &identity, &e.ReleaseDue}, more...)...); err != nil {
+	var identity, oldIdentity sql.NullInt64
+	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed, &changed, &identity, &e.ReleaseDue, &oldIdentity}, more...)...); err != nil {
 		return UserEmail{}, err
 	}
 	e.VerifiedAt, e.OldUntil, e.ChangedAt = parseTime(verified), parseTime(until), parseTime(changed)
-	e.Identity = identity.Int64
+	e.Identity, e.OldIdentity = identity.Int64, oldIdentity.Int64
 	return e, nil
 }
 
@@ -182,7 +195,14 @@ func (s *Store) UserEmail(ctx context.Context, userID int64) (UserEmail, bool, e
 // UserEmails returns the addresses of every regular user that has one, by
 // the user's id.
 func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users WHERE `+regularUser)
+	return userEmails(ctx, s.db)
+}
+
+// userEmails is UserEmails on q.
+func userEmails(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}) (map[int64]UserEmail, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+emailColumns+`, id FROM users WHERE `+regularUser)
 	if err != nil {
 		return nil, fmt.Errorf("store: addresses: %w", err)
 	}
@@ -206,9 +226,9 @@ func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
 
 // writeEmail writes the addresses of a user as a change of its row.
 func (s *Store) writeEmail(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, by int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?, email_changed_at = ?, email_identity = ?, email_release_due = ?,
+	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?, email_changed_at = ?, email_identity = ?, email_release_due = ?, email_old_identity = ?,
 		updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, nullTime(e.ChangedAt), nullID(e.Identity), e.ReleaseDue, s.nowText(), nullID(by), s.nodeID, userID)
+		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, nullTime(e.ChangedAt), nullID(e.Identity), e.ReleaseDue, nullID(e.OldIdentity), s.nowText(), nullID(by), s.nodeID, userID)
 	return err
 }
 
@@ -231,10 +251,15 @@ func dropVerifyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
 	return err
 }
 
+// dropOld forgets the address before.
+func (e *UserEmail) dropOld() {
+	e.Old, e.OldUntil, e.OldIdentity = "", time.Time{}, 0
+}
+
 // expireOld forgets an address before whose time is over at now.
 func (e *UserEmail) expireOld(now time.Time) {
 	if e.Old != "" && !now.Before(e.OldUntil) {
-		e.Old, e.OldUntil = "", time.Time{}
+		e.dropOld()
 	}
 }
 
@@ -242,9 +267,9 @@ func (e *UserEmail) expireOld(now time.Time) {
 // removes the user's address, in one transaction, and returns the
 // addresses as written.
 //
-// An address set is stored as pending: the verified one in effect stays in
-// effect until the pending one is verified, and one in effect that was
-// never verified goes. The address already verified and in effect, set
+// An address set is stored as pending: the verified one stays the account's
+// until the pending one is verified, and one that was never verified goes.
+// The address already verified, set
 // again, leaves no pending one. A removal takes the pending one at once and
 // keeps a verified one as the address before for seven days; where an
 // older address before still lasts, that one stays and the removed one goes.
@@ -320,7 +345,7 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 	}
 	// the address that waits set again is a mail sent again: its link and
 	// mail stay until another is queued (QueueVerification)
-	again := address != "" && strings.EqualFold(address, e.Pending)
+	again := drop == "" && address != "" && strings.EqualFold(address, e.Pending)
 	if verified == "" {
 		// never verified: simply replaced, or removed
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
@@ -348,8 +373,11 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 		}
 	case strings.EqualFold(address, verified):
 		e.Pending = ""
-		if by == userID && drop == "" {
-			e.Identity = 0 // set again by the user, with the password
+		// A provider's address set again by the user waits for its link: the
+		// password is no proof of the mailbox. It stays in effect meanwhile,
+		// and goes with its identity until the link is redeemed.
+		if by == userID && drop == "" && e.Identity != 0 {
+			e.Pending = address
 		}
 	default:
 		e.Pending = address
@@ -383,7 +411,7 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 		e.keepOld(was, now)
 	}
 	if strings.EqualFold(e.Old, address) {
-		e.Old, e.OldUntil = "", time.Time{}
+		e.dropOld()
 	}
 	e.Email, e.VerifiedAt, e.Pending, e.Identity = address, now, "", identity
 	if err := s.moved(ctx, tx, userID, &e, now); err != nil {
@@ -469,7 +497,9 @@ func (s *Store) ProviderEmail(ctx context.Context, userID, identity int64, addre
 	var takes bool
 	switch {
 	case e.Pending != "":
-		takes = strings.EqualFold(e.Pending, address) // the one that waits, and no other
+		// the one that waits, and no other; but not a provider's address its
+		// user set again, which waits for the link alone
+		takes = strings.EqualFold(e.Pending, address) && !(e.Identity != 0 && strings.EqualFold(e.Pending, e.Email))
 	case e.Removed:
 		takes = false // removed: only an address set again counts
 	case e.Email == "":
@@ -519,7 +549,7 @@ func (s *Store) PruneEmailOld(ctx context.Context, now time.Time) error {
 		return failed(err)
 	}
 	for id, e := range over {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL, email_release_due = 0 WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET email_old = '', email_old_until = NULL, email_old_identity = NULL, email_release_due = 0 WHERE id = ?`, id); err != nil {
 			return failed(err)
 		}
 		if err := s.forgetRecipients(ctx, tx, id, e.Email, e.Pending); err != nil {

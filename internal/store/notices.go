@@ -47,6 +47,9 @@ const (
 	NoticeScopeCleared      = "notice_scope_cleared"
 	NoticeBoundCleared      = "notice_bound_cleared"
 	NoticeAddressReleased   = "notice_address_released"
+	// NoticeAddressUnvouched tells of an address whose provider account
+	// no longer confirms it: removed or kept.
+	NoticeAddressUnvouched = "notice_address_unvouched"
 	// The two of the security notices' own switch, told to the owners.
 	NoticeNoticesOff = "notice_notices_off"
 	NoticeNoticesOn  = "notice_notices_on"
@@ -61,7 +64,7 @@ func NoticeKinds() []string {
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
 		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
-		NoticeBoundCleared, NoticeAddressReleased,
+		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched,
 		NoticeNoticesOff, NoticeNoticesOn, NoticeMore}
 }
 
@@ -73,7 +76,7 @@ func NoticeReserved(kind string) bool {
 	case NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeAddressChanged, NoticeAddressRemoved,
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
-		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased,
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched,
 		NoticeNoticesOff, NoticeNoticesOn:
 		return true
 	}
@@ -95,7 +98,7 @@ func (s *Store) NoticeFull(rows []OutboxMail, since time.Time, kind, to string) 
 	}
 	n := 0
 	for _, m := range rows {
-		counts := !m.Reset && m.Class == MailNotice && !NoticeReserved(m.Kind) && (m.Kind == NoticeMore) == (kind == NoticeMore)
+		counts := m.Class == MailNotice && !NoticeReserved(m.Kind) && (m.Kind == NoticeMore) == (kind == NoticeMore)
 		if counts && m.State != MailCancelled && m.Created.After(since) && s.SentTo(m, to) {
 			n++
 		}

@@ -2485,6 +2485,9 @@
   "providers.menuLabel": "Acties voor {name}",
 
   "providers.removeConfirm": "De provider {name} verwijderen? Niemand meldt zich er nog via aan, en de identiteiten daar verdwijnen.",
+  "providers.removeAddresses.one": "Ook het {n} adres verwijderen dat deze provider heeft bevestigd",
+  "providers.removeAddresses.other": "Ook de {n} adressen verwijderen die deze provider heeft bevestigd",
+  "providers.saveAsk": "De wijzigingen aan {name} opslaan? Die staat dan niet meer in voor de bevestigde adressen. Ze blijven van de gebruikers, tenzij u ze verwijdert.",
 
   "providers.removed": "Provider {name} verwijderd.",
 
@@ -2539,7 +2542,7 @@
   "mail.test.intro": "Dit is een testmail van je Massimo-server.",
   "mail.test.sent": "Hij is verstuurd vanuit de E-mailinstellingen. Als hij is aangekomen, kan de server e-mail versturen via de smarthost.",
   "mail.release.subject": "Je oude adres ontvangt nog mail over je Massimo-account",
-  "mail.release.replaced": "Het e-mailadres van je account is op {when} door een ander vervangen. Een aparte mail heeft je dat gemeld.",
+  "mail.release.replaced": "Het e-mailadres van je account is op {when} door een ander vervangen. Een aparte mail heeft je dat mogelijk gemeld.",
   "mail.release.account": "Aanmeldnaam van het account: {user}",
   "mail.release.still": "Dit oude adres ontvangt tot {until} nog de beveiligingsmails van het account, zodat je een wijziging opmerkt die je niet zelf deed.",
   "mail.release.notyou": "Heb je deze wijziging NIET gedaan: gebruik de link hieronder niet. Wijzig je wachtwoord en meld het aan een beheerder van de server.",
@@ -2548,8 +2551,8 @@
   "mail.release.link": "{link}",
   "mail.release.once": "De link werkt één keer, tot {until}, en alleen terwijl je bij dat account bent aangemeld. Hij vraagt nooit om je wachtwoord.",
   "mail.release_removed.subject": "Je oude adres ontvangt nog mail over je Massimo-account",
-  "mail.release_removed.removed": "Het e-mailadres van je account is op {when} verwijderd. Een aparte mail heeft je dat gemeld.",
-  "mail.release_removed.still": "Dit adres ontvangt tot {until} nog de beveiligingsmails van het account en geldt nog als adres van het account.",
+  "mail.release_removed.removed": "Het e-mailadres van je account is op {when} verwijderd. Een aparte mail heeft je dat mogelijk gemeld.",
+  "mail.release_removed.still": "Dit adres ontvangt tot {until} nog de beveiligingsmails van het account.",
   "mail.verify.subject": "Bevestig je e-mailadres voor Massimo",
   "mail.verify.intro": "Dit adres is ingevoerd voor een account op een Massimo-server.",
   "mail.verify.account": "Aanmeldnaam van het account: {user}",
@@ -2632,7 +2635,7 @@
   "mail.notice_sessions_ended.subject": "Sessies van je Massimo-account zijn beëindigd",
   "mail.notice_sessions_ended.intro": "Aangemelde sessies of API-sleutels van je account zijn beëindigd.",
   "mail.notice_restored.subject": "De gebruikers van je Massimo-server zijn uit een back-up teruggezet",
-  "mail.notice_restored.intro": "De gebruikers van de server zijn uit een back-up teruggezet. Wachtwoorden, tweede factoren, API-sleutels en e-mailadressen zijn die van toen. Een door een aanmeldprovider bevestigd adres is weg waar dat account of die provider niet mee terugkwam. Als je dit niet verwachtte, meld het dan aan een beheerder van de server.",
+  "mail.notice_restored.intro": "De gebruikers van de server zijn uit een back-up teruggezet. Wachtwoorden, tweede factoren, API-sleutels en e-mailadressen zijn die van toen. Een door een aanmeldprovider bevestigd adres telt niet meer als dat van je account waar dat account of die provider niet mee terugkwam. Als je dit niet verwachtte, meld het dan aan een beheerder van de server.",
   "mail.notice_restored.backup": "Back-up van: {backup}",
   "mail.notice_user_end_later.subject": "Je Massimo-account blijft langer geldig",
   "mail.notice_user_end_later.intro": "De einddatum van je account is verlengd of verwijderd.",
@@ -2642,7 +2645,10 @@
   "mail.notice_bound_cleared.intro": "De beperking tot wat de maker van je account mag bereiken is opgeheven: je account kan nu verder reiken.",
   "mail.notice_address_released.subject": "Je oude e-mailadres krijgt geen post meer van Massimo",
   "mail.notice_address_released.intro": "Je eerdere e-mailadres krijgt geen post meer van Massimo: dat is bevestigd vanuit de mailbox van dat adres, terwijl je account was aangemeld.",
-  "mail.notice_address_unvouched.intro": "Het e-mailadres van je account is verwijderd: het account bij een aanmeldprovider dat het bevestigde, staat er niet meer voor in.",
+  "mail.notice_address_unvouched.subject": "Een gekoppeld account bevestigt een e-mailadres van je Massimo-account niet meer",
+  "mail.notice_address_unvouched.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is verwijderd. Het ontvangt beveiligingsmails tot {until}.",
+  "mail.notice_address_unvouched_gone.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is verwijderd en ontvangt geen mails meer.",
+  "mail.notice_address_unvouched_kept.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is behouden: het geldt nu als je eigen adres.",
   "mail.notice_notices_off.subject": "De beveiligingsmeldingen van Massimo zijn uitgezet",
   "mail.notice_notices_off.intro": "De beveiligingsmeldingen van je Massimo-server zijn uitgezet. Niemand hoort van wijzigingen aan zijn account tot ze weer aanstaan.",
   "mail.notice_notices_on.subject": "De beveiligingsmeldingen van Massimo zijn weer aangezet",
@@ -2836,7 +2842,7 @@
   "email.pending": "niet bevestigd",
   "email.inEffect": "Bevestigd adres: {address}",
   "email.limit": "Zolang een adres niet is bevestigd, gaan er hoogstens 4 mails per dag naartoe. Komt er binnen een paar minuten geen aan, controleer dan het adres en de map met ongewenste mail; probeer het daarna morgen opnieuw of vraag een beheerder.",
-  "email.kept": "Verwijderd adres, nog geldig tot {until}: {address}",
+  "email.kept": "Verwijderd adres, ontvangt tot {until} nog de beveiligingsmails van het account: {address}",
   "email.pendingLine": "{address} is nog niet bevestigd. Open de link in de e-mail aan dit adres, aangemeld als deze gebruiker; een link is 24 uur geldig. Geen e-mail? Verzend opnieuw.",
   "email.ownHint": "Massimo schrijft naar dit adres zodra je het hebt bevestigd. Een wijziging vraagt je huidige wachtwoord.",
   "email.otherHint": "De gebruiker bevestigt het adres aangemeld met de link uit de e-mail; tot dan is het niet bevestigd.",
@@ -3016,6 +3022,7 @@
 
   "users.identityRemoveLabel": "{email} bij {provider} verwijderen",
   "users.identityRemoveAsk": "{email} bij {provider} verwijderen? Niemand kan zich er hier nog mee aanmelden.",
+  "users.identityRemoveAddress": "Ook het adres {address} verwijderen dat dit account heeft bevestigd",
 
   "users.identityBound": "gekoppeld",
 

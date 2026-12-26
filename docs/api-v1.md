@@ -819,7 +819,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
 | `POST /api/v1/users/{name}/identities` | always | – |
 | `PUT /api/v1/users/{name}/identities/{id}` | always | – |
-| `DELETE /api/v1/users/{name}/identities/{id}` | – | always |
+| `DELETE /api/v1/users/{name}/identities/{id}` | where an address goes with it, as for a removal of the address | else |
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
@@ -838,7 +838,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/me/profile/tokens/{id}` | – | always |
 | `POST /api/v1/me/profile/identities` | always | – |
 | `PUT /api/v1/me/profile/identities/{id}` | always | – |
-| `DELETE /api/v1/me/profile/identities/{id}` | – | always |
+| `DELETE /api/v1/me/profile/identities/{id}` | where an address goes with it, as for a removal of the address | else |
 | `POST /api/v1/me/profile/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/me/profile/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/me/profile/identities/link/pending/{code}` | – | always |
@@ -3553,7 +3553,7 @@ D89-A).
 
 A user has one e-mail address, in two states (AP Mail v1.0, Block 6):
 `email_pending` is an address set and not yet confirmed,
-`email`, with `email_verified` true, the confirmed one, the one in effect.
+`email`, with `email_verified` true, the confirmed one, the account's address.
 Only a confirmed address receives the server's mails;
 an address that waits receives the mail with its link and nothing else.
 
@@ -3580,7 +3580,9 @@ an address that waits receives the mail with its link and nothing else.
   The address is stored as `email_pending` and mailed a link, good for 24 hours.
   The link is redeemed by `POST /api/v1/mail-links/redeem` with the purpose `verify`,
   with a full session of the user's own:
-  not without one, not with another user's, the setter's among them, not with an API key.
+  not without one, not with another user's, the setter's among them,
+  not with an API key or a session made from one;
+  of a user who has a second factor, a session that has given it.
   The server checks again, in the write that confirms it,
   that the link's address is the one that waits.
   Nothing else confirms an address but a provider's verified one (below).
@@ -3591,11 +3593,16 @@ an address that waits receives the mail with its link and nothing else.
   The address that waits set again by `PUT` is a mail sent again,
   a repeated `Idempotency-Key` among them.
 - **Changing it.**
-  While the new address waits, `email` stays the one in effect.
-  Once the new one is confirmed, the one before receives the notices too for 7 days.
+  While the new address waits, `email` stays as it is.
+  Once the new one is confirmed, the one before receives security notices too for 7 days.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
-  and an address that was in effect in between goes at once.
+  and an address that was the account's in between goes at once.
+- **The address before.**
+  It only receives the account's security notices, and the release mail (below).
+  It never counts as the account's address:
+  no reset and no other mail of the account's goes to it,
+  and after a removal the account has no address.
 - **Dropping the new address.**
   `{"drop_pending": "<address>"}`, proved as a change and sent instead of `email`,
   gives up the address that waits and leaves the confirmed one;
@@ -3604,7 +3611,8 @@ an address that waits receives the mail with its link and nothing else.
   where another waits by now, or none, nothing is changed (`409 email_pending_changed`).
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
-  user is void, and a confirmed address stays in effect for 7 days,
+  user is void, the account has no address,
+  and a confirmed one removed receives the security notices for 7 days more,
   shown as `email_kept` with `email_kept_until`.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
@@ -3636,12 +3644,13 @@ an address that waits receives the mail with its link and nothing else.
 - **Dropping the old address at once.**
   After each change or removal that leaves an old address,
   made by whatever way, the old address is mailed a `release` link,
-  where mail is on, the server has a public `https` address and the user is enabled;
-  at most 2 a day.
+  where the user is enabled, at most 2 a day.
+  While mail is off, the server has no public `https` address
+  or a limit holds the mail back, it stays due
+  and goes once it can, until the old address's end.
   It lives until the old address's end, a later change replaces it,
   and it is redeemed by the user signed in.
-  Redeemed, the old address receives nothing more and counts no more
-  (after a removal no address is in effect);
+  Redeemed, the old address receives nothing more;
   mails to it that already wait still go,
   and the time of the last change stays.
   A restore mails no such link.
@@ -3655,14 +3664,34 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
-  An address confirmed so is kept only while that linked account vouches for it:
-  unlinking it, removing its provider or turning the provider's `email_counts` off
-  takes the address away at once, with its links and its waiting mails.
-  It is not kept for 7 days and is no removal of the user's;
-  an older address before that still lasts stays,
-  and so does an address that waits.
-  Confirmed by a mailed link, or set again by the user with the password,
-  the address is the user's own and stays.
+  An address confirmed so stands on that linked account,
+  and an action after which the account vouches no more says whether the address goes:
+
+  | Action | Field | Absent |
+  |---|---|---|
+  | `DELETE …/identities/{id}` | `?remove_address=true` or `false` | true |
+  | `POST …/identities/link/pending/{code}` | `?remove_address=…`, for the identity replaced | true |
+  | `PUT /api/v1/providers/{key}`, `email_counts` false or another issuer or client id | `remove_addresses` in the body | false |
+  | `DELETE /api/v1/providers/{key}` | `?remove_addresses=…` | false |
+
+  Removed, the account's address is the address before,
+  by the rule that the oldest keeps its end,
+  and receives security notices alone for 7 days, with its release mail;
+  the account then has no address, and no provider fills one in
+  (where an address waits, that one stays and no such mark is set);
+  an address before that stands on the identity goes at once.
+  Kept, the address counts as the user's own, with no new wait.
+  An identity's `addresses` in the list name what stands on it,
+  and a provider's `confirmed_addresses` counts them.
+  Where an older binary unlinked an identity or removed a provider,
+  and where a restore brings no identity for an address,
+  the server removes the address at its start or in the restore;
+  an address before keeps its time.
+  Confirmed by a mailed link, the address is the user's own and stays.
+  The same address set by the user waits for such a link,
+  as `email_pending` beside `email`, and is mailed one;
+  until it is redeemed, a sign-in at the provider does not end the wait,
+  and the address stays the provider's.
   After a removal it fills and confirms nothing until an address is set again,
   which it then confirms where it is the same.
   It is taken once the sign-in's session is made.
@@ -4493,6 +4522,14 @@ one a sign-in used is `409`: it is removed and assigned again.
 `DELETE` removes one: no sign-in finds the user by it any more.
 A user removing its own last way in,
 a bound identity where it has no password and no other bound one, is `409`.
+Where an address of the user was verified by that identity's provider,
+it goes with the identity ("The e-mail address", above),
+and the removal asks what a removal of the address asks:
+one's own with the password
+(`password_needed`, or `email_needs_password` for a user without one),
+another's by a caller who may set it, asked as any change that gives;
+a session that still owes its second factor makes neither.
+A link confirmed in place of that identity asks the same.
 
 `POST /api/v1/users/{name}/identities/link/{key}` with `{"redirect": …}`,
 the user's own only (`403` for another's),
@@ -5439,7 +5476,8 @@ an account in none of them neither signs in (`#oidc-error=group`) nor links
 (`#oidc-link-error=group`); any where empty.
 `email_counts`, true unless set false, lets a verified e-mail of the provider's
 count as the user's confirmed address ("The e-mail address", above);
-set to false, it takes away the addresses the provider's sign-ins confirmed.
+set to false, it takes away the addresses the provider's sign-ins confirmed,
+as another `issuer` or `client_id` does.
 `PUT` changes the fields given; the key stays,
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:
@@ -5562,9 +5600,10 @@ and for 7 days after a change or removal to the old one,
 when the password, a one-time code, the second factor or its recovery codes,
 an API key, a provider's account or the address changes,
 or a session is unlocked;
-also when an address goes with the provider's account that confirmed it
-(`notice_address_removed`, to the address before where one lasts,
-never to the one that went),
+also when the provider's account that confirmed an address
+no longer vouches for it, the address removed or kept
+(`notice_address_unvouched`, to the address itself too;
+a restore and the start of the server tell it as well).
 when the old address is dropped by its link
 (`notice_address_released`, to the address in effect alone),
 when the user is disabled or enabled, its end moves later or goes,
@@ -5576,6 +5615,10 @@ sessions are ended by another or all by the user,
 or the users are restored from a backup
 (at most 200 users told by one restore)
 (the events are listed in docs/user-manual.md, "Security notices").
+An address that a change of the address or of a provider's account
+takes from the account at once gets the notice of that change and no other:
+the one mail the outbox takes to an address the account no longer holds,
+read before the change.
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
 and a disabled user's go too.
@@ -5642,12 +5685,11 @@ The three routes are public and take the token in the body:
   and an address makes 10 in 10 minutes, whatever the link.
 - `POST /api/v1/mail-links/redeem`, `{"token", "purpose"}`,
   does what the link permits, once, and answers `204`.
-  A link that confirms an address takes the user's own session
+  A `verify` and a `release` link take the user's own session
+  from a sign-in, not one made from an API key
   (`403 mail_link_sign_in`; `403 2fa_full_session` for a session
-  that has given no second factor where its user needs one).
-  A `release` link takes that session too,
-  and of a user who has a second factor a session that has given it,
-  whatever their role needs.
+  that has given no second factor
+  where its user needs one or, whatever their role needs, has one).
   It signs nobody in.
   What the act refuses keeps the link.
 

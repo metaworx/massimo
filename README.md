@@ -1681,7 +1681,8 @@ with which the user signs in and chooses a password), `user list`,
 which shows each user as the page does (SHOWN AS:
 an integration's user by the chain "<the integration's name> › <its display name>",
 with ", as <login name>" where it is linked; E-MAIL: the confirmed address,
-and one that waits with "(not confirmed)", both printed in full), `user passwd <name>`
+or one removed that gets security mails still, "(removed, mails until …)",
+and one that waits with "(not confirmed)", all printed in full), `user passwd <name>`
 (with `-code` the password is removed and such a code printed),
 `user rename <name> <new name>`,
 which asks for the password again since it goes with the name (`-no-password` to

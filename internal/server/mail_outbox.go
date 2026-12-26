@@ -102,6 +102,9 @@ type outgoingMail struct {
 	// add, where not nil, stores the row in place of store.NewMail, with what
 	// the same transaction must do (store.QueueVerification).
 	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
+	// former says that the account's change that the mail tells took To
+	// from it: it is admitted, for a security notice alone (queueTo)
+	former bool
 }
 
 // mailKind is what a kind of mail is: its class, and the placeholders its
@@ -126,6 +129,9 @@ type mailKind struct {
 	// verified one of its user: the verification mail, and an invitation
 	// (Block 9). Every other kind is refused for one (mailUnverified).
 	unverified bool
+	// before says that the kind goes to the address before too, as every
+	// security notice (class store.MailNotice) does.
+	before bool
 }
 
 // mailKinds are the kinds of mail. A later kind of mail is added here,
@@ -142,7 +148,7 @@ var mailKinds = map[string]mailKind{
 	kindReleaseRemoved: releaseKind,
 }
 
-var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link", "when", "until"}, names: []string{"user"}, link: true}
+var releaseKind = mailKind{class: store.MailNormal, serverValues: []string{"link", "when", "until"}, names: []string{"user"}, link: true, before: true}
 
 // kindTestMail is the kind of the test mail.
 const kindTestMail = "test"
@@ -185,6 +191,9 @@ type mailState struct {
 	resume  atomic.Bool  // the settings changed: a pause ends
 	changes atomic.Int64 // of the settings, so that an older send pauses nothing
 	armed   atomic.Int64 // the worker's waits begun, for the tests
+	// releases are the release mails a limit held back, by the user; the
+	// worker's alone
+	releases map[int64]releaseWait
 }
 
 // mailWorker is the worker's own state.
@@ -294,10 +303,12 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		return mailExpired, nil
 	}
 	// by the stored state alone: no caller can claim an address verified
-	verified, err := s.addressVerified(ctx, q.UserID, q.To, now)
+	verified, err := s.addressVerified(ctx, q.UserID, q.To, k.before || class == store.MailNotice, now)
 	if err != nil {
 		return mailOff, err
 	}
+	// the one exception: a notice of the change that took the address
+	verified = verified || q.former && class == store.MailNotice
 	if !verified && !k.unverified {
 		s.log.Warn("mail not queued: its address is not a verified one", "mail", q.Kind, "to", mail.Mask(q.To))
 		return mailUnverified, nil
@@ -377,13 +388,20 @@ func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgo
 // overRecipient reports whether q's recipient has had what one day gives it,
 // of the mails of rows queued since since.
 func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
-	notices, others, resets, own := 0, 0, 0, 0
+	notices, others, resets := 0, 0, 0
+	// the share of an unverified address, over all accounts and the user's own
+	all, own := 0, 0
 	for _, m := range rows {
-		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled || m.Reset {
+		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
 			continue
 		}
-		if m.UserID == q.UserID {
-			own++
+		// a confirmation of the address starts its unverified count anew, and
+		// no other limit
+		if !m.Reset {
+			all++
+			if m.UserID == q.UserID {
+				own++
+			}
 		}
 		switch m.Class {
 		case store.MailNotice:
@@ -398,7 +416,6 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 	// An unverified address is held to its share whatever the kind, over all
 	// accounts; an account that mailed it nothing within the day is admitted
 	// once beyond it, so that others do not keep it from confirming.
-	all := notices + others
 	if !verified && (all >= mailUnverifiedPerAddressCap || all >= mailUnverifiedPerAddress && own > 0) {
 		return true
 	}
@@ -568,6 +585,13 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 	// failed did not write, is queued again, until that succeeds: the worker
 	// is the only sender, and it sends nothing now.
 	requeue := true
+	// once, before the first mail: the addresses no identity vouches for any
+	// more, which an older binary may have left
+	dropped := s.watchProviderAddresses(ctx)
+	if err := st.DropUnvouched(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("mail: the addresses of unlinked accounts not dropped", "error", err)
+	}
+	dropped(toldBy{cause: causeServer})
 	for ctx.Err() == nil {
 		now := clock.Now()
 		if requeue {

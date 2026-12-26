@@ -155,7 +155,8 @@ export function changeIdentity(run: Run, name: string, i: Identity, bySubject: b
   return run(name, () => api("PUT", accountPath(name, "/identities/" + i.id), bySubject ? { subject: value } : { email: value }), t("users.identityChanged"));
 }
 
-/** removeIdentity removes one of a user's identities (DELETE). */
-export function removeIdentity(run: Run, name: string, i: Identity): Promise<boolean> {
-  return run(name, () => api("DELETE", accountPath(name, "/identities/" + i.id)), t("users.identityRemoved"));
+/** removeIdentity removes one of a user's identities (DELETE); where an address stands on it, address says whether that goes too. */
+export function removeIdentity(run: Run, name: string, i: Identity, address: boolean): Promise<boolean> {
+  const choice = i.addresses?.length ? "?remove_address=" + address : "";
+  return run(name, () => api("DELETE", accountPath(name, "/identities/" + i.id) + choice), t("users.identityRemoved"));
 }

@@ -802,16 +802,20 @@ where none arrives, check the address and the spam folder,
 then try again the next day or ask an administrator.
 
 - A change takes the password again.
-  The old address stays the one in use until the new one is confirmed,
-  and gets the notices for seven days more.
+  The old address stays in use until the new one is confirmed,
+  and then gets the account's security mails for seven days more.
   Change or remove it again within that time
   and the oldest address keeps its seven days;
   one that was in use in between is dropped at once.
+  An old address only receives security mails:
+  it no longer counts as the account's address.
 - While a confirmed address and a new one stand side by side,
   **Drop the new address** gives up the new one alone.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
-  the address stays in use for seven days, and the fold says until when.
+  the account then has no address.
+  The removed one still receives the account's security mails for seven days,
+  and the fold says until when.
 - After a change or a removal the old address gets a mail with a link
   that drops it at once, in place of after seven days.
   Open it only if you made the change yourself, signed in to your account.
@@ -821,6 +825,8 @@ then try again the next day or ask an administrator.
   e-mail is off, the server has no public `https` address,
   or the user is disabled or has ended.
 - The page a mailed link opens names the address it confirms.
+- After a restore from a backup the addresses, the old addresses
+  and the time of the last change are those of the backup.
 - An owner, or whoever may set a user's password, can enter the address
   for that user under **System settings → Users**.
   Only the user confirms it.
@@ -828,9 +834,13 @@ then try again the next day or ask an administrator.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
-  Such an address goes again when that linked account is unlinked,
-  its provider is removed, or the provider's switch is turned off;
-  give it yourself here, with your password, to keep it.
+  When you remove that linked account, or link another in its place,
+  the question asks whether the address goes too, and it does unless you switch that off.
+  It also asks for your password, as removing the address does;
+  without a password it is refused: set one first.
+  An administrator who removes the provider, switches that trust off
+  or changes its issuer or client id is asked the same for all its addresses;
+  they stay unless the switch is turned on.
   An address you removed stays removed, also when a manager removed it:
   the provider fills none in until an address is set again here.
   With a second factor, this happens only
@@ -853,9 +863,13 @@ or what it may do:
 - an API key is made for your account or gets a new secret;
 - a sign-in provider's account is linked to yours or removed from it,
   also because the provider itself was removed;
-- your e-mail address is changed or removed (to the old address too),
-  also because the sign-in provider's account that confirmed it
-  no longer vouches for it;
+- your e-mail address is changed or removed (to the old address too);
+  an address that a further change within the seven days drops
+  is told of that change, though it gets nothing after it;
+- the sign-in provider's account that confirmed an address of yours
+  no longer vouches for it:
+  the address was kept as your own, or removed
+  (told at it too, with until when it gets security mails);
 - your old address is dropped by the link mailed to it
   (told at your present address, never at the dropped one);
 - your account is disabled or enabled again,
@@ -889,8 +903,8 @@ Massimo never asks you by mail to call a number, open a link or send a password.
 - Notices go only to a **confirmed** address.
 - For seven days after your address changes or is removed,
   the old one receives them too.
-- An address that goes with its provider's account receives nothing more.
-  Where no older address lasts, nobody can be told.
+- An address that goes at once, rather than staying for seven days,
+  gets one last notice of the change that took it.
 - You cannot turn them off for your account, and a disabled account
   still gets them. The owner can switch them off for the whole server
   ("E-mail" above).

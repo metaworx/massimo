@@ -43,22 +43,23 @@ func TestMailOldestAddressKeepsItsTime(t *testing.T) {
 	wantMailed := sentTo(t, s, ann.ID, a)
 	verifyBy(t, s, ann.ID, b, at(2*time.Minute))
 	check("V, A, B", at(2*time.Minute), b, []string{b, v}, end, at(2*time.Minute))
-	if e := addressNow(t, s, ann.ID); e.Holds(a, at(2*time.Minute)) || !e.Holds(v, at(2*time.Minute)) {
-		t.Errorf("held: %+v", e)
+	if e := addressNow(t, s, ann.ID); e.Receiving(a, at(2*time.Minute)) || !e.Receiving(v, at(2*time.Minute)) || e.Owns(v) {
+		t.Errorf("who receives: %+v", e)
 	}
 	wantRecipient(t, s, "the one in between", wantMailed, a, false)
 
-	// and removed: V again, until its own end, the change kept
+	// and removed: notices to V alone until its own end, the account no
+	// address, the change kept
 	if _, err := s.SetEmail(ctx, ann.ID, "", at(3*time.Minute), ann.ID); err != nil {
 		t.Fatal(err)
 	}
-	check("removed", at(3*time.Minute), v, []string{v}, end, at(3*time.Minute))
+	check("removed", at(3*time.Minute), "", []string{v}, end, at(3*time.Minute))
 	// set and removed again: nothing forgets or moves the change
 	for _, address := range []string{c, ""} {
 		if _, err := s.SetEmail(ctx, ann.ID, address, at(4*time.Minute), ann.ID); err != nil {
 			t.Fatal(err)
 		}
-		check("set and removed", at(4*time.Minute), v, []string{v}, end, at(3*time.Minute))
+		check("set and removed", at(4*time.Minute), "", []string{v}, end, at(3*time.Minute))
 	}
 
 	// after V's days a change starts new ones for the address replaced
@@ -66,7 +67,7 @@ func TestMailOldestAddressKeepsItsTime(t *testing.T) {
 	verifyBy(t, s, ann.ID, c, end.Add(2*time.Minute))
 	check("after V's days", end.Add(2*time.Minute), c, []string{c, b}, end.Add(2*time.Minute+week), end.Add(2*time.Minute))
 
-	// back to the oldest: it is the one in effect, the one between is gone
+	// back to the oldest: it is the account's, the one between is gone
 	verifyBy(t, s, ann.ID, b, end.Add(3*time.Minute))
 	check("back to the oldest", end.Add(3*time.Minute), b, []string{b}, time.Time{}, end.Add(3*time.Minute))
 }

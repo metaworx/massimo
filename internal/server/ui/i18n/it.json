@@ -2486,6 +2486,9 @@
   "providers.menuLabel": "Azioni di {name}",
 
   "providers.removeConfirm": "Rimuovere il provider {name}? Nessuno accede più tramite esso, e le identità presso di esso vengono eliminate.",
+  "providers.removeAddresses.one": "Rimuovi anche {n} indirizzo confermato da questo provider",
+  "providers.removeAddresses.other": "Rimuovi anche i {n} indirizzi confermati da questo provider",
+  "providers.saveAsk": "Salvare le modifiche a {name}? Non garantisce più per gli indirizzi che ha confermato. Restano degli utenti, a meno che non li rimuovi.",
 
   "providers.removed": "Provider {name} rimosso.",
 
@@ -2540,7 +2543,7 @@
   "mail.test.intro": "Questa è un'e-mail di prova del tuo server Massimo.",
   "mail.test.sent": "È stata inviata dalle impostazioni E-mail. Se l'hai ricevuta, il server può inviare e-mail tramite lo smarthost.",
   "mail.release.subject": "Il suo vecchio indirizzo riceve ancora e-mail sul suo account Massimo",
-  "mail.release.replaced": "L’indirizzo e-mail del suo account è stato sostituito con un altro il {when}. Un’e-mail separata l’ha informata.",
+  "mail.release.replaced": "L’indirizzo e-mail del suo account è stato sostituito con un altro il {when}. Un’e-mail separata potrebbe averla informata.",
   "mail.release.account": "Nome di accesso dell’account: {user}",
   "mail.release.still": "Questo indirizzo, quello vecchio, riceve ancora le e-mail di sicurezza dell’account fino al {until}, perché lei si accorga di una modifica non fatta da lei.",
   "mail.release.notyou": "Se NON ha fatto lei questa modifica: non usi il link qui sotto. Cambi la password e avvisi un amministratore del server.",
@@ -2549,8 +2552,8 @@
   "mail.release.link": "{link}",
   "mail.release.once": "Funziona una volta, fino al {until}, e solo mentre ha effettuato l’accesso a quell’account. Non chiede mai la password.",
   "mail.release_removed.subject": "Il suo vecchio indirizzo riceve ancora e-mail sul suo account Massimo",
-  "mail.release_removed.removed": "L’indirizzo e-mail del suo account è stato rimosso il {when}. Un’e-mail separata l’ha informata.",
-  "mail.release_removed.still": "Questo indirizzo riceve ancora le e-mail di sicurezza dell’account, e vale ancora come suo indirizzo, fino al {until}.",
+  "mail.release_removed.removed": "L’indirizzo e-mail del suo account è stato rimosso il {when}. Un’e-mail separata potrebbe averla informata.",
+  "mail.release_removed.still": "Questo indirizzo riceve ancora le e-mail di sicurezza dell’account fino al {until}.",
   "mail.verify.subject": "Conferma il tuo indirizzo e-mail per Massimo",
   "mail.verify.intro": "Questo indirizzo è stato inserito per un account su un server Massimo.",
   "mail.verify.account": "Nome di accesso dell'account: {user}",
@@ -2633,7 +2636,7 @@
   "mail.notice_sessions_ended.subject": "Sessioni del tuo account Massimo sono state chiuse",
   "mail.notice_sessions_ended.intro": "Sessioni attive o chiavi API del tuo account sono state chiuse.",
   "mail.notice_restored.subject": "Gli utenti del tuo server Massimo sono stati ripristinati da un backup",
-  "mail.notice_restored.intro": "Gli utenti del server sono stati ripristinati da un backup. Password, secondi fattori, chiavi API e indirizzi e-mail sono quelli di quel momento. Un indirizzo confermato da un provider di accesso non c'è più se quell'account o provider non è tornato con esso. Se non te lo aspettavi, avvisa un amministratore del server.",
+  "mail.notice_restored.intro": "Gli utenti del server sono stati ripristinati da un backup. Password, secondi fattori, chiavi API e indirizzi e-mail sono quelli di quel momento. Un indirizzo confermato da un provider di accesso non vale più come quello del tuo account se quell'account o provider non è tornato con esso. Se non te lo aspettavi, avvisa un amministratore del server.",
   "mail.notice_restored.backup": "Backup del: {backup}",
   "mail.notice_user_end_later.subject": "Il tuo account Massimo resta valido più a lungo",
   "mail.notice_user_end_later.intro": "La data di scadenza del tuo account è stata posticipata o rimossa.",
@@ -2643,7 +2646,10 @@
   "mail.notice_bound_cleared.intro": "Il limite a ciò che può raggiungere chi ha creato il tuo account è stato tolto: il tuo account ora può arrivare più lontano.",
   "mail.notice_address_released.subject": "Il tuo vecchio indirizzo e-mail non riceve più posta da Massimo",
   "mail.notice_address_released.intro": "Il tuo indirizzo e-mail precedente non riceve più posta da Massimo: è stato confermato dalla casella di quell'indirizzo, con l'accesso al tuo account.",
-  "mail.notice_address_unvouched.intro": "L'indirizzo e-mail del tuo account è stato rimosso: l'account presso il provider di accesso che l'aveva confermato non ne garantisce più.",
+  "mail.notice_address_unvouched.subject": "Un account collegato non conferma più un indirizzo e-mail del tuo account Massimo",
+  "mail.notice_address_unvouched.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato rimosso. Riceve le e-mail di sicurezza fino al {until}.",
+  "mail.notice_address_unvouched_gone.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato rimosso e non riceve più e-mail.",
+  "mail.notice_address_unvouched_kept.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato mantenuto: ora vale come tuo.",
   "mail.notice_notices_off.subject": "Gli avvisi di sicurezza di Massimo sono stati disattivati",
   "mail.notice_notices_off.intro": "Gli avvisi di sicurezza del tuo server Massimo sono stati disattivati. Nessuno viene informato delle modifiche al proprio account finché non vengono riattivati.",
   "mail.notice_notices_on.subject": "Gli avvisi di sicurezza di Massimo sono stati riattivati",
@@ -2837,7 +2843,7 @@
   "email.pending": "non confermato",
   "email.inEffect": "Indirizzo confermato: {address}",
   "email.limit": "Finché un indirizzo non è confermato, riceve al massimo 4 e-mail al giorno. Se non ne arriva nessuna entro pochi minuti, controlli l’indirizzo e la cartella dello spam; poi riprovi domani o chieda a un amministratore.",
-  "email.kept": "Indirizzo rimosso, ancora valido fino al {until}: {address}",
+  "email.kept": "Indirizzo rimosso, riceve ancora le e-mail di sicurezza dell’account fino al {until}: {address}",
   "email.pendingLine": "{address} non è ancora confermato. Apri il link nell'e-mail inviata a questo indirizzo, con l'accesso di questo utente; un link vale 24 ore. Nessuna e-mail? Inviala di nuovo.",
   "email.ownHint": "Massimo scrive a questo indirizzo dopo che l'hai confermato. Una modifica richiede la tua password attuale.",
   "email.otherHint": "L'utente conferma l'indirizzo, con l'accesso fatto, con il link ricevuto per e-mail; fino ad allora non è confermato.",
@@ -3017,6 +3023,7 @@
 
   "users.identityRemoveLabel": "Rimuovi {email} presso {provider}",
   "users.identityRemoveAsk": "Rimuovere {email} presso {provider}? Nessuno potrà più accedere qui con questo account.",
+  "users.identityRemoveAddress": "Rimuovi anche l’indirizzo {address} confermato da questo account",
 
   "users.identityBound": "collegata",
 

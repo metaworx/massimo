@@ -120,7 +120,7 @@ func (r *restorer) bringNotice(ctx context.Context, m OutboxMail) (bool, error) 
 		return false, nil
 	case err != nil:
 		return failed(err)
-	case !e.Holds(m.Recipient, now):
+	case !e.Receiving(m.Recipient, now):
 		return false, nil
 	}
 	recent, err := r.s.recentMail(ctx, r.tx, now.Add(-mailDay))
