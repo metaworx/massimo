@@ -33,7 +33,7 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (AUTO_TILE, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (AUTO_TILE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
@@ -828,14 +828,15 @@ def test_a_change_held_from_a_read_is_judged_by_its_age(new_context, case, watch
         clear_preferences()
 
 
-@pytest.mark.parametrize("ending", ["signed-in", "dismissed", "answered-after-dismissal"])
+@pytest.mark.parametrize("ending", ["signed-in", "superseded", "dismissed", "answered-after-dismissal"])
 def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context, case, watch, guard, ending):
     """The poll and a colour scheme changed while the page reads its
     settings, and another request meets a 401: the sign-in card takes both
     pushes, and the read, sent while the token was good, answers while the
     card is open, or after it is dismissed. It writes nothing over the two
-    changes: the same user's sign-in judges and sends them, and a card
-    dismissed sends the browser's values, which the server, without a
+    changes: the same user's sign-in judges and sends them, or, where the
+    server holds other values by then, finds them superseded and says so;
+    a card dismissed sends the browser's values, which the server, without a
     session, refuses and the page says were not sent (AP PageLeftovers
     v1.2, Block 4)."""
     name = f"Held {case.width}-{case.lang}"
@@ -844,6 +845,9 @@ def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context,
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         before = api_call("GET", "api/v1/me/preferences")
         before["schemes"] = {"format": "massimo-schemes/1", "schemes": []}
+        if ending == "superseded":  # changed on another device: the poll, and a scheme of the same name in other colours
+            other = page.evaluate("(n) => { const d = schemeDoc(schemeById('massimo')); return { name: n, light: { ...d.light, bg: '#123456' }, dark: d.dark }; }", name)
+            before = dict(before, ui=dict(before["ui"], poll=23), schemes=dict(before["schemes"], schemes=[other]))
         answer = {"status": 200, "content_type": "application/json", "body": json.dumps(before)}
         held, sent = [], []
         hold(page, "**/api/v1/me/preferences", "GET", held, sent)
@@ -879,6 +883,26 @@ def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context,
             ok, got = settled(page, server_ui, lambda ui: ui and ui.get("poll") == 41, 10)
             assert ok, f"the held poll sent after the sign-in: {got}"
             kept_here("after the sign-in")
+            stored = lambda: [c["name"] for c in ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []]
+            ok, got = settled(page, stored, lambda got: got == [name])
+            assert ok, f"the held scheme on the server: {got}"
+            return
+        if ending == "superseded":
+            sign_in(page, key=True, wait=None)
+            assert wait_held(page, held, n=2), "the sign-in's own read"
+            pause_clock(page)
+            try:
+                released(page, held[1], **answer)
+                page.locator(KEPT_NOTICE).wait_for(state="visible")
+                got = sorted(line[:3] for line in told_lines(page))
+                assert got == [["scheme", name, "superseded"], ["setting", "poll", "superseded"]], f"both told as superseded: {got}"
+                assert page.evaluate("state.settings.poll") == 23, "the newer poll stays"
+                assert page.evaluate("themeState.custom.map((c) => c.light.bg)") == ["#123456"], "and the newer scheme"
+                page.clock.run_for(2000)
+                answered(page, held=held)
+                assert not [p.post_data_json for p in pushes if p.post_data_json.get("poll") == 41] and not schemes, "neither change sent over the newer"
+            finally:
+                page.clock.resume()
             return
         dismiss()
         if ending == "answered-after-dismissal":
@@ -888,6 +912,39 @@ def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context,
         assert [s["name"] for s in schemes[0].post_data_json["schemes"]] == [name], f"the browser's scheme: {schemes[0].post_data_json}"
         said = f"document.getElementById('message').textContent.includes(t('prefs.saveFailed', {{ error: '' }}))"
         assert wait_until(page, said, 5), f"the page says it was not saved: {message_line(page)!r}"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+def test_a_held_change_a_read_is_judging_stays_with_the_card(new_context, case, watch, guard):
+    """A sign-in's read is out with the poll held from before it, which no
+    push waits for, and another request meets a 401. The read answers while
+    the card is open: the card holds the poll, and the same user's sign-in
+    sends it (AP PageLeftovers v1.2, Block 4)."""
+    page = own_page(new_context, guard, watch, **LEAVING)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        before = api_call("GET", "api/v1/me/preferences")
+        answer = {"status": 200, "content_type": "application/json", "body": json.dumps(before)}
+        held, sent = [], []
+        hold(page, "**/api/v1/me/preferences", "GET", held, sent)
+        pause_clock(page)
+        try:
+            # what the sign-in before it leaves for this read (settleSignIn): the browser's poll, and the mark of it
+            page.evaluate("() => { noteHeld('ui'); storeUserSetting('poll', 41); applyStoredSettings();"
+                          " heldNow = { who: whoIs(state.me), ui: { poll: { from: 10, to: 41, at: Date.now() } } }; loadPreferences(); }")
+            assert wait_held(page, held), "the settings asked for"
+            expire(page)  # another request's 401
+            released(page, held[0], **answer)
+        finally:
+            page.clock.resume()
+        sign_in(page, key=True, wait=None)
+        assert wait_held(page, held, n=2), "the sign-in's own read"
+        released(page, held[1], **answer)
+        ok, got = settled(page, server_ui, lambda ui: ui and ui.get("poll") == 41, 10)
+        assert ok, f"the held poll sent after the sign-in: {got}"
+        assert page.evaluate("state.settings.poll") == 41, "and in the page"
     finally:
         page.context.close()
         clear_preferences()

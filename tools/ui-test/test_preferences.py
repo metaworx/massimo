@@ -313,6 +313,39 @@ def test_a_change_made_while_the_settings_are_read_is_kept(page, case):
 
 
 @pytest.mark.clock
+def test_a_failed_read_keeps_no_value_that_was_changed_again(page, case, watch):
+    """A change waiting and the same setting changed again while the read is
+    out, and the read fails: the first value is not kept for a later
+    sign-in, and the server gets the second."""
+    watch.expected.append(("/api/v1/me/preferences", 500))
+    reads = ReadsHeld(page)
+    commit_field(page.locator("#poll-input"), "31")
+    reads.read()
+    commit_field(page.locator("#poll-input"), "33")
+    released(page, reads.held[0], status=500, content_type="application/json", body=json.dumps({"error": "disk full"}))
+    assert page.evaluate("localStorage.getItem('massimo.held')") is None, "the first value is not kept"
+    reads.sends(poll=33)
+
+
+@pytest.mark.clock
+def test_a_language_table_that_does_not_come_holds_no_push(page, case):
+    """The server's settings name another language, whose table does not
+    come: the read is over all the same, and a change made then is sent."""
+    reads = ReadsHeld(page)
+    tables, asked = [], []
+    hold(page, "**/ui/i18n/fr.json", "GET", tables, asked)
+    reads.read()
+    reads.answer(0, lang="fr")
+    assert wait_held(page, tables), "the table asked for"
+    try:
+        page.evaluate("setSetting('poll', 31)")
+        reads.sends(poll=31)
+    finally:
+        for route in tables:
+            route.continue_()
+
+
+@pytest.mark.clock
 def test_an_overtaken_read_of_the_settings_takes_nothing(page, case):
     """Of two reads under way the newer answers first: the older's answer,
     after it, changes nothing."""
@@ -323,6 +356,9 @@ def test_an_overtaken_read_of_the_settings_takes_nothing(page, case):
     reads.answer(0, poll=55)
     shows_poll(page, 23)
     assert page.evaluate("prefsSync.held.ui.poll") == 23, "the newer's holds"
+    reads.page.clock.run_for(2000)
+    answered(page, held=reads.held)
+    assert not [p.post_data_json for p in reads.pushes if p.post_data_json.get("poll") == 55], "nothing of the older's is sent"
 
 
 @pytest.mark.clock
@@ -337,6 +373,7 @@ def test_a_newer_read_takes_over_what_the_older_held(page, case):
     page.evaluate("() => { heldNow = { who: whoIs(state.me), ui: { readingSpeed: { from: 'medium', to: 'slow', at: Date.now() } } }; }")
     reads.read()
     commit_field(page.locator("#poll-input"), "35")
+    reads.waited("the first read out")  # the push now waits, begun before the second read
     reads.read()
     reads.answer(0, poll=55)
     shows_poll(page, 35)

@@ -449,17 +449,27 @@ function whoIs(me) {
 // askLogin opens, so that none goes out under whoever signs in;
 // resumePushes schedules them again, where the card is dismissed or
 // nobody was signed in before it (the same user's sign-in judges them
-// first: settleSignIn). What the card holds is judged then, so a read of
-// the settings under way that answers meanwhile neither judges nor sends
-// it: the browser keeps its values of those names over the answer.
+// first: settleSignIn). It takes what waits for its second and, of each
+// preference of which a read of the settings under way notes a change or
+// judges a held one, that one too: the read, answering while the card is
+// open, neither judges nor sends what the card holds, and the browser
+// keeps its values of those names over the answer. A preference the card
+// does not hold stays the read's.
 function holdPushes() {
-  const card = { ui: Object.keys(settingChanges()), schemes: Object.keys(heldSchemeChanges()) };
+  const prefs = new Set(takeScheduled());
+  for (const read of prefsReads) {
+    for (const key of ["ui", "schemes"]) if (read[key].size || (read.mark && read.mark[key])) prefs.add(key);
+  }
+  const card = {
+    ui: prefs.has("ui") ? Object.keys(settingChanges()) : [],
+    schemes: prefs.has("schemes") ? Object.keys(heldSchemeChanges()) : [],
+  };
   for (const read of prefsReads) {
     read.card = card;
     read.ui.clear();
     read.schemes.clear();
   }
-  return { prefs: takeScheduled(), notify: MassimoParts.notify.takeSave() };
+  return { prefs: [...prefs], notify: MassimoParts.notify.takeSave() };
 }
 
 function resumePushes(held) {
@@ -1172,7 +1182,8 @@ function flushPreferences() {
 // A setting or a scheme changed while the read is out is not judged: the
 // browser's value is laid over the answer and sent (noteMade), and no push
 // goes meanwhile (pushPreferences); one the sign-in card took meanwhile is
-// laid over too, and not sent by the read (holdPushes). A read that a newer one of the same
+// laid over too, not sent by the read, and judged by the sign-in against
+// what held before the read (holdPushes). A read that a newer one of the same
 // session has followed takes and writes nothing: the newer one took over
 // what it held (startRead).
 async function loadPreferences() {
@@ -1223,6 +1234,9 @@ async function takePreferences(read, { kept, who, sync, rules }) {
   const mine = storedSettings(); // app.js
   const ownSettings = Object.fromEntries([...over.ui].map((k) => [k, mine[k]]));
   const ownSchemes = Object.fromEntries([...over.schemes].map((name) => [name, schemeColours(themeState.custom, name)])); // theme.js
+  // the values that held before the answer: of what the card holds they stay the replaced ones
+  const heldUi = prefsSync.held.ui;
+  const heldSchemes = prefsSync.held.schemes;
   const now = Date.now();
   const told = [];
   if (sync) {
@@ -1256,8 +1270,15 @@ async function takePreferences(read, { kept, who, sync, rules }) {
     }
     for (const [k, c] of Object.entries(settings.send)) madeAt.ui[k] = c.at;
     for (const t of settings.told) told.push({ what: "setting", name: t.name, value: t.change.to, why: t.why });
-    takeSettings(ownSettings); // over the server's, prefsSync.held staying the server's
+    takeSettings(ownSettings); // over the server's, prefsSync.held staying the server's but for what the card holds
     takeSchemeChanges(ownSchemes);
+    // what the card holds replaced what held before: the sign-in judges it against that, not against this answer
+    if (heldUi) for (const k of read.card.ui) prefsSync.held.ui[k] = heldUi[k];
+    if (heldSchemes && prefs.schemes) {
+      const card = new Set(read.card.schemes);
+      const others = prefsSync.held.schemes.schemes.filter((s) => !card.has(s.name));
+      prefsSync.held.schemes.schemes = [...others, ...heldSchemes.schemes.filter((s) => card.has(s.name))];
+    }
     if (read.ui.size) schedulePreferences("ui");
     if (read.schemes.size) schedulePreferences("schemes");
   }
@@ -1269,6 +1290,9 @@ async function takePreferences(read, { kept, who, sync, rules }) {
     for (const t of judged.told) told.push({ what: "rule", name: t.name, value: t.change.to, why: t.why });
   }
   if (told.length) MassimoParts.signIn.keptNotice(who, told); // ui/src/signin/
+  // the answer is taken: the read is over before a language's table is fetched, which has no time limit
+  prefsReads.delete(read);
+  read.end();
   await applyStoredSettings();
 }
 
