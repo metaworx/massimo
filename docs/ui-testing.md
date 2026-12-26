@@ -59,8 +59,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   one look of such a wait, its result or its error.
 - `gave_up`:
   the `LookThrew` of a wait of a given name.
+- `NotHeld`:
+  what `wait_until` returns where it gave up, false, its `repr` the last value.
 - `wait_until`:
-  polls a page expression for a scaled time.
+  polls a page expression for a scaled time;
+  one that gives up says the last value it saw.
 - `settled`:
   looks until a condition holds of what it saw.
 - `fixed_read`:
@@ -2051,11 +2054,15 @@ Block 7):
   (Rooms with and without the House tile, a room's configuration and repairs,
   every page of the main area with a user's and an integration's panel open and
   the update's history, the Cube's repairs open on Cube settings, where the panel
-  stands in no card, and under Cubes, the sign-in card, the app's page with a
+  stands in no card, and under Cubes, the sign-in card, the first owner's card,
+  a Cube in error, the app's page with a
   server's Info) and, in each,
   runs axe's own rule of the order beside it:
   `axe_results(page, options={"runOnly": {"type": "rule", "values": ["heading-order"]}})`.
   A test of a new title walks it there and not by a selector of its own.
+  `test_long_headings_fit_at_390` takes the same states
+  (`main_states`, `cube_in_error_states`) and checks in German, French and
+  Polish that each heading ends within the window and is not cut.
 - **The stream watched** (`Stream`, the fixture `stream`):
   every page of the page fixture has `PAGE_KIT` before its own scripts,
   which records each event the page's listeners take,
@@ -2228,6 +2235,10 @@ the server's and the test's, in order,
   a wait that returns whether it was met is asserted where it is called
   (`assert wait_until(…)`, `assert scroll_settled(…)`, `assert wait_held(…)`),
   so that a timeout fails there and not three steps later;
+  a `wait_until` that gives up returns a false `NotHeld`, not `False`,
+  whose `repr`, which pytest shows for the failed assert,
+  says the last value the expression gave, cut at 150 characters,
+  and the wait's seconds, so it is never compared with `False`;
   a look of a wait that looks again which throws,
   as a read of an element the page has not drawn yet does,
   is a look that does not hold (`looked`, AP SteadyTests v2.3, Block 9):
