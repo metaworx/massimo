@@ -17,6 +17,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/view"
 )
 
 // roomRow is the store's row of a room of the rig's Cube, by its number.
@@ -376,5 +377,38 @@ func TestLogRoomOfADisagreement(t *testing.T) {
 	}
 	for _, outcome := range []string{"differ", "resent", "agree", "not_resent"} {
 		waitRoomRow(t, r.st, cubeID, "disagree", "the disagreement's line "+outcome, two, summaryIs("outcome", outcome))
+	}
+}
+
+// A line of the ring has its room's uid by the same rules as a row of the
+// store has its room.
+func TestLogRoomUIDOfARingLine(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, quiet())
+	firstConnected(t, r.ts)
+	// The recorded list holds room 6 and no room 9.
+	for _, c := range []struct {
+		name       string
+		info, gone map[uint8]string
+		room       uint8
+		deletion   bool
+		want       string
+	}{
+		{"listed", map[uint8]string{6: "a"}, map[uint8]string{6: "b"}, 6, true, "a"},
+		{"removed, a deletion's", nil, map[uint8]string{9: "b"}, 9, true, "b"},
+		{"removed, another line", nil, map[uint8]string{9: "b"}, 9, false, ""},
+		{"removed and not yet synced, a deletion's", map[uint8]string{9: "a"}, nil, 9, true, "a"},
+		{"removed and not yet synced, another line", map[uint8]string{9: "a"}, nil, 9, false, ""},
+	} {
+		info := map[uint8]view.RoomInfo{}
+		for n, uid := range c.info {
+			info[n] = view.RoomInfo{UID: uid}
+		}
+		r.rt.vwt.mu.Lock()
+		r.rt.vwt.info, r.rt.vwt.goneUIDs = info, c.gone
+		r.rt.vwt.mu.Unlock()
+		if got := r.rt.roomUID(c.room, c.deletion); got != c.want {
+			t.Errorf("%s: uid %q, want %q", c.name, got, c.want)
+		}
 	}
 }

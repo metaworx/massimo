@@ -164,10 +164,15 @@ func setpointShapes(a, b, room int64, n int, since, before time.Time) ([]pageSha
 		{"setpoints forward", EventQuery{CubeID: a, Forward: true, AfterID: int64(n / 2), Setpoints: true}},
 		{"setpoints since and before", EventQuery{CubeID: a, Since: since, Before: before, Setpoints: true}},
 		{"setpoints of several Cubes, with the server's", EventQuery{CubeIDs: []int64{a, b}, Server: true, Setpoints: true}},
+		// What the log's routes add (AP SetpointHistory v1.2, Block 5): a
+		// room's page forward, and the setpoint filter with a kind.
+		{"a room's setpoints forward", EventQuery{CubeID: a, Forward: true, AfterID: int64(n / 2), RoomID: room, Setpoints: true}},
+		{"setpoints of a kind", EventQuery{CubeID: a, Kind: "state", Setpoints: true}},
 	}
 	return shapes, map[string]string{
 		"a room's setpoints": "log_set_room", "a room's setpoints, before": "log_set_room", "a room's setpoints, no program": "log_set_room",
 		"setpoints": "log_set", "setpoints, no program": "log_set", "a device's setpoints": "log_cube_serial",
 		"setpoints forward": "log_set", "setpoints since and before": "log_set", "setpoints of several Cubes, with the server's": "log_set",
+		"a room's setpoints forward": "log_set_room",
 	}
 }

@@ -33,7 +33,7 @@ paths:
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   features:
                     type: object
-                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."
+                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, log_setpoints, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
@@ -4674,6 +4674,8 @@ paths:
         - {name: device, in: query, description: "Only events of this device, by its serial number or its radio address, also one the Cube no longer has", schema: {type: string, pattern: "^([0-9a-fA-F]{6}|[A-Za-z]{3}[0-9]{7})$", example: MEQ0000101}}
         - {name: user, in: query, description: "Only events this user started, by the login name, a removed user's too: those started with its rights (effective_user) or by it (real_user); a name the server does not know answers an empty page", schema: {type: string, example: anna}}
         - {name: command, in: query, description: "Only the events of this command (GET /api/v1/commands/{id}): its attempt, a discard and a retry, its outcome", schema: {type: integer, minimum: 1, example: 42}}
+        - {name: setpoints, in: query, description: "Only setpoint changes, the events with set_by: all of them, or no_program without the week programme's", schema: {type: string, enum: [all, no_program]}}
+        - {name: room, in: query, description: "Only the events of a room, by its uid (GET /api/v1/cubes/{sn}/rooms), a deleted room's too: its own, not those of a later room with its number; a uid the server does not know, or on a Cube's log that of another Cube's room, answers an empty page", schema: {type: string, example: "0b0c0d0e-1111-4222-8333-444455556666"}}
       responses:
         "200":
           description: Events as the stream sends them, each with its id in the log; those only a user with audit sees (sign-ins, lockouts) for such a user alone
@@ -4751,6 +4753,8 @@ paths:
         - {name: device, in: query, description: "Only events of this device: by its serial number, or by its radio address on every Cube", schema: {type: string, pattern: "^([0-9a-fA-F]{6}|[A-Za-z]{3}[0-9]{7})$", example: MEQ0000101}}
         - {name: user, in: query, description: "Only events this user started, by the login name: with its rights or by it", schema: {type: string, example: anna}}
         - {name: command, in: query, description: "Only the events of this command", schema: {type: integer, minimum: 1, example: 42}}
+        - {name: setpoints, in: query, description: "Only setpoint changes, the events with set_by: all of them, or no_program without the week programme's", schema: {type: string, enum: [all, no_program]}}
+        - {name: room, in: query, description: "Only the events of a room, by its uid (GET /api/v1/cubes/{sn}/rooms), a deleted room's too: its own, not those of a later room with its number; a uid the server does not know, or on a Cube's log that of another Cube's room, answers an empty page", schema: {type: string, example: "0b0c0d0e-1111-4222-8333-444455556666"}}
       responses:
         "200":
           description: Events as GET /api/v1/cubes/{sn}/log gives them, each Cube's with cube_serial
