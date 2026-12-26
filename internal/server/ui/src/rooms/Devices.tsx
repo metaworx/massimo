@@ -343,11 +343,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   return (
     <ListRow cls={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} rootRef={row} rootProps={{ "data-rf": d.rf_address }}
       fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")]}
-      focusBack={repairing} headCls="device-head" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
+      focusBack={repairing} headCls="device-head head-row" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
       whoCls="device-who"
       title={<span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>}
       badges={(
-        <span class="device-badges">
+        <span class="device-badges head-end">
           <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
           {(d.mismatches || []).map((m, i) => (
             <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />

@@ -27,8 +27,9 @@ const (
 // ErrNoRoom is a room the store has no row for.
 var ErrNoRoom = errors.New("store: no such room")
 
-// Room is one live row of rooms.
+// Room is one row of rooms, a live one but where RoomByUID reads it.
 type Room struct {
+	ID         int64
 	UUID       string
 	CubeID     int64
 	RoomID     uint8
@@ -41,12 +42,12 @@ type Room struct {
 // rfAddressText is a radio address as the store keeps it.
 var rfAddressText = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
-const roomColumns = `uuid, cube_id, room_id, temp_method, rf_address`
+const roomColumns = `id, uuid, cube_id, room_id, temp_method, rf_address`
 
 func scanRoom(row scanner) (Room, error) {
 	var r Room
 	var id int64
-	if err := row.Scan(&r.UUID, &r.CubeID, &id, &r.TempMethod, &r.RFAddress); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.CubeID, &id, &r.TempMethod, &r.RFAddress); err != nil {
 		return Room{}, err
 	}
 	r.RoomID = uint8(id)
@@ -75,6 +76,20 @@ func (s *Store) rooms(ctx context.Context, q interface {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// RoomByUID returns the row of the room of a uid, a deleted one too:
+// its lines in the log stay its own (rooms.id), whichever room takes its
+// number later. ErrNoRoom for a uid no room has or had.
+func (s *Store) RoomByUID(ctx context.Context, uid string) (Room, error) {
+	r, err := scanRoom(s.db.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE uuid = ?`, uid))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Room{}, ErrNoRoom
+	}
+	if err != nil {
+		return Room{}, fmt.Errorf("store: room %s: %w", uid, err)
+	}
+	return r, nil
 }
 
 // SyncRooms brings a Cube's rooms in step with the room numbers its

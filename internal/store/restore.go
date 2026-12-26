@@ -263,6 +263,10 @@ var scopeTables = []scopeTable{
 	{table: "backup_pending"},
 	{table: "server_backups"},
 	{table: "server_backup_copies"},
+	// a settings run goes on over a restore of the server; its command and
+	// its Cube are cleared or kept by the schema
+	{table: "config_runs"},
+	{table: "config_run_values"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -901,6 +905,15 @@ func (r *restorer) run(ctx context.Context) error {
 	}
 	if err := r.cubes(ctx); err != nil {
 		return err
+	}
+	// A settings run goes on over a restore of other scopes. After one of
+	// users or integrations its user and key ids may be somebody else's, so
+	// a live run is over: it ends as one whose starter may not send.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if _, err := r.exec(ctx, `UPDATE main.config_runs SET state = ?, why = 'starter', ended = coalesce(ended, ?)
+			WHERE state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
+			return err
+		}
 	}
 	for i := len(r.temps) - 1; i >= 0; i-- {
 		if _, err := r.exec(ctx, `DROP TABLE temp.`+q(r.temps[i])); err != nil {

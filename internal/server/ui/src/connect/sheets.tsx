@@ -144,7 +144,7 @@ export interface MoveView {
   text: string;
   yes: string;
   no: string;
-  /** The button that goes on goes against advice: amber (docs/ui.md, "A question shows what it is"). */
+  /** The button that goes on goes against advice: amber (docs/ui.md, "Questions before an action"). */
   warn?: boolean;
 }
 

@@ -73,6 +73,8 @@ const (
 type roomSetpoint struct {
 	target cube.Target
 	st     cube.SetTemperature
+	// asked is who asked for it, which a re-send of it keeps (asked.go).
+	asked any
 }
 
 // resendKey is the queue's key of a room's re-send.
@@ -367,7 +369,8 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 		}
 		return false
 	}
-	res := rt.queue.Enqueue(engine.Command{Key: resendKey(room), Priority: engine.PriorityLow, Lines: []cube.Message{m}, Wanted: wanted}).Wait(ctx)
+	res := rt.queue.Enqueue(engine.Command{Key: resendKey(room), Priority: engine.PriorityLow, Lines: []cube.Message{m}, Wanted: wanted,
+		Asked: r.w.sent.asked}).Wait(ctx)
 	if ctx.Err() != nil {
 		return
 	}
@@ -419,7 +422,10 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 func (s *Server) resendEvent(w confirmWrite, outcome, level string) event {
 	summary := summaryOf(w)
 	summary["outcome"] = outcome
-	return event{Kind: "unconfirmed", Source: "device", Level: level, Time: time.Now(), Summary: summary, Command: s.commandRow(w.command)}
+	// A re-send is always a room's own write (resend.go), so it carries
+	// its room for the log's room_id (B3).
+	return event{Kind: "unconfirmed", Source: "device", Level: level, Time: time.Now(), Summary: summary,
+		Command: s.commandRow(w.command), room: w.room}
 }
 
 // resendConfirmed is the line of a re-send every device of which shows

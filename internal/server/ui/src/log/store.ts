@@ -38,6 +38,7 @@ import { logDeviceName, logDeviceSerial, logKind, logLineCube, logRangeStart, lo
 import { logHash } from "./address";
 import { keepLevelsOf, logAlerts, markLogSeen, onAlertLines, readLogAlerts, settleLogAlert } from "./alerts";
 import { cubesHidden, cubesKey, settleChoices } from "./choices";
+import { forgetSetpoints, liveSetpoint, loadSetpoints, resyncSetpoints, setpointsCubeChanged } from "./setpointsStore";
 
 /** view is the lines drawn, newest first: those of logState.lines that match the filter and the choices. */
 export const view = signal<LogLine[]>([]);
@@ -269,6 +270,7 @@ function logQuery(before?: string | null, after?: number): string {
  * answers bring their lines.
  */
 export function appendLogEvent(ev: LogEvent): void {
+  liveSetpoint(ev);
   if (logState.cubes === "all" || logState.level === LOG_OPEN) return;
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
@@ -339,6 +341,7 @@ let alertLinesHeld = false;
  */
 export async function loadLog(): Promise<void> {
   if (!state.serial) return;
+  if (logState.setpoints) return loadSetpoints();
   logLoadCubeRooms();
   if (logState.level === LOG_OPEN) return loadOpenAlerts();
   if (alertLinesHeld) {
@@ -584,7 +587,7 @@ async function readOn(all: boolean): Promise<void> {
  * way, nor under Open alerts, whose lines the alerts' answers bring.
  */
 export async function pollLog(): Promise<void> {
-  if (!logState.open || logState.cubes !== "all" || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
+  if (!logState.open || logState.setpoints || logState.cubes !== "all" || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
   return readOn(true);
 }
 
@@ -802,8 +805,12 @@ export function clearLogFilter(): void {
  * Cube's, and only names its lines again.
  */
 export function logCubeChanged(): void {
-  if (logState.cubes === "all") {
-    if (logState.open) renderLog();
+  const left = setpointsCubeChanged();
+  if (logState.cubes === "all" && !logState.setpoints) {
+    if (!logState.open) return;
+    if (!left) return renderLog();
+    setAddress(logHash(), "replace"); // the view ended: the plain log's address, and its lines
+    void loadLog();
     return;
   }
   logState.gen++;
@@ -919,6 +926,7 @@ export async function settle(id: number): Promise<void> {
  * session's number). The choices stay: they are the log's address.
  */
 export function forgetLog(): void {
+  forgetSetpoints();
   logState.gen++;
   logState.lines = [];
   alertLinesHeld = false;
@@ -950,6 +958,10 @@ let resyncFor: { gen: number; n: number } | null = null;
  * after it (flowEnded).
  */
 export function serverEvent(ev: { kind: string }): void {
+  if (ev.kind === "resync" && logState.open && logState.setpoints) {
+    void resyncSetpoints();
+    return;
+  }
   if (ev.kind !== "resync" || !logState.open || logState.cubes === "all" || logState.level === LOG_OPEN) return;
   if (logState.loading || logState.polling) {
     resyncFor = { gen: logState.gen, n: session() };

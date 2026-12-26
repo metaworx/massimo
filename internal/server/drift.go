@@ -943,7 +943,7 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 			delete(d.holds, id) // they agree: the state from before a change is done
 		}
 		if ep != nil && !ep.reported.IsZero() {
-			evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "info", Time: at,
+			evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "info", Time: at, room: id,
 				Summary: map[string]any{"room": id, "outcome": "agree", "minutes": wholeMinutes(now.Sub(ep.since))}})
 		}
 		delete(d.rooms, id)
@@ -966,7 +966,7 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 		for _, m := range cmp {
 			members = append(members, memberSummary(m))
 		}
-		evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "warn", Time: at,
+		evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "warn", Time: at, room: id,
 			Summary: map[string]any{"room": id, "outcome": "differ", "minutes": wholeMinutes(now.Sub(ep.since)), "members": members, "differs": differing(cmp)}})
 	case unshown:
 		ep.reported = now // nothing goes past a late setpoint; the wait starts once it is shown or replaced
@@ -988,7 +988,7 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 			why = "no_state"
 		}
 		if why != "" {
-			evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "info", Time: at,
+			evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "info", Time: at, room: id,
 				Summary: map[string]any{"room": id, "outcome": "not_resent", "why": why}})
 			return evs, nil
 		}
@@ -1119,11 +1119,11 @@ func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 	}
 	if errors.Is(err, engine.ErrUnwanted) {
 		rt.drift.notSent(r, s.roomNow())
-		rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(),
+		rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), room: r.room,
 			Summary: map[string]any{"room": r.room, "outcome": "not_resent", "why": why}})
 		return
 	}
-	ev := event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), Summary: r.summary("resent")}
+	ev := event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), room: r.room, Summary: r.summary("resent")}
 	if err != nil {
 		ev.Level, ev.Summary["outcome"] = "warn", "resend_failed"
 		ev.setFailure(err)

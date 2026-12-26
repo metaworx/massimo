@@ -120,6 +120,9 @@ var settleRules = map[string]settleRule{
 	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
 	// an automatic backup failed: the next one taken
 	"backup": {by: []string{"backup"}},
+	// a settings run that ended with failures: said once in the log, no
+	// alert (AP HouseSettings v1.5)
+	"config_run": {ends: func(line *event) time.Time { return line.Time }},
 	// a restore failed: the next one done
 	"restore_done": {by: []string{"restore_done"}},
 	// a server backup, or its copy to a target, that failed and is not

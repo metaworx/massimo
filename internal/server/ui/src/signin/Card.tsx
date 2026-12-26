@@ -87,7 +87,7 @@ import { Select } from "../shared/field";
 import { Icon, IconButton } from "../shared/icon";
 import { languageOptions, tParts, useLang } from "../shared/lang";
 import { Dropdown, MenuItem } from "../shared/menu";
-import { ModeSelect } from "../shared/mode";
+import { ModeChoice } from "../shared/mode";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, splitVersion, version } from "../shared/server";
@@ -114,7 +114,7 @@ function Menu() {
         setSetting("lang", validSetting("lang", v) || "auto");
         changeLanguage(state.settings.lang).then(applyLanguage);
       }} />
-      <ModeSelect id="login-mode" label={t("appearance.title")} wide />
+      <ModeChoice id="login-mode" label={t("appearance.title")} wide />
       <hr id="login-menu-servers-sep" class={"menu-sep" + hid(!servers)} />
       <MenuItem id="login-menu-servers" cls={servers ? undefined : "hidden"} icon={<Icon symbol="icon-servers" cls="ni" />} label={t("app.selectServer")}
         disabled={card.working} onClick={toServers} />

@@ -3141,6 +3141,70 @@ export interface DeviceResult {
   params?: Record<string, unknown>;
 }
 
+export interface ConfigPlan {
+  plan: string;
+  cost_pct: number;
+  duty_cycle_pct: number;
+  ceiling_pct: number;
+  rooms_now: number;
+  backup: boolean;
+  rooms: {
+    room_id: number;
+    wakeups: number;
+    radiograms: number;
+    cost_pct: number;
+    warnings: "silent"[];
+    devices: {
+      rf_address: string;
+      changes: {
+        field: string;
+        /** The value written; null where the Cube does not say */
+        old: unknown;
+        new: unknown;
+      }[];
+    }[];
+  }[];
+  equal: {
+    rf_address: string;
+    field: string;
+  }[];
+  /** What a retry or an undo leaves alone, something else having changed it */
+  changed?: {
+    rf_address: string;
+    field: string;
+  }[];
+}
+
+export interface ConfigRun {
+  id?: string;
+  kind?: "send" | "undo";
+  state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
+  by?: string;
+  /** @format date-time */
+  started?: string;
+  ceiling_pct?: number;
+  budget?: Budget;
+  rooms?: {
+    room_id: number;
+    state: RunState;
+    why?: string;
+    devices: {
+      rf_address: string;
+      state: RunState;
+      why?: string;
+      changes: {
+        field: string;
+        old: unknown;
+        new: unknown;
+        state: RunState;
+      }[];
+    }[];
+  }[];
+}
+
+export type RunState = "waiting" | "sending" | "sent" | "confirmed" | "unconfirmed" | "partial" | "failed" | "skipped" | "unsent" | "unknown";
+
 export interface RoomConfig {
   id?: number;
   name?: string;
@@ -3169,6 +3233,95 @@ export interface RoomConfig {
     temp_offset?: number;
     display_actual?: boolean;
   }[];
+}
+
+export interface ConfigOverview {
+  budget: Budget;
+  rooms: OverviewRoom[];
+}
+
+export interface OverviewRoom {
+  id: number;
+  name: string;
+  /**
+   * The tag to send as If-Match with a write of the room's programme; absent
+   * for a room without a thermostat
+   */
+  program_etag?: string;
+  value?: OverviewValue;
+  /** The room's thermostats, radiator thermostats first */
+  devices: OverviewDevice[];
+}
+
+/**
+ * A room's value: the fields of GET …/rooms/{id}/config and the days of
+ * …/program, over the values written; absent for a room without a thermostat.
+ * A room without a radiator thermostat has no window_open_minutes, decalc_day,
+ * decalc_hour, max_valve_pct or valve_offset_pct
+ */
+export interface OverviewValue {
+  source?: string;
+  comfort_temp: number;
+  eco_temp: number;
+  max_setpoint: number;
+  min_setpoint: number;
+  window_open_temp: number;
+  window_open_minutes?: number;
+  boost_minutes: number;
+  boost_valve_pct: number;
+  decalc_day?: string;
+  decalc_hour?: number;
+  max_valve_pct?: number;
+  valve_offset_pct?: number;
+  program: WeekProgram;
+}
+
+export interface OverviewDevice {
+  rf_address: string;
+  name: string;
+  type: DeviceType;
+  /**
+   * The Cube holds no valid state for it: not reported since its restart, or
+   * out of date
+   */
+  silent: boolean;
+  /** The Cube has not heard it for some minutes; silent is then true too */
+  out_of_date: boolean;
+  config: OverviewConfig;
+  program: WeekProgram;
+  /**
+   * Fields of config and program.<day> on their way, whose new value is shown
+   */
+  pending: string[];
+  /** Fields past their write's deadline, shown as the device has them */
+  unconfirmed: string[];
+}
+
+/**
+ * A thermostat's own settings, those on their way counted; a wall thermostat
+ * has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or
+ * valve_offset_pct
+ */
+export interface OverviewConfig {
+  comfort_temp: number;
+  eco_temp: number;
+  max_setpoint: number;
+  min_setpoint: number;
+  temp_offset: number;
+  window_open_temp: number;
+  window_open_minutes?: number;
+  boost_minutes: number;
+  boost_valve_pct: number;
+  decalc_day?: string;
+  decalc_hour?: number;
+  max_valve_pct?: number;
+  valve_offset_pct?: number;
+  /**
+   * A wall thermostat's; absent without a valid state and no write bringing one
+   */
+  display_actual?: boolean;
+  /** The key lock; absent without a valid state and no write bringing one */
+  locked?: boolean;
 }
 
 export interface SwitchPoint {

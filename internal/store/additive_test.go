@@ -79,7 +79,14 @@ func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx con
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("after %s.down.sql:\n%v\nwant the schema of %d:\n%v", name, got, prev, want)
 	}
-	if after := tableRows(t, db); fmt.Sprint(after) != fmt.Sprint(before) {
+	after := tableRows(t, db)
+	for table, n := range before {
+		// A table the migration added goes, empty here.
+		if _, kept := after[table]; !kept && n == 0 {
+			delete(before, table)
+		}
+	}
+	if fmt.Sprint(after) != fmt.Sprint(before) {
 		t.Fatalf("the rows after %s.down.sql: %v, before %v", name, after, before)
 	}
 	return filled

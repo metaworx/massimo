@@ -12,12 +12,13 @@
  * free, scrolling inside. It follows the bar through its moves, closes with
  * it, and closes by the "?" again, by Escape, by a press outside and by the
  * focus leaving it for anything but the "?" (Tab: the box is no modal, and
- * every time stands while it is open, D90-A, the store's setHelp, so that it
- * must not stay open behind the focus). Escape gives the focus back to the
- * button (popup.ts); a press by the mouse or a finger gives it to none, where
- * a focus on the "?", in the front card's cell, would hold that card's time
- * for as long as the pointer moves; a focus that was in the box as the bar
- * goes returns to where it was before it came into the column.
+ * every time stands while it is open, UiCleanup.D90-A, the store's setHelp,
+ * so that it must not stay open behind the focus). Escape gives the focus back
+ * to the button (popup.ts); a press by the mouse or a finger gives it to none,
+ * where a focus on the "?", in the front card's cell,
+ * would hold that card's time for as long as the pointer moves;
+ * a focus that was in the box as the bar goes returns to where it was before it
+ * came into the column.
  *
  * Its text says what the messages are, how long they stay, what the user can
  * do with them, what the time line, the pile and the buttons of the bar are:

@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.120.0)
+# Massimo — CI Conventions (v1.123.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -320,8 +320,8 @@ Other paths stay out of the list because something tests them:
 the rolling notes use its `changelog.sh`),
 `.gitattributes` and `.gitignore` (line endings, what `make` counts as dirty),
 and `tools/**`.
-The Guidelines job runs `tools/identifiers` itself,
-since that check reads the project's documents and changelog too.
+The Guidelines job runs `tools/identifiers` and `tools/doccheck` itself,
+since those checks read the project's documents too.
 
 A change to the site's documents alone answers `site=true`, and `code=false`
 with it (owner, 2026-11-13, AP SiteOnly):
@@ -344,7 +344,8 @@ it copies `site.css` and `privacy.html` as they are, whatever they hold,
 and never builds the docs.
 A new file under `packaging/site/` is code until it is listed.
 Only the Guidelines job and Site read them:
-Guidelines with `tools/identifiers` and the guidelines' check of README's
+Guidelines with `tools/identifiers`, `tools/doccheck`
+and the guidelines' check of README's
 generated parts against `docs/fragments/`,
 Site by building the docs and checking every link.
 One Go test reads one of them too,
@@ -2012,6 +2013,31 @@ the vendored files, and the commit messages.
 The job checks out with the submodule and the full history with the tags,
 because the changelog check compares the released sections with the tag messages.
 
+Its step Documents runs two scripts of the project's own,
+Python's standard library alone,
+each first with `--self-test`:
+`tools/doccheck/links.py` holds every relative link and anchor
+of the tracked documents and the site's pages to a file and a heading,
+and refuses a link to `main` in the landing page and `docs/fragments/`
+but for the links it lists;
+`tools/doccheck/headings.py` holds every cited heading,
+`<document>.md, "Heading"`, in code and documents,
+to a heading of a tracked document.
+A citation in a released migration is not edited,
+since stores hold its text:
+a heading it names keeps its name,
+or the citation is excused in `headings.py`,
+by citing file, document and heading.
+Each script's description says what it does not read.
+Both read tracked files alone and take their anchors from
+`GUIDELINES/shared`'s `md_html.py`, as the site's pages do.
+They are scripts and not Go tests,
+so that a change of documents alone stays a cheap run
+(AP ReaderDocs, Block 7).
+They are on `main` alone,
+so a wrong link or citation made on a maintenance line
+shows only in its upward merge.
+
 Its step Release line runs `packaging/version.sh check` with the branch the run is for:
 the base of a pull request, else the pushed ref.
 The release line file `packaging/line` must exist and say one line, `X.Y`;
@@ -2133,6 +2159,10 @@ and the pull request says which lines were checked (`GUIDELINES/project/_CONTRAC
 "Branches and pull requests").
 The session that merged into `maint/<x.y>`, or cut a release there,
 merges it upward into `main` with a `merge:` commit straight away (D1-A);
+before it pushes that commit, `main`'s tree guards run on the merged tree,
+`go test ./tools/ui-test/idioms/ ./tools/helpers/`,
+since the merge can bring tests of a maintenance line under rules only
+`main` has;
 plan commits alone are not merged up for their own sake (owner, 2026-12-09;
 `GUIDELINES/project/_CONTRACT.md`, "Branches and pull requests").
 A push to `maint/<x.y>` runs the suite as a push to `main` does (section 2),

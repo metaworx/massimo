@@ -1032,7 +1032,8 @@ function canSync() {
 // before the first change since (noteHeld); null where the page knows
 // none. A change whose push met a 401 goes back to them (takeBack). failed
 // is, by preference, what takes back the message line's failure of its last
-// push (showMessage's return), which a later push of it that works does (D127-A).
+// push (showMessage's return), which a later push of it that works does
+// (UiCleanup.D127-A).
 // who is whose the waiting ones are, as whoIs names the user who scheduled
 // them (dropOthers).
 const prefsSync = { timer: null, keys: new Set(), who: "", held: { ui: null, schemes: null }, failed: { ui: null, schemes: null } };

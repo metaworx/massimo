@@ -10,7 +10,7 @@ import json
 import pytest
 
 from helpers import (FOUND2, SEARCHING, TOAST, choose_cube, cube_item, found_text, open_found, safe_route, scaled_ms, scroll_width,
-                     show_view, toast_gone, wait_held, wait_toast, wait_until)
+                     show_view, stub_me, toast_gone, wait_held, wait_toast, wait_until)
 
 GATEWAY = {"en": "gateway", "de": "Gateway"}
 VIA_PROXY = {"en": "via proxy at {address}", "de": "über Proxy {address}"}
@@ -279,6 +279,26 @@ def test_search_toast_shows_the_found(page, case):
     assert toast_gone(page), "and closes the message"
     assert page.locator(".cube-found-row[data-serial='KEQ0000000']").is_visible(), "the found Cube, the fold open"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
+    show_view(page, "tiles")
+
+
+def test_search_button_in_the_cubes_card(page, case):
+    """System settings → Cubes holds the button that searches for new Cubes,
+    for a role with cubes (AP HomePage v1.0, D4-B): it searches as the Cube
+    choice's entry does and says what it found; without cubes there is none."""
+    show_view(page, "system")
+    button = page.locator("#cubes-list .search-cubes")
+    button.click()
+    wait_toast(page, found_text(case.lang, 1), kind="question")
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    stub_me(page, ["read", "pair", "discover"])
+    try:
+        page.evaluate("MassimoParts.cubes.render()")
+        assert wait_until(page, "!document.querySelector('#cubes-list .search-cubes')", 5), "no button without cubes"
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
+    page.locator(TOAST + " .toast-close").click()
     show_view(page, "tiles")
 
 

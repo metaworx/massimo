@@ -47,10 +47,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = 'docs/fragments/_documents.md'
 # The documents under docs/ left out of the list on purpose: the test plans
-# and the reports of their runs, which stay in the repository alone.
+# and the reports of their runs and of measurements, which stay in the
+# repository alone.
 UNLISTED = (
     'docs/testing-windows.md',
     'docs/testing-writes.md',
+    'docs/reports/stream-of-all-cubes-2026-12-25.md',
     'docs/reports/windows-test-2026-11-05.md',
     'docs/reports/write-test-2026-11-05.md',
 )

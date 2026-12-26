@@ -518,7 +518,8 @@ CREATE TABLE cubes (
     updated_at         TEXT    NOT NULL,
     updated_by         INTEGER REFERENCES users (id)
 );
--- migration 0024: the serial unique among the Cubes not removed (D11-A; UNIQUE (serial) before)
+-- migration 0024: the serial unique among the Cubes not removed
+-- (StoreRaise.D11-A; UNIQUE (serial) before)
 CREATE UNIQUE INDEX cubes_serial ON cubes (serial) WHERE deleted_at IS NULL;
 
 CREATE TABLE preferences (
@@ -570,7 +571,9 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     data       TEXT    NOT NULL,                  -- JSON: the event object as GET …/log returns it today
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
-    real_user_id INTEGER REFERENCES users (id)    -- 0024: who started it, the effective user but for an integration's user acting for a linked one
+    real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
+    room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
+    set_by     TEXT                               -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -585,6 +588,11 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
+-- migration 0300: a room's rows by time, for AP Apartments
+CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
+-- migration 0300: the setpoint changes alone, a room's and each Cube's, in id order
+CREATE INDEX log_set_room ON log (cube_id, room_id) WHERE set_by IS NOT NULL;
+CREATE INDEX log_set ON log (cube_id) WHERE set_by IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
 
@@ -622,7 +630,8 @@ CREATE TABLE backups (
 );
 CREATE INDEX backups_cube_time ON backups (cube_id, taken_at);
 
-CREATE TABLE backup_data (                      -- migration 0024 (D5-B), backups.body before
+-- migration 0024 (StoreRaise.D5-B), backups.body before
+CREATE TABLE backup_data (
     id   INTEGER PRIMARY KEY REFERENCES backups (id) ON DELETE CASCADE,  -- the backup's
     data BLOB    NOT NULL                       -- the backup file, gzip; a tombstone has no row
 );
@@ -683,9 +692,9 @@ CREATE TABLE integrations (                     -- migration 0021
     merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
     key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
-    -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
-    -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
-    -- and <uuid>:<subject>
+    -- 0024 dropped key, user_id and system_user_id (StoreRaise.D8-C):
+    -- its users are those whose users.integration_id it is,
+    -- named <uuid>:, <uuid>:system and <uuid>:<subject>
 );
 
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
@@ -706,7 +715,8 @@ CREATE TABLE user_identities (                  -- migration 0016, made again by
     real_user_id INTEGER REFERENCES users (id), -- 0021 (own_user_id until 0024), an integration's: the user made at its first call, kept when linked
     system_generated INTEGER NOT NULL DEFAULT 0,-- 0021: the integration's own system user (Home Assistant's Supervisor, …)
     last_level   TEXT    NOT NULL DEFAULT ''    -- 0021: the level of its last call, for display; 0024: '', view, control or admin
-    -- 0024 (D6-B): and updated_at, version, deleted_at, origin; a removed identity is a tombstone
+    -- 0024 (StoreRaise.D6-B): and updated_at, version, deleted_at, origin;
+    -- a removed identity is a tombstone
 );
 -- unique (provider_id, subject) where bound, (provider_id, email) where not,
 -- (integration_id, subject) for an integration's, each among the identities not removed
@@ -782,7 +792,7 @@ Notes on the tables:
   A Cube row is never deleted by the server;
   "Remove" sets `configured = 0` and `deleted_at` (`RemoveCube`) and keeps the events,
   the audit and the backups of the Cube with the row.
-  Discovery makes no row for a serial with removed rows (D20-B):
+  Discovery makes no row for a serial with removed rows (StoreRaise.D20-B):
   it is found in memory only until it is added, as new or restored.
 - `log.data` (`events.data` before migration 0014) is the event JSON as the
   stream and `GET …/log` send it,
@@ -861,6 +871,38 @@ Notes on the tables:
   the log's alerts show a failed sign-in also to who may settle it,
   as docs/api-v1.md says under "GET /api/v1/log/alerts";
   a page by command reads `log_command`.
+  Migration 0300 (AP SetpointHistory v1.1, Block 2) names a row's room,
+  `room_id`, set when the event is emitted: a device's row carries the room
+  the Cube's metadata has the device in then, a room's own event
+  (a room setpoint, a rename) that room;
+  the Cube's own line has none;
+  a line of a device that is in no room, or has left, has the room its event names
+  (the room it left, or a command's), else none.
+  A room's number is used again, so a line that comes late,
+  such as a "not confirmed" of a deleted room, can carry the new room of that number.
+  A room that the Cube's list no longer holds is on no line but those of its deletion
+  and of the devices that left with it.
+  Where a number is removed and used again before the server has read the list between,
+  the new room keeps the old one's row, as it keeps its uid and settings.
+  It also adds `set_by`, who or what changed a setpoint,
+  on the row of a setpoint change alone (docs/api-v1.md, the log's event).
+  To tell what a setpoint change differs from after a start,
+  the server reads once per Cube the newest `state` row with a valid state
+  of each of its RTs and WTs, by its serial (`LastStates`):
+  a walk of `log_cube_serial` from its end that stops at the first such row,
+  so it does not grow with the log.
+  A device whose rows are pruned or missing has nothing to differ from.
+  A page of setpoint changes carries the literal term `set_by IS NOT NULL`,
+  as a page of warnings does its level:
+  a room's reads `log_set_room`, one without a room `log_set`,
+  a device's `log_cube_serial`, and the week programme's changes
+  (`program`) are left out by a filter on the rows read.
+  A page of a room without the setpoint term has no index of its own:
+  it walks the Cube's rows and filters them,
+  all of them for a room with less than a page, as a deleted one;
+  a client combines `room` with `setpoints`, or expects that walk.
+  `log_room_time` serves none of these, which are in id order;
+  it is for AP Apartments' pages of a room by time.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,
   per Cube and then for the server's rows,
   30 days by default as decision 5 took it, 0 keeping everything.
@@ -944,6 +986,31 @@ Notes on the tables:
   A row has no `uuid`, `version`, `deleted_at` or `origin`:
   the watch is this server's, is not replicated,
   and is deleted rather than marked.
+- `config_runs` and `config_run_values` (migration 0301)
+  are the server's settings runs, one per Cube, finished ones too
+  until the next one takes its place, so that a run goes on after a restart:
+  `config_runs` the run (uuid, Cube, kind, state, why, the request's command,
+  user and API key, started, ended, alive, idle seconds),
+  `config_run_values` one field of one thermostat
+  (room, device, field, `old`, `new`, `was` as JSON, state, why, attempts
+  when the Cube accepted it, and what a cut-off send left open).
+  A retry writes the run anew under the same uuid;
+  an undo is a new run of the old values, whose `forced` rows are sent
+  although the device shows the value already.
+  The rows of a run are committed before its first radiogram,
+  a room's as `sending` before its command is queued, the result after.
+  Registration and abort commit with `synchronous=FULL`,
+  so that a power cut keeps them without a checkpoint;
+  a call through an integration keeps its user's identity, level
+  and installation id, which `commands` does not.
+  A run's `id` is never given out twice (`AUTOINCREMENT`).
+  `real_user_id` is the starter's real user.
+  A restore of users or integrations ends the live runs (`interrupted`, `starter`).
+  A removed Cube's run is ended (`interrupted`); a deleted row's run goes
+  with it (`ON DELETE CASCADE`).
+  The command a live run names is not dropped at a start.
+  They are not replicated, without `version`, `deleted_at` or `origin`,
+  and never restored, so a restore of the server leaves a run going.
 - `server_backup_keys`, `server_backup_targets`, `server_backups` and
   `server_backup_copies` (migration 0103) are the catalogue of the server's own
   backups ("Server backups", section 7).
@@ -977,10 +1044,10 @@ Notes on the tables:
   The owned tables (`users`, `tokens`, `cubes`, `settings`, `preferences`,
   `backups`, and since 0024 `user_identities`) also carry `version INTEGER`,
   `deleted_at TEXT` and `origin TEXT` (decision 14, taken),
-  `deleted_at` every table's tombstone (D7: `tokens.revoked_at` until 0024),
-  and the first migration seeds `settings` with `node.id` and `tenant.id`.
-  The listing above leaves those columns out so that it stays readable;
-  the migration file has them,
+  `deleted_at` every table's tombstone (StoreRaise.D7: `tokens.revoked_at` until
+  0024), and the first migration seeds `settings` with `node.id` and
+  `tenant.id`. The listing above leaves those columns out so that it stays
+  readable; the migration file has them,
   and so does `internal/store/migrations/store.sql`.
 - `rooms` (migration 0017) are each Cube's rooms as the server knows them,
   kept in step with the Cube's metadata:
@@ -996,11 +1063,12 @@ Notes on the tables:
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
   which a change of it now versions.
 - A removed row keeps its unique name, which is unique among the rows not
-  removed only (migration 0024, D10-A and D11-A): `users.name`, `roles.key`,
-  `auth_providers.key`, `rooms (cube_id, room_id)` and `cubes.serial`.
-  A Cube whose serial has removed rows is added as a row of its own, or one of
-  them is restored by its uuid, with its log, backups, rooms, commands and audit
-  (`AddCube`, `RemovedCubes`).
+  removed only (migration 0024, StoreRaise.D10-A and StoreRaise.D11-A):
+  `users.name`, `roles.key`, `auth_providers.key`,
+  `rooms (cube_id, room_id)` and `cubes.serial`.
+  A Cube whose serial has removed rows is added as a row of its own,
+  or one of them is restored by its uuid, with its log,
+  backups, rooms, commands and audit (`AddCube`, `RemovedCubes`).
 - `push_subscriptions` (migration 0010) are the browsers and apps a user's
   notifications go to by Web Push (docs/api-v1.md, "Notifications"):
   each tied to the session or API key that subscribed,
@@ -1207,22 +1275,22 @@ the fill of rows without a source, `cube_options`,
 now `cubes.proxy_virtual`) and tidies the schema:
 the backups' files in `backup_data`;
 `effective_user_id` and `real_user_id` in `log`,
-`audit` and `user_identities` (D2-A;
+`audit` and `user_identities` (StoreRaise.D2-A;
 `real_user_id` filled for every row with a user,
 the audit rows of a call through an integration with its user's own);
 an integration's users named `<uuid>:`,
 `<uuid>:system` and `<uuid>:<subject>` under `users.integration_id`,
-and `integrations` without `key`, `user_id` and `system_user_id` (D3-A, D8-C);
-the columns of a replicated row on `user_identities`,
-whose deletes are tombstones now, and a uuid on `roles` (D6-B);
-`tokens.revoked_at` as `deleted_at` (D7);
-a removed row's name unique among the live ones only,
-the users' `-del-…` suffixes taken off (D10-A, D11-A);
-and the rest of D9-A (`commands.deleted_at` and `commands_cube_time` gone,
-`auto_domains` a JSON array, `request_expires_at`, a CHECK on `last_level`).
-It runs with the foreign keys off and makes a table again as `<name>_new`,
-copied, dropped and renamed; `log` is altered, never made again.
-Its down part, `0024_raise.down.sql`,
+and `integrations` without `key`, `user_id` and `system_user_id`
+(StoreRaise.D3-A, StoreRaise.D8-C); the columns of a replicated row on
+`user_identities`, whose deletes are tombstones now,
+and a uuid on `roles` (StoreRaise.D6-B); `tokens.revoked_at` as `deleted_at`
+(StoreRaise.D7); a removed row's name unique among the live ones only,
+the users' `-del-…` suffixes taken off (StoreRaise.D10-A, StoreRaise.D11-A);
+and the rest of StoreRaise.D9-A (`commands.deleted_at` and `commands_cube_time`
+gone, `auto_domains` a JSON array, `request_expires_at`,
+a CHECK on `last_level`). It runs with the foreign keys off and makes a table
+again as `<name>_new`, copied, dropped and renamed; `log` is altered,
+never made again. Its down part, `0024_raise.down.sql`,
 makes the file of version 23 again to the byte of `sqlite_master`,
 every row a binary for 23 wrote as it was; its header names what it loses,
 L1 to L8: who made a row where an integration acted for a linked user (L1),
@@ -1233,7 +1301,7 @@ made again from its name (L4), the role's uuid and a second row of one key (L6),
 the time and the user of a Cube's option (L7),
 and the never written `deleted_at` of tokens and commands (L8).
 Several rows of one serial (a Cube added again after its removal,
-D15-C) are all kept: the one not removed keeps the serial,
+StoreRaise.D15-C) are all kept: the one not removed keeps the serial,
 else the newest removed, and each other, removed,
 is `<serial>~<its id>` in `cubes.serial` alone, with its log, backups, rooms,
 commands and audit rows;
@@ -1555,6 +1623,24 @@ lives out its four hours at most.
 Its down part, `0204_session_handover.down.sql`, drops them,
 taking the file back to 203;
 it loses the handover tokens held, and which sessions were moved home.
+`0300_log_setpoints.sql`, the first of the block after 0204
+("Two lines of releases"; AP SetpointHistory v1.1, Block 2),
+adds `log.room_id` and `log.set_by` with the indexes `log_room_time`,
+`log_set_room` and `log_set`, additively, keeping `min_reader` 202
+(section 5, `log`).
+A binary for 202 or later reads the file and writes its log rows without them.
+Its down part, `0300_log_setpoints.down.sql`, drops the indexes and the columns,
+taking the file back to 204;
+it loses the room and the setpoint source of every log row, and only that.
+
+`0301_config_runs.sql` (AP HouseSettings v1.5, Block 3)
+adds the tables `config_runs` and `config_run_values`
+with the indexes `config_runs_cube` and `config_runs_command`,
+additively, keeping `min_reader` 202.
+A binary for 202 or later reads the file, neither resumes nor locks,
+and leaves the rows.
+Its down part, `0301_config_runs.down.sql`, drops both tables,
+taking the file back to 300; only the settings runs are lost.
 
 Rules:
 
@@ -1636,7 +1722,7 @@ Rules:
   and a test-only raise undone by its down parts,
   from the binary and from the file,
   to the schema of a fresh file (`downgrade_test.go`).
-  For 0024 (`raise_test.go`, D14-A): each release's dump,
+  For 0024 (`raise_test.go`, StoreRaise.D14-A): each release's dump,
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
@@ -1777,6 +1863,8 @@ their holder passes every check of `restart` as a holder of `restart` does,
 and `GET /api/v1/me` lists `restart` beside them.
 `backup.server` includes `backup.retry` alike: who makes,
 pushes and pulls the server's backups sees their state and retries one.
+`cubes` includes `discover` (AP HomePage, D11-F):
+who adds and configures Cubes searches for them too.
 The include is taken at the check, on the set the bounds leave
 (the role's set less the capabilities disabled for every role,
 an integration's ceiling and maximum, a call's level):
@@ -1806,7 +1894,8 @@ moves such a user off it, and an owner gives it back.
 The rule holds for `users`, `guests` and `passwords` alike,
 and for `integrations` in the role it gives (docs/api-v1.md, "Authentication").
 Both includes were decided on 2026-11-25 (AP StartConfiguration, D37),
-and on the same day that `reboot` does not include `update` (D40-A).
+and on the same day that `reboot` does not include `update` (D40-A);
+that of `cubes` came with AP HomePage (D11-F).
 
 The default roles, as seeded.
 `owner` has every capability.
@@ -3097,7 +3186,7 @@ the credential identifier from which the server derives the user's OPRF key,
 so `user rename` registers the password again under the new name
 and ends the user's sessions; its keys, preferences and audit stay with the row.
 A removed user's row keeps its name, which is unique among the users not
-removed only (migration 0024, D10-A),
+removed only (migration 0024, StoreRaise.D10-A),
 so that the name is free and a user added under it is a row of its own.
 From migration 0015 to 0024 a removed row was renamed `<name>-del-YYYYMMDD-HHNN`,
 the removal's time in UTC, `-<id>` added where that was taken;
@@ -3250,9 +3339,9 @@ Approved, the integration gets its own user `<uuid>:`,
 the integration's uuid and a colon, holding its API key,
 a user `<uuid>:system` for the calls no user started,
 both with the role `integration` and `users.integration_id` naming it,
-and its maximum, `max_caps` (migration 0024, D3-A and D8-C;
-until then a `key` made from its name, `casa-esempio`,
-and users `<key>` and `<key>.system`).
+and its maximum, `max_caps` (migration 0024,
+StoreRaise.D3-A and StoreRaise.D8-C; until then a `key` made from its name,
+`casa-esempio`, and users `<key>` and `<key>.system`).
 The own user's `display_name` is the reported name at first,
 and follows a name reported anew only while it still is the name reported before:
 a name the owner gave stays.
@@ -3866,7 +3955,7 @@ a table added later is placed there, or a restore would leave it out.
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 ##### A backup from before the box's key
 
@@ -3981,9 +4070,16 @@ A restore, in this order:
      with the list of what is missing (a user by name, a Cube by serial, …).
      One the schema lets go (`ON DELETE SET NULL`) is cleared,
      and so is one to a session, which never comes back.
+     So a restore of the history without the Cubes keeps a line's room
+     where the store has the room still, and leaves the line without one
+     where it does not (`log.room_id`).
+     A restore of the Cubes without the history leaves a line without its room
+     where the backup does not hold that room's row,
+     and a line that waited for the writer meanwhile is written without it.
    - A live row the backup lacks is removed.
-     Where a row outside the scopes still names it and its table keeps removed
-     rows (`deleted_at`), it stays, marked removed:
+     Where a row outside the scopes still names it, by a reference the schema
+     does not let go, and its table keeps removed rows (`deleted_at`),
+     it stays, marked removed:
      a user who left since the backup stays in the audit's rows.
      What the schema removes with it (`ON DELETE CASCADE`) goes,
      the sessions of a user removed among them.
@@ -4290,6 +4386,7 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
   before a read, before a server backup and at the stop;
+  a line that names a room a restore removed while it waited is written without it;
   a line the store refuses, such as one of a command that a restore removed
   while the line waited, is dropped alone, counted and warned of;
   the paging query;
@@ -4636,3 +4733,10 @@ and `massimo store info` only counts them.
 The one reader is the app's instrumented tests
 (`app/android/app/src/androidTest/kotlin/ch/metaworx/massimo/Host.kt`),
 within one test on a fresh server.
+
+**The schema's other names**,
+with the next migration that makes the table again anyway:
+`cubes.first_seen`, `auth_failures.window_start` and `locked_until`
+beside the `*_at` names; `enabled` beside `disabled`;
+`log.device` beside `rf_address`; and the backups' other columns.
+They are names alone, so no migration is made for them.

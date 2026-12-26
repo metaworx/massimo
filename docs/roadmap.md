@@ -30,11 +30,25 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
       `discover` on a Cube with a static address.
    9. Discovery on the Pi with the spare Cube on the same network,
       with the DHCP flag in the found row.
+   10. A new room on the test Cube: `PUT …/devices/{rf}` with `room_name`
+       moves the test RT into a new room and back
+       (docs/api-v1.md, "A new room"),
+       the C line and the room list read after each move,
+       and the room left empty deleted with `DELETE …/rooms/{id}`.
+       The lines are today's move, tested on 2026-12-09;
+       a move that makes its room through Massimo is not.
+       The finding goes into the notes on moves on the test Cube
+       in docs/cube-protocol.md the day it is made.
 3. **Packaging, the rest** (AP Packaging is retired:
    each part needs a plan of its own, once its condition holds):
    Windows code signing (none for now;
    SignPath Foundation once the project has a reputation to name,
-   Certum as fallback);
+   under a name a search finds;
+   Certum's open-source certificate as the fallback,
+   if SignPath declines or has not answered after two months;
+   it brings the README's "Code signing policy" section
+   and the signature checked in the sign job
+   and in the Windows CI job);
    the rpm, once a user of a dnf box asks;
    the MSI and winget, with a beta or stable channel;
    a container image, once a NAS user asks;
@@ -52,7 +66,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 7. **TLS, later**, each a plan of its own: UPnP,
    a Pebble job in CI so that a test reaches an ACME server.
 8. **Translations**:
-   a native speaker's review of FR, IT, NL and PL.
+   a native speaker's review of FR, IT, NL and PL;
+   a restore plan's notes said in the page's language
+   (they are English strings without codes, `internal/backup/plan.go`).
 10. **Firmware dump** of the spare Cube: the adapter came,
     and on 2026-11-10 JTAG did not answer
     and the DataFlash could not be powered in circuit
@@ -70,7 +86,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     docs/server.md's items, and points 13 and 18 of docs/store.md section 10,
     which name two options each, once the server mode starts.
 12. **Small ones**:
-    the stale threshold once real data shows what fits;
     the UI ignoring the short `connected: false` of the six-hourly refresh and
     the budget reconnects;
     `install` warning that the API is open to the LAN
@@ -78,10 +93,8 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a hardware check of whether a window sensor or an eco button hears a wakeup,
     its room's (`z:1e,G,<room>`) or its own (`z:1e,D,<rf>`), and of a room's
     wakeup in a room whose master is 000000 with a device in it;
-    `keepAs` in internal/update ignoring its removal of the temporary file,
-    so that a `.tmp` it cannot remove shows as "file exists";
-    the server's warning of a tie by serial (`plainServedAlready`) giving
-    the plain address alone, not the stored Cube's.
+    the Debian CI job installing the build job's packages,
+    where that job runs, instead of building its own.
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
     and with it the `edge` mode (design.md);
@@ -91,23 +104,14 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     published on F-Droid and on Google Play.
 17. **An iOS app**:
     the same as the Android app; published on the App Store.
-18. **Rooms in the page, for v0.20**:
-    create a room, and put a device into it.
-    The page moves a device into an existing room only,
-    and the API has no route of its own that makes a room
-    (docs/api-v1.md, "Not in version 1");
-    the route comes first (the owner, 2026-11-26;
-    moved from v0.18 to v0.19 on 2026-12-09,
-    to v0.20 on 2026-12-24).
-19. **A check of the browser at the page's load**:
-    test for what the page needs, not for a list of versions, and warn,
-    without blocking, where it lacks some of it;
-    a plain script of old JavaScript, since a browser too old cannot load the
-    parts (the owner, 2026-12-09).
-20. **Long files split, at the end of v0.20** (the owner, 2026-12-10):
+20. **Long files split, at the end of v0.22** (the owner, 2026-12-10;
+    moved with Apartments from v0.20 on 2026-12-25):
     once Apartments and HeatSource have landed, one general cleanup splits
     the source files that have grown long,
     such as `internal/server/repair_api.go` and `internal/server/logalerts.go`.
+    The protocol lines still built outside `internal/protocol/cube`
+    move into it: the proxy's virtual Cube rewriting and building `s:`,
+    and `massimo legacy` building a radiogram line and the `m:00,` line.
 21. **Signed proof of the server for the app** (optional, no plan yet;
     the owner, 2026-12-11):
     the app remembers a public key of the server at its first sign-in;
@@ -148,3 +152,31 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a user who cannot sign in asks for a code by writing an audit event,
     which an administrator settles by making a one-time code for that user.
     Later, not built; from the retired AP SecondFactor.
+25. **v0.20** (the owner, 2026-12-25):
+    the app's pages on shared parts (AP AppPages)
+    and the mobile app's core (AP MobileApp, Block 1);
+    item 18 is for it too.
+26. **v0.21** (the owner, 2026-12-25), built on the branch `feat/0.21`,
+    before Apartments:
+    all Cubes on one home page (no plan yet), first;
+    the week programmes and settings of all rooms (AP HouseSettings),
+    built after it;
+    the history of a room's setpoint changes (no plan yet).
+27. **v0.22** (the owner, 2026-12-25):
+    apartments, their scopes and guests (AP Apartments),
+    and the pages of v0.21 for a user limited to an apartment;
+    then item 20.
+28. **Repairs** (no plan yet):
+    re-link one device in place;
+    set an RT or a WT to its room's state;
+    the automatic re-link of a room whose link error lasts,
+    only after a run on the spare Cube
+    (the one finding so far says a re-link mends links,
+    not a weak radio path, docs/cube-protocol.md);
+    the guided re-pair that keeps a device's name, room and configuration.
+29. **A value the server refused is outlined on its field**:
+    a refusal carries a `code` and its `params`,
+    but only two codes name their field
+    (`temp_invalid`, `config_valve_pct_invalid`).
+30. **One help button and a part for a card's frame**,
+    after the home page work has changed the head rows.

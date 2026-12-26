@@ -7,7 +7,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLEncoder
 
-/** Who sent a message over the bridge (docs/app.md, "Where the bridge exists"). */
+/** Who sent a message over the bridge (docs/app.md, "Where the bridge exists, and with what"). */
 enum class Caller { CONNECT, SERVER, NONE }
 
 /** Origins of the pages the shell shows, and what each may ask of the bridge. */

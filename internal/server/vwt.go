@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,21 @@ import (
 type vwtState struct {
 	mu   sync.Mutex
 	info map[uint8]view.RoomInfo // by room, through roomInfo
+	// roomIDs is each room's row in the store (rooms.id), by room number,
+	// for the log's room_id of a room's own lines and of its devices'
+	// (AP SetpointHistory v1.2, Block 2); goneRooms is the row of each
+	// room the Cube's list has lost, for the lines of its deletion, which
+	// may come after. Written under mu, by syncRooms and refreshRooms.
+	roomIDs, goneRooms map[uint8]int64
+	// goneUIDs is goneRooms for a Cube without rows, whose uids are in
+	// info alone: the uid of each room the Cube's list has lost, for the
+	// ring's lines of its deletion. Written under mu.
+	goneUIDs map[uint8]string
+	// sync is held over a whole syncRooms, and over refreshRooms' clear
+	// and read, so that rows read before a restore are not written after
+	// it. Taken before mu; no caller holds another lock of the runtime's
+	// or the server's.
+	sync sync.Mutex
 	// pub guards last and sent: the pump publishes, and so does a change
 	// of the settings through the API.
 	pub sync.Mutex
@@ -65,6 +81,13 @@ func (rt *runtime) roomInfo() map[uint8]view.RoomInfo {
 // Every room of the metadata is kept, a hidden one too, so that hiding a
 // room keeps its uid and settings; the views leave hidden rooms out.
 func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
+	rt.vwt.sync.Lock()
+	defer rt.vwt.sync.Unlock()
+	s.syncRoomsLocked(ctx, rt)
+}
+
+// syncRoomsLocked is syncRooms with rt.vwt.sync held.
+func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) {
 	md := rt.client.Snapshot().Metadata()
 	if md == nil {
 		return
@@ -79,6 +102,7 @@ func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 		if err != nil {
 			s.log.Error("rooms not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
 		} else {
+			roomIDs := map[uint8]int64{}
 			for _, r := range rows {
 				ri := view.RoomInfo{UID: r.UUID, TempMethod: r.TempMethod}
 				if r.RFAddress != "" {
@@ -87,9 +111,22 @@ func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 					}
 				}
 				info[r.RoomID] = ri
+				roomIDs[r.RoomID] = r.ID
 			}
 			rt.vwt.mu.Lock()
 			rt.vwt.info = info
+			if rt.vwt.goneRooms == nil {
+				rt.vwt.goneRooms = map[uint8]int64{}
+			}
+			for n, row := range rt.vwt.roomIDs {
+				if _, ok := roomIDs[n]; !ok {
+					rt.vwt.goneRooms[n] = row
+				}
+			}
+			for n := range roomIDs {
+				delete(rt.vwt.goneRooms, n)
+			}
+			rt.vwt.roomIDs = roomIDs
 			rt.vwt.mu.Unlock()
 			return
 		}
@@ -103,7 +140,64 @@ func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 		}
 		info[id] = ri
 	}
-	rt.vwt.info = info
+	if rt.vwt.goneUIDs == nil {
+		rt.vwt.goneUIDs = map[uint8]string{}
+	}
+	for n, ri := range rt.vwt.info {
+		if _, ok := info[n]; !ok {
+			rt.vwt.goneUIDs[n] = ri.UID
+		}
+	}
+	for n := range info {
+		delete(rt.vwt.goneUIDs, n)
+	}
+	rt.vwt.info = info // the rows known stay, for the log
+}
+
+// roomListed reports whether the Cube's list holds a room; true without a
+// list, there being nothing to go by.
+func (rt *runtime) roomListed(room uint8) bool {
+	md := rt.client.Snapshot().Metadata()
+	return md == nil || slices.ContainsFunc(md.Rooms, func(r cube.RoomMeta) bool { return r.ID == room })
+}
+
+// roomUID is roomRowID for a line of the ring: the room's uid, by the same
+// rules; "" for none.
+func (rt *runtime) roomUID(room uint8, deletion bool) string {
+	listed := rt.roomListed(room)
+	rt.vwt.mu.Lock()
+	defer rt.vwt.mu.Unlock()
+	ri, known := rt.vwt.info[room]
+	switch {
+	case listed:
+		return ri.UID
+	case !deletion:
+		return ""
+	case known: // the list read, the rooms not yet synced
+		return ri.UID
+	}
+	return rt.vwt.goneUIDs[room]
+}
+
+// roomRowID is a room's row in the store (rooms.id), by the Cube's room
+// number, for the log's room_id of a room's own lines and of its
+// devices'; 0 for none (a Cube without a store, or a room it has no row
+// for). A room the Cube's list does not hold has none but for a line of
+// its deletion (deletion, ofDeletion).
+func (rt *runtime) roomRowID(room uint8, deletion bool) int64 {
+	listed := rt.roomListed(room)
+	rt.vwt.mu.Lock()
+	defer rt.vwt.mu.Unlock()
+	row, known := rt.vwt.roomIDs[room]
+	switch {
+	case listed:
+		return row
+	case !deletion:
+		return 0
+	case known: // the list read, the rows not yet
+		return row
+	}
+	return rt.vwt.goneRooms[room]
 }
 
 // kindOf is the request's view of the devices, ?devices=.

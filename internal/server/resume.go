@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -61,6 +62,13 @@ type subscriber struct {
 	// IntegrationLeftovers, D9-A).
 	told map[string]bool
 	gone chan struct{}
+	// goneOnce, where the subscribers of a merged stream share one gone,
+	// makes the close happen once whichever Cube's subscriber falls behind
+	// first; nil for a subscriber of its own.
+	goneOnce *sync.Once
+	// part names the Cube of a merged stream's subscriber, which each event
+	// it gets is stamped with (stamp); "" for a Cube's own stream.
+	part string
 }
 
 // sees reports whether the subscriber gets an event published for user
@@ -171,10 +179,10 @@ func (rt *runtime) publishLocked(ev event, user int64) {
 			continue
 		}
 		select {
-		case ch <- ev:
+		case ch <- sub.stamp(ev):
 		default:
 			delete(rt.subs, ch)
-			close(sub.gone)
+			sub.end()
 		}
 	}
 }

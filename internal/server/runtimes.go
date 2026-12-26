@@ -137,6 +137,23 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 		// the hold's event first, which a test may wait for
 		qopts.OnHold = func(h engine.Hold) { rt.held(h); gate(h) }
 	}
+	// The record of who asked for what (asked.go), made as each line is
+	// sent.
+	rt.asked.now = s.checkNow
+	if next := qopts.OnRadio; next != nil { // a test's own, beside it
+		qopts.OnRadio = func(cmd engine.Command, l cube.Message) func(*cube.SendResult, error) {
+			done, theirs := rt.onRadio(cmd, l), next(cmd, l)
+			return func(r *cube.SendResult, err error) {
+				for _, f := range []func(*cube.SendResult, error){done, theirs} {
+					if f != nil {
+						f(r, err)
+					}
+				}
+			}
+		}
+	} else {
+		qopts.OnRadio = rt.onRadio
+	}
 	// The queue's lines went to slog.Default() before: serve gave it no
 	// logger of its own.
 	if qopts.Logger == nil {
@@ -152,6 +169,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 		rt.storeID.Store(c.StoreID)
 		rt.loadOptions(context.Background())
 		s.resumeBackupWatch(context.Background(), rt)
+		s.loadRun(rt)
 	}
 	return rt
 }
@@ -171,6 +189,7 @@ func (s *Server) register(rt *runtime) error {
 	}
 	s.cubes[key] = rt
 	s.order = append(s.order, key)
+	s.cubesChanged.nudge()
 	return nil
 }
 
@@ -209,6 +228,7 @@ func (s *Server) unregister(rt *runtime) {
 		}
 	}
 	s.order = kept
+	s.cubesChanged.nudge()
 }
 
 // trackRuntime is track for a runtime: counted while Run's context
@@ -235,6 +255,7 @@ func (s *Server) startRuntime(rt *runtime) {
 	rt.runMu.Lock()
 	rt.cancel, rt.done = cancel, done
 	rt.runMu.Unlock()
+	rt.runs.open(ctx)
 	var wg sync.WaitGroup
 	run := func(f func()) {
 		wg.Add(1)
@@ -250,7 +271,9 @@ func (s *Server) startRuntime(rt *runtime) {
 	if s.opts.RefreshInterval > 0 {
 		run(func() { s.refresh(ctx, rt) })
 	}
-	go func() { defer s.wg.Done(); wg.Wait(); close(done) }()
+	// A settings run starts later, by a request: its goroutine is waited
+	// for with the runtime's own.
+	go func() { defer s.wg.Done(); wg.Wait(); rt.runs.close(); close(done) }()
 }
 
 // stopRuntime stops a runtime's goroutines and waits for them.
@@ -314,7 +337,7 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 	}
 	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
 		ShowHidden: rt.showHidden, MaxDutyPct: s.opts.Queue.MaxDutyPct, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
-		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
+		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
 	ctx, cancel := context.WithCancel(parent)
 	pr := &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}
 	s.proxyMu.Lock()
