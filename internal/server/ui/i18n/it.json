@@ -175,6 +175,8 @@
   "err.mail_password_missing": "lo smarthost ha un utente ma nessuna password è salvata; inserirla",
   "err.mail_password_lost": "la password salvata non si apre (opaque.key perso o di un altro archivio); inserirla di nuovo",
   "err.mail_address_bad": "non è un solo indirizzo e-mail semplice",
+  "err.mail_test_budget": "il limite di e-mail del server per l’ora o il giorno è esaurito; riprovare più tardi",
+  "err.mail_test_day": "al massimo 20 e-mail di prova al giorno; riprovare più tardi",
   "err.mail_test_limit": "al massimo 5 e-mail di prova in 10 minuti; riprovare più tardi",
   "err.mail_link_gone": "questo link è sconosciuto, già usato o scaduto",
   "err.mail_link_limit": "troppe richieste di link; riprovare più tardi",
@@ -2692,7 +2694,7 @@
   "mail.notice_address_unvouched.subject": "Un account collegato non conferma più un indirizzo e-mail del tuo account Massimo",
   "mail.notice_address_unvouched.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato rimosso. Riceve le e-mail di sicurezza fino al {until}.",
   "mail.notice_address_unvouched_gone.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato rimosso e non riceve più e-mail.",
-  "mail.notice_address_unvouched_kept.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato mantenuto: ora vale come tuo.",
+  "mail.notice_address_unvouched_kept.intro": "L'account presso un provider di accesso che aveva confermato un indirizzo e-mail del tuo account non lo garantisce più. L'indirizzo interessato è stato mantenuto: ora vale come tuo. La reimpostazione della password via e-mail a questo indirizzo è possibile solo dopo un giorno.",
   "mail.notice_notices_off.subject": "Gli avvisi di sicurezza di Massimo sono stati disattivati",
   "mail.notice_notices_off.intro": "Gli avvisi di sicurezza del tuo server Massimo sono stati disattivati. Nessuno viene informato delle modifiche al proprio account finché non vengono riattivati. Le modifiche alle impostazioni e-mail vengono comunque inviate ai proprietari.",
   "mail.notice_notices_on.subject": "Gli avvisi di sicurezza di Massimo sono stati riattivati",
@@ -3076,6 +3078,7 @@
   "users.identityRemoveLabel": "Rimuovi {email} presso {provider}",
   "users.identityRemoveAsk": "Rimuovere {email} presso {provider}? Nessuno potrà più accedere qui con questo account.",
   "users.identityRemoveAddress": "Rimuovi anche l’indirizzo {address} confermato da questo account",
+  "users.keptAddressWaits": "Un indirizzo mantenuto non è mai stato provato da un link inviato per e-mail: la reimpostazione della password via e-mail a quell’indirizzo è possibile solo dopo un giorno.",
 
   "users.identityBound": "collegata",
 

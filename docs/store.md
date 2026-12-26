@@ -1433,6 +1433,9 @@ Notes on the tables:
   and is what `UserEmail.ChangedSince` returns;
   `UserEmail.SettledAt`, the later of it and `email_verified_at`,
   is what counts the time the account's address has stood.
+  An address kept when its provider's identity stops vouching for it
+  gets `email_verified_at` of that moment, since no mailed link ever proved it:
+  `SettledAt` counts anew from it, and `email_changed_at` stays.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
@@ -1502,6 +1505,9 @@ Notes on the tables:
   client secret is, the row's `uuid` its additional data,
   so a box copied to another row does not open,
   and it is erased once the mail is sent or given up.
+  A test mail goes outside the queue and has a row without body or recipient,
+  written `sent` before its send and set `failed`, without `sent_at`,
+  where it did not go: the day's bound of test mails counts both.
   The sealed text holds the recipient and the user too,
   and a row whose columns differ from it is not sent.
   The `recipient` is a content column: no query or index names it,

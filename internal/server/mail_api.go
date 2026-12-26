@@ -35,6 +35,9 @@ const (
 	// mailTestBurst test mails are taken within mailTestWindow.
 	mailTestBurst  = 5
 	mailTestWindow = 10 * time.Minute
+	// mailTestPerDay is the most test mails a server tries within a day,
+	// counted in the outbox.
+	mailTestPerDay = 20
 	// mailTestTimeout bounds each step of a test mail, and
 	// mailTestFinalTimeout the wait for the smarthost to take it.
 	mailTestTimeout      = 15 * time.Second
@@ -597,9 +600,6 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	case m.User != "" && !secret.Set:
 		return refuse(http.StatusConflict, codeMailPasswordMissing)
 	}
-	if !s.mailTests.allow("", time.Now()) {
-		return withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestLimit), int(mailTestWindow/time.Second))
-	}
 	id, err := mail.NewMessageID(m.From)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -611,6 +611,10 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: subject, Body: text, MessageID: id}
+	row, err := s.admitTestMail(context.WithoutCancel(r.Context()), m, id)
+	if err != nil {
+		return err
+	}
 	// a send begun is not cut short by a client that leaves, but ends within
 	// mailTestDeadline, before the page gives up
 	ctx, cancel := s.mailSendContext(context.WithoutCancel(r.Context()), s.mailDeadline)
@@ -621,12 +625,6 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case err == nil:
 		s.log.Info("test mail sent", "to", mail.Mask(to), "remote", s.clientIP(r))
-		// it counts into the server's limit of the outbox
-		if !st.ReadOnly() {
-			if err := st.SentMail(context.WithoutCancel(r.Context()), id, kindTestMail, mailKinds[kindTestMail].class, s.mailClock().Now()); err != nil {
-				s.log.Warn("test mail not counted", "error", err)
-			}
-		}
 	case errors.As(err, &refusal):
 		out.Stage, out.Code = string(refusal.Stage), refusal.Code
 		// a line that is no reply of the smarthost's may say what is behind
@@ -641,7 +639,11 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 			s.log.Debug("test mail not sent", "line", refusal.Line)
 		}
 	default:
+		s.testMailFailed(r.Context(), row)
 		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !out.OK {
+		s.testMailFailed(r.Context(), row)
 	}
 	detail := map[string]any{"sent": out.OK}
 	if !out.OK {
@@ -650,4 +652,65 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	auditDetail(r, detail)
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// admitTestMail takes a test mail by the settings m, or refuses it: where the
+// server tried mailTestPerDay within a day, where the hour or the day of the
+// server's limits has no room for it beside the mails sent and those due, and
+// past mailTestBurst within mailTestWindow. A test mail taken is recorded as
+// sent ahead of its send, whose row is returned, 0 on a read-only store,
+// which counts none.
+func (s *Server) admitTestMail(ctx context.Context, m store.Mail, messageID string) (int64, error) {
+	s.testMailMu.Lock()
+	defer s.testMailMu.Unlock()
+	st := s.opts.Store
+	now := s.mailClock().Now()
+	after := func(free time.Time) int { return int(free.Sub(now)/time.Second) + 1 }
+	if !st.ReadOnly() {
+		day := now.Add(-24 * time.Hour)
+		tried, err := st.MailOfKindSince(ctx, kindTestMail, day)
+		if err != nil {
+			return 0, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if len(tried) >= mailTestPerDay {
+			return 0, withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestDay), after(tried[len(tried)-mailTestPerDay].Created.Add(24*time.Hour)))
+		}
+		sent, err := st.SentMailSince(ctx, day)
+		if err != nil {
+			return 0, fail(http.StatusInternalServerError, "%v", err)
+		}
+		due, err := st.MailDue(ctx, now)
+		if err != nil {
+			return 0, fail(http.StatusInternalServerError, "%v", err)
+		}
+		for _, row := range due {
+			row.SentAt = now
+			sent = append(sent, row)
+		}
+		if free := budgetFree(store.MailNormal, sent, m, now); !free.IsZero() {
+			return 0, withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestBudget), after(free))
+		}
+	}
+	if !s.mailTests.allow("", time.Now()) {
+		return 0, withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestLimit), int(mailTestWindow/time.Second))
+	}
+	if st.ReadOnly() {
+		return 0, nil
+	}
+	row, err := st.MailSentAhead(ctx, messageID, kindTestMail, mailKinds[kindTestMail].class, now)
+	if err != nil {
+		return 0, fail(http.StatusInternalServerError, "%v", err)
+	}
+	return row, nil
+}
+
+// testMailFailed takes a test mail that did not go out of the limits of mails
+// sent; row is that of admitTestMail.
+func (s *Server) testMailFailed(ctx context.Context, row int64) {
+	if row == 0 {
+		return
+	}
+	if err := s.opts.Store.MailNotSent(context.WithoutCancel(ctx), row, s.mailClock().Now()); err != nil {
+		s.log.Warn("test mail counted although not sent", "error", err)
+	}
 }

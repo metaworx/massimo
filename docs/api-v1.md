@@ -1565,6 +1565,8 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
 | `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
 | `mail_password_missing` | 409 | – | a test mail while the smarthost has a user and no password is stored |
+| `mail_test_budget` | 429 | – | a test mail while the server's limit of the hour or the day has no room (`Retry-After`) |
+| `mail_test_day` | 429 | – | a 21st test mail within a day (`Retry-After`) |
 | `mail_test_limit` | 429 | – | a sixth test mail within 10 minutes (`Retry-After`) |
 | `owner_capability` | 400 | `capability` | a role other than `owner` given a capability that is the owner's alone |
 
@@ -3756,7 +3758,11 @@ an address that waits receives the mail with its link and nothing else.
   No action removes the address before:
   where it stands on the identity, it keeps its 7 days, whatever the field says,
   so that the password alone cannot cut the oldest address off.
-  Kept, the address counts as the user's own, with no new wait.
+  Kept, the address counts as the user's own.
+  No mailed link ever proved it, so it counts as confirmed from that moment:
+  a password reset by mail to it waits 24 hours anew,
+  and the notice of the keeping says so.
+  Nothing changed, so no release link is mailed and its time stays.
   An identity's `addresses` in the list name the account's address
   where it stands on it,
   and a provider's `confirmed_addresses` counts those.
@@ -5681,8 +5687,15 @@ by the `ui` preference's `lang`,
 else by what the user's last sign-in asked for, else English;
 the request's `Accept-Language` chooses nothing,
 and a request with the server's token is sent in English.
-It takes at most 5 sends in 10 minutes,
-and a send ends within 60 seconds.
+It takes at most 5 sends in 10 minutes and 20 a day
+(`mail_test_limit`, `mail_test_day`),
+counted over every try, a failed one too,
+and in the outbox, so that a restart forgets none.
+It is refused (`mail_test_budget`) while the server's limit of the hour
+or the day (`per_hour`, `per_day`) has no room for it
+beside the mails sent and those due to go,
+so that it neither goes past the limit nor takes a waiting mail's place.
+A send ends within 60 seconds.
 The answer is `{"ok": true}`, or `ok` false with the `stage` of the exchange
 (`connect`, `greeting`, `EHLO`, `STARTTLS`, `TLS`, `AUTH`, `MAIL FROM`, `RCPT`, `DATA`),
 and, where the smarthost answered with an SMTP reply,
@@ -5892,7 +5905,9 @@ An account is mailed only while it is enabled and not ended,
 has a password, has no role left out, has a second factor where its role
 needs one (judged by the role's own capabilities, also while the role
 or a capability is switched off), and its address was confirmed at least 24 hours before,
-the first one and one a provider confirmed too.
+the first one and one a provider confirmed too,
+and one kept when its provider's account stopped vouching for it,
+counted from the keeping.
 An account is mailed 3 times an hour, a recipient 3 reset mails a day,
 and nothing more while a link is less than 10 minutes old.
 The link lasts 30 minutes and is used once.

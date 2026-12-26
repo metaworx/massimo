@@ -173,6 +173,8 @@
   "err.mail_password_missing": "the smarthost has a user but no password is stored; enter it",
   "err.mail_password_lost": "the stored password does not open (opaque.key lost or another store's); enter it again",
   "err.mail_address_bad": "not one plain e-mail address",
+  "err.mail_test_budget": "the server's mail limit of the hour or the day is used up; try again later",
+  "err.mail_test_day": "at most 20 test mails a day; try again later",
   "err.mail_test_limit": "at most 5 test mails in 10 minutes; try again later",
   "err.mail_link_gone": "this link is unknown, used or expired",
   "err.mail_link_limit": "too many link requests; try again later",
@@ -2690,7 +2692,7 @@
   "mail.notice_address_unvouched.subject": "A linked account no longer confirms an e-mail address of your Massimo account",
   "mail.notice_address_unvouched.intro": "The account at a sign-in provider that confirmed an e-mail address of your account no longer vouches for it. That address was removed. It receives security mails until {until}.",
   "mail.notice_address_unvouched_gone.intro": "The account at a sign-in provider that confirmed an e-mail address of your account no longer vouches for it. That address was removed and receives no further mails.",
-  "mail.notice_address_unvouched_kept.intro": "The account at a sign-in provider that confirmed an e-mail address of your account no longer vouches for it. That address was kept: it now counts as your own.",
+  "mail.notice_address_unvouched_kept.intro": "The account at a sign-in provider that confirmed an e-mail address of your account no longer vouches for it. That address was kept: it now counts as your own. A password reset by mail to it waits a day.",
   "mail.notice_notices_off.subject": "Massimo's security notices were switched off",
   "mail.notice_notices_off.intro": "The security notices of your Massimo server were switched off. Nobody is told of changes to their account until they are switched on again. Changes to the e-mail settings are still mailed to the owners.",
   "mail.notice_notices_on.subject": "Massimo's security notices were switched on again",
@@ -3074,6 +3076,7 @@
   "users.identityRemoveLabel": "Remove {email} at {provider}",
   "users.identityRemoveAsk": "Remove {email} at {provider}? Nobody can sign in here with it any more.",
   "users.identityRemoveAddress": "Also remove the address {address} that this account confirmed",
+  "users.keptAddressWaits": "An address that is kept was never proved by a mailed link: a password reset by mail to it waits a day.",
 
   "users.identityBound": "bound",
 

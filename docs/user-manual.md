@@ -775,7 +775,8 @@ which passes it on and signs it with DKIM.
 - For a smarthost with its own **CA certificate**: whoever holds that authority
   and can answer for the server's name reads the password and every link.
 - **Send test mail** sends one message by the saved settings,
-  at most five in ten minutes.
+  at most five in ten minutes and twenty a day,
+  and none while the server's mail limit of the hour or the day is used up.
   It is written in your language.
 - A mail from Massimo is written in the recipient's language:
   the one chosen under **My settings**,
@@ -821,6 +822,8 @@ The sign-in card's **Forgot password?** then asks for a login name or address
 and always answers the same, so it tells nobody who has an account.
 A link is mailed, valid for 30 minutes and once, only to an account that
 has a password and an address confirmed for at least 24 hours.
+An address a sign-in provider's account confirmed, kept when that account
+stops vouching for it, waits those 24 hours anew.
 An account whose role needs a second factor is mailed nothing
 until it has one.
 Owners, managers and everyone else whose role can manage the system are never
@@ -925,7 +928,8 @@ or what it may do:
   is told of that change, though it gets nothing after it;
 - the sign-in provider's account that confirmed an address of yours
   no longer vouches for it:
-  the address was kept as your own, or removed
+  the address was kept as your own
+  (a password reset by mail to it then waits a day), or removed
   (told at it too, with until when it gets security mails);
 - a reset of your second factor is asked for with your password;
 - your old address is dropped by the link mailed to it

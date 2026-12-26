@@ -235,6 +235,7 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
       </dl>
       <p class={"link-confirm-replaces small" + hid(!replaces)}>{replaces ? t("profile.confirm.replaces", { accounts: replaces }) : ""}</p>
       {addresses && <Switch name="remove_address" label={t("users.identityRemoveAddress", { address: addresses })} checked={address} onChange={setAddress} />}
+      {addresses && <p class="small kept-address-waits">{t("users.keptAddressWaits")}</p>}
       <div class="actions">
         <span class="actions-right">
           <BusyButton cls="cancel-link" label={t("action.cancel")} run={() => cancelLink(u.name, c)} />

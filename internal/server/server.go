@@ -600,6 +600,7 @@ type Server struct {
 	// (context.WithTimeout); a test ends it at a moment of its own.
 	mailSendContext func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 	mailTests       requestLimit
+	testMailMu      sync.Mutex // one admission of a test mail at a time
 	// linkByAddress, linkRegisters and linkAll bound the mail link routes
 	// (mail_links.go).
 	linkByAddress requestLimit

@@ -43,7 +43,8 @@ const (
 	// (the oldest keeps its end) and gets security notices alone. No fate
 	// removes the address before: it keeps its time (AddressKeep's doing).
 	AddressRemove
-	// AddressKeep keeps it: it counts as the user's own from then on.
+	// AddressKeep keeps it: it counts as the user's own from then on, and
+	// as confirmed from then (SettledAt).
 	AddressKeep
 )
 
@@ -154,6 +155,12 @@ func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e Use
 	if current != nil && e.Email != "" {
 		if *current == AddressKeep {
 			e.Identity = 0
+			// no mailed link ever proved it: it stands as confirmed from now,
+			// so that what waits after a change (SettledAt) waits anew. Its
+			// change time stays: nothing changed.
+			if !e.VerifiedAt.IsZero() {
+				e.VerifiedAt = now
+			}
 		} else {
 			removed = e.Email
 			if !strings.EqualFold(e.Old, removed) {

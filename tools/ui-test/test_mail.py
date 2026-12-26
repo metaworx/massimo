@@ -57,6 +57,17 @@ def test_settings_and_test_mail(page, case, watch):
         want = page.evaluate("t('mail.testNoReply', {step: 'connect'})")
         assert wait_until(page, f"(document.querySelector('#mail-test-msg')?.textContent || '').includes({want!r})", 20), "the step it stopped at"
 
+        # a refusal by the server's bounds is said on the card (the 21st of
+        # a day and a used-up limit are the server's tests)
+        for code in ("mail_test_day", "mail_test_budget"):
+            routed = safe_route(page, "**/api/v1/mail/test", lambda r, c=code: r.fulfill(
+                status=429, content_type="application/json", body=json.dumps({"error": "refused", "code": c})))
+            watch.expected.append(("/api/v1/mail/test", 429))
+            card.locator(".mail-test button[type=submit]").click()
+            want = page.evaluate("(k) => t(k)", "err." + code)
+            assert wait_until(page, f"(document.querySelector('#mail-test-msg')?.textContent || '').includes({want!r})", 10), code
+            page.unroute("**/api/v1/mail/test", routed)
+
         card.locator("#mail-port").fill(str(closed_port()))
         assert hint.inner_text() == said("mail.passwordForgotten"), "a new server forgets the password"
         named_buttons(page, "System settings → E-mail")

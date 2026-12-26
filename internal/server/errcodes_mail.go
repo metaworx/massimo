@@ -13,6 +13,8 @@ var (
 	codeMailPasswordLost     = errorCode("mail_password_lost", "the stored password does not open (opaque.key lost or another store's); enter it again")
 	codeMailAddressBad       = errorCode("mail_address_bad", "not one plain e-mail address")
 	codeMailTestLimit        = errorCode("mail_test_limit", "at most 5 test mails in 10 minutes; try again later")
+	codeMailTestDay          = errorCode("mail_test_day", "at most 20 test mails a day; try again later")
+	codeMailTestBudget       = errorCode("mail_test_budget", "the server's mail limit of the hour or the day is used up; try again later")
 	codeMailNoPublicAddress  = errorCode("mail_no_public_address", "no public https address: set MASSIMO_PUBLIC_URL")
 	codeMailLinkGone         = errorCode("mail_link_gone", "this link is unknown, used or expired")
 	codeMailLinkSignIn       = errorCode("mail_link_sign_in", "sign in as the user this link was sent to, then open it again")

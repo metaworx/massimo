@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 )
@@ -83,5 +84,39 @@ func TestUntieCancelsMailToTheAddressRemoved(t *testing.T) {
 	rows, err := b.s.OutboxMails(ctx)
 	if err != nil || len(rows) != 1 || rows[0].State != MailCancelled {
 		t.Errorf("%+v %v", rows, err)
+	}
+}
+
+// An address kept when its provider goes was proved by no mailed link: it
+// stands as confirmed from the keeping, its change time and release as they
+// were, and a restore brings it back as stored.
+func TestKeptAddressWaitsAnew(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b, bob := resetBox(t)
+	then := b.s.Now().Add(-48 * time.Hour)
+	identity := mailIdentityOf(t, b.s, bob.ID)
+	if _, err := b.s.db.Exec(`UPDATE users SET email_identity = ?, email_verified_at = ?, email_changed_at = ? WHERE id = ?`,
+		identity, formatTime(then), formatTime(then), bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	before := b.s.Now()
+	if err := b.s.DeleteIdentity(ctx, bob.ID, identity, AddressKeep); err != nil {
+		t.Fatal(err)
+	}
+	kept, _, err := b.s.UserEmail(ctx, bob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.SettledAt().Before(before.Truncate(time.Second)) || !kept.ChangedAt.Equal(parseTime(sql.NullString{String: formatTime(then), Valid: true})) || kept.ReleaseDue || kept.Identity != 0 {
+		t.Errorf("kept %+v", kept)
+	}
+	restoreScopes(t, b.s, backupDir(t, b.s), false, ScopeUsers)
+	got, _, err := b.s.UserEmail(ctx, bob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.VerifiedAt.Equal(kept.VerifiedAt) || !got.ChangedAt.Equal(kept.ChangedAt) {
+		t.Errorf("restored %+v, kept %+v", got, kept)
 	}
 }

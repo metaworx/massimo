@@ -173,6 +173,8 @@
   "err.mail_password_missing": "der Smarthost hat einen Benutzer, aber kein Passwort ist gespeichert; bitte eingeben",
   "err.mail_password_lost": "das gespeicherte Passwort lässt sich nicht öffnen (opaque.key verloren oder von einem anderen Speicher); bitte neu eingeben",
   "err.mail_address_bad": "keine einzelne, schlichte E-Mail-Adresse",
+  "err.mail_test_budget": "das Mail-Limit des Servers für die Stunde oder den Tag ist ausgeschöpft; bitte später erneut versuchen",
+  "err.mail_test_day": "höchstens 20 Testmails am Tag; bitte später erneut versuchen",
   "err.mail_test_limit": "höchstens 5 Testmails in 10 Minuten; bitte später erneut versuchen",
   "err.mail_link_gone": "dieser Link ist unbekannt, benutzt oder abgelaufen",
   "err.mail_link_limit": "zu viele Link-Anfragen; bitte später erneut versuchen",
@@ -2690,7 +2692,7 @@
   "mail.notice_address_unvouched.subject": "Ein verknüpftes Konto bestätigt eine E-Mail-Adresse deines Massimo-Kontos nicht mehr",
   "mail.notice_address_unvouched.intro": "Das Konto bei einem Anmeldedienst, das eine E-Mail-Adresse deines Kontos bestätigt hatte, bürgt nicht mehr für sie. Die betroffene Adresse wurde entfernt. Sie erhält Sicherheitsmails bis {until}.",
   "mail.notice_address_unvouched_gone.intro": "Das Konto bei einem Anmeldedienst, das eine E-Mail-Adresse deines Kontos bestätigt hatte, bürgt nicht mehr für sie. Die betroffene Adresse wurde entfernt und erhält keine Mails mehr.",
-  "mail.notice_address_unvouched_kept.intro": "Das Konto bei einem Anmeldedienst, das eine E-Mail-Adresse deines Kontos bestätigt hatte, bürgt nicht mehr für sie. Die betroffene Adresse wurde behalten: Sie gilt jetzt als deine eigene.",
+  "mail.notice_address_unvouched_kept.intro": "Das Konto bei einem Anmeldedienst, das eine E-Mail-Adresse deines Kontos bestätigt hatte, bürgt nicht mehr für sie. Die betroffene Adresse wurde behalten: Sie gilt jetzt als deine eigene. Ein Zurücksetzen des Passworts per E-Mail an sie ist erst nach einem Tag möglich.",
   "mail.notice_notices_off.subject": "Die Sicherheitsmeldungen von Massimo wurden ausgeschaltet",
   "mail.notice_notices_off.intro": "Die Sicherheitsmeldungen deines Massimo-Servers wurden ausgeschaltet. Niemand erfährt von Änderungen an seinem Konto, bis sie wieder eingeschaltet werden. Änderungen an den E-Mail-Einstellungen erhalten die Besitzer weiterhin per E-Mail.",
   "mail.notice_notices_on.subject": "Die Sicherheitsmeldungen von Massimo wurden wieder eingeschaltet",
@@ -3074,6 +3076,7 @@
   "users.identityRemoveLabel": "{email} bei {provider} entfernen",
   "users.identityRemoveAsk": "{email} bei {provider} entfernen? Damit kann sich hier niemand mehr anmelden.",
   "users.identityRemoveAddress": "Auch die Adresse {address} entfernen, die dieses Konto bestätigt hat",
+  "users.keptAddressWaits": "Eine behaltene Adresse wurde nie durch einen zugesandten Link bestätigt: Ein Zurücksetzen des Passworts per E-Mail an sie ist erst nach einem Tag möglich.",
 
   "users.identityBound": "verknüpft",
 

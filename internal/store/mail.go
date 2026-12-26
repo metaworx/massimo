@@ -427,14 +427,9 @@ func (s *Store) recentMail(ctx context.Context, tx *sql.Tx, since time.Time) ([]
 	return mails, s.markReset(ctx, tx, mails)
 }
 
-// SentMail records a mail that was sent outside the outbox, the test mail,
-// so that it counts into the server's limit: no body and no recipient.
-func (s *Store) SentMail(ctx context.Context, messageID, kind string, class MailClass, at time.Time) error {
-	return s.SentMailTo(ctx, messageID, kind, class, 0, "", at)
-}
-
-// SentMailTo is SentMail of a mail to recipient about the user of userID, 0
-// for none: a notice sent outside the outbox counts for its recipient too.
+// SentMailTo records a mail that was sent outside the outbox, to recipient
+// about the user of userID, 0 for none, so that it counts into the server's
+// limit, and a notice for its recipient too: no body.
 func (s *Store) SentMailTo(ctx context.Context, messageID, kind string, class MailClass, userID int64, recipient string, at time.Time) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -445,6 +440,42 @@ func (s *Store) SentMailTo(ctx context.Context, messageID, kind string, class Ma
 		return fmt.Errorf("store: mail outbox: %w", err)
 	}
 	return nil
+}
+
+// MailSentAhead records a mail that is about to be sent outside the outbox,
+// the test mail, as sent at at: it counts into the server's limits from now
+// on, also where the server ends during the send. MailNotSent takes that
+// back where the send fails.
+func (s *Store) MailSentAhead(ctx context.Context, messageID, kind string, class MailClass, at time.Time) (int64, error) {
+	if err := s.writable(); err != nil {
+		return 0, err
+	}
+	now := formatTime(at)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, state, give_up_at, next_try, sent_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), messageID, kind, class, MailSent, now, now, now, now, now)
+	if err != nil {
+		return 0, fmt.Errorf("store: mail outbox: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// MailNotSent marks a mail of MailSentAhead as failed: it counts into no
+// limit of mails sent, its row staying.
+func (s *Store) MailNotSent(ctx context.Context, id int64, at time.Time) error {
+	_, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, sent_at = NULL, updated_at = ? WHERE id = ?`, MailFailed, formatTime(at), id)
+	return err
+}
+
+// MailOfKindSince returns the mails of kind queued after since, whatever
+// became of them, the oldest first, without their bodies.
+func (s *Store) MailOfKindSince(ctx context.Context, kind string, since time.Time) ([]OutboxMail, error) {
+	return s.outbox(ctx, s.db, `kind = ? AND created_at > ?`, kind, formatTime(since))
+}
+
+// MailDue returns the mails that are to go at at and were never tried,
+// without their bodies.
+func (s *Store) MailDue(ctx context.Context, at time.Time) ([]OutboxMail, error) {
+	return s.outbox(ctx, s.db, `state IN (?, ?) AND tries = 0 AND next_try <= ?`, MailQueued, MailSending, formatTime(at))
 }
 
 // QueuedMail returns the mails that wait, the oldest first, without their

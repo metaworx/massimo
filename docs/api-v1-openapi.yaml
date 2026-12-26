@@ -3797,7 +3797,10 @@ paths:
       x-capability: mail
       description: |
         One mail to the address, by the stored settings alone, at most 5 in
-        10 minutes (429 mail_test_limit).
+        10 minutes (429 mail_test_limit) and 20 a day of this server
+        (429 mail_test_day), and only while the server's limit of the hour
+        and the day has room for it beside the mails sent and those due
+        (429 mail_test_budget).
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
       requestBody:

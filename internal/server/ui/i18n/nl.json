@@ -174,6 +174,8 @@
   "err.mail_password_missing": "de smarthost heeft een gebruiker maar er is geen wachtwoord opgeslagen; voer het in",
   "err.mail_password_lost": "het opgeslagen wachtwoord gaat niet open (opaque.key kwijt of van een andere opslag); voer het opnieuw in",
   "err.mail_address_bad": "niet één eenvoudig e-mailadres",
+  "err.mail_test_budget": "de maillimiet van de server voor dit uur of deze dag is bereikt; probeer het later opnieuw",
+  "err.mail_test_day": "hoogstens 20 testmails per dag; probeer het later opnieuw",
   "err.mail_test_limit": "hoogstens 5 testmails in 10 minuten; probeer het later opnieuw",
   "err.mail_link_gone": "deze link is onbekend, gebruikt of verlopen",
   "err.mail_link_limit": "te veel linkverzoeken; probeer het later opnieuw",
@@ -2691,7 +2693,7 @@
   "mail.notice_address_unvouched.subject": "Een gekoppeld account bevestigt een e-mailadres van je Massimo-account niet meer",
   "mail.notice_address_unvouched.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is verwijderd. Het ontvangt beveiligingsmails tot {until}.",
   "mail.notice_address_unvouched_gone.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is verwijderd en ontvangt geen mails meer.",
-  "mail.notice_address_unvouched_kept.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is behouden: het geldt nu als je eigen adres.",
+  "mail.notice_address_unvouched_kept.intro": "Het account bij een aanmeldprovider dat een e-mailadres van je account had bevestigd, staat er niet meer voor in. Dat adres is behouden: het geldt nu als je eigen adres. Je wachtwoord per e-mail naar dat adres opnieuw instellen kan pas na een dag.",
   "mail.notice_notices_off.subject": "De beveiligingsmeldingen van Massimo zijn uitgezet",
   "mail.notice_notices_off.intro": "De beveiligingsmeldingen van je Massimo-server zijn uitgezet. Niemand hoort van wijzigingen aan zijn account tot ze weer aanstaan. Wijzigingen aan de e-mailinstellingen worden nog wel naar de eigenaren gemaild.",
   "mail.notice_notices_on.subject": "De beveiligingsmeldingen van Massimo zijn weer aangezet",
@@ -3075,6 +3077,7 @@
   "users.identityRemoveLabel": "{email} bij {provider} verwijderen",
   "users.identityRemoveAsk": "{email} bij {provider} verwijderen? Niemand kan zich er hier nog mee aanmelden.",
   "users.identityRemoveAddress": "Ook het adres {address} verwijderen dat dit account heeft bevestigd",
+  "users.keptAddressWaits": "Een behouden adres is nooit met een gemailde link bewezen: je wachtwoord per e-mail naar dat adres opnieuw instellen kan pas na een dag.",
 
   "users.identityBound": "gekoppeld",
 

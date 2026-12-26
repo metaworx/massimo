@@ -3079,6 +3079,8 @@ and a change taken after it takes the message away with the line's failure:
   where the user's e-mail address was confirmed through the account
   (AP Mail v1.0, Block 6), the question holds a switch,
   **Also remove the address … that this account confirmed**, on as it opens,
+  with a line under it that a kept address was never proved by a mailed link
+  and waits a day before a password reset by mail to it,
   and Yes opens the password's dialog
   ("The password asked again", below), one's own at every time,
   the manager's in a user's panel as any change that asks,
@@ -4231,6 +4233,7 @@ settings forms and have none of it.
   where the provider confirmed e-mail addresses of users (AP Mail v1.0, Block 6),
   the question holds a switch, **Also remove the … addresses this provider confirmed**,
   off as it opens,
+  with the same line about a kept address under it,
   and **Save** of a change after which the provider vouches for them no more
   (its e-mail no longer counting, another issuer or client id)
   asks first, under the button, with the same switch;
@@ -4503,7 +4506,9 @@ one is set, or the stored one can no longer be read,
 and, while the server's fields differ, that saving forgets it.
 Below, **Send a test mail to** takes an address and says
 whether the smarthost took the mail or at which step it stopped,
-with its reply where it gave one;
+with its reply where it gave one,
+or why the server sends none now
+(five in ten minutes, twenty a day, or the server's limit used up);
 it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
