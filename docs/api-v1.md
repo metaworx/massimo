@@ -8329,12 +8329,20 @@ which a browser does not send to the page's host:
 An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
-The app takes `ca` as the confirmation of the server's key:
-where only an address of a publicly trusted certificate answers,
-it asks that address for the signed answer (an address that is plain, or
-written as a number, is not asked, and adds the server as before)
-and adds the server only if the CA key the answer carries has that hash,
-and then pins the key and saves all the addresses
+The app takes `ca` as the confirmation of the server's key,
+and goes on only where one of the addresses proves it:
+where the box's CA signed the certificate the address shows,
+that CA's key must have this hash;
+where the phone trusts the certificate itself,
+the app asks the address for the signed answer,
+and the CA key the answer carries must have it.
+An address written as a number is not asked for the signed answer,
+so only the box's CA proves the link there;
+a plain address proves nothing.
+Once the user has signed in, or added the server on the link's word alone,
+the app pins the key and saves two `https://` addresses at most,
+one in the home network and one public,
+those that proved the link before the others
 (docs/app.md, "The link that adds a server").
 
 The addresses are the server's own, never a request's `Host`:

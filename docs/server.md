@@ -133,7 +133,8 @@ Afterwards:
   is refused at the LAN address for a learned key.
   Its Server info shows no CA key fingerprint,
   and its row says to remove the server and add it again;
-  do that at the LAN address, where the first-time sheet pins the new CA key.
+  do that at the LAN address,
+  where the sign-in that confirms a new server pins the new CA key.
   A phone whose Server info shows a CA key fingerprint follows by itself.
   Someone with the old key can sign such a statement too,
   and lead an app that has not moved yet to a CA of their own

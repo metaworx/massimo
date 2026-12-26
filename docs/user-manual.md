@@ -124,7 +124,8 @@ The Login tab shows a dot while such a key or session is there.
   who it is for and who issued it,
   its names, its validity, its SHA-256 fingerprint,
   and since when the app trusts it:
-  since you compared its fingerprint when you added the server,
+  since you confirmed the server when you added it (below),
+  or trusted a new certificate of it since,
   or because a certificate authority the phone knows signed it.
   For a server with a certificate authority of its own box,
   it shows the fingerprint of that authority's key,
@@ -135,9 +136,43 @@ The Login tab shows a dot while such a key or session is there.
 ### How the app knows a server
 
 A box signs its server's certificate with a certificate authority of its own.
-When you add such a server, the app asks you to compare the fingerprint of
-that authority's key with the line "box CA key" of `massimo tls show` on the
-box, once.
+The phone does not know that authority,
+so when you add such a server you confirm once that it is yours.
+Nothing is saved before that:
+
+- **With your password.**
+  The sheet **Sign in to check the server** asks for your name and password.
+  The password is not sent:
+  the server proves itself with it,
+  and the app checks that the certificate shown is that server's own.
+  Then the server is in the list and you are signed in;
+  a second factor's code is asked for in the same sheet.
+- **With the server's link.**
+  The server's page shows it under **System info** → **Add to the Android app**,
+  and `massimo link` prints it on the box.
+  Open it on the phone, or paste it as the address:
+  it names the key of the server's authority,
+  and the app adds a server only where it shows that key.
+  It asks for your password then too.
+  **I sign in another way** adds the server on the link's word alone:
+  do not type a password or a code on its page
+  unless you made the link yourself.
+  Once you tried a password with a link,
+  that way is not offered for it for a day.
+- **With a fingerprint.**
+  Where you signed in through a provider or with an API key so far,
+  **I sign in another way** asks for the server's link
+  or for a fingerprint that `massimo tls show` prints on the box,
+  of the box CA key or of the certificate.
+  The app adds the server only where it shows the same;
+  then sign in on the server's page.
+  It asks for this at once where the server has no authority of its own.
+  A server that has no users yet has no password to check:
+  touch **I sign in another way** there.
+
+Where the app says **Do not go on**, someone may be in between: cancel,
+and type no password there.
+
 From then on the app trusts whatever that authority signed, at every address:
 a renewed certificate or a new address asks nothing.
 A server you added before is taken over without a question.
@@ -152,18 +187,18 @@ It asks you nothing.
 A key learned so only makes the app stricter.
 From then on the app sends what it holds to that server
 only over `https://`, where the phone trusts the certificate
-and the server proves the address with that key:
-an `http://` address of it is not opened,
+and the server proves the address with that key.
+It no longer opens that server at an `http://` address,
+unless that one leads on to an `https://` address that passes the same check,
 and signing out or revoking a key from the app
-needs the `https://` address.
+needs the `https://` address too.
 A certificate the phone does not trust,
 the box's own in your home network for one,
 is not accepted by that key, and the app asks you nothing there:
 it says that the certificate is not proven to be the server's.
 Use the server's public address, or remove the server and add it again at its
-home-network address, where you compare the fingerprint of the box CA key
-as when you add a server, and add the public address under Connection in
-its settings.
+home-network address, where you confirm it as you do any new server,
+and add the public address under Connection in its settings.
 
 **At home and away.**
 For a server with a public address whose certificate authority the app has
@@ -500,11 +535,18 @@ as the same user.
 
 ### Not encrypted
 
+A server reached over a plain `http://` address has the badge **http**
+in the list: anyone on the way can read what you send there,
+your password too.
+The app adds a new one only where you type `http://` in front of its address,
+and asks first: **Add without encryption**, or Cancel.
+Without the `http://`, it says that the server answers only without encryption,
+and adds nothing.
+
 Over a plain `http://` address, at home too,
-the app never sends the key: anyone on the way could read it there.
+the app neither keeps a login by fingerprint nor sends the key of a kept one.
 The sign-in form then says so
 and offers the other ways to sign in, without the fingerprint.
-The login by fingerprint needs `https://`.
 A server whose certificate authority the app knows
 is never opened over plain `http://`.
 
