@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -60,7 +61,9 @@ func mailCommand(args []string, w io.Writer) error {
 	}
 	warnOtherStore(stderr, file, append([]string{"mail"}, args...)...)
 	ctx := context.Background()
+	was := false
 	_, _, err = st.SetMail(ctx, func(m *store.Mail) error {
+		was = m.Enabled()
 		m.On = false
 		return nil
 	}, nil, 0)
@@ -68,6 +71,12 @@ func mailCommand(args []string, w io.Writer) error {
 	(&userCmd{ctx: ctx, st: st}).audit("mail.update", "", map[string]any{"on": false}, err)
 	if err != nil {
 		return err
+	}
+	// no owner is told from the box: the log's warning says it
+	if was {
+		if err := st.InsertEvent(ctx, server.MailUntoldEvent()); err != nil {
+			logger.Warn("mail off: the log's warning not written", "error", err)
+		}
 	}
 	fmt.Fprintf(w, "mail is off (store %s)\n", file)
 	return nil

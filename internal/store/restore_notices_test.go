@@ -416,6 +416,11 @@ func TestRestoreReportsUntiedAddresses(t *testing.T) {
 	if took, err := b.s.ProviderEmail(ctx, bob.ID, mailIdentityOf(t, b.s, bob.ID), "bob@example.org", b.s.Now()); err != nil || !took {
 		t.Fatal(took, err)
 	}
+	// the identity unlinked as an older binary does it, the row alone: the
+	// backup has the address and no account that vouches for it
+	if _, err := b.s.db.Exec(`UPDATE user_identities SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, mailIdentityOf(t, b.s, bob.ID)); err != nil {
+		t.Fatal(err)
+	}
 	dst := open(t, t.TempDir())
 	report, err := dst.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, b.s)})
 	if err != nil {

@@ -411,12 +411,18 @@ func (s *Store) recentMail(ctx context.Context, tx *sql.Tx, since time.Time) ([]
 // SentMail records a mail that was sent outside the outbox, the test mail,
 // so that it counts into the server's limit: no body and no recipient.
 func (s *Store) SentMail(ctx context.Context, messageID, kind string, class MailClass, at time.Time) error {
+	return s.SentMailTo(ctx, messageID, kind, class, 0, "", at)
+}
+
+// SentMailTo is SentMail of a mail to recipient about the user of userID, 0
+// for none: a notice sent outside the outbox counts for its recipient too.
+func (s *Store) SentMailTo(ctx context.Context, messageID, kind string, class MailClass, userID int64, recipient string, at time.Time) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
 	now := formatTime(at)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, state, give_up_at, next_try, sent_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), messageID, kind, class, MailSent, now, now, now, now, now); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, state, give_up_at, next_try, sent_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), messageID, kind, class, recipient, nullID(userID), MailSent, now, now, now, now, now); err != nil {
 		return fmt.Errorf("store: mail outbox: %w", err)
 	}
 	return nil

@@ -791,9 +791,10 @@ which passes it on and signs it with DKIM.
   all other mail, such as confirmation links, goes on.
   Every owner is mailed when it is switched off and on again,
   and the card and the log say so while it is off.
-  Switching **Send mail** off, or changing the smarthost, its port,
-  the user or the sender, mails every owner too, by the settings of before.
-  While security notices wait with mail off, the log holds a warning.
+  Switching **Send mail** off, or changing any other setting of the card,
+  mails every owner too, by the settings of before, at most 6 a day.
+  The log warns where that mail could not go, also after `massimo mail off`,
+  and while security notices wait with mail off.
 
 ### Your e-mail address
 

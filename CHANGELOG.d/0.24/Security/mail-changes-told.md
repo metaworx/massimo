@@ -1,2 +1,2 @@
-- **Owners told when mail is silenced**: switching it off or changing the
-  smarthost or sender mails them by the settings of before.
+- **Owners told when mail is silenced**: switching mail off or changing
+  its settings mails them by the settings of before; else the log warns.

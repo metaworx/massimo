@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -194,6 +195,7 @@ type mailState struct {
 	// releases are the release mails a limit held back, by the user; the
 	// worker's alone
 	releases map[int64]releaseWait
+	telling  sync.Mutex // one job at a time tells the owners of a change of the settings
 }
 
 // mailWorker is the worker's own state.
@@ -1071,7 +1073,19 @@ const (
 	mailStateNoticesOn  = "notices_on"
 	mailStateWaiting    = "notices_waiting"      // notices wait with mail off
 	mailStateWaitOver   = "notices_waiting_over" // and they do no more
+	// the settings changed, or mail was switched off on the box, without
+	// every owner being told by the settings of before
+	mailStateUntold = "untold"
 )
+
+// MailUntoldEvent is the log's warning that mail was switched off on the box,
+// where no owner is told: for the command, which runs no server.
+func MailUntoldEvent() store.Event {
+	ev := systemEvent("mail", 0, map[string]any{"state": mailStateUntold})
+	ev.Level = "warn"
+	ev.server = true
+	return storedEvent(0, ev)
+}
 
 // logMail writes a line of kind mail of state.
 func (s *Server) logMail(state, level string) {
@@ -1091,6 +1105,8 @@ func sameMailAlert(alert, later *event) bool {
 		return state == mailStateNoticesOn
 	case mailStateWaiting:
 		return state == mailStateWaitOver
+	case mailStateUntold:
+		return state == mailStateUntold // a later one says it anew
 	}
 	return state == mailStateOK
 }

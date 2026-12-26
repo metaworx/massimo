@@ -510,7 +510,8 @@ const (
 // untiedNotices are the notices that tell the user of userID what became of
 // its addresses that stood on a sign-in provider's account and do not any
 // more: was before the change, is after it. An address dropped by it is told
-// too.
+// too: the account's, where the address before takes the place it would have
+// had (outcomeGone).
 func (s *Server) untiedNotices(userID int64, was, is store.UserEmail, by toldBy) (jobs []noticeJob) {
 	now := s.mailClock().Now()
 	current := ""
@@ -526,12 +527,6 @@ func (s *Server) untiedNotices(userID int64, was, is store.UserEmail, by toldBy)
 			current = outcomeGone
 		}
 	}
-	var older string
-	if was.OldIdentity != 0 {
-		if a := was.OldAt(now); a != "" && !is.Receiving(a, now) && !(current != "" && strings.EqualFold(a, was.Email)) {
-			older = a
-		}
-	}
 	tell := func(outcome string, to, former []string) {
 		by.outcome = outcome
 		until := is.OldUntil
@@ -540,18 +535,14 @@ func (s *Server) untiedNotices(userID int64, was, is store.UserEmail, by toldBy)
 		}
 		jobs = append(jobs, noticeJob{userID: userID, kind: noticeAddressUnvouched, to: to, former: former, by: by, more: map[string]string{"until": until.Format(time.RFC3339)}})
 	}
-	switch {
-	case current != "":
+	// the address before keeps its seven days whatever happened to its
+	// identity, so only the account's has something to tell
+	if current != "" {
 		var former []string
 		if current == outcomeGone {
 			former = []string{was.Email}
 		}
 		tell(current, is.Receives(now), former)
-		if older != "" {
-			tell(outcomeGone, nil, []string{older})
-		}
-	case older != "":
-		tell(outcomeGone, is.Receives(now), []string{older})
 	}
 	return jobs
 }
@@ -708,16 +699,23 @@ func (s *Server) watchProviderAddresses(ctx context.Context) func(by toldBy) {
 	}
 }
 
-// tellOwnersBy sends the notice of kind to every owner's addresses by the
-// settings m and their password, those of before a change that switches mail
-// off or gives it another smarthost or sender: the outbox sends by the
-// settings it finds. It returns at once. A mail that does not go is queued,
-// so that it is not lost.
-func (s *Server) tellOwnersBy(r *http.Request, kind string, by toldBy, m store.Mail, secret store.MailSecret) {
+// ownerNoticesPerDay is the most notices of a change of the mail settings
+// that one address of an owner gets a day, so that changing them to and fro
+// floods nobody.
+const ownerNoticesPerDay = 6
+
+// tellOwnersOfMail tells every owner's addresses of a change of the mail
+// settings, by the notices of told in their order. With direct they are sent
+// by the settings m and their password, those of before the change: the
+// outbox sends by the settings it finds. A mail that does not go then is
+// queued, so that it is not lost, and without direct, mail being off before,
+// all are. An address takes ownerNoticesPerDay of them a day. A warning in
+// the log says that not every owner was told so. It returns at once.
+func (s *Server) tellOwnersOfMail(r *http.Request, told []ownerNotice, m store.Mail, secret store.MailSecret, direct bool) {
 	st := s.opts.Store
 	users, err := st.Users(context.WithoutCancel(r.Context()))
 	if err != nil {
-		s.log.Warn("mail: security notices not queued: the owners not read", "mail", kind, "error", err)
+		s.log.Warn("mail: security notices not queued: the owners not read", "mail", told[0].kind, "error", err)
 		return
 	}
 	now := s.mailClock().Now()
@@ -732,7 +730,7 @@ func (s *Server) tellOwnersBy(r *http.Request, kind string, by toldBy, m store.M
 		}
 		e, ok, err := st.UserEmail(r.Context(), u.ID)
 		if err != nil {
-			s.log.Warn("mail: a security notice not queued: the address not read", "mail", kind, "user", u.ID, "error", err)
+			s.log.Warn("mail: a security notice not queued: the address not read", "mail", told[0].kind, "user", u.ID, "error", err)
 			continue
 		}
 		if to := e.Receives(now); ok && len(to) > 0 {
@@ -740,31 +738,77 @@ func (s *Server) tellOwnersBy(r *http.Request, kind string, by toldBy, m store.M
 		}
 	}
 	client := s.mailClient(m, secret)
-	s.background(kind, 0, func(ctx context.Context) {
-		for _, o := range owners {
-			_, subject, body, err := s.noticeMail(ctx, o.id, kind, now, by, nil)
-			if err != nil {
-				s.log.Warn("mail: a security notice not sent", "mail", kind, "user", o.id, "error", err)
-				continue
+	s.background(told[0].kind, 0, func(ctx context.Context) {
+		// one job at a time, so that the count of the day holds
+		s.outbox.telling.Lock()
+		defer s.outbox.telling.Unlock()
+		untold := false
+		defer func() {
+			if untold {
+				s.logMail(mailStateUntold, "warn")
 			}
-			for _, address := range o.to {
-				id, err := mail.NewMessageID(m.From)
-				if err == nil {
-					send, cancel := s.mailSendContext(ctx, s.mailDeadline)
-					err = client.Send(send, "", mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: address, Subject: subject, Body: body, MessageID: id})
-					cancel()
-				}
+		}()
+		for _, o := range owners {
+			for _, n := range told {
+				_, subject, body, err := s.noticeMail(ctx, o.id, n.kind, now, n.by, nil)
 				if err != nil {
-					s.log.Warn("mail: a security notice not sent by the settings of before", "mail", kind, "to", mail.Mask(address), "error", err)
-					s.queueOne(ctx, o.id, kind, []string{address}, nil, now, by, nil)
+					s.log.Warn("mail: a security notice not sent", "mail", n.kind, "user", o.id, "error", err)
+					untold = true
 					continue
 				}
-				if err := st.SentMail(ctx, id, kind, store.MailNotice, now); err != nil {
-					s.log.Warn("mail: a security notice not counted", "mail", kind, "error", err)
+				for _, address := range o.to {
+					if s.ownerNoticesFull(ctx, address, now) {
+						s.log.Warn("mail: a security notice not sent: the address has had the day's", "mail", n.kind, "to", mail.Mask(address))
+						untold = true
+						continue
+					}
+					if !direct {
+						s.queueOne(ctx, o.id, n.kind, []string{address}, nil, now, n.by, nil)
+						continue
+					}
+					id, err := mail.NewMessageID(m.From)
+					if err == nil {
+						send, cancel := s.mailSendContext(ctx, s.mailDeadline)
+						err = client.Send(send, "", mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: address, Subject: subject, Body: body, MessageID: id})
+						cancel()
+					}
+					if err != nil {
+						s.log.Warn("mail: a security notice not sent by the settings of before, queued", "mail", n.kind, "to", mail.Mask(address), "error", err)
+						untold = true
+						s.queueOne(ctx, o.id, n.kind, []string{address}, nil, now, n.by, nil)
+						continue
+					}
+					if err := st.SentMailTo(ctx, id, n.kind, store.MailNotice, o.id, address, now); err != nil {
+						s.log.Warn("mail: a security notice not counted", "mail", n.kind, "error", err)
+					}
 				}
 			}
 		}
 	})
+}
+
+// ownerNotice is one notice of a change of the mail settings.
+type ownerNotice struct {
+	kind string
+	by   toldBy
+}
+
+// ownerNoticesFull reports whether address has had its notices of changes of
+// the mail settings for the day before now, sent or waiting.
+func (s *Server) ownerNoticesFull(ctx context.Context, address string, now time.Time) bool {
+	rows, err := s.opts.Store.OutboxMails(ctx)
+	if err != nil {
+		s.log.Warn("mail: the day's security notices not counted", "error", err)
+		return false
+	}
+	n := 0
+	for _, m := range rows {
+		if (m.Kind == noticeMailChanged || m.Kind == noticeNoticesOff) && m.State != store.MailCancelled &&
+			m.Created.After(now.Add(-24*time.Hour)) && s.opts.Store.SentTo(m, address) {
+			n++
+		}
+	}
+	return n >= ownerNoticesPerDay
 }
 
 // tellOwners queues the notice of kind to every owner's addresses, before it

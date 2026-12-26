@@ -100,54 +100,102 @@ func TestMailSetUpAfterARestoreIsHeld(t *testing.T) {
 	wantAlerts(t, n, "restored true")
 }
 
-// Switching mail off, or giving it another smarthost or sender, tells the
-// owners by the settings of before; nothing else does.
+// changedNotices counts the notices of a change of the mail settings that
+// fake has for address.
+func changedNotices(t *testing.T, fake *smtpfake.Server, address string) int {
+	t.Helper()
+	subject := subjectOf(t, noticeMailChanged)
+	return len(slices.DeleteFunc(subjectsSentTo(t, fake, address), func(s string) bool { return s != subject }))
+}
+
+// Every change of how mail goes or whom it names, and switching it off, is
+// told the owners by the settings of before; nothing else is.
 func TestMailSilencedIsToldByTheSettingsOfBefore(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
 	n.confirmed(t, n.olga, "olga@example.org")
 	other := smtpfake.Start(t, smtpfake.Options{User: "massimo", Password: mailPass})
+	ca, err := json.Marshal(other.CA())
+	if err != nil {
+		t.Fatal(err)
+	}
 	put := func(body string) {
 		t.Helper()
 		cardOf(t, n, "PUT", "/api/v1/mail", body, n.olgaProof(t))
 		n.s.notices.Wait()
 	}
-	subject := subjectOf(t, noticeMailChanged)
-	told := func() int {
-		return len(slices.DeleteFunc(subjectsSentTo(t, n.fake, "olga@example.org"), func(s string) bool { return s != subject }))
+	told := func() (int, int) {
+		return changedNotices(t, n.fake, "olga@example.org"), changedNotices(t, other, "olga@example.org")
 	}
-	put(`{"per_hour":100}`)
-	if told() != 0 {
-		t.Fatal("a change that silences nothing told")
+	put(`{"on":true,"password":"` + mailPass + `"}`)
+	if before, after := told(); before+after != 0 {
+		t.Fatal("a change of nothing told")
 	}
-	port := strconv.Itoa(other.Port())
-	ca, err := json.Marshal(other.CA())
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(`{"port":` + port + `,"ca":` + string(ca) + `,"password":"` + mailPass + `"}`)
-	if told() != 1 || len(other.Messages()) != 0 {
-		t.Fatalf("another smarthost: %d by the one before, %d by the new", told(), len(other.Messages()))
+	for i, body := range []string{
+		`{"per_hour":100}`,
+		`{"reply_to":"reply@example.org"}`,
+		`{"port":` + strconv.Itoa(other.Port()) + `,"ca":` + string(ca) + `,"password":"` + mailPass + `"}`,
+	} {
+		put(body)
+		if before, after := told(); before != i+1 || after != 0 {
+			t.Fatalf("after %s: %d by the smarthost of before, %d by the new", body, before, after)
+		}
 	}
 	// off: by the smarthost that was on
 	put(`{"on":false}`)
-	got := subjectsSentTo(t, other, "olga@example.org")
-	if !slices.Equal(got, []string{subject}) {
-		t.Fatalf("switched off: %v", got)
+	if before, after := told(); before != 3 || after != 1 {
+		t.Fatalf("switched off: %d and %d", before, after)
 	}
 	off := mailTables(t)["en"]["mail."+noticeMailChanged+"_off.intro"]
 	if body := mailBodyText(t, other.Messages()[0]); !strings.Contains(body, off) {
 		t.Errorf("body %q", body)
 	}
-	// off already: nothing more
+	// off already: nothing is sent, the notice waits
+	rows := len(n.rows(t))
 	put(`{"from":"other@example.org"}`)
-	if k := len(other.Messages()); k != 1 {
-		t.Errorf("%d mails of a change with mail off", k)
+	if k, sent := len(n.rows(t)), len(other.Messages()); k != rows+1 || sent != 1 {
+		t.Errorf("a change with mail off: %d rows more, %d sent", k-rows, sent)
 	}
 }
 
-// A last notice that does not go is queued; while notices wait with mail off
-// the log says so, until mail is on again.
+// A new password alone is told, by the password of before.
+func TestMailPasswordChangeIsTold(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.confirmed(t, n.olga, "olga@example.org")
+	cardOf(t, n, "PUT", "/api/v1/mail", `{"password":"placeholder-other"}`, n.olgaProof(t))
+	n.s.notices.Wait()
+	if k := changedNotices(t, n.fake, "olga@example.org"); k != 1 {
+		t.Errorf("%d notices", k)
+	}
+}
+
+// An address takes six notices of changes of the settings a day; over it the
+// log warns, and nothing is sent or queued.
+func TestMailChangeNoticesAreCapped(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.confirmed(t, n.olga, "olga@example.org")
+	change := func(i int) {
+		t.Helper()
+		cardOf(t, n, "PUT", "/api/v1/mail", `{"per_hour":`+strconv.Itoa(100+i)+`}`, n.olgaProof(t))
+		n.s.notices.Wait()
+	}
+	for i := range ownerNoticesPerDay {
+		change(i)
+	}
+	wantAlerts(t, n)
+	rows := len(n.rows(t))
+	change(ownerNoticesPerDay)
+	if k := changedNotices(t, n.fake, "olga@example.org"); k != ownerNoticesPerDay || len(n.rows(t)) != rows {
+		t.Errorf("%d sent, %d rows more", k, len(n.rows(t))-rows)
+	}
+	wantAlerts(t, n, "untold true")
+}
+
+// A last notice that does not go by the settings of before is queued and
+// warned of; while notices wait with mail off the log says so, until mail is
+// on again. The first warning is the owner's to settle.
 func TestMailNoticesWaitingWithMailOffAreAnAlert(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
@@ -159,10 +207,81 @@ func TestMailNoticesWaitingWithMailOffAreAnAlert(t *testing.T) {
 		return slices.ContainsFunc(n.rows(t), func(m store.OutboxMail) bool { return m.Kind == noticeMailChanged && m.State == store.MailQueued })
 	})
 	n.s.wakeMail()
-	wantAlerts(t, n, "notices_waiting false")
+	wantAlerts(t, n, "notices_waiting false", "untold true")
 	n.fake.SetReply(smtpfake.MAIL, "")
 	cardOf(t, n, "PUT", "/api/v1/mail", `{"on":true}`, n.olgaProof(t))
+	wantAlerts(t, n, "untold true")
+	_, ids := mailAlerts(t, n)
+	n.ok(t, 200, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(ids[0], 10)+"/settle", n.olgaSession, "", "")
 	wantAlerts(t, n)
+}
+
+// The line massimo mail off writes is a warning that the owner alone settles.
+func TestMailOffOnTheBoxIsAnAlert(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	if err := n.st.InsertEvent(t.Context(), MailUntoldEvent()); err != nil {
+		t.Fatal(err)
+	}
+	wantAlerts(t, n, "untold true")
+	viewer, ok, err := n.st.Role(t.Context(), store.RoleViewer)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := n.st.AddRole(t.Context(), store.Role{Key: "nomail", Capabilities: append(slices.Clone(viewer.Capabilities), "audit")}, 0); err != nil {
+		t.Fatal(err)
+	}
+	keyWithPassword(t, n.st, "nomail", "nomail", "placeholder-pass-1")
+	_, ids := mailAlerts(t, n)
+	got := n.call(t, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(ids[0], 10)+"/settle", signedIn(t, n.st, "nomail"), "", "")
+	if got.status != 403 {
+		t.Errorf("settled by another: %d %s", got.status, got.text)
+	}
+}
+
+// The address before stays through every change: V, A, V again and then B.
+// Each change is told to whoever loses or keeps the account's notices, the
+// one dropped at once among them.
+func TestMailNoticeAddressBackAndOn(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.clock.Add(time.Since(n.clock.Now()))
+	const v, a, b = "ann@example.org", "a@example.org", "b@example.org"
+	change := func(to string) []string {
+		t.Helper()
+		token := n.mailed(t, to, func() { n.own(t, to) })
+		got := n.told(t, func() {
+			if code, why := n.redeem(t, n.annSession, token); code != 204 {
+				t.Fatalf("redeem: %d %s", code, why)
+			}
+		})
+		got, _ = releasesApart(t, got)
+		var who []string
+		for _, m := range got {
+			if m.subject == subjectOf(t, noticeAddressChanged) {
+				who = append(who, m.to)
+			}
+		}
+		slices.Sort(who)
+		return who
+	}
+	for _, c := range []struct {
+		to   string
+		told []string
+	}{
+		{a, []string{a, v}},
+		{v, []string{a, v}},
+		{b, []string{a, b, v}},
+	} {
+		n.clock.Add(time.Hour)
+		slices.Sort(c.told)
+		if got := change(c.to); !slices.Equal(got, c.told) {
+			t.Errorf("to %s: told %v, want %v", c.to, got, c.told)
+		}
+	}
+	if e := n.stored(t, n.ann); e.Email != b || e.Old != a {
+		t.Errorf("stored %+v", e)
+	}
 }
 
 // Dismiss takes the capability mail, and the restore warning is the owner's

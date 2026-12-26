@@ -5549,11 +5549,19 @@ switching it on again a matching one (`notice_notices_on`).
 While it is off the log holds a `mail` warning of state `notices_off`,
 which the switch alone settles.
 
-**Switching mail off** (`"on": false`) **or changing** `host`, `port`,
-`user` or `from`, where mail was switched on, is told every owner
-(`notice_mail_changed`), and so is the notices' own switch in the same request:
-these mails are sent by the settings of **before** the change,
-and queued where that send fails.
+**Switching mail off, or changing anything else of the settings**
+(`host`, `port`, `mode`, `user`, the password, `ca`, `from_name`, `from`,
+`reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
+is told every owner (`notice_mail_changed`),
+and so is the notices' own switch in the same request.
+Where mail was switched on, these mails are sent by the settings of **before**
+the change, and one that does not go then is queued;
+where it was off, they are queued like any notice.
+An address gets at most 6 of them a day.
+The log holds a `mail` warning of state `untold`, the owner's to settle,
+where an owner was not told by the settings of before:
+a send failed, the day's 6 were reached,
+or mail was switched off on the box (`massimo mail off`).
 While security notices wait with mail off the log holds a `mail` warning
 of state `notices_waiting`, which `notices_waiting_over` settles
 once mail is on again or none waits.

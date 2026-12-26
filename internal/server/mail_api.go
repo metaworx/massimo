@@ -333,19 +333,24 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	// what silences or diverts the mail is told the owners by the settings of
-	// before, and so is the notices' own switch with it; else the owners' last
-	// notice is queued before that switch takes effect
-	moved := m.Host != old.Host || m.Port != old.Port || m.User != old.User || m.From != old.From
-	if old.Enabled() && !restored.Off && !was && (!m.On || moved) {
+	// every change of how mail goes or whom it names, and switching it off,
+	// is told the owners by the settings of before, and so is the notices' own
+	// switch with it; else the owners' last notice is queued before that
+	// switch takes effect
+	same := m
+	same.On, same.NoticesOff = old.On, old.NoticesOff
+	changed := same != old || req.Password != nil && *req.Password != before.Password
+	silenced := old.On && !m.On
+	if old.Ready() && !restored.Off && !was && (silenced || changed) {
 		by := s.requestBy(r)
-		if !m.On {
+		if silenced {
 			by.outcome = outcomeOff
 		}
-		s.tellOwnersBy(r, noticeMailChanged, by, old, before)
+		told := []ownerNotice{{noticeMailChanged, by}}
 		if m.NoticesOff {
-			s.tellOwnersBy(r, noticeNoticesOff, s.requestBy(r), old, before)
+			told = append(told, ownerNotice{noticeNoticesOff, s.requestBy(r)})
 		}
+		s.tellOwnersOfMail(r, told, old, before, old.On)
 	} else if !was && m.NoticesOff {
 		s.tellOwners(r, noticeNoticesOff)
 	}
