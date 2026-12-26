@@ -2692,7 +2692,8 @@ an attempt made while the page runs shows at the next.
   No attempt is shown before this has been read,
   so that a hidden one does not flash.
   A save the server does not take is said on the message line,
-  and the page keeps the attempts hidden.
+  and a later one that works takes the line back;
+  the page keeps the attempts hidden.
 - **Change password** (**Set a password** for a user with keys only), a link,
   opens Personal settings at My profile with that form open (`#profile?password`).
 
