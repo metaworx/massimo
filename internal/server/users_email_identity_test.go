@@ -7,7 +7,9 @@ package server
 // (providers_api.go; AP Mail v1.0, Block 6).
 
 import (
+	"database/sql"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
@@ -155,4 +158,34 @@ func TestMailConfirmationResetsTheUnverifiedCountAlone(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The server's start takes an address whose identity an older binary
+// unlinked.
+func TestEmailStartSweepsUnvouchedAddresses(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	o := storeOptions(t, dir, "secret")
+	st := o.Store
+	ann, err := st.AddUser(t.Context(), store.User{Name: "ann", Role: store.RoleViewer}, annPassword, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.ProviderEmail(t.Context(), ann.ID, mailIdentityOf(t, st, ann.ID), "ann@example.org", time.Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	// as a binary does that knows no tie of the address to the identity
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(store.Path(dir))+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), `UPDATE user_identities SET deleted_at = '2026-12-01T10:00:00.000Z'`); err != nil {
+		t.Fatal(err)
+	}
+	startServer(t, withOptions(o))
+	testkit.Eventually(t, "the address dropped at the start", func() bool {
+		e, _, err := st.UserEmail(t.Context(), ann.ID)
+		return err == nil && e.Email == ""
+	})
 }

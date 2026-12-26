@@ -3658,7 +3658,8 @@ an address that waits receives the mail with its link and nothing else.
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
   An address confirmed so is kept only while that linked account vouches for it:
-  unlinking it, removing its provider or turning the provider's `email_counts` off
+  unlinking it, removing its provider, giving the provider another issuer or client id
+  or turning its `email_counts` off
   takes the address away at once, with its links and its waiting mails.
   It is not kept for 7 days and is no removal of the user's;
   an older address before that still lasts stays,
@@ -5452,7 +5453,8 @@ an account in none of them neither signs in (`#oidc-error=group`) nor links
 (`#oidc-link-error=group`); any where empty.
 `email_counts`, true unless set false, lets a verified e-mail of the provider's
 count as the user's confirmed address ("The e-mail address", above);
-set to false, it takes away the addresses the provider's sign-ins confirmed.
+set to false, it takes away the addresses the provider's sign-ins confirmed,
+as another `issuer` or `client_id` does.
 `PUT` changes the fields given; the key stays,
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:

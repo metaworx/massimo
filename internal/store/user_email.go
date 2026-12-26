@@ -82,6 +82,18 @@ func (e *UserEmail) changed(now time.Time) {
 	}
 }
 
+// SettledAt is since when the address in effect has stood: the later of its
+// last change and its verification, never zero while an address is in
+// effect. What holds an act back for a while after a change of the address
+// counts from it (AP Mail v1.0, Block 10), not from ChangedSince alone,
+// which a write that knew no change time may have left behind.
+func (e UserEmail) SettledAt() time.Time {
+	if e.VerifiedAt.After(e.ChangedAt) {
+		return e.VerifiedAt
+	}
+	return e.ChangedAt
+}
+
 // Nothing writes Email without VerifiedAt: the branches for an address in
 // effect that was never verified keep a row written by another way from
 // counting as verified, and are not reached through the store's own writes.

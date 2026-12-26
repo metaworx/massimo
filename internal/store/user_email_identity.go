@@ -36,11 +36,41 @@ func vouches(ctx context.Context, tx *sql.Tx, userID, identity int64) (bool, err
 // (an older one that lasts stays) and leaves no mark against providers. An
 // address that waits stays, with its link. by is who did it, 0 for nobody.
 func (s *Store) dropUnvouched(ctx context.Context, tx *sql.Tx, by int64) error {
+	return s.dropDistrusted(ctx, tx, 0, by)
+}
+
+// DropUnvouched is dropUnvouched in a transaction of its own, for the
+// server's start: an older binary, which knows no such tie, may have
+// unlinked an identity or removed a provider.
+func (s *Store) DropUnvouched(ctx context.Context) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: provider addresses: %w", err)
+	}
+	defer tx.Rollback()
+	if err := s.dropUnvouched(ctx, tx, 0); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: provider addresses: %w", err)
+	}
+	return nil
+}
+
+// dropDistrusted is dropUnvouched, which takes the addresses verified
+// through an identity at the provider of id distrusted too, 0 for none: a
+// provider that is another than the one they were verified at.
+func (s *Store) dropDistrusted(ctx context.Context, tx *sql.Tx, distrusted, by int64) error {
 	failed := func(err error) error { return fmt.Errorf("store: provider addresses: %w", err) }
 	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id,
-		email_identity IS NOT NULL AND NOT EXISTS (`+vouchingIdentity+`users.email_identity),
-		email_old_identity IS NOT NULL AND NOT EXISTS (`+vouchingIdentity+`users.email_old_identity)
-		FROM users WHERE (email_identity IS NOT NULL OR email_old_identity IS NOT NULL) AND deleted_at IS NULL`)
+		email_identity IS NOT NULL AND (NOT EXISTS (`+vouchingIdentity+`users.email_identity)
+			OR email_identity IN (SELECT id FROM user_identities WHERE provider_id = ?1)),
+		email_old_identity IS NOT NULL AND (NOT EXISTS (`+vouchingIdentity+`users.email_old_identity)
+			OR email_old_identity IN (SELECT id FROM user_identities WHERE provider_id = ?1))
+		FROM users WHERE (email_identity IS NOT NULL OR email_old_identity IS NOT NULL) AND deleted_at IS NULL`, distrusted)
 	if err != nil {
 		return failed(err)
 	}

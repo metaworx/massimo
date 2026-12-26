@@ -1409,7 +1409,9 @@ Notes on the tables:
   and its recipient in `mail_outbox` is forgotten as a removed one's.
   `email_changed_at` is written by every change of the address in effect,
   a first verification and a removal included, never moves back,
-  and is what `UserEmail.ChangedSince` returns.
+  and is what `UserEmail.ChangedSince` returns;
+  `UserEmail.SettledAt`, the later of it and `email_verified_at`,
+  is what counts the time the address in effect has stood.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
@@ -1423,7 +1425,9 @@ Notes on the tables:
   `ProviderEmail` records the identity in `email_identity`,
   and `Store.dropUnvouched` takes the address away once that identity
   is deleted, its provider is, or the provider's `email_counts` is off:
-  in the transaction of each such write, and in a restore's;
+  in the transaction of each such write, and in a restore's,
+  once more at the server's start, for what an older binary unlinked,
+  and for another issuer or client id of the provider;
   while it stands, `Store.ProviderEmail` writes nothing.
   An address that becomes the one before keeps its identity in `email_old_identity`,
   and goes with it the same way:
@@ -2263,7 +2267,8 @@ and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column: a provider may then fill a removed address again.
 
 `0311_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
-and keeps `min_reader` 305: additive, NULL where not written.
+and keeps `min_reader` 305: additive, NULL where not written
+but for an address verified before, which takes `email_verified_at`.
 Its down part drops the column.
 
 `0312_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,

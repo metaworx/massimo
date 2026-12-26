@@ -463,6 +463,11 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 	// failed did not write, is queued again, until that succeeds: the worker
 	// is the only sender, and it sends nothing now.
 	requeue := true
+	// once, before the first mail: the addresses no identity vouches for any
+	// more, which an older binary may have left
+	if err := st.DropUnvouched(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("mail: the addresses of unlinked accounts not dropped", "error", err)
+	}
 	for ctx.Err() == nil {
 		now := clock.Now()
 		if requeue {
