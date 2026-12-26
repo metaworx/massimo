@@ -15,7 +15,7 @@ opened from a button inside another leaves that one open. A question lines
 up with its button's right edge, and is moved right just far enough where
 the window lacks the room to its left. The apps' connect page's ☰ is on this
 base too (test_connect.py)."""
-from helpers import choose_dots, frames, settled, show_view, wait_until
+from helpers import answered, choose_dots, frames, scrolled_to, settled, show_view, wait_until
 
 # A button and its box: the window, the header pinned at its top, where the
 # two lie, whether the box scrolls inside, and the page's scroll and length.
@@ -38,6 +38,10 @@ QUESTION = ".float.confirm-box"
 
 # The page scrolled so that an element's top is at a height in the window.
 PUT = """([sel, at]) => window.scrollTo({ top: scrollY + document.querySelector(sel).getBoundingClientRect().top - at, behavior: "instant" })"""
+
+# Where the page is scrolled to, and whether its header is compacted
+# (chrome/scroll.ts: the class scrolled, set by a scroll event from 96 px down).
+SCROLL = """() => ({ y: scrollY, scrolled: document.body.classList.contains("scrolled") })"""
 
 # The page made long enough to scroll, and back.
 LONG = """() => {
@@ -245,10 +249,15 @@ def test_a_menu_in_the_header_leaves_the_page(page, case):
                 ("the sections menu under its button", "me", 220, "#me .sec-menu > summary", "#me .sec-menu > .menu-items", under)):
             if view:
                 show_view(page, view)
+                # the page's cards grow as their reads answer, the last two after
+                # the others: a page scrolled before they have is moved on by the
+                # browser's scroll anchoring, by what grew above its view
+                answered(page)
             page.set_viewport_size({"width": size["width"], "height": height})
             page.evaluate(LONG)
-            page.evaluate("window.scrollTo({ top: 300, behavior: 'instant' })")
-            assert wait_until(page, "scrollY === 300 && document.body.classList.contains('scrolled')", 5), f"{what}: the page scrolled"
+            scrolled_to(page, 300)
+            held, got = settled(page, lambda: page.evaluate(SCROLL), lambda g: g["y"] == 300 and g["scrolled"])
+            assert held, f"{what}: the page scrolled to 300 and its header compacted: {got}"
             page.locator(button).click()
             placed(page, button, box, ok, what)
             frames(page)
