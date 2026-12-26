@@ -1438,8 +1438,9 @@ Notes on the tables:
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
   in the same transaction;
   but `SetEmail` leaves both alone for the address that already waits.
-  The verification mail, its link and the cancelling of the one before are written
-  in one transaction (`Store.QueueVerification`).
+  The verification mail, its link and the cancelling of the mail that waits are written
+  in one transaction (`Store.QueueVerification`);
+  the links mailed to the same address before stay, until one is redeemed or they expire.
   The three addresses are content columns: no index, no filter; they are matched in Go.
   A removal that leaves a user no address sets `email_removed`,
   and every `SetEmail` of an address clears it;

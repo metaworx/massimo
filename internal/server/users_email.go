@@ -358,8 +358,8 @@ type emailMailView struct {
 }
 
 // postEmailVerify handles POST /api/v1/users/{name}/email/verify: the
-// verification mail of the address that waits, again, with a new link in
-// place of the one before. The user's own, and whoever may set the address,
+// verification mail of the address that waits, again, with a new link; the
+// one mailed before works too until one of them is used. The user's own, and whoever may set the address,
 // from no limited session; it asks nothing, since it mails the stored
 // address alone, and counts into the account's limit with every address set.
 func (s *Server) postEmailVerify(w http.ResponseWriter, r *http.Request) error {

@@ -571,7 +571,8 @@ func (s *Store) PruneEmailOld(ctx context.Context, now time.Time) error {
 // (ErrEmailChanged), or where admit, as NewMail's, refuses the mail, so
 // that the link before stays. Else the user's verification mails that wait
 // are cancelled, the link of linkHash, which lives until linkExpires,
-// replaces the one before, and the mail is queued.
+// stands beside those mailed to the same address before, and the mail is
+// queued.
 func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpires time.Time, m OutboxMail, body string, since time.Time,
 	admit func([]OutboxMail) error) (string, error) {
 	failed := func(err error) (string, error) { return "", fmt.Errorf("store: verification mail: %w", err) }
@@ -610,7 +611,13 @@ func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpi
 	if err := s.cancelVerifyMail(ctx, tx, m.UserID); err != nil {
 		return failed(err)
 	}
-	if err := replaceMailLink(ctx, tx, linkHash, LinkVerify, m.UserID, m.Recipient, linkExpires, m.Created); err != nil {
+	// the links mailed to this address before stay, so that asking again
+	// takes none away from its owner; using one removes the others
+	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ? AND address <> ? COLLATE NOCASE`,
+		m.UserID, LinkVerify, m.Recipient); err != nil {
+		return failed(err)
+	}
+	if err := addMailLink(ctx, tx, linkHash, LinkVerify, m.UserID, m.Recipient, linkExpires, m.Created); err != nil {
 		return failed(err)
 	}
 	if err := insertMail(ctx, tx, uuid, sealed, m); err != nil {

@@ -1683,13 +1683,13 @@ paths:
       x-mode: maker
       description: |
         For the address that waits (email_pending): a new link, good for 24
-        hours, in place of the one before, mailed to it. The user itself,
+        hours, mailed to it; one mailed before works too until one of them
+        is used. The user itself,
         and an unscoped caller that may set its password. An address set
         and a mail sent again count together: 3 an hour and 6 a day for one
         account (429 email_verify_limit). It asks for no password: it
         mails the stored address alone, and a limited session is refused
-        (403 2fa_full_session). The link before stays where no mail is
-        queued. While the e-mail is off, the server has no public https
+        (403 2fa_full_session). While the e-mail is off, the server has no public https
         address, or the user is disabled or ended, it answers 200 with
         email_mail saying so.
       parameters: [{$ref: "#/components/parameters/name"}]

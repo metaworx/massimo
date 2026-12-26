@@ -847,7 +847,7 @@ Each user gives an address under **☰ → Personal settings → My profile → 
 with the current password.
 Massimo mails a link to it; open the link, signed in as yourself, within 24 hours.
 Until then the address is **not confirmed** and receives nothing else.
-**Send again** mails a new link, at most three an hour and six a day.
+**Send again** mails a new link, and the one before still works; at most three an hour and six a day.
 Until an address is confirmed, at most 4 mails a day go to it,
 counted over every account that gave it;
 where none arrives, check the address and the spam folder,

@@ -450,9 +450,6 @@ func TestEmailResendAndLimits(t *testing.T) {
 			t.Fatalf("again: %d %s", got.status, got.text)
 		}
 	})
-	if code, why := a.redeem(t, a.annSession, first); code != 404 || why != "mail_link_gone" {
-		t.Errorf("the link before: %d %s", code, why)
-	}
 	// the third of the hour is the account's last; the recipient's own limit
 	// of an unverified address has held its mail back, which the answer does
 	// not tell
@@ -470,8 +467,10 @@ func TestEmailResendAndLimits(t *testing.T) {
 	if n := len(a.fake.Messages()); n != before {
 		t.Errorf("%d mails past the limits", n-before)
 	}
-	if code, why := a.redeem(t, a.annSession, second); code != 404 || why != "mail_link_gone" {
-		t.Errorf("the link of the address before: %d %s", code, why)
+	for _, token := range []string{first, second} {
+		if code, why := a.redeem(t, a.annSession, token); code != 404 || why != "mail_link_gone" {
+			t.Errorf("a link of the address before: %d %s", code, why)
+		}
 	}
 	// the next hour has room for three more, which fill the day's six
 	a.advance(t, time.Hour)
@@ -498,6 +497,27 @@ func TestEmailResendAndLimits(t *testing.T) {
 	}
 	if got := a.call(t, "POST", "/api/v1/users/ann/email/verify", a.olgaSession, "", ""); got.status != 429 {
 		t.Errorf("the owner's, over ann's hour: %d %s", got.status, got.text)
+	}
+}
+
+// The verification mail sent again takes no link away: the one mailed before
+// confirms the address still, and using one voids the other.
+func TestEmailResendKeepsTheLinkBefore(t *testing.T) {
+	t.Parallel()
+	for name, use := range map[string]int{"the one before": 0, "the newer one": 1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t)
+			first := a.mailed(t, "ann@example.org", func() { a.own(t, "ann@example.org") })
+			second := a.mailed(t, "ann@example.org", func() { a.call(t, "POST", ownVerify, a.annSession, "", "") })
+			links := []string{first, second}
+			if code, why := a.redeem(t, a.annSession, links[use]); code != 204 {
+				t.Fatalf("redeem: %d %s", code, why)
+			}
+			if code, why := a.redeem(t, a.annSession, links[1-use]); code != 404 || why != "mail_link_gone" {
+				t.Errorf("the other: %d %s", code, why)
+			}
+		})
 	}
 }
 

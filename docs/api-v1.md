@@ -3650,8 +3650,9 @@ an address that waits receives the mail with its link and nothing else.
   Nothing else confirms an address but a provider's verified one (below).
   A new address and a removal void the link before it and cancel its mail,
   in the same write.
-  A mail sent again does the same, in the write that queues the new mail;
-  where no mail is queued, the link before stays.
+  A mail sent again cancels the one that waits, and its link stands beside those mailed
+  to the same address before: each works until one of them is used or it expires,
+  so that asking again takes no link away.
   The address that waits set again by `PUT` is a mail sent again,
   a repeated `Idempotency-Key` among them.
 - **Changing it.**
