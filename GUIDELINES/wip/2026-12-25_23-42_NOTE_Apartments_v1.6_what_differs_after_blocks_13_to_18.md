@@ -1,6 +1,6 @@
 # NOTE Apartments v1.6: what differs after Blocks 13 to 18
 
-Where Blocks 13 to 18 and item 1 of Block 19 went differently from the plan's text,
+Where Blocks 13 to 18 and items 1 and 2 of Block 19 went differently from the plan's text,
 and what they leave open.
 
 ## Decisions the text does not have
@@ -37,10 +37,18 @@ D69-A, D70-A and D71-A were taken on 2026-12-25 as recommended, D72-A the same d
 
 ## What main brought, for a scoped user
 
-Each is the reading that shows less, until the item of Block 19 named here:
-
-- `set_by`, who or what changed a setpoint, is on no line a scoped user gets, its own changes included:
-  it returns under D64-A's rule for names (item 2).
+- **`set_by` has a value of its own for a scoped reader, `other`** (item 2):
+  any user D64-A does not let it name, and a proxy.
+  Such a line has no name, no command id, no params and no code, and `command=` does not find it.
+  An integration that acts for the reader reads `user`, as the reader does.
+- **The lines beside it can still tell a person from a program:**
+  a write through the API leaves a `change` line, and `command` lines that name no device,
+  a proxy's leaves `command` lines that name one.
+  Another user's `command` and `unconfirmed` lines in a shared room carry a command id. No line says who.
+- **The short list of changes in a room's ⋯ is not there for a scoped user** (item 2):
+  it stands on AP SetpointHistory Block 7, which is not in main yet.
+- **A settings run stops where its starter is limited to apartments meanwhile,**
+  as where it loses the right to configure.
 - The lines of a settings run are not in a scoped log (item 4: a resident sees its rooms' progress).
 - `room_name`, a new room made by a device's move, answers `404`:
   a new room is in no apartment, and no plan says which it would join.
@@ -49,8 +57,10 @@ Each is the reading that shows less, until the item of Block 19 named here:
   keeps its row: the list holds the number, the name and the master address alone,
   so that this cannot be told from a rename.
 
-Items 2 to 4 wait for the blocks they stand on:
-AP SetpointHistory Block 5, AP HomePage Blocks 5 and 6, AP HouseSettings Blocks 3 to 9.
+Items 3 and 4 wait for the blocks they stand on, which main does not have yet:
+AP HomePage Block 6 and AP HouseSettings Blocks 5 to 9.
+AP HomePage Block 9 and AP HouseSettings Block 10 describe the same work;
+which plan builds it is with the owner.
 
 ## Open
 
@@ -59,6 +69,9 @@ AP SetpointHistory Block 5, AP HomePage Blocks 5 and 6, AP HouseSettings Blocks 
   no code in the device's log on Android 8 to 12; the camera's scan;
   "Open in the browser" on an iPhone, its certificate warning included.
 - **D50-D's hardware test** waits for the owner's word.
+- **An invitation's link to the server on the phone itself loses the invitation in the app:**
+  the app offers to open its own server instead of adding it (`openOwn`, `connect/core.ts`)
+  and does not hand the code on.
 - **The error text of a provider is logged uncut** at an ordinary sign-in and link
   (`internal/server/oidc.go`), on every line from v0.17 on:
   a fix belongs on the lowest one. The sign-in of an invitation cuts it.
