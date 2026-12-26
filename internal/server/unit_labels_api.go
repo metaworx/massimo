@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The routes of the owner's labels of a heating unit (AP HeatSource v1.3,
+// Block 7; docs/api-v1.md, "The owner's labels of a unit"): for the unit
+// itself and for each of its items, GET …/labels lists the labels by
+// language, PUT …/labels/{lang} sets one and DELETE …/labels/{lang} removes
+// one. They need rename and a unit the caller sees (D10-A), not
+// units.control. Nothing goes to the source: a label is a name the server
+// keeps. Their audit rows keep no body, as a description's, and they write
+// no command row and no log line until the log is filtered by who sees the
+// unit (Block 5).
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"net/http"
+
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/units"
+)
+
+// unitLabelRoutes registers the label routes of the units. {item} is one
+// path segment, percent-encoded: an option's value may hold "/".
+func (s *Server) unitLabelRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
+	for _, base := range []string{"/api/v1/units/{id}", "/api/v1/units/{id}/items/{item}"} {
+		api("GET "+base+"/labels", "rename", s.getUnitLabels)
+		api("PUT "+base+"/labels/{lang}", "rename", s.putUnitLabel)
+		api("DELETE "+base+"/labels/{lang}", "rename", s.deleteUnitLabel)
+	}
+}
+
+// labelledUnit is the unit a label route names, where the caller sees it,
+// and the store; any other answers as one that is not there.
+func (s *Server) labelledUnit(r *http.Request) (*store.Store, store.Unit, error) {
+	st, err := s.labelStore()
+	if err != nil {
+		return nil, store.Unit{}, err
+	}
+	id := r.PathValue("id")
+	u, ok, err := st.UnitByUUID(r.Context(), id)
+	if err != nil {
+		return nil, store.Unit{}, fail(http.StatusInternalServerError, "%v", err)
+	}
+	if ok {
+		if ok, err = s.unitVisible(r.Context(), s.newUnitViewer(principalOf(r)), u); err != nil {
+			return nil, store.Unit{}, fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
+	if !ok {
+		return nil, store.Unit{}, refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
+	}
+	auditTarget(r, "unit:"+u.UUID)
+	return st, u, nil
+}
+
+// unitLabelFail maps the store's errors of a unit's label to a refusal.
+func unitLabelFail(err error, r *http.Request) error {
+	switch {
+	case errors.Is(err, store.ErrBadLabel):
+		return refuse(http.StatusBadRequest, codeLabelBad, store.MaxLabel)
+	case errors.Is(err, store.ErrNoUnitItem):
+		return refuse(http.StatusBadRequest, codeUnitItemUnknown, units.Cut(r.PathValue("item"), units.MaxEcho))
+	case errors.Is(err, store.ErrNoUnit):
+		return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(r.PathValue("id"), units.MaxEcho))
+	}
+	return fail(http.StatusInternalServerError, "%v", err)
+}
+
+// unitLabelChanged is what follows a label of the unit u that changed.
+func (s *Server) unitLabelChanged(u store.Unit) {
+	labelsChanged()
+	// The units' stream (AP HeatSource v1.3, Block 4) is to send its "unit"
+	// event of u from here: added once both blocks are merged.
+}
+
+// getUnitLabels handles GET …/labels of a unit and of an item of it:
+// {"labels": {"default": "…", "de": "…"}}, only the languages that have one.
+func (s *Server) getUnitLabels(w http.ResponseWriter, r *http.Request) error {
+	st, u, err := s.labelledUnit(r)
+	if err != nil {
+		return err
+	}
+	labels, err := st.UnitLabels(r.Context(), u.ID, r.PathValue("item"))
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"labels": labelsAnswer(labels)})
+	return nil
+}
+
+// putUnitLabel handles PUT …/labels/{lang} with {"label": "…"}: the label of
+// the unit, or of the item of its description, set in the language.
+func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
+	st, u, err := s.labelledUnit(r)
+	if err != nil {
+		return err
+	}
+	lang, err := labelLanguage(r)
+	if err != nil {
+		return err
+	}
+	body, err := unitBody(w, r)
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var req struct {
+		Label *string `json:"label"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	if req.Label == nil {
+		return fail(http.StatusBadRequest, "body must be {\"label\": \"…\"}")
+	}
+	stored, before, err := st.SetUnitLabel(r.Context(), u.ID, r.PathValue("item"), lang, *req.Label, byOf(r))
+	if err != nil {
+		return unitLabelFail(err, r)
+	}
+	if stored != before {
+		s.unitLabelChanged(u)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"language": languageName(lang), "label": stored})
+	return nil
+}
+
+// deleteUnitLabel handles DELETE …/labels/{lang}: the label removed, also
+// one of an item that has left the description; one that was not set is no
+// error.
+func (s *Server) deleteUnitLabel(w http.ResponseWriter, r *http.Request) error {
+	st, u, err := s.labelledUnit(r)
+	if err != nil {
+		return err
+	}
+	lang, err := labelLanguage(r)
+	if err != nil {
+		return err
+	}
+	before, err := st.DeleteUnitLabel(r.Context(), u.ID, r.PathValue("item"), lang, byOf(r))
+	if err != nil {
+		return unitLabelFail(err, r)
+	}
+	if before != "" {
+		s.unitLabelChanged(u)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}

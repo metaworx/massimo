@@ -321,7 +321,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
-| `rename` | room and device names, and their labels ("Labels", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}` |
+| `rename` | room and device names, and their labels ("Labels", below); the owner's labels of a heating unit the caller sees ("Units", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}`; `GET …/units/{id}/labels`, `PUT`/`DELETE …/units/{id}/labels/{lang}`, `GET …/units/{id}/items/{item}/labels`, `PUT`/`DELETE …/units/{id}/items/{item}/labels/{lang}` |
 | `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
@@ -1731,6 +1731,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_source_only` | 403 | – | the write of a unit by anyone but the own key of the integration that provides it |
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
+| `unknown_item` | 400 | `item` | a label of a part of a unit that its description does not have, or has twice |
 
 **Settings** (see "GET and PUT /api/v1/settings"):
 
@@ -4904,6 +4905,8 @@ A room that comes back after its number was deleted is a new room without labels
 | an apartment | `…/apartments/{id}/labels`, `…/labels/{lang}` | `apartments` |
 | a role | `…/roles/{key}/labels`, `…/labels/{lang}` | `roles` |
 
+A heating unit and its parts have labels of their own routes ("The owner's labels of a unit", under "Units").
+
 - `GET …/labels` answers `{"labels": {"default": "Kitchen", "de": "Küche"}}`,
   the languages that have one; a view shows only the resolved name, so this is
   how a client reads what it edits.
@@ -6074,10 +6077,13 @@ and is available as any new unit is.
  "values": {"mode": "Standby"}}
 ```
 
-Every `label` is the source's in the caller's language
+Every `label` is the owner's in the caller's language
 (the `ui` preference, else `Accept-Language`),
-else in the description's `lang` (its primary subtag, `de` of `de-CH`),
+else the owner's for no language (`default`),
+else the source's in the caller's language,
+else the source's in the description's `lang` (its primary subtag, `de` of `de-CH`),
 else the raw key or value (the source key, for the unit itself).
+An action's parameters and their options have the source's names alone.
 `control` says that the caller may set the field, or run the action:
 it holds `units.control`, and the field is `writable`.
 
@@ -6097,6 +6103,39 @@ A unit that the caller does not see answers `404` `unit_unknown`,
 as one that does not exist.
 The units of a removed integration are in no answer.
 A revoked or disabled integration's units stay, unavailable.
+
+#### The owner's labels of a unit
+
+The owner's names stand in front of the source's
+(AP HeatSource, Block 7; `docs/store.md`, migration 0308).
+They are for display alone: values and keys stay the source's.
+
+- The unit itself: `GET /api/v1/units/{id}/labels`,
+  `PUT` and `DELETE /api/v1/units/{id}/labels/{lang}`.
+- A part of it: `GET /api/v1/units/{id}/items/{item}/labels`,
+  `PUT` and `DELETE …/items/{item}/labels/{lang}`.
+  `{item}` is `group:<key>`, `field:<key>`,
+  `option:<field>:<value>` or `action:<key>`,
+  as **one** path segment, percent-encoded:
+  an option's value is the source's text, and its `/` is `%2F`.
+
+All need `rename` and a unit the caller sees ("Who sees a unit"), not `units.control`;
+any other unit, a deleted one among them, is `404` `unit_unknown`.
+The bodies, answers and languages are those of the other labels ("Labels", below);
+a label also holds no format character but the zero-width joiner.
+
+- A `PUT` of an item that the unit's description does not have is `400` `unknown_item`,
+  and so is one that two options share
+  (a field's key may hold `:`: `a:b` with `c` and `a` with `b:c`).
+- An item that leaves the description keeps its labels,
+  which show again when it comes back;
+  until then `GET` lists them and `DELETE` removes them.
+  A `DELETE` of a label not set answers `{"ok": true}`, whatever the item.
+- A body over 64 KiB is `413` `unit_body_too_large`.
+
+Each write is an audit row (`unit.label`, `unit.label_remove`)
+without the request's body, a refused one with the error's `code` alone;
+none is a command or a line of the log.
 
 ### GET /api/v1/cubes
 

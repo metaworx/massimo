@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
+)
+
+// itemLabels is the label path of an item of the unit of the uuid, the
+// unit's own for "".
+func itemLabels(uuid, item string) string {
+	if item == "" {
+		return "/api/v1/units/" + uuid + "/labels"
+	}
+	return "/api/v1/units/" + uuid + "/items/" + url.PathEscape(item) + "/labels"
+}
+
+// nameOfItem is what a test labels an item with.
+func nameOfItem(item string) string {
+	if item == "" {
+		return "unit"
+	}
+	return item
+}
+
+// names are the labels of the unit a caller of a language reads: the
+// unit's, its group's, its mode field's, the mode's two options' and its
+// action's.
+func names(t *testing.T, r *rig, key, lang string) string {
+	t.Helper()
+	got := unitsOf(t, r, key, map[string]string{"Accept-Language": lang})
+	if len(got) != 1 {
+		t.Fatalf("%d units", len(got))
+	}
+	u := got[0]
+	return strings.Join([]string{u.Label, u.Groups[0].Label, u.Fields[0].Label, u.Fields[0].Options[0].Label,
+		u.Fields[0].Options[1].Label, u.Actions[0].Label}, "|")
+}
+
+// The resolver's order: the owner's label in the caller's language, the
+// owner's default, the source's in the caller's language, the source's in
+// the description's, the raw key or value. A label set and removed shows at
+// the next read.
+func TestUnitLabelResolverOrder(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	for lang, want := range map[string]string{
+		"en": "Pellet boiler|Heizkreis|Mode|Bereitschaft|Heizbetrieb|Warmwasser",
+		"fr": "Pelletsheizung|Heizkreis|Betriebswahl|Bereitschaft|Heizbetrieb|Warmwasser",
+	} {
+		if got := names(t, r, owner, lang); got != want {
+			t.Errorf("the source's, %s: %s", lang, got)
+		}
+	}
+	items := []string{"", "group:circuit", "field:mode", "option:mode:Standby", "option:mode:Heizbetrieb", "action:dhw_once"}
+	put := func(lang, prefix string) {
+		t.Helper()
+		for _, item := range items {
+			path, label := itemLabels(u.ID, item)+"/"+lang, prefix+nameOfItem(item)
+			if code, text := callAPI(t, r.ts, "PUT", path, owner, `{"label":" `+label+` "}`); code != 200 || !strings.Contains(text, `"label": "`+label+`"`) {
+				t.Fatalf("PUT %s: %d %s", path, code, text)
+			}
+		}
+	}
+	all := func(prefix string) string {
+		out := make([]string, len(items))
+		for i, item := range items {
+			out[i] = prefix + nameOfItem(item)
+		}
+		return strings.Join(out, "|")
+	}
+	put("default", "d ")
+	for _, lang := range []string{"en", "fr"} {
+		if got := names(t, r, owner, lang); got != all("d ") {
+			t.Errorf("the owner's default, %s: %s", lang, got)
+		}
+	}
+	put("fr", "f ")
+	if got := names(t, r, owner, "fr"); got != all("f ") {
+		t.Errorf("the owner's in the caller's language: %s", got)
+	}
+	if got := names(t, r, owner, "en"); got != all("d ") {
+		t.Errorf("another language: %s", got)
+	}
+	if code, text := callAPI(t, r.ts, "GET", itemLabels(u.ID, "field:mode"), owner, ""); code != 200 ||
+		!strings.Contains(text, `"default": "d field:mode"`) || !strings.Contains(text, `"fr": "f field:mode"`) {
+		t.Errorf("GET: %d %s", code, text)
+	}
+	for _, lang := range []string{"default", "fr"} {
+		if code, text := callAPI(t, r.ts, "DELETE", itemLabels(u.ID, "")+"/"+lang, owner, ""); code != 200 {
+			t.Fatalf("DELETE: %d %s", code, text)
+		}
+	}
+	if got := names(t, r, owner, "fr"); !strings.HasPrefix(got, "Pelletsheizung|f group:circuit|") {
+		t.Errorf("after the delete: %s", got)
+	}
+	resp, text := callWith(t, r.ts, "GET", "/api/v1/units/"+u.ID, owner, "", map[string]string{"Accept-Language": "fr"})
+	if resp.StatusCode != 200 || !strings.Contains(text, `"label": "f field:mode"`) {
+		t.Errorf("one unit: %d %s", resp.StatusCode, text)
+	}
+}
+
+// The label routes need rename and a unit the caller sees, not
+// units.control. The source, a hidden integration and a scoped user do not
+// see it, and a deleted unit is seen by none.
+func TestUnitLabelRights(t *testing.T) {
+	t.Parallel()
+	r, i, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	viewer := userToken(t, r.st, "vera", store.RoleViewer)
+	guest := userToken(t, r.st, "gina", store.RoleGuest)
+	_, renames := registerHAAt(t, r.st, strings.Repeat("9", 32), []string{"read", "rename", "units.read"})
+	_, controls := registerHAAt(t, r.st, strings.Repeat("8", 32), []string{"read", "units.read", "units.control"})
+
+	type caller struct {
+		who     string
+		key     string
+		headers map[string]string
+		code    int
+		refusal string
+	}
+	routes := func(c caller) {
+		t.Helper()
+		for _, item := range []string{"", "field:mode"} {
+			for _, req := range [][3]string{
+				{"GET", itemLabels(u.ID, item), ""},
+				{"PUT", itemLabels(u.ID, item) + "/de", `{"label":"Nein"}`},
+				{"DELETE", itemLabels(u.ID, item) + "/de", ""},
+			} {
+				resp, text := callWith(t, r.ts, req[0], req[1], c.key, req[2], c.headers)
+				if resp.StatusCode != c.code || c.refusal != "" && answerCode(text) != c.refusal {
+					t.Errorf("%s: %s %s: %d %s", c.who, req[0], req[1], resp.StatusCode, text)
+				}
+			}
+		}
+	}
+	hidden := []caller{
+		{"the source's own key", key, nil, 404, "unit_unknown"},
+		{"a hidden integration", renames, nil, 404, "unit_unknown"},
+		{"a scoped user", guest, nil, 404, ""},
+	}
+	for _, c := range hidden {
+		routes(c)
+	}
+	routes(caller{"a viewer", viewer, nil, 403, ""})
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
+		t.Fatalf("the flag: %d %s", code, text)
+	}
+	routes(caller{"the source's own key, the flag on", key, nil, 404, "unit_unknown"})
+	routes(caller{"units.control without rename", controls, nil, 403, ""})
+	routes(caller{"a call below the level that renames", renames, asFrom(haAnna, LevelControl, strings.Repeat("9", 32)), 403, ""})
+	routes(caller{"rename without units.control", renames, nil, 200, ""})
+
+	if code, text := callAPI(t, r.ts, "PUT", itemLabels(u.ID, "")+"/de", owner, `{"label":"Kessel"}`); code != 200 {
+		t.Fatalf("PUT: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "DELETE", unitPath, key, ""); code != 200 {
+		t.Fatalf("the delete: %d %s", code, text)
+	}
+	routes(caller{"a deleted unit", owner, nil, 404, "unit_unknown"})
+}
+
+// What a PUT refuses: an item the description does not have, a language that
+// is none, a label that is empty, too long or holds a control or format
+// character, no label and a body too long. A DELETE of an item never there
+// is that of a label not set.
+func TestUnitLabelRefusals(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	ok := `{"label":"Kessel"}`
+	for _, c := range []struct {
+		path, body string
+		code       int
+		refusal    string
+	}{
+		{itemLabels(u.ID, "field:none") + "/de", ok, 400, "unknown_item"},
+		{itemLabels(u.ID, "mode") + "/de", ok, 400, "unknown_item"},
+		{itemLabels(u.ID, "option:mode:Aus") + "/de", ok, 400, "unknown_item"},
+		{itemLabels(u.ID, "") + "/rm", ok, 400, "label_language_bad"},
+		{itemLabels(u.ID, "") + "/de", `{"label":""}`, 400, "label_bad"},
+		{itemLabels(u.ID, "") + "/de", `{"label":"` + strings.Repeat("x", store.MaxLabel+1) + `"}`, 400, "label_bad"},
+		{itemLabels(u.ID, "") + "/de", `{"label":"a\u0007b"}`, 400, "label_bad"},
+		{itemLabels(u.ID, "") + "/de", `{"label":"a\u202eb"}`, 400, "label_bad"},
+		{itemLabels(u.ID, "") + "/de", `{}`, 400, ""},
+		{itemLabels(u.ID, "") + "/de", `{"name":"x"}`, 400, ""},
+		{itemLabels(u.ID, "") + "/de", `{"label":"` + strings.Repeat(" ", 1<<16) + `"}`, 413, "unit_body_too_large"},
+		{itemLabels("none", "") + "/de", ok, 404, "unit_unknown"},
+	} {
+		if code, text := callAPI(t, r.ts, "PUT", c.path, owner, c.body); code != c.code || c.refusal != "" && answerCode(text) != c.refusal || len(text) > 600 {
+			t.Errorf("PUT %s %.60s: %d %.300s", c.path, c.body, code, text)
+		}
+	}
+	if code, text := callAPI(t, r.ts, "DELETE", itemLabels(u.ID, "field:none")+"/de", owner, ""); code != 200 {
+		t.Errorf("DELETE of no item: %d %s", code, text)
+	}
+}
+
+// An option's value is the source's text: with "/", "%", "?", "#", blanks,
+// dots and letters beyond ASCII it is one percent-encoded segment of the
+// path, and the label is that option's.
+func TestUnitLabelOfAnOptionWithAnyValue(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	values := []string{"Tag/Nacht", "a/../b", "/", "50 % ?#&;", "%2F", "Économie été – 暖房", "x:y"}
+	options := make([]string, len(values))
+	for i, v := range values {
+		options[i] = `{"value":"` + v + `"}`
+	}
+	writtenUnit(t, r, "PUT", unitPath, key, `{"kind":"heat_source","lang":"de","fields":[{"key":"mode","type":"enum","options":[`+
+		strings.Join(options, ",")+`]}]}`)
+	for i, v := range values {
+		path := itemLabels(u.ID, "option:mode:"+v)
+		label := "n" + string(rune('a'+i))
+		if code, text := callAPI(t, r.ts, "PUT", path+"/de", owner, `{"label":"`+label+`"}`); code != 200 {
+			t.Errorf("PUT %q as %s: %d %s", v, path, code, text)
+		}
+		if code, text := callAPI(t, r.ts, "GET", path, owner, ""); code != 200 || !strings.Contains(text, `"de": "`+label+`"`) {
+			t.Errorf("GET %q: %d %s", v, code, text)
+		}
+	}
+	got := unitsOf(t, r, owner, map[string]string{"Accept-Language": "de"})
+	for i, o := range got[0].Fields[0].Options {
+		if want := "n" + string(rune('a'+i)); o.Value != values[i] || o.Label != want {
+			t.Errorf("option %q: %q %q, want %q", values[i], o.Value, o.Label, want)
+		}
+	}
+}
+
+// A label written is an audit row without its body, of a refused one with
+// the error's code alone, and neither a command row nor a log line.
+func TestUnitLabelAudit(t *testing.T) {
+	t.Parallel()
+	r, _, _, u := unitRig(t)
+	commands := func() (n int) {
+		t.Helper()
+		if err := storekit.Raw(t, r.st).QueryRowContext(t.Context(), `SELECT count(*) FROM commands`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before, m := commands(), logMarkAs(t, r.ts, "secret")
+	rows := len(auditRows(t, r.ts, "secret", "?limit=1000"))
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+	}{
+		{"PUT", itemLabels(u.ID, "field:mode") + "/de", `{"label":"Geheim"}`, 200},
+		{"PUT", itemLabels(u.ID, "field:none") + "/de", `{"label":"Geheim"}`, 400},
+		{"DELETE", itemLabels(u.ID, "field:mode") + "/de", "", 200},
+		{"PUT", itemLabels(u.ID, "") + "/de", `{"label":"Geheim"}`, 200},
+		{"DELETE", itemLabels(u.ID, "") + "/de", "", 200},
+	} {
+		if code, text := callAPI(t, r.ts, c.method, c.path, "secret", c.body); code != c.code {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, code, text)
+		}
+	}
+	got := auditRows(t, r.ts, "secret", "?limit=1000")
+	if len(got) != rows+5 {
+		t.Fatalf("%d rows, want %d", len(got), rows+5)
+	}
+	actions := map[string]int{}
+	for _, row := range got[:5] {
+		actions[row.Action]++
+		if row.Target != "unit:"+u.ID || strings.Contains(string(row.Detail), "Geheim") {
+			t.Errorf("row %s %s: %s", row.Action, row.Target, row.Detail)
+		}
+		if e := detailOf(t, row)["error"]; row.Result == store.ResultFailed && e != "unknown_item" {
+			t.Errorf("a refused row's error: %v", e)
+		}
+	}
+	if actions["unit.label"] != 3 || actions["unit.label_remove"] != 2 {
+		t.Errorf("actions: %v", actions)
+	}
+	if n := commands(); n != before {
+		t.Errorf("%d command rows of the labels", n-before)
+	}
+	// against a line that does come
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/roles/manager/labels/de", "secret", `{"label":"Leitung"}`); code != http.StatusOK {
+		t.Fatalf("a role's label: %d %s", code, text)
+	}
+	logAfter(t, m, "the role label's line", func(e event) bool { return e.Summary["action"] == "role.label" })
+	if got := logLines(t, m, func(e event) bool { s, _ := e.Summary["action"].(string); return strings.HasPrefix(s, "unit.") }); len(got) != 0 {
+		t.Errorf("a unit's label wrote a log line: %+v", got)
+	}
+}
