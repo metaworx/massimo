@@ -6,7 +6,7 @@ page 👤 opens, the page shown in the address, each page's own scroll
 position, and expert mode's line of the chosen Cube's radio budget."""
 import json
 
-from helpers import (safe_route, CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
+from helpers import (ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
                      settled, show_view, wait_held, wait_rooms, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
@@ -55,7 +55,8 @@ def test_personal_page_says_who_is_in(page, case):
     logout = page.locator("#logout-btn")
     assert logout.inner_text() == FORGET_KEY[case.lang], "an API key is only forgotten"
     out, menu = boxes(page, "#logout-btn", "#me .sec-menu > summary")
-    assert out["x"] + out["width"] <= menu["x"] and abs(out["y"] - menu["y"]) <= 2, f"Forget key left of ☰, on its row: {out} {menu}"
+    middle = lambda box: box["y"] + box["height"] / 2  # the button takes two lines where the row is narrow
+    assert out["x"] + out["width"] <= menu["x"] and abs(middle(out) - middle(menu)) <= 2, f"Forget key left of ☰, on its row: {out} {menu}"
     assert menu["x"] + menu["width"] <= case.width, "☰ at the right end"
     page.locator("#me .sec-menu > summary").click()
     items = page.locator("#me .sec-menu .toc-link")
@@ -73,6 +74,39 @@ def test_personal_page_says_who_is_in(page, case):
     assert scroll_width(page) <= case.width, "no horizontal scroll on the personal page"
     show_view(page, "tiles")
     assert not active(page, "#nav-menu > summary"), "and not on Rooms"
+
+
+def test_the_personal_pages_title_is_whole_beside_the_button(page, case, new_context, guard, watch):
+    """The personal page's row, signed in by the API key (Forget key, the
+    longer button) and as a user (Sign out): the title is whole, not cut with
+    an ellipsis where the row is narrow, the button's words wrapping instead,
+    and the title, the button and ☰ follow one another within the window
+    (AP PageLeftovers, Block 8). In the 390 px cases the key's page once more
+    at 320 px, where the button drops its icon: the title whole, ☰ in the
+    window."""
+    user = own_page(new_context, guard, watch, ready="card")
+    sign_in(user, "operator", OPERATOR_PASSWORD)
+    for shown_page, who in ((page, "the API key"), (user, "a user")):
+        open_personal_page(shown_page)
+        shown_page.locator("#logout-btn").wait_for(state="visible")
+        cut = shown_page.locator("#me-title").evaluate("(e) => e.scrollWidth - e.clientWidth")
+        assert cut <= 0, f"{who}: the title is cut by {cut} px"
+        title, out, menu = boxes(shown_page, "#me-title", "#logout-btn", "#me .sec-menu > summary")
+        assert title["x"] + title["width"] <= out["x"] and out["x"] + out["width"] <= menu["x"] \
+            and menu["x"] + menu["width"] <= case.width, f"{who}: the title, the button and ☰ in one row: {title} {out} {menu}"
+    if case.width == 390:
+        size = page.viewport_size
+        try:
+            page.set_viewport_size({"width": 320, "height": size["height"]})
+            cut = page.locator("#me-title").evaluate("(e) => e.scrollWidth - e.clientWidth")
+            assert cut <= 0, f"at 320 px the title is cut by {cut} px"
+            menu, = boxes(page, "#me .sec-menu > summary")
+            assert menu["x"] + menu["width"] <= 320, f"at 320 px ☰ stays in the window: {menu}"
+            assert ax_name(page, "#logout-btn") == page.evaluate("document.getElementById('logout-label').textContent"), \
+                "the button is named by its words without its icon"
+        finally:
+            page.set_viewport_size(size)
+    show_view(page, "tiles")
 
 
 def test_personal_page_on_an_open_server(page, case):

@@ -735,9 +735,7 @@ func (s *Server) toldKinds(ctx context.Context, userID int64) map[string]bool {
 // IntegrationLeftovers, D4-A, D9-A).
 func (s *Server) streamNotification(userID int64, n notify.Notification) {
 	ev := event{Kind: "notification", Source: "system", Level: "info", Notification: &n, Time: n.Time, needs: notifyCaps(n.Kind)}
-	for _, rt := range s.runtimes() {
-		rt.sendUser(userID, ev)
-	}
+	s.publishCopies(s.runtimes(), ev, userID)
 }
 
 // logNotification writes a notification's line.

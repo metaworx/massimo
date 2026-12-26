@@ -3508,7 +3508,8 @@ paths:
       x-capability: configure
       description: >-
         Nothing is sent. A change with locked needs the capability lock too.
-        400 config_nothing_to_send where nothing differs, config_min_above_max
+        400 config_nothing_to_send where nothing differs, config_min_above_max;
+        of a retry or an undo 404 config_run_unknown, 409 config_run_running
         (docs/api-v1.md).
       parameters: [{$ref: "#/components/parameters/sn"}]
       requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
@@ -3543,10 +3544,11 @@ paths:
       summary: Start a settings run
       x-capability: configure
       description: >-
-        The body of POST …/config/plan and the hash it answered. The run sends
-        one room at a time, waits for the budget, the Cube or a silent member
-        (docs/api-v1.md). 409 config_plan_changed, config_run_running or
-        restore_running; 503 config_backup_not_stored.
+        The body of POST …/config/plan and the hash it answered, a retry or an
+        undo too. The run sends one room at a time, waits for the budget, the
+        Cube or a silent member, and locks the Cube's settings meanwhile
+        (docs/api-v1.md). 404 config_run_unknown; 409 config_plan_changed,
+        config_run_running or restore_running; 503 config_backup_not_stored.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/sn"}
@@ -4707,7 +4709,7 @@ paths:
                           serial: {type: string}
                     changes: {type: object, description: "A state event's or a config event's differences, by name: {from, to}"}
                     while_disconnected: {type: boolean, description: What a connection's greeting found changed while the Cube was disconnected or the server down}
-                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
                     command: {type: integer, description: "The command the event belongs to (GET /api/v1/commands/{id}); absent for none, and once the command is pruned"}
                     by:
                       type: object
@@ -4771,7 +4773,7 @@ paths:
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
                     time: {type: string, format: date-time}
-                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -5009,6 +5011,63 @@ paths:
         is refused 401 as a token that ended is, counting toward no
         lockout.
       parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/events:
+    get:
+      summary: Server-sent events of every Cube on one stream
+      x-capability: read
+      description: |
+        The events of GET /api/v1/cubes/{sn}/events of every Cube, of every
+        kind. Every event of a Cube and every resync names it in "cube_serial"
+        (a Cube whose serial is not learned yet has none, and gets no
+        resync); what
+        every Cube's stream carries a copy of (the server's own events,
+        notifications) comes once, without it. The id is a cursor over all
+        Cubes, which a client passes back as it is; a Cube that cannot be
+        resumed gets a resync of its own, then its devices' state. The
+        stream ends when a Cube is added or removed, or a Cube's serial is
+        learned. 404 cube_none without a Cube.
+      security:
+        - bearer: []
+        - ticket: []
+        - token: []
+        - {}
+      parameters:
+        - {name: ticket, in: query, description: Single-use ticket from POST /api/v1/events/ticket, schema: {type: string}}
+        - {name: last_event_id, in: query, description: "The last event id the client read, to resume after it; Last-Event-ID wins where both are given", schema: {type: string}}
+        - {$ref: "#/components/parameters/devicesView"}
+        - {name: Last-Event-ID, in: header, description: "The last event id the client read, as a browser's retry sends it", schema: {type: string}}
+        - {name: token, in: query, deprecated: true, description: "The API token itself; deprecated, it ends up in URLs and logs. Answered with the header Deprecation: @1793836800 (RFC 9745)", schema: {type: string}}
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/events/ticket:
+    post:
+      summary: A single-use ticket that opens the stream of all Cubes
+      x-capability: read
+      description: |
+        As the ticket of a Cube's stream, for one connection to
+        GET /api/v1/events within a minute; it opens no Cube's stream.
       responses:
         "200":
           description: The ticket
@@ -6928,8 +6987,11 @@ components:
         application/json:
           schema:
             type: object
-            required: [changes]
+            description: changes, or of and action for a retry or an undo of the run held
             properties:
+              of: {type: string, description: The id of the Cube's run, which is over}
+              action: {type: string, enum: [retry, undo]}
+              room_id: {type: integer, description: A retry of this room alone}
               changes:
                 type: array
                 items:
@@ -9015,12 +9077,21 @@ components:
             properties:
               rf_address: {type: string}
               field: {type: string}
+        changed:
+          type: array
+          description: What a retry or an undo leaves alone, something else having changed it
+          items:
+            type: object
+            required: [rf_address, field]
+            properties:
+              rf_address: {type: string}
+              field: {type: string}
     ConfigRun:
       type: object
       required: [state]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [send]}
+        kind: {type: string, enum: [send, undo]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
         why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, idle, stopped, away, starter]}
         by: {type: string}

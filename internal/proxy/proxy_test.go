@@ -1145,3 +1145,114 @@ func TestProxyDeleteOfSeveralDevices(t *testing.T) {
 		t.Fatalf("the Cube received %q", order)
 	}
 }
+
+// BeforeWrite is called for a client's radio write that is queued, and
+// the function it returns once, after OnWrite, however the write ends: a
+// count of writes under way is empty again. A write answered without the
+// Cube is not counted.
+func TestProxyBeforeWriteEndsWithEveryWrite(t *testing.T) {
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	m, err := cube.ParseLine(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		fake  func(fc *fakecube.Server)
+		setup func(p *Proxy, fc *fakecube.Server, ctx context.Context) context.Context // the write's context
+		calls string
+		bare  bool // BeforeWrite returns no function
+	}{
+		"nothing to call at the end": {bare: true, calls: "before write"},
+		"taken":                      {calls: "before write done"},
+		"discarded":                  {fake: func(fc *fakecube.Server) { fc.Discard = true }, calls: "before done"},
+		"the Cube away": {setup: func(p *Proxy, fc *fakecube.Server, ctx context.Context) context.Context {
+			fc.Pause()
+			p.opts.ReplyTimeout = 100 * time.Millisecond
+			return ctx
+		}, calls: "before done"},
+		"a queue that runs nothing": {setup: func(p *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+			p.opts.Queue = engine.NewQueue(p.opts.Client, engine.Options{})
+			p.opts.ReplyTimeout = 100 * time.Millisecond
+			return ctx
+		}, calls: "before done"},
+		"a cancelled context": {setup: func(_ *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+			ctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return ctx
+		}, calls: "before done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc, p, _, ctx := setupWith(t, c.fake)
+			var calls []string // passthrough calls them all on this goroutine
+			p.opts.BeforeWrite = func(cube.RadioCommand) func() {
+				calls = append(calls, "before")
+				if c.bare {
+					return nil
+				}
+				return func() { calls = append(calls, "done") }
+			}
+			p.opts.OnWrite = func(cube.RadioCommand) { calls = append(calls, "write") }
+			if c.setup != nil {
+				ctx = c.setup(p, fc, ctx)
+			}
+			p.passthrough(ctx, m, "test")
+			if got := strings.Join(calls, " "); got != c.calls {
+				t.Fatalf("called %q, want %q", got, c.calls)
+			}
+		})
+	}
+}
+
+// A client that goes while its write waits in the queue changes nothing:
+// the write runs in the listener's context, is followed up as taken, and
+// its end is called.
+func TestProxyBeforeWriteEndsForAClientGone(t *testing.T) {
+	fc, p, _, ctx := setup(t)
+	lines := cubewatch.Lines(fc)
+	var calls []string // on the client's goroutine, read after ended
+	ended := make(chan struct{})
+	p.opts.BeforeWrite = func(cube.RadioCommand) func() {
+		calls = append(calls, "before")
+		return func() {
+			calls = append(calls, "done")
+			close(ended)
+		}
+	}
+	p.opts.OnWrite = func(cube.RadioCommand) { calls = append(calls, "write") }
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(ctx, ln)
+	conn, _ := greetedClient(t, p, ln)
+	release := make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(free)
+	p.opts.Queue.Enqueue(engine.Command{Priority: engine.PriorityHigh, Wanted: func() bool {
+		<-release
+		return false
+	}})
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	if _, err := conn.Write([]byte(strings.TrimSpace(line) + "\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "the client's write in the queue", func() bool {
+		return p.opts.Queue.Pending(func(c engine.Command) bool { return c.Passthrough })
+	})
+	conn.Close()
+	free()
+	testkit.Eventually(t, "the write's end", func() bool {
+		select {
+		case <-ended:
+			return true
+		default:
+			return false
+		}
+	})
+	if got := strings.Join(calls, " "); got != "before write done" {
+		t.Fatalf("called %q", got)
+	}
+	if got := cubewatch.Strings(lines.Since(0, cubewatch.Type('s'))); len(got) != 1 {
+		t.Fatalf("the Cube received %v", got)
+	}
+}

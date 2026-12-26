@@ -130,18 +130,18 @@ func TestSetByAutoOnTheProgramme(t *testing.T) {
 	putAs(t, r, "", "/rooms/2/setpoint", `{"mode":"auto"}`)
 	isBy(t, stateOf(t, r, "", 0x0a0204, "", 21), setByUser, "")
 	// by hand, before the mode's report: not the request's
-	isBy(t, stateOf(t, r, "", 0x0a0204, "", 18), "", "")
-	isBy(t, stateOf(t, r, "", 0x0a0204, "", 21), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "", 18), setByDevice, "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "", 21), setByDevice, "")
 	// nor its mode, once the setpoint went elsewhere
-	isBy(t, stateOf(t, r, "", 0x0a0204, "auto", 0), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "auto", 0), setByDevice, "")
 	isBy(t, stateOf(t, r, "", 0x0a0205, "", 21), setByUser, "")
 	isBy(t, stateOf(t, r, "", 0x0a0205, "auto", 0), setByUser, "")
-	isBy(t, stateOf(t, r, "", 0x0a0205, "", 18), "", "")
-	isBy(t, stateOf(t, r, "", 0x0a0205, "", 21), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0205, "", 18), setByDevice, "")
+	isBy(t, stateOf(t, r, "", 0x0a0205, "", 21), setByDevice, "")
 }
 
 // A temperature in auto, a preset's button, and a boost, which asks for
-// the mode alone: the boost's end is not the request's.
+// the mode alone: the boost's end is not the request's but the boost's own.
 func TestSetByPresetAndBoost(t *testing.T) {
 	t.Parallel()
 	r := byRig(t, sbDevices)
@@ -149,7 +149,7 @@ func TestSetByPresetAndBoost(t *testing.T) {
 	isBy(t, stateOf(t, r, "", 0x0a0204, "", 19), setByUser, "")
 	putAs(t, r, "", "/rooms/2/setpoint", `{"mode":"boost"}`)
 	isBy(t, stateOf(t, r, "", 0x0a0205, "boost", 0), setByUser, "")
-	isBy(t, stateOf(t, r, "", 0x0a0205, "auto", 0), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0205, "auto", 0), setByEnd, "")
 }
 
 // Of two users who asked for the same, the newer one is the source.
@@ -174,7 +174,7 @@ func TestSetByADiscardedLine(t *testing.T) {
 	if code, out := do(t, r.ts, "PUT", confirmBase+"/rooms/2/setpoint", `{"mode":"manual","temp":22}`); code == 200 {
 		t.Fatalf("not discarded: %v", out)
 	}
-	isBy(t, stateOf(t, r, "", 0x0a0204, "manual", 22), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "manual", 22), setByDevice, "")
 }
 
 // A setpoint of a LAN proxy client is the proxy's, by its address, which
@@ -234,7 +234,9 @@ func TestSetByTheRoomCheck(t *testing.T) {
 	t.Parallel()
 	r := byRig(t, sbDevices)
 	firstConnected(t, r.ts)
-	r.s.resendRoom(t.Context(), r.rt, resend{room: 2, mode: cube.ModeManual, temp: 22})
+	decided := time.Now() // before the snapshot, as the check takes it (roomChecks)
+	seen := seenOf(r.rt.client.Snapshot(), decided, sbDevices)
+	r.s.resendRoom(t.Context(), r.rt, resend{room: 2, mode: cube.ModeManual, temp: 22, at: r.s.roomNow(), seen: seen})
 	ev := stateOf(t, r, "", 0x0a0204, "", 22)
 	isBy(t, ev, setByServer, "")
 	if ev.Command != 0 || len(ev.Summary) != 0 {
@@ -340,7 +342,7 @@ func TestSetByAConfigurationWrite(t *testing.T) {
 				putAs(t, r, "", "/devices/0a0204"+c.path, c.body)
 				ev := stateOf(t, r, "", 0x0a0204, "", c.new)
 				if !at {
-					isBy(t, ev, "", "")
+					isBy(t, ev, setByDevice, "")
 					continue
 				}
 				isBy(t, ev, setByUser, "")
@@ -377,7 +379,7 @@ func TestSetByAProgrammeInAutoAlone(t *testing.T) {
 	r := byRig(t, sbDevices, radiatorDay(t, evening...))
 	stateOf(t, r, "", 0x0a0204, "manual", 21)
 	putAs(t, r, "", "/devices/0a0204/program", weekAt(23.5))
-	isBy(t, stateOf(t, r, "", 0x0a0204, "", 23.5), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "", 23.5), setByDevice, "")
 }
 
 // An unchanged preset and an unchanged programme temperature ask nothing.
@@ -452,11 +454,11 @@ func TestSetByNothingAfterTheRequestIsShown(t *testing.T) {
 			putAs(t, r, tokens[second], "/rooms/2/setpoint", body)
 			isBy(t, stateOf(t, r, anna, 0x0a0204, "manual", 0), setByUser, "anna")
 			if second == "ben" { // a change by hand and back between
-				isBy(t, stateOf(t, r, anna, 0x0a0204, "", 18), "", "")
-				isBy(t, stateOf(t, r, anna, 0x0a0204, "", 22), "", "")
+				isBy(t, stateOf(t, r, anna, 0x0a0204, "", 18), setByDevice, "")
+				isBy(t, stateOf(t, r, anna, 0x0a0204, "", 22), setByDevice, "")
 			}
-			isBy(t, stateOf(t, r, anna, 0x0a0204, "auto", 0), "", "")
-			isBy(t, stateOf(t, r, anna, 0x0a0204, "manual", 0), "", "")
+			isBy(t, stateOf(t, r, anna, 0x0a0204, "auto", 0), setByDevice, "")
+			isBy(t, stateOf(t, r, anna, 0x0a0204, "manual", 0), setByDevice, "")
 		})
 	}
 }
@@ -468,16 +470,17 @@ func TestSetByASetpointGoneElsewhere(t *testing.T) {
 	r := byRig(t, sbDevices)
 	autoAt(t, &rig{t: t, fc: r.fc, rt: r.rt}, 0x0a0204, 21.5)
 	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"manual","temp":21.5}`)
-	isBy(t, stateOf(t, r, "", 0x0a0204, "", 18), "", "")
-	isBy(t, stateOf(t, r, "", 0x0a0204, "manual", 0), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "", 18), setByDevice, "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "manual", 0), setByDevice, "")
 	putAs(t, r, "", "/rooms/2/setpoint", `{"mode":"manual","temp":23}`)
 	isBy(t, stateOf(t, r, "", 0x0a0205, "manual", 0), setByUser, "")
-	isBy(t, stateOf(t, r, "", 0x0a0205, "", 18), "", "")
-	isBy(t, stateOf(t, r, "", 0x0a0205, "", 23), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0205, "", 18), setByDevice, "")
+	isBy(t, stateOf(t, r, "", 0x0a0205, "", 23), setByDevice, "")
 }
 
 // Auto without a temperature asks the programme's temperature at the
-// send: after a switch point the report is the programme's.
+// send: after a switch point the report is not the request's. The mode is
+// still manual, so it is no programme's switch either.
 func TestSetByAutoAcrossASwitchPoint(t *testing.T) {
 	t.Parallel()
 	clockAt := func(hour, minute int) func() time.Time {
@@ -489,7 +492,7 @@ func TestSetByAutoAcrossASwitchPoint(t *testing.T) {
 	r.fc.SetClock(clockAt(19, 31))
 	regreeted(t, r.fc, r.rt)
 	deafen(r, sbDevices...)
-	isBy(t, stateOf(t, r, "", 0x0a0204, "", 21), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "", 21), setByDevice, "")
 }
 
 // A holiday's end is the request's only where it is the one asked.
@@ -670,7 +673,7 @@ func TestSetByAnOlderRequestIsOver(t *testing.T) {
 	putAs(t, r, "", "/rooms/2/setpoint", `{"mode":"manual","temp":22}`)
 	putAs(t, r, "", "/rooms/2/setpoint", `{"mode":"manual","temp":23}`)
 	isBy(t, stateOf(t, r, "", 0x0a0204, "", 23), setByUser, "")
-	isBy(t, stateOf(t, r, "", 0x0a0204, "", 22), "", "")
+	isBy(t, stateOf(t, r, "", 0x0a0204, "", 22), setByDevice, "")
 }
 
 // A line the Cube did not answer may have reached its devices and keeps

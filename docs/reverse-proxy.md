@@ -107,7 +107,13 @@ The server never learns the prefix, and needs no flag for it.
 ## The event stream
 
 The web UI's live updates are server-sent events on `/api/v1/cubes/{sn}/events`,
-a response that never ends.
+a response that never ends;
+`/api/v1/events`, one stream of all Cubes, is such a response too,
+and needs the same.
+Its event ids are longer, a part for each Cube,
+and a client may send one back in the URL (`last_event_id`),
+which a proxy's limit on request lines must allow
+(nginx's default, 8 KiB, holds more than 100 Cubes).
 The server sends a keep-alive comment every 30 seconds,
 which satisfies the read timeouts of nginx (60 s) and of the NAS proxies,
 and `X-Accel-Buffering: no`, which tells nginx not to hold the stream back;

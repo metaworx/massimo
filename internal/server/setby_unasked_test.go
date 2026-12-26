@@ -1,0 +1,814 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// What nobody sent (AP SetpointHistory v1.2, Block 4): a boost's end, a
+// window, the week programme, a change at the device and one the server
+// did not watch (setby.go). As in setby_test.go the fake's devices are
+// deaf, so that each test gives their states itself.
+
+import (
+	"context"
+	"encoding/base64"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/devclock"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
+)
+
+const (
+	nobodyRT       cube.RFAddress = 0x0a0204
+	nobodyContact  cube.RFAddress = 0x0a0207
+	nobodyContact2 cube.RFAddress = 0x0a0208
+)
+
+// isUnsent fails unless ev is by, which nobody sent: no user, no address
+// and no command.
+func isUnsent(t *testing.T, ev event, by string) {
+	t.Helper()
+	isBy(t, ev, by, "")
+	if ev.Command != 0 || ev.Summary["remote"] != nil || ev.Summary["via"] != nil || ev.RealUser != nil || ev.EffectiveUser != nil {
+		t.Errorf("%s %+v: %q names somebody: %+v", ev.Device, ev.Changes, by, ev)
+	}
+}
+
+// newestState is the newest state line of rf, at any level.
+func newestState(t *testing.T, r *rig, rf cube.RFAddress) event {
+	t.Helper()
+	var page []event
+	getJSON(t, r.ts, "", confirmBase+"/log?kind=state&level=debug&limit=1000", &page)
+	for _, e := range slices.Backward(page) {
+		if e.Device == rf.String() {
+			return e
+		}
+	}
+	t.Fatalf("no state line of %s", rf)
+	return event{}
+}
+
+// deviceShows waits until the server has taken in a state of rf that holds.
+func deviceShows(t *testing.T, r *rig, rf cube.RFAddress, what string, holds func(cube.DeviceState) bool) {
+	t.Helper()
+	testkit.Eventually(t, rf.String()+" "+what, func() bool {
+		st, ok := r.rt.client.Snapshot().State(rf)
+		return ok && holds(st)
+	})
+	r.rt.pumpSync(t)
+}
+
+// A switch point still ahead is not used up: a hand's turn to its
+// temperature just before leaves the switch the programme's.
+func TestSetByAHandBeforeASwitch(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 27))
+	autoAt(t, r, nobodyRT, 17)
+	stateOf(t, r, "", nobodyRT, "", 21)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByProgram)
+}
+
+// lose cuts r's connection for the time given by the server's clock, runs
+// during while nothing is watched, and connects again.
+func lose(t *testing.T, r *rig, clock *testkit.Clock, long time.Duration, during func()) {
+	t.Helper()
+	r.fc.SetSilent(true)
+	r.fc.Drop()
+	testkit.Eventually(t, "disconnected", func() bool { return !r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	during()
+	clock.Add(long)
+	n := r.fc.Connections()
+	r.fc.SetSilent(false)
+	r.fc.Drop()
+	testkit.Eventually(t, "connected again", func() bool { return r.fc.Connections() > n && r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	deafen(r, sbDevices...)
+}
+
+// A contact that opened or closed while the server watched still counts
+// after a short loss of the connection.
+func TestSetByAWindowOverAShortLoss(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Now())
+	r := byRig(t, sbDevices, contactsIn(t), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+	temp := windowTemp(t, r)
+	stateOf(t, r, "", nobodyRT, "manual", 21)
+	window(t, r, nobodyContact, true)
+	lose(t, r, clock, time.Second, func() {})
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", temp), setByWindow)
+	window(t, r, nobodyContact, false)
+	lose(t, r, clock, time.Second, func() {})
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+}
+
+// A change that nothing else explains is the device's: the setpoint's row
+// and the mode's after it. It names no command, though one was sent to
+// the device last.
+func TestSetByTheDevice(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices)
+	stateOf(t, r, "", nobodyRT, "manual", 17)
+	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"manual","temp":22}`)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "auto", 0), setByDevice)
+}
+
+// A boost that runs out is the end's, one asked by a user or pressed at
+// the device; one left by turning the wheel to another setpoint is the
+// device's.
+func TestSetByABoostsEnd(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices)
+	stateOf(t, r, "", nobodyRT, "manual", 21)
+	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"boost"}`)
+	isBy(t, stateOf(t, r, "", nobodyRT, "boost", 0), setByUser, "")
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 0), setByEnd)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "boost", 0), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 0), setByEnd)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "boost", 0), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 24), setByDevice)
+}
+
+// A boost returns to the mode it began in: auto during one that began in
+// manual is a hand's, with another setpoint and with the same; one that
+// ends by itself is the end's in either mode.
+func TestSetByAutoDuringABoost(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	for rf, from := range map[cube.RFAddress]float64{0x0a0204: 17, 0x0a0205: 21} {
+		stateOf(t, r, "", rf, "manual", from)
+		stateOf(t, r, "", rf, "boost", 0)
+		isUnsent(t, stateOf(t, r, "", rf, "auto", 21), setByDevice)
+	}
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	stateOf(t, r, "", 0x0a0206, "boost", 0)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "manual", 0), setByEnd)
+	autoAt(t, r, 0x0a0206, 17)
+	stateOf(t, r, "", 0x0a0206, "boost", 0)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 0), setByEnd)
+}
+
+// contactsIn puts the fixture's window contact into room 2, beside 0a0204
+// to 0a0206, and gives it a second one.
+func contactsIn(t *testing.T) startOpt {
+	return changeGreeting(func(g []cube.Message) []cube.Message {
+		out := slices.Clone(g)
+		var second cube.Message
+		for i, m := range out {
+			rf, data, ok := strings.Cut(m.Data, ",")
+			if m.Type != 'C' || !ok || rf != nobodyContact.String() {
+				continue
+			}
+			raw, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw[5] = 2
+			out[i] = cube.Message{Type: 'C', Data: rf + "," + base64.StdEncoding.EncodeToString(raw)}
+			other := slices.Clone(raw)
+			other[3], other[17] = 0x08, '8'
+			second = cube.Message{Type: 'C', Data: nobodyContact2.String() + "," + base64.StdEncoding.EncodeToString(other)}
+		}
+		last := len(out) - 1
+		list, err := base64.StdEncoding.DecodeString(out[last].Data)
+		if err != nil || second.Type == 0 {
+			t.Fatalf("no contact %s in the greeting: %v", nobodyContact, err)
+		}
+		for i := 0; i < len(list); i += 1 + int(list[i]) {
+			if rf := nobodyContact; list[i+3] == byte(rf) && list[i+2] == byte(rf>>8) {
+				e := slices.Clone(list[i : i+1+int(list[i])])
+				rf2 := nobodyContact2
+				e[3] = byte(rf2)
+				list = append(list, e...)
+				break
+			}
+		}
+		out[last] = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(list)}
+		return slices.Insert(out, last, second)
+	})
+}
+
+// window opens or closes a contact and waits until the server knows.
+func window(t *testing.T, r *rig, rf cube.RFAddress, open bool) {
+	t.Helper()
+	if err := r.fc.SetState(rf, fakecube.State{WindowOpen: &open}); err != nil {
+		t.Fatal(err)
+	}
+	deviceShows(t, r, rf, "window", func(st cube.DeviceState) bool { return st.WindowOpen != nil && *st.WindowOpen == open })
+}
+
+// windowTemp is the window-open temperature of 0a0204.
+func windowTemp(t *testing.T, r *rig) float64 {
+	t.Helper()
+	c := r.rt.client.Snapshot().Config(nobodyRT)
+	if c == nil || c.Thermostat == nil {
+		t.Fatal("no C line of 0a0204")
+	}
+	return c.Thermostat.WindowOpenTemp
+}
+
+// A contact of the room that just opened explains the window-open
+// temperature, one that closed the setpoint from before; a change by hand
+// while it is open is the device's, and so is one while another contact
+// stays open. A mode's row after it is another change.
+func TestSetByAWindow(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, contactsIn(t))
+	open := windowTemp(t, r)
+	stateOf(t, r, "", nobodyRT, "manual", 21)
+	// No contact changed: the temperature alone says nothing.
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", open), setByDevice)
+	stateOf(t, r, "", nobodyRT, "", 21)
+	window(t, r, nobodyContact, true)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", open), setByWindow)
+	window(t, r, nobodyContact, false)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+	window(t, r, nobodyContact, true)
+	window(t, r, nobodyContact2, true)
+	stateOf(t, r, "", nobodyRT, "", open)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 19), setByDevice)
+	window(t, r, nobodyContact, false)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByDevice) // the other stays open
+	stateOf(t, r, "", nobodyRT, "", 19)
+	window(t, r, nobodyContact2, false)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+	// A mode with the setpoint is no window's.
+	window(t, r, nobodyContact, true)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "auto", open), setByDevice)
+	// A mode's row after the window's setpoint.
+	stateOf(t, r, "", nobodyRT, "", 20)
+	window(t, r, nobodyContact2, true)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", open), setByWindow)
+	// A window does not change the mode.
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 0), setByDevice)
+}
+
+// In auto a window that closes leaves the programme's temperature now.
+func TestSetByAWindowInAuto(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, contactsIn(t), radiatorDay(t, evening...)) // 21 °C at the fake Cube's 19:51
+	window(t, r, nobodyContact, true)
+	stateOf(t, r, "", nobodyRT, "auto", windowTemp(t, r))
+	r.rt.asked.forget(nobodyRT)
+	window(t, r, nobodyContact, false)
+	// From a temperature that was not there before the window: the server
+	// saw no opening's row of it.
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+}
+
+// A contact's change counts for contactWithin, and its first sighting
+// not at all.
+func TestSetByAContactsTime(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		age    time.Duration
+		change bool
+		want   bool
+	}{
+		"just changed": {contactWithin, true, true},
+		"too long ago": {contactWithin + time.Second, true, false},
+		"first seen":   {0, false, false},
+	} {
+		times := cubelan.StateTimes{Fields: map[string]time.Time{"window_open": now.Add(-c.age)}, Changes: map[string]bool{"window_open": c.change}}
+		if got := contactRecent(times, time.Time{}, now); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// cubeAt is the fake Cube's clock at a time of a winter's day, in its
+// zone, which is UTC in the fixture's configuration.
+func cubeAt(hour, minute int) startOpt {
+	return withFake(func(fc *fakecube.Server) { fc.SetClock(clockOf(hour, minute)) })
+}
+
+func clockOf(hour, minute int) func() time.Time {
+	return func() time.Time { return time.Date(2026, 1, 5, hour, minute, 0, 0, time.UTC) }
+}
+
+// In auto a new setpoint at a switch point of the device's programme is
+// the programme's, once; a mode's change after it is another one, and so
+// is a manual setpoint of the same temperature.
+func TestSetByTheProgramme(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	autoAt(t, r, nobodyRT, 17)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByProgram)
+	// Once: a turn away and back by hand is the device's.
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 19), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "manual", 0), setByDevice)
+	// Not in manual, nor where the mode changes with it: Auto pressed.
+	for _, rf := range []cube.RFAddress{0x0a0205, 0x0a0206} {
+		stateOf(t, r, "", rf, "manual", 17)
+	}
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 21), setByDevice)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 21), setByDevice)
+}
+
+// Auto pressed just before a switch point asks the temperature of before
+// it: the programme's new one that is then reported is the programme's.
+func TestSetByAutoJustBeforeASwitch(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 29))
+	autoAt(t, r, nobodyRT, 19)
+	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"auto"}`)
+	r.fc.SetClock(clockOf(19, 31))
+	regreeted(t, r.fc, r.rt)
+	deafen(r, sbDevices...)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByProgram)
+}
+
+// The switch point is looked for by the device's offset, only where the
+// temperature changes, and over the hour that summer time skips or runs
+// twice.
+func TestSetBySwitchNear(t *testing.T) {
+	t.Parallel()
+	var week, night, late, flat cube.WeekProgram
+	for i := range week {
+		week[i] = evening
+		night[i] = []cube.SwitchPoint{{Temp: 17, Until: 2*60 + 30}, {Temp: 21, Until: 24 * 60}}
+		late[i] = []cube.SwitchPoint{{Temp: 17, Until: 2*60 + 58}, {Temp: 21, Until: 24 * 60}}
+		flat[i] = []cube.SwitchPoint{{Temp: 21, Until: 19*60 + 30}, {Temp: 21, Until: 24 * 60}}
+	}
+	at := func(hour, minute int) time.Time { return time.Date(2026, 3, 29, hour, minute, 0, 0, time.UTC) }
+	near := func(w *cube.WeekProgram, before, now, after time.Time, ahead time.Duration) bool {
+		_, ok := switchNear(w, before, now, after, ahead, 21, time.Time{})
+		return ok
+	}
+	plain := func(w *cube.WeekProgram, now time.Time, ahead time.Duration) bool {
+		return near(w, now.Add(-switchWithin), now, now.Add(switchWithin), ahead)
+	}
+	_, again := switchNear(&week, at(19, 26), at(19, 31), at(19, 36), 0, 21, at(19, 30))
+	for name, c := range map[string]struct {
+		got, want bool
+	}{
+		"just after":                 {plain(&week, at(19, 35), 0), true},
+		"just before":                {plain(&week, at(19, 25), 0), true},
+		"too late":                   {plain(&week, at(19, 36), 0), false},
+		"the same temperature":       {plain(&flat, at(19, 30), 0), false},
+		"a clock ahead":              {plain(&week, at(19, 10), 20*time.Minute), true},
+		"a clock ahead, by the Cube": {plain(&week, at(19, 30), 20*time.Minute), false},
+		"summer time begins":         {near(&night, at(1, 55), at(3, 0), at(3, 5), 0), true},
+		"summer time ends, later":    {near(&late, at(2, 55), at(2, 0), at(2, 5), 0), true},
+		"summer time ends, far":      {near(&night, at(2, 55), at(2, 0), at(2, 5), 0), false},
+		"no summer time":             {plain(&night, at(3, 0), 0), false},
+		"the used one":               {again, false},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %v", name, c.got)
+		}
+	}
+}
+
+// A restart adds no source and no change for a device that is as the log
+// has it; one that differs was changed unseen, the setpoint's row and the
+// mode's that completes it, and the next change is not.
+func TestSetByAfterARestart(t *testing.T) {
+	t.Parallel()
+	first := byRig(t, sbDevices)
+	stateOf(t, first, "", nobodyRT, "manual", 17)
+	stateOf(t, first, "", 0x0a0205, "manual", 17)
+	stateOf(t, first, "", 0x0a0206, "manual", 17)
+	first.stop()
+	setpoint := 23.0
+	for _, rf := range []cube.RFAddress{nobodyRT, 0x0a0206, 0x0a0202} {
+		if err := first.fc.SetState(rf, fakecube.State{Setpoint: &setpoint}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := testkit.NewClock(time.Now())
+	r := startServer(t, confirming(time.Hour, 0), again(first), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+	ev := newestState(t, r, nobodyRT)
+	isUnsent(t, ev, setByUnseen)
+	if len(ev.Changes) != 1 || ev.Changes["setpoint"].From != 17.0 || ev.Changes["setpoint"].To != 23.0 {
+		t.Errorf("the changes after the restart: %+v", ev.Changes)
+	}
+	if ev := newestState(t, r, 0x0a0205); ev.SetBy != "" || len(ev.Changes) != 0 {
+		t.Errorf("an unchanged device after the restart: %q %+v", ev.SetBy, ev.Changes)
+	}
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "auto", 0), setByUnseen)
+	// A boost is no completion, and a mode's row long after none either.
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "boost", 0), setByDevice)
+	clock.Add(unseenSecondRowWithin + time.Second)
+	isUnsent(t, stateOf(t, r, "", 0x0a0202, "manual", 0), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByDevice)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 18), setByDevice)
+}
+
+// What differs after a disconnect was not seen; a routine reconnect is no
+// gap, and a request sent before the loss still says who asked.
+func TestSetByAfterADisconnect(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, quiet())
+	set := func(rf cube.RFAddress, temp float64) {
+		t.Helper()
+		if err := r.fc.SetState(rf, fakecube.State{Setpoint: &temp}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"manual","temp":23}`)
+	set(nobodyRT, 23)
+	set(0x0a0201, 23)
+	regreeted(t, r.fc, r.rt)
+	isBy(t, newestState(t, r, nobodyRT), setByUser, "")
+	isUnsent(t, newestState(t, r, 0x0a0201), setByUnseen)
+	set(0x0a0201, 18)
+	n := r.fc.Connections()
+	r.rt.client.Reconnect(t.Context())
+	testkit.Eventually(t, "the refresh's greeting", func() bool { return r.fc.Connections() > n && r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	isUnsent(t, newestState(t, r, 0x0a0201), setByDevice)
+}
+
+// comeBack makes the Cube hold a state for rf again.
+func comeBack(t *testing.T, r *rig, rf cube.RFAddress) {
+	t.Helper()
+	on := true
+	if err := r.fc.SetState(rf, fakecube.State{Reported: &on}); err != nil {
+		t.Fatal(err)
+	}
+	deviceShows(t, r, rf, "back", func(st cube.DeviceState) bool { return st.Valid })
+}
+
+// A state that comes back as it was is no setpoint change, and no request
+// claims it; one that comes back different was not seen.
+func TestSetByAStateThatComesBack(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices)
+	stateOf(t, r, "", nobodyRT, "manual", 17)
+	// Asked while the Cube holds no state: not claimed by the old one, and
+	// still the request's when it is shown.
+	r.kill(nobodyRT)
+	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"manual","temp":22}`)
+	comeBack(t, r, nobodyRT)
+	ev := newestState(t, r, nobodyRT)
+	if _, ok := ev.Changes["setpoint"]; ok || ev.Changes["mode"].To != nil || ev.SetBy != "" {
+		t.Errorf("back as it was: %q %+v", ev.SetBy, ev.Changes)
+	}
+	isBy(t, stateOf(t, r, "", nobodyRT, "", 22), setByUser, "")
+	// Asked for what it shows: spent when it comes back showing it.
+	r.kill(nobodyRT)
+	putAs(t, r, "", "/devices/0a0204/setpoint", `{"mode":"manual","temp":22}`)
+	comeBack(t, r, nobodyRT)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 22), setByDevice)
+	// Different when it is back.
+	r.kill(nobodyRT)
+	other, on := 24.0, true
+	if err := r.fc.SetState(nobodyRT, fakecube.State{Setpoint: &other, Reported: &on}); err != nil {
+		t.Fatal(err)
+	}
+	deviceShows(t, r, nobodyRT, "back at 24", func(st cube.DeviceState) bool { return st.Valid && st.Setpoint != nil && *st.Setpoint == 24 })
+	ev = newestState(t, r, nobodyRT)
+	isUnsent(t, ev, setByUnseen)
+	if ev.Changes["setpoint"].From != 22.0 || ev.Changes["mode"].From != nil {
+		t.Errorf("from the last known value: %+v", ev.Changes)
+	}
+}
+
+// A removed device's last known state goes with it.
+func TestSetByForgetsWhatItKnew(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices)
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	r.rt.pumpSync(t)
+	if r.rt.known[0x0a0206] == nil {
+		t.Fatal("nothing known")
+	}
+	if code, out := do(t, r.ts, "DELETE", confirmBase+"/devices/0a0206", ""); code != 200 {
+		t.Fatalf("delete: %d %v", code, out)
+	}
+	testkit.Eventually(t, "the removed device's state gone", func() bool {
+		r.rt.pumpSync(t)
+		return r.rt.client.Snapshot().Config(0x0a0206) == nil
+	})
+	r.rt.pumpSync(t)
+	if k := r.rt.known[0x0a0206]; k != nil {
+		t.Errorf("still known: %+v", k)
+	}
+}
+
+// hide hides rf from the server's views and its pump, or shows it again.
+func hide(r *rig, rfs ...cube.RFAddress) {
+	r.rt.cfgMu.Lock()
+	defer r.rt.cfgMu.Unlock()
+	r.rt.cfg.Hidden = rfs
+}
+
+// setHidden gives a hidden device a setpoint and waits until the pump has
+// passed it over.
+func setHidden(t *testing.T, r *rig, rf cube.RFAddress, temp float64) {
+	t.Helper()
+	if err := r.fc.SetState(rf, fakecube.State{Setpoint: &temp}); err != nil {
+		t.Fatal(err)
+	}
+	deviceShows(t, r, rf, "hidden", func(st cube.DeviceState) bool { return st.Setpoint != nil && *st.Setpoint == temp })
+}
+
+// What changes while a device is hidden is not seen, and a reconnect does
+// not make it seen.
+func TestSetByAHiddenDevice(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices)
+	stateOf(t, r, "", nobodyRT, "manual", 17)
+	hide(r, nobodyRT)
+	setHidden(t, r, nobodyRT, 23)
+	hide(r)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByUnseen)
+	hide(r, nobodyRT)
+	setHidden(t, r, nobodyRT, 23)
+	regreeted(t, r.fc, r.rt)
+	hide(r)
+	ev := stateOf(t, r, "", nobodyRT, "", 24)
+	isUnsent(t, ev, setByUnseen)
+	if ev.Changes["setpoint"].From != 18.0 {
+		t.Errorf("from the last known value: %+v", ev.Changes)
+	}
+}
+
+// A boost in auto that runs over a switch point ends at the programme's
+// new temperature, or moves there while it still shows as a boost; in
+// manual the same temperature is no programme's, and after the end a turn
+// to it is not the end's.
+func TestSetByABoostOverASwitch(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	for _, rf := range sbDevices[:2] {
+		autoAt(t, r, rf, 17)
+		isUnsent(t, stateOf(t, r, "", rf, "boost", 0), setByDevice)
+	}
+	isUnsent(t, stateOf(t, r, "", 0x0a0204, "auto", 21), setByEnd)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "auto", 0), setByEnd)
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	stateOf(t, r, "", 0x0a0206, "boost", 0)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "", 21), setByDevice)
+
+	later := byRig(t, sbDevices, radiatorDay(t, evening...)) // 19:51, 21 °C
+	autoAt(t, later, nobodyRT, 17)
+	stateOf(t, later, "", nobodyRT, "boost", 0)
+	isUnsent(t, stateOf(t, later, "", nobodyRT, "auto", 0), setByEnd)
+	isUnsent(t, stateOf(t, later, "", nobodyRT, "", 21), setByDevice)
+}
+
+// A holiday that reaches its end is the end's.
+func TestSetByAHolidaysEndingByItself(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices[1:], cubeAt(19, 31))
+	stateOf(t, r, "", nobodyRT, "manual", 17)
+	until := cube.Until{Year: 2026, Month: 1, Day: 5, Minutes: 20 * 60}
+	m, err := cube.CmdSetTemperature(cube.Target{RFAddress: nobodyRT}, 15, cube.ModeVacation, until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Past the queue: no request's.
+	if _, err := r.rt.client.SendRadio(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+	deviceShows(t, r, nobodyRT, "on holiday", func(st cube.DeviceState) bool { return st.Mode == cube.ModeVacation })
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "auto", 21), setByEnd)
+}
+
+// A closing window whose opening's row the server did not see, or did not
+// tell, is still the window's: back from the window-open temperature.
+func TestSetByAWindowClosingWithoutAnOpening(t *testing.T) {
+	t.Parallel()
+	t.Run("after a restart", func(t *testing.T) {
+		t.Parallel()
+		first := byRig(t, sbDevices, contactsIn(t))
+		temp := windowTemp(t, first)
+		stateOf(t, first, "", nobodyRT, "manual", 21)
+		window(t, first, nobodyContact, true)
+		stateOf(t, first, "", nobodyRT, "", temp)
+		first.stop()
+		r := startServer(t, confirming(time.Hour, 0), again(first))
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+	})
+	t.Run("the RT before the contact", func(t *testing.T) {
+		t.Parallel()
+		r := byRig(t, sbDevices, contactsIn(t))
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
+		window(t, r, nobodyContact, true)
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+	})
+	t.Run("opened again", func(t *testing.T) {
+		t.Parallel()
+		r := byRig(t, sbDevices, contactsIn(t))
+		temp := windowTemp(t, r)
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		window(t, r, nobodyContact, true)
+		stateOf(t, r, "", nobodyRT, "", temp)
+		stateOf(t, r, "", nobodyRT, "", 23)
+		window(t, r, nobodyContact, false)
+		window(t, r, nobodyContact, true)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", temp), setByWindow)
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 23), setByWindow)
+		// The setpoint from before is the newest opening's, also where the
+		// closing before it moved nothing.
+		window(t, r, nobodyContact, true)
+		stateOf(t, r, "", nobodyRT, "", temp)
+		stateOf(t, r, "", nobodyRT, "", 25)
+		window(t, r, nobodyContact, false)
+		window(t, r, nobodyContact, true)
+		stateOf(t, r, "", nobodyRT, "", temp)
+		stateOf(t, r, "", nobodyRT, "", 19)
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 25), setByWindow)
+	})
+}
+
+// What says nothing of a window: a contact of another room, one open
+// since the server first saw it, one that changed during a gap, and an
+// open one without a valid state; in manual the programme's temperature;
+// and the setpoint from before a window that is long closed.
+func TestSetByNoWindow(t *testing.T) {
+	t.Parallel()
+	t.Run("another room", func(t *testing.T) {
+		t.Parallel()
+		r := byRig(t, sbDevices)
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		window(t, r, nobodyContact, true)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
+	})
+	t.Run("open at the first sight", func(t *testing.T) {
+		t.Parallel()
+		open := true
+		r := byRig(t, sbDevices, contactsIn(t), withFake(func(fc *fakecube.Server) {
+			if err := fc.SetState(nobodyContact, fakecube.State{WindowOpen: &open}); err != nil {
+				t.Error(err)
+			}
+		}))
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
+	})
+	t.Run("changed during a long gap", func(t *testing.T) {
+		t.Parallel()
+		clock := testkit.NewClock(time.Now())
+		r := byRig(t, sbDevices, contactsIn(t), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		lose(t, r, clock, contactWithin+time.Second, func() {
+			open := true
+			if err := r.fc.SetState(nobodyContact, fakecube.State{WindowOpen: &open}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
+	})
+	t.Run("no valid state", func(t *testing.T) {
+		t.Parallel()
+		r := byRig(t, sbDevices, contactsIn(t))
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		window(t, r, nobodyContact2, true)
+		r.kill(nobodyContact2)
+		window(t, r, nobodyContact, true)
+		stateOf(t, r, "", nobodyRT, "", windowTemp(t, r))
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByWindow)
+	})
+	t.Run("the programme's temperature in manual", func(t *testing.T) {
+		t.Parallel()
+		r := byRig(t, sbDevices, contactsIn(t), radiatorDay(t, evening...))
+		stateOf(t, r, "", nobodyRT, "manual", 19)
+		window(t, r, nobodyContact, true)
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByDevice)
+	})
+	t.Run("long closed", func(t *testing.T) {
+		t.Parallel()
+		clock := testkit.NewClock(time.Now())
+		r := byRig(t, sbDevices, contactsIn(t), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+		temp := windowTemp(t, r)
+		stateOf(t, r, "", nobodyRT, "manual", 21)
+		window(t, r, nobodyContact, true)
+		stateOf(t, r, "", nobodyRT, "", temp)
+		window(t, r, nobodyContact, false)
+		// The long loss makes the closing an old one.
+		lose(t, r, clock, contactWithin+time.Second, func() {})
+		stateOf(t, r, "", nobodyRT, "", 19)
+		window(t, r, nobodyContact, true)
+		window(t, r, nobodyContact, false)
+		isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByDevice)
+	})
+}
+
+// A device's clock that is ahead switches earlier by the Cube's.
+func TestSetByADevicesClock(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 10))
+	autoAt(t, r, nobodyRT, 17)
+	setpoint := func(v float64) *float64 { return &v }
+	for day := 3; day <= 4; day++ {
+		for minute, temp := range []float64{17, 21} {
+			r.rt.devClocks.Report(nobodyRT.String(), time.Date(2026, 1, day, 19, 9+minute, 0, 0, time.UTC),
+				devclock.Report{Initialized: true, Valid: true, Auto: true, Setpoint: setpoint(temp), AutoDST: true})
+		}
+	}
+	if clock, ok := r.rt.devClocks.Clock(nobodyRT.String(), time.Now()); !ok || !clock.Known || clock.By != 20*time.Minute {
+		t.Fatalf("the clock: %+v %v", clock, ok)
+	}
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 21), setByProgram)
+}
+
+// A restart of the Cube that a user asked for reports no disconnect, and
+// is a gap all the same.
+func TestSetByAfterARebootAskedFor(t *testing.T) {
+	t.Parallel()
+	at, err := fakecube.StartDiscovery("127.0.0.1:0", "KEQ0000100", 0x0a0107)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { at.Close() })
+	r := byRig(t, sbDevices, quiet(), discovering(Options{DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{at.Addr()}}))
+	// The fake is not restarted: its closing the connection would be a
+	// disconnect, which the pump hears of anyway.
+	temp := 23.0
+	if err := r.fc.SetState(0x0a0201, fakecube.State{Setpoint: &temp}); err != nil {
+		t.Fatal(err)
+	}
+	n := r.fc.Connections()
+	if code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/reboot", `{}`); code != 202 {
+		t.Fatalf("reboot: %d %v", code, out)
+	}
+	testkit.Eventually(t, "the greeting after the reboot", func() bool { return r.fc.Connections() > n && r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	isUnsent(t, newestState(t, r, 0x0a0201), setByUnseen)
+}
+
+// The last known states are read where the runtime has no row's id yet,
+// never over what is known, and a failed read is tried again at a
+// connection or knownRetry later, not at each event.
+func TestSetByReadingWhatIsKnown(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Now())
+	r := byRig(t, sbDevices, editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+	stateOf(t, r, "", nobodyRT, "manual", 17)
+	r.rt.pumpSync(t)
+	// A runtime of the test's own on the same client and store: what a
+	// runtime knows is its pump's alone.
+	var rt *runtime
+	forget := func() {
+		rt = &runtime{client: r.rt.client, store: r.rt.store}
+		rt.storeID.Store(r.rt.storeID.Load())
+	}
+	setpoint := func() float64 {
+		k := rt.known[nobodyRT]
+		if k == nil || k.state.Setpoint == nil {
+			return 0
+		}
+		return *k.state.Setpoint
+	}
+	forget()
+	rt.storeID.Store(0)
+	r.s.readKnown(t.Context(), rt)
+	if !rt.knownRead || setpoint() != 17 {
+		t.Fatalf("without the row's id: read %v, %v", rt.knownRead, setpoint())
+	}
+	other := 30.0
+	rt.known[nobodyRT].state.Setpoint = &other
+	rt.knownRead, rt.knownTried = false, time.Time{}
+	r.s.readKnown(t.Context(), rt)
+	if setpoint() != 30 {
+		t.Errorf("over what is known: %v", setpoint())
+	}
+	forget()
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	r.s.readKnown(ended, rt)
+	r.s.readKnown(t.Context(), rt)
+	if rt.knownRead {
+		t.Fatal("read again at once after a failure")
+	}
+	clock.Add(knownRetry)
+	r.s.readKnown(t.Context(), rt)
+	if !rt.knownRead || setpoint() != 17 {
+		t.Errorf("a minute later: read %v, %v", rt.knownRead, setpoint())
+	}
+	// The pump's own, as after a failed read.
+	forget = func() { r.rt.known, r.rt.knownRead = nil, false }
+	forget()
+	r.rt.knownTried = clock.Now()
+	// The test's own call reconnects, so that the pump comes after the
+	// write above.
+	n := r.fc.Connections()
+	if err := r.rt.client.Reconnect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "connected again", func() bool { return r.fc.Connections() > n && r.rt.client.Connected() }, awayWait)
+	r.rt.pumpSync(t)
+	if !r.rt.knownRead {
+		t.Error("not read at a connection")
+	}
+}
