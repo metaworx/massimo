@@ -146,6 +146,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	gw := slotsGateway{Client: rt.client, sent: func(m cube.Message, r *cube.SendResult) { s.slotsSent(rt, m, r) }}
 	rt.queue = engine.NewQueue(gw, qopts)
 	rt.store = opts.Store
+	rt.proxyLines = newProxyCounter(rt.write, opts.proxyAfter)
 	rt.bk.look = make(chan struct{}, 1)
 	if opts.Store != nil {
 		rt.storeID.Store(c.StoreID)
@@ -651,6 +652,7 @@ func (s *Server) removeCube(rt *runtime) {
 	s.proxyMu.Unlock()
 	s.stopProxies(rt)
 	s.stopRuntime(rt)
+	rt.proxyLines.close() // while the Cube's lines still have their place
 	s.unregister(rt)
 }
 

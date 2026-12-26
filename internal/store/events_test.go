@@ -1319,3 +1319,48 @@ func TestEventSize(t *testing.T) {
 		t.Fatalf("%d bytes per event, more than 1 KB", per)
 	}
 }
+
+// A row's Ref is given its id once written, and a row whose Like it is
+// names it in its data's summary, written in the same batch or a later
+// one; a row never written has no id, and its count names none.
+func TestEventRefs(t *testing.T) {
+	t.Parallel()
+	s, cube, _ := eventsStore(t, t.TempDir())
+	ctx := context.Background()
+	at := time.Now()
+	first, lost := &LogRef{}, &LogRef{}
+	row := func(n int, ref, like *LogRef) Event {
+		e := ev(cube.ID, at, "proxy_connected", "", n)
+		e.Ref, e.Like = ref, like
+		return e
+	}
+	s.AddEvent(row(1, first, nil))
+	s.AddEvent(row(2, nil, first))
+	if err := s.FlushEvents(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if first.ID() == 0 {
+		t.Fatal("the written row's ref has no id")
+	}
+	s.AddEvent(row(3, nil, first))
+	s.AddEvent(row(4, nil, lost))
+	if err := s.FlushEvents(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Events(ctx, EventQuery{CubeID: cube.ID, Forward: true, Limit: 10})
+	if err != nil || len(rows) != 4 {
+		t.Fatal(len(rows), err)
+	}
+	if rows[0].ID != first.ID() {
+		t.Errorf("the ref's id %d, the row's %d", first.ID(), rows[0].ID)
+	}
+	want := fmt.Sprintf(`"summary":{"like":%d}`, first.ID())
+	for i, has := range []bool{false, true, true, false} {
+		if got := strings.Contains(string(rows[i].Data), want); got != has {
+			t.Errorf("row %d: %s", i+1, rows[i].Data)
+		}
+	}
+	if strings.Contains(string(rows[3].Data), "like") {
+		t.Errorf("a count of a row never written names one: %s", rows[3].Data)
+	}
+}
