@@ -93,7 +93,7 @@ func (s *Store) Seed(ctx context.Context, file string, cubes []FileCube) (SeedRe
 			} else {
 				row = Cube{Serial: serial}
 				fromFile(&row, fc)
-				_, err = s.AddCube(ctx, row)
+				_, err = s.AddCube(ctx, row, 0)
 			}
 			if err != nil {
 				return res, err

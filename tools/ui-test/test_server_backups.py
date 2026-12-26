@@ -554,7 +554,7 @@ def test_errors_in_the_page_language(page, case):
         "targets": [state], "keys": 1, "time": "03:30", "next_run": "2026-11-28T03:30:00Z"}
     full = dict(state, config={"path": "backups"}, has_secret=False, retention={"daily": 7},
                 created_at="2026-11-01T03:30:00Z", updated_at="2026-11-01T03:30:00Z")
-    tested = {"ok": False, "error": "serverbackup: target Here: its secret does not open (opaque.key changed); enter it again",
+    tested = {"ok": False, "error": "serverbackup: target Here: its secret does not open (identity.key changed); enter it again",
               "code": "backup_target_secret_lost", "params": {"target": "Here"}}
     routes = [(f"**/{BACKUPS_API}", listed), (f"**/{BACKUP_TARGETS_API}", [full]), (f"**/{BACKUP_TARGETS_API}/{target}/test", tested)]
     handlers = [(pattern, safe_route(page, pattern, lambda route, body=body: route.fulfill(

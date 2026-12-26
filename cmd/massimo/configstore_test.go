@@ -43,7 +43,7 @@ func TestConfigTiesThePlainLines(t *testing.T) {
 			clearCubeEnv(t)
 			asked = 0
 			st := storekit.Open(t, dataDir())
-			if _, err := st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000100", Address: "192.0.2.1:62910", Configured: true, Source: store.SourceUI}); err != nil {
+			if _, err := st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000100", Address: "192.0.2.1:62910", Configured: true, Source: store.SourceUI}, 0); err != nil {
 				t.Fatal(err)
 			}
 			st.Close()

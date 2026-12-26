@@ -208,8 +208,8 @@ func setConfig(t *cube.ThermostatConfig, field string, v any) {
 // sentNote is what a copy or a repair set in a device's configuration,
 // held until its C line shows it or pendingTimeout passed. Unlike a write
 // of the API it is not reported (AP ConfigWrites v1.1, D5-A): the room
-// checks pause for a room with a write not confirmed (roomConfirmation),
-// which a device just brought in would cause. The fields a newer write
+// checks pause while a write to a room is pending (roomConfirming), which
+// a device just brought in would cause. The fields a newer write
 // sets are taken out of want (replaceLocked).
 type sentNote struct {
 	rf   cube.RFAddress
