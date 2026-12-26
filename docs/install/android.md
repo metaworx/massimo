@@ -39,7 +39,7 @@ Where a server is not reached,
 revoke the phone's key under **My profile** at that server.
 Then remove the app as any Android app.
 
-The nightly app is an app of its own and is removed by itself.
+The nightly app is a separate app: remove it separately.
 Uninstalling the app leaves Massimo Server's data where it is.
 Uninstalling Massimo Server, the add-on, loses the server on this phone:
 its store, its key file and the box's CA.

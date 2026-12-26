@@ -45,8 +45,13 @@ so that no real hardware is reached.
   A fix goes to the lowest release line whose code has the fault (the contract,
   "Branches and pull requests").
 - Commit summaries are `type(component): headline`,
-  and commits are signed.
-- A change to a shipped path carries a CHANGELOG entry (the contract,
-  "Project Facts").
+  and commits are signed
+  (the contract, "Project Facts", has the whole form,
+  an agent's `Assisted-by` line included).
+- A change to a shipped path carries a CHANGELOG entry,
+  a file of its own under `CHANGELOG.d/` (the contract, "Project Facts").
+- `README.md`'s "Documentation" is generated:
+  after a change to the list of documents,
+  run `GUIDELINES/shared/tools/sync-docs.sh`.
 - No keys, tokens, real device names or real Cube serials in code, tests,
   documents or commit messages (the contract, "Secrets and identities").

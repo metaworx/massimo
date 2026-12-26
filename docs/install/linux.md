@@ -143,7 +143,10 @@ the log in `/var/log/massimo` and the user `_massimo`;
 With `-purge` the settings, the logs and the user go too.
 `-purge` deletes the store, the key file
 and the server's local backups in `/var/lib/massimo`:
-copy those you want to keep off the box first.
+copy the backups you want to keep off the box first,
+**and the key file `identity.key` with them**:
+without it a restore brings back no users and no sign-in
+([The key file](../admin/backup.md#the-key-file)).
 A local backup target in another directory is left alone.
 
 The package is removed by apt:
@@ -152,6 +155,14 @@ and `apt purge massimo` removes it all,
 `/var/lib/massimo` with the store, the key file
 and the server's local backups in it;
 a local backup target in another directory is left alone.
-An apt source for the project's repository stays.
+Before `apt purge`, copy the backups you want to keep off the box first,
+**and the key file `identity.key` with them**:
+without it a restore brings back no users and no sign-in
+([The key file](../admin/backup.md#the-key-file)).
+The apt source and its key stay:
+`sudo rm /etc/apt/sources.list.d/massimo.sources`
+and `sudo apt purge massimo-archive-keyring` remove them.
 
 Firewall rules you added, such as the ufw ones above, stay.
+Where you installed the box's CA in a browser or a system,
+remove it there too (`Massimo box CA`, [ca.md](../ca.md)).

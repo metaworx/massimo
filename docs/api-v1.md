@@ -48,17 +48,25 @@ A key and one request, on the box that runs `serve`.
    massimo user add <name> -role owner
    ```
 
-   Then make an API key for the user, which is printed once:
+   Give the script a user of its own with the smallest role that does:
+   `viewer` reads,
+   and `guest` also sets temperatures and changes settings:
 
    ```bash
-   massimo user token <name> -label script
+   massimo user add <script> -role viewer -no-password
+   massimo user token <script> -label script
    ```
 
-   Both commands act on the server's store:
-   run them as the service's user on an installed Linux or macOS
-   (`sudo -u _massimo massimo user …`),
-   and for a `serve` started by hand, in its directory
-   or with `-data <dir>` before `user`
+   The key is printed once.
+   These commands act on the server's store:
+   run them as the service's user on an installed Linux
+   (`sudo -u _massimo massimo user …`)
+   or macOS (`sudo -u _massimo /usr/local/bin/massimo user …`);
+   on Windows and with Homebrew name the data directory before `user`,
+   `-data "C:\ProgramData\Massimo"`
+   or `-data "$(brew --prefix)/var/massimo"`;
+   for a `serve` started by hand, run them in its directory
+   or with `-data <dir>`
    ([`massimo user`](admin/cli.md#users-massimo-user)).
 
 2. Send the key as a bearer token:
@@ -76,7 +84,9 @@ with the box's own certificate.
 Write the box's CA certificate on the box, copy the file to the computer,
 and give it to `curl`
 (on an installed server `massimo tls ca` runs as the service's user,
-as the commands above):
+as the commands above;
+on macOS, Homebrew and Windows the command is longer,
+[Get the certificate, and check it](ca.md#get-the-certificate-and-check-it)):
 
 ```bash
 massimo tls ca > massimo-ca.crt

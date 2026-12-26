@@ -102,4 +102,6 @@ nor named in `packaging/site/site.py` as left unlisted.
   its kit first, for the page's own reads and its stream, and the guard of
   the page's parts; then the evaluation of 2026-11-06, the smoke test,
   Cypress and Playwright compared, screenshots, the recommendation
-- [docs/app.md](docs/app.md): the Android app
+- [docs/app.md](docs/app.md): how the Android app is built:
+  the connect page, the bridge, the server on the phone
+  (installing it: docs/install/android.md)

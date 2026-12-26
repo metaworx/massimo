@@ -44,6 +44,9 @@ See docs/api-v1.md, "Authentication".
 
 ## Logs
 
+[Troubleshooting](../troubleshooting.md#where-the-logs-are)
+says where each platform keeps the log.
+
 `-log <file>` (or `MASSIMO_LOG`) appends the log,
 including every device state change, to a file as well,
 one JSON object a line, made 0640;

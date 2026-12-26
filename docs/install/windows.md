@@ -137,6 +137,12 @@ and the program folder `C:\Program Files\Massimo`,
 and keeps the data folder `C:\ProgramData\Massimo`.
 `-purge` deletes `C:\ProgramData\Massimo` whole:
 the settings, the store, the key file, the logs
-and the server's local backups in it,
-so copy those you want to keep off the box first.
+and the server's local backups in it.
+Before `-purge`, copy the backups you want to keep off the box first,
+**and the key file `identity.key` with them**:
+without it a restore brings back no users and no sign-in
+([The key file](../admin/backup.md#the-key-file)).
 A local backup target in another directory is left alone.
+`-dry-run` shows what would be done.
+Where you installed the box's CA in a browser or a system,
+remove it there too (`Massimo box CA`, [ca.md](../ca.md)).
