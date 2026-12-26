@@ -90,7 +90,9 @@ def test_the_link_and_the_identities_go_through_me_profile(new_context, case, wa
     """Link in My profile starts at the provider through /me/profile, reads the link come back, stores it and lists the identities; a
     second link is cancelled, and the identity removed, all there."""
     key = f"ownlink-{case.width}-{case.lang}"
-    api_call("POST", "api/v1/providers", {"key": key, "name": "Own " + case.lang, "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
+    # its addresses not counted: else the link of an account that could give the owner a first address asks for the password
+    api_call("POST", "api/v1/providers", {"key": key, "name": "Own " + case.lang, "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET,
+                                          "email_counts": False})
     try:
         page = owner_page(new_context, guard, watch)
         me = page.evaluate("state.me.user.name")
@@ -277,7 +279,9 @@ def test_users_card_moves_its_own_name_and_keeps_another(new_context, case, watc
     it a one-time code, to /users/{name}."""
     me, other, another = unique(case, "usersme"), unique(case, "usersother"), unique(case, "userscode")
     pkey = f"ownusers{case.width}{case.lang}"
-    api_call("POST", "api/v1/providers", {"key": pkey, "name": "Quiet", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
+    # its addresses not counted: else one's own assignment could give a first address and asks for the password
+    api_call("POST", "api/v1/providers", {"key": pkey, "name": "Quiet", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET,
+                                          "email_counts": False})
     try:
         password_user(me, role="owner")
         factor_user(other)
