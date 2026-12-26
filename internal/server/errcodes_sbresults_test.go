@@ -40,6 +40,7 @@ func TestServerBackupResults(t *testing.T) {
 		{serverbackup.ErrMissingAtCheck, "backup_copy_missing_at_check", nil},
 		{serverbackup.ErrNoIdentityKey, "server_restore_no_identity_key", nil},
 		{store.ErrKeyReplaced, "server_restore_key_replaced", nil},
+		{store.ErrRestoreKeyHeld, "server_restore_key_waits", nil},
 		{store.ErrKeyMismatch, "server_restore_key_wrong", nil},
 		{serverbackup.ErrNoEnvFile, "server_restore_no_env_file", nil},
 		{serverbackup.ErrNoEnvPlace, "server_restore_no_env_place", nil},

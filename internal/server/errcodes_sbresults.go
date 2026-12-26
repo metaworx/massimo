@@ -60,6 +60,8 @@ var (
 		"the key of this backup was replaced by a new one on this box on purpose, and does not come back with a restore")
 	codeServerRestoreKeyWrong = errorCode("server_restore_key_wrong",
 		"the key file given is not the one the backup's record of its keys names")
+	codeServerRestoreKeyWaits = errorCode("server_restore_key_waits",
+		"a restore before this one replaced the server's key and the server has not restarted since: restart it, then restore")
 	codeServerIdentityKeyBad = errorCode("server_identity_key_bad", "identity_key does not read as a key file: give the text of identity.key")
 )
 
@@ -129,6 +131,7 @@ var sbResults = []sbOwn{
 	{store.ErrRestoreNoOwner, codeServerRestoreNoOwner},
 	{serverbackup.ErrNoIdentityKey, codeServerRestoreNoIdentityKey},
 	{store.ErrKeyReplaced, codeServerRestoreKeyReplaced},
+	{store.ErrRestoreKeyHeld, codeServerRestoreKeyWaits},
 	{store.ErrKeyMismatch, codeServerRestoreKeyWrong},
 	{store.ErrRestoreAccountsUnconfirmed, codeServerRestoreAccountsUnconfirmed},
 	{store.ErrRestoreAccountsChanged, codeServerRestoreAccountsChanged},
@@ -270,13 +273,6 @@ func paramsWithoutDirs(params map[string]any) map[string]any {
 // restart v does not allow, why its English text (restartNeeded).
 func restartNeededRefusal(why string, v restartView) error {
 	return refuseSaying(http.StatusConflict, why, codeServerRestoreNeedsRestart, v.refusalBody())
-}
-
-// keyHeldRefusal is the refusal of a restore while the server still holds
-// the key of before the last one (store.ErrRestoreKeyHeld).
-func keyHeldRefusal() error {
-	return refuseSaying(http.StatusConflict, store.ErrRestoreKeyHeld.Error(), codeServerRestoreNeedsRestart,
-		causeReason(store.ErrRestoreKeyHeld))
 }
 
 // restartFailed is why a restore's restart did not start, for err, as

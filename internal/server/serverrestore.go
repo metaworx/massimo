@@ -97,7 +97,7 @@ func restoreFail(err error) error {
 	case errors.Is(err, serverbackup.ErrNoIdentityKey):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerRestoreNoIdentityKey)
 	case errors.Is(err, store.ErrRestoreKeyHeld):
-		return keyHeldRefusal()
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyWaits)
 	case errors.Is(err, store.ErrKeyReplaced):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyReplaced)
 	case errors.Is(err, store.ErrKeyMismatch):
@@ -171,9 +171,6 @@ func (s *Server) planServerRestore(w http.ResponseWriter, r *http.Request) error
 		return restoreFail(err)
 	}
 	v, _ := s.restartState(r)
-	if errors.Is(p.RefusedBy, store.ErrRestoreKeyHeld) {
-		p.RefusedBy = keyHeldRefusal()
-	}
 	if why := restartNeeded(o, v); why != "" && p.Refused == "" {
 		p.Refused, p.RefusedBy = why, restartNeededRefusal(why, v)
 	}

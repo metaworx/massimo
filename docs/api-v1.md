@@ -1420,7 +1420,8 @@ first why this box starts none from the API, then why not now:
 | `backup_key_file_bad` | 400 | – | `key_file` does not read as a key |
 | `server_backup_key_wrong` | 422 | – | none of the keys in `key_file` opens the backup |
 | `server_backup_newer_schema` | 422 | – | the backup's store is newer than this server's |
-| `server_restore_needs_restart` | 409 | `reason` | users and sign-in, or the identity, on a server that cannot restart itself; any restore once one gave the store another key, until the restart; `reason` is why, as an error answer |
+| `server_restore_needs_restart` | 409 | `reason` | users and sign-in, or the identity, on a server that cannot restart itself; `reason` is why not, as an error answer |
+| `server_restore_key_waits` | 409 | – | a restore before this one replaced the server's key and the server has not restarted since |
 | `server_restore_missing` | 409 | – | the backup's rows name rows of other scopes this store lacks; with the `report` |
 | `server_restore_no_owner` | 409 | – | users and sign-in would leave the server without an enabled owner; with the `report` |
 | `new_box_closed` | 409 | – | the server has users: the new box's window has closed |

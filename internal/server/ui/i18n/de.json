@@ -520,6 +520,7 @@
   "err.server_restore_no_env_place": "dieser Server liest keine env-Datei, in die die der Sicherung kommen könnte: ihn mit einer starten (MASSIMO_ENV_FILE)",
   "err.server_restore_no_identity_key": "die Sicherung enthält keine Schlüsseldatei, und die Schlüsseldatei dieser Box ist nicht die, die der Eintrag der Sicherung nennt: die Schlüsseldatei der Box angeben, von der sie stammt",
   "err.server_restore_key_replaced": "der Schlüssel dieser Sicherung wurde auf dieser Box absichtlich durch einen neuen ersetzt und kommt mit einer Wiederherstellung nicht zurück",
+  "err.server_restore_key_waits": "eine vorherige Wiederherstellung hat den Schlüssel des Servers ersetzt, und der Server wurde seither nicht neu gestartet: starte ihn neu und stelle dann wieder her",
   "err.server_restore_key_wrong": "die angegebene Schlüsseldatei ist nicht die, die der Schlüsseleintrag der Sicherung nennt",
   "err.server_restore_accounts_unconfirmed": "diese Sicherung stammt aus der Zeit vor dem Schlüssel dieser Box: Benutzer, Anmeldung und Integrationen kommen daraus nur ohne jeden Zugang zurück, sobald Sie die Liste bestätigen",
   "err.server_restore_accounts_changed": "was zurückkäme, ist nicht mehr die bestätigte Liste; lesen Sie sie erneut",

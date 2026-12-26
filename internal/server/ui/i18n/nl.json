@@ -521,6 +521,7 @@
   "err.server_restore_no_env_place": "deze server leest geen env-bestand waarin dat van de back-up kan: start hem met een (MASSIMO_ENV_FILE)",
   "err.server_restore_no_identity_key": "de back-up bevat geen sleutelbestand, en dat van deze machine is niet het bestand dat het register van de back-up noemt: geef het sleutelbestand van de machine waarvan hij komt",
   "err.server_restore_key_replaced": "de sleutel van deze back-up is op deze machine met opzet door een nieuwe vervangen en komt met een herstel niet terug",
+  "err.server_restore_key_waits": "een eerdere herstelbewerking heeft de sleutel van de server vervangen en de server is sindsdien niet herstart: herstart hem en zet dan terug",
   "err.server_restore_key_wrong": "het opgegeven sleutelbestand is niet het bestand dat het sleutelregister van de back-up noemt",
   "err.server_restore_accounts_unconfirmed": "deze back-up is van vóór de sleutel van deze box: gebruikers, aanmelding en integraties komen er alleen uit terug zonder iets om mee aan te melden, zodra u de lijst bevestigt",
   "err.server_restore_accounts_changed": "wat zou terugkomen is niet de bevestigde lijst; lees haar opnieuw",

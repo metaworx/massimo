@@ -288,11 +288,11 @@ func TestMailNoticeRestoreRouteRefusesASecond(t *testing.T) {
 	body := `{"key_file":` + string(jsonBody(string(keyFile))) + `,"scopes":["settings"]}`
 	path := "/api/v1/server-backups/" + made.Backup.UUID + "/restore"
 	code, text = callAPI(t, r.ts, "POST", path, "secret", body)
-	if code != http.StatusConflict || !strings.Contains(text, `"code": "server_restore_needs_restart"`) {
+	if code != http.StatusConflict || !strings.Contains(text, `"code": "server_restore_key_waits"`) {
 		t.Errorf("a restore: %d %s", code, text)
 	}
 	code, text = callAPI(t, r.ts, "POST", path+"/plan", "secret", body)
-	if code != http.StatusOK || !strings.Contains(text, `"refused_code": "server_restore_needs_restart"`) {
+	if code != http.StatusOK || !strings.Contains(text, `"refused_code": "server_restore_key_waits"`) {
 		t.Errorf("a plan: %d %s", code, text)
 	}
 }
