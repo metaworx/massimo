@@ -824,7 +824,7 @@ const (
 // mark is read only where the token is not live: a row is marked in the
 // transaction that revokes it, and a revoked row is never live again, so
 // a mark never lets a token in. No store code deletes a token row, so the
-// mark lasts as long as the row (docs/store.md, "Handover").
+// mark lasts as long as the row (docs/store.md, "A session taken to the home address").
 func (s *Store) TokenEnding(ctx context.Context, hash string, now time.Time) (TokenEnd, int64, error) {
 	r, err := s.rule(ctx, now)
 	if err != nil {
@@ -1510,4 +1510,11 @@ func (s *Store) TouchToken(ctx context.Context, id int64, from string, expires t
 		return fmt.Errorf("store: token %d: %w", id, err)
 	}
 	return nil
+}
+
+// LiveToken is the token id while it lives under the rule TokenByHash
+// holds to; false for one that does not: revoked, past its end, ended
+// unused, or its user removed.
+func (s *Store) LiveToken(ctx context.Context, id int64) (Token, bool, error) {
+	return s.liveToken(ctx, `t.id = ?`, id)
 }

@@ -583,7 +583,8 @@ func TestAutoTemperatureNeedsTheMode(t *testing.T) {
 
 // A temperature in auto past its deadline, not sent again, is over once a
 // switch point has passed and the member shows its programme's: no late
-// confirmation, and the room checks take the room back.
+// confirmation, and no setpoint left that keeps the room checks from
+// sending.
 func TestAutoTemperatureEndsAtSwitchPoint(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, confirming(time.Hour, 0), radiatorDay(t, evening...))
@@ -605,9 +606,6 @@ func TestAutoTemperatureEndsAtSwitchPoint(t *testing.T) {
 		c := confirmRoom(t, ts, 2).Confirmation
 		return c != nil && slices.Equal(c.Devices, []string{"0a0205"})
 	})
-	r.dueNow(2)
-	waitUnconfirmed(t, ts, "not_confirmed")
-	waitUnconfirmed(t, ts, "not_resent")
 	confirming := func() bool {
 		snap := rt.client.Snapshot()
 		cubeNow, clock := snap.CubeClock(time.Now())
@@ -620,13 +618,20 @@ func TestAutoTemperatureEndsAtSwitchPoint(t *testing.T) {
 		return false
 	}
 	if !confirming() {
-		t.Fatal("the room checks leave the room in before the switch point")
+		t.Fatal("the room checks take the room while the write is pending")
+	}
+	r.dueNow(2)
+	waitUnconfirmed(t, ts, "not_confirmed")
+	waitUnconfirmed(t, ts, "not_resent")
+	testkit.Eventually(t, "the room checks take the room back once the write is late", func() bool { return !confirming() })
+	if !rt.setpointUnshown(2) || openWrites(rt) != 1 {
+		t.Fatalf("the late write, unshown %v, %d writes open", rt.setpointUnshown(2), openWrites(rt))
 	}
 	sentBefore(rt, 2, 30*time.Minute) // the switch point passes
 	for _, rf := range members {
 		autoAt(t, r, rf, 21)
 	}
-	testkit.Eventually(t, "the room checks take the room back", func() bool { return !confirming() })
+	testkit.Eventually(t, "the write over", func() bool { return !rt.setpointUnshown(2) })
 	if openWrites(rt) != 0 {
 		t.Fatalf("%d writes open", openWrites(rt))
 	}

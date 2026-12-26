@@ -6,7 +6,7 @@ cubes, asks first, in a box under ⋯, with what the Cube's
 sending the time to its devices costs of the duty cycle, from the devices
 that answer (1 point each) and the silent ones (3 points each), next to the
 room left (AP ClockWakeup v1.3, D19-D), and where that is used up, says that other radio commands then
-wait (v1.2, D16-A); a Cube whose
+wait (v1.2, ClockWakeup.D16-A); a Cube whose
 clock was off at its greeting (clock_off, stubbed) has a badge and a
 notice. POST …/clock is held and answered by the test, so that nothing
 reaches the fake Cube; the route has its Go tests

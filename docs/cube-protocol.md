@@ -131,9 +131,14 @@ its decompiled code or public analyses, and says so.
   `N` the addresses in use, `C` writes (status 1 applied at once, 2 restarting),
   from a capture of the original software; see the Cube UDP protocol section.
 
+Verified with Massimo on hardware since: the configuration writes of the API
+(2026-11-05, docs/reports/write-test-2026-11-05.md)
+and a pairing (2026-11-16, the log of repairs and moves below).
 Not yet verified with Massimo on hardware:
-the configuration endpoints of the API and the UI panels on them (test plan in
-docs/testing-writes.md), and pairing.
+the UI panels on those writes, but for a move
+(2026-12-09, T4 of the moves below; test plan in docs/testing-writes.md),
+and of pairing the points marked *unverified*
+in "Pairing a device, as the original software does it".
 
 ## Transport
 
@@ -627,8 +632,8 @@ duty cycle +3 % for 0x11/0x12, +8 % for one day of 0x10.
 ### Pairing a device, as the original software does it
 
 Log of pairing a wall thermostat (NEQ…, rf 0a010e, fw 16) into room 4,
-which held a radiator thermostat (0a0103) and two shutter contacts (005447,
-1570d3):
+which held a radiator thermostat (0a0103) and two shutter contacts (0a0104,
+0a0106):
 
 1. `n:` inclusion mode; the Cube answers `N:<type><rf><serial>ff` when a device joins.
    Devices paired earlier but never put into a room are listed as new devices
@@ -636,9 +641,9 @@ which held a radiator thermostat (0a0103) and two shutter contacts (005447,
 2. `z:1e,G,04` wakeup, then one 0x20 (add link partner) radiogram per pair in
    both directions:
    to the radiator thermostat with the room flag (`00 04 20 … 0a0103 04 0a010e 03`),
-   to each shutter contact (`00 00 20 … 005447 00 0a010e 03`),
+   to each shutter contact (`00 00 20 … 0a0104 00 0a010e 03`),
    and to the new device for each partner (`00 00 20 … 0a010e 00 0a0103 01`,
-   `… 005447 04`, `… 1570d3 04`);
+   `… 0a0104 04`, `… 0a0106 04`);
    then 0x22 set group (`00 00 22 … 0a010e 00 04`).
 3. `c:0a010e` to fetch the new device's configuration.
 4. 0x40 set temperature, auto, temp 0 (`… 40 … 0a010e 00 00`).
@@ -892,7 +897,8 @@ byte 7 is not a valve but the display mode: 0x01 shows the setpoint,
 set with radiogram 0x82 and one byte (4 or 0) after a room wakeup
 (`00 00 82 … 0a010e 00 04`).
 
-The original software's `FrameType` enum (MaxEssentialsBackend 1.4.6) lists
+**FrameType.** The original software's `FrameType` enum
+(MaxEssentialsBackend 1.4.6) lists
 every radiogram the system knows, with the codes:
 0x00 SystemInformation (pair ping), 0x01 Inclusion (pair pong), 0x02 Answer,
 0x03 TimeInformation, 0x10 ConfigWeekTemperatureProfile,
@@ -912,11 +918,11 @@ meant to decide when the software resets a device whose radiogram of that type
 failed (above; in practice it never does): Configuration for 0x10–0x12 and 0x82,
 Control for 0x40, 0x41, 0x43, 0x44 and 0x80, Assignment for 0x20–0x23,
 Remove for 0xF0, none for the rest.
-Massimo ranks a failed radiogram by them (`RadiogramType.Severity`, D181):
-Assignment and Remove first, which change the system's structure,
-then Configuration, then Control, then the rest;
+Massimo ranks a failed radiogram by them (`RadiogramType.Severity`,
+RadioHealth.D181): Assignment and Remove first, which change the system's
+structure, then Configuration, then Control, then the rest;
 a communication error's alert names the most severe of the radiograms
-that failed while the flag stayed set (docs/api-v1.md, "Log alerts").
+that failed while the flag stayed set (docs/api-v1.md, "GET /api/v1/log/alerts").
 The same code is byte 4 of an L entry whose error flag is set (below).
 Only `FrameType` itself references `LockManualControls`:
 the software has no UI for the key lock and never sends 0x80.
@@ -934,7 +940,7 @@ and the duty cycle rose by 2 % per command.
 On the device the lock is toggled with Auto/Manu plus the second button,
 see the eQ-3 manuals.
 
-Set temperature (0x40) addressing, verified 2026-11-04:
+**Set temperature (0x40) addressing**, verified 2026-11-04:
 a device that is in a room is only accepted as its room (flags 0x04, room id);
 both flags 0 with the room id and flags 0 with room 0 were discarded by the Cube
 for such a device.
@@ -1113,6 +1119,13 @@ A window contact showed the link-error bit (0x40 of the second flags byte) after
 its room's wall thermostat had been moved out and back in;
 the bit cleared with the contact's next transmission (one open and close of the window).
 
+Bit 0x04 of the first flags byte (byte 5) has no known meaning:
+in the original software's logs and in seven of Massimo's backups
+(2026-11) it was seen only with the error flag 0x08,
+as 0x0c, 0x0e and 0x1e,
+and the original software does not read it.
+Massimo gives it as `flag_04`.
+
 The byte at offset 4 of an `L` entry is the type of the last radiogram to the
 device that failed, its `FrameType` code (above), as the original software
 reads it (`DeviceStateSerializer`, 1.4.6), and only while the error flag
@@ -1221,6 +1234,10 @@ and then DHCP again):
   the DHCP flag and the encryption flag (one byte each), 22 bytes.
   With DHCP on, a factory Cube reports 192.168.0.222/16 with gateway and DNS
   192.168.0.1 and flag 1; the stored addresses are then only the fallback.
+  Seen once, on 2026-02-12, in the original software's logs:
+  a Cube with DHCP on and no lease answered discovery
+  from 192.168.0.222/16
+  and refused a TCP connection from another subnet.
   `massimo discover` takes gateway,
   netmask and DNS from `N` and only the DHCP flag from `c`;
   `massimo netconfig` shows both, labelled.
@@ -1442,13 +1459,14 @@ kept here because they cost time to learn.
     room-flagged radiogram, one `r:01` for each device whose C line names
     the room and whose error flag is set, none for the link error alone,
     and after a discard the same resets and one retry.
-    The same holds for every flagged device in a command's scope (D182-A):
-    a radiogram sent to a device directly, such as the room configuration
-    write's 0x11 and 0x12 to each thermostat or a copy's steps, gets one
-    `r:01` for that device first, once per device and command.
-    And `serve` resets a flagged device that reports, at most once a day
-    (the log's `error_reset`): the device answers again, so the Cube's next
-    radiogram to it has a chance, and nothing else would clear the flag.
+    The same holds for every flagged device in a command's scope
+    (RadioHealth.D182-A): a radiogram sent to a device directly,
+    such as the room configuration write's 0x11 and 0x12 to each thermostat or a
+    copy's steps, gets one `r:01` for that device first,
+    once per device and command. And `serve` resets a flagged device that
+    reports, at most once a day (the log's `error_reset`):
+    the device answers again, so the Cube's next radiogram to it has a chance,
+    and nothing else would clear the flag.
 - A radiogram for a device that does not answer holds its memory slot,
   without radio time, until the device answers or the Cube restarts,
   and a Cube with no slot left discards every command
@@ -1773,3 +1791,11 @@ kept here because they cost time to learn.
   The estimate of a device's clock takes each device's changes as its own clock's;
   a radiator thermostat that follows would show the wall thermostat's clock instead
   (2026-12-09).
+- Which bits of byte 6 say that a window contact is open?
+  Massimo reads bit 0x02;
+  the original software 1.4.6 counts bits 0-1 with the value 1 or 2 as open,
+  so the two differ at 1 and 3.
+  No contact in the original software's logs or in the backups read with them
+  ever reported, so they do not settle it.
+  The raw `L` entries of one contact, window open and closed, would settle
+  it.

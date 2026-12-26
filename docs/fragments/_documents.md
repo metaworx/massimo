@@ -2,20 +2,33 @@
 
 # The documents
 
-Every document of the project, in the README and on the site's docs index
-(`packaging/site/build.sh` builds a page of each one listed here, and fails
-on a document under `docs/` that is not).
+The documents of the project, in the README and on the site's docs index.
+`packaging/site/build.sh` builds a page of each one listed here,
+and fails on a document under `docs/` that is neither listed here
+nor named in `packaging/site/site.py` as left unlisted.
 
 ## Using it
 
-- [README.md](README.md): what Massimo is, installing it, the server,
+- [README.md](README.md): what Massimo is, installing it in short, the server,
   the command line, the versions and channels
+- [docs/install/overview.md](docs/install/overview.md):
+  installing: which binary, what its checks prove, the first settings
+- [docs/install/linux.md](docs/install/linux.md):
+  installing on Linux and a Raspberry Pi
+- [docs/install/windows.md](docs/install/windows.md):
+  installing and updating on Windows
+- [docs/install/macos.md](docs/install/macos.md):
+  installing on macOS, Homebrew included
+- [docs/install/android.md](docs/install/android.md):
+  installing the Android app
+- [docs/install/source.md](docs/install/source.md):
+  building from source
 - [packaging/README.md](packaging/README.md): the packages and services,
   the apt repository, Homebrew, updates
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
   chapter the app's login by fingerprint
 - [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the apps for Android and iOS
+- [docs/app.md](docs/app.md): the Android app
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -57,14 +70,6 @@ on a document under `docs/` that is not).
 - [docs/testing.md](docs/testing.md): the front page of the tests:
   every suite and how it runs, the rules of a steady test, the authors' rule,
   the kits' helpers by pattern, then how a Go test waits
-- [docs/testing-writes.md](docs/testing-writes.md):
-  the test plan for the configuration writes on real hardware,
-  [docs/reports/write-test-2026-11-05.md](docs/reports/write-test-2026-11-05.md)
-  its results
-- [docs/testing-windows.md](docs/testing-windows.md):
-  the test plan for the Windows service on a real PC,
-  [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md) its
-  results
 - [tools/ui-test/README.md](tools/ui-test/README.md): `make ui-test`,
   the web UI smoke test with Playwright, and its setup
 - [docs/ui-testing.md](docs/ui-testing.md): testing the web UI:

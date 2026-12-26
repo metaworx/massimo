@@ -76,7 +76,7 @@ func newRestoreBox(t *testing.T) restoreBox {
 	b.targetUID = tg.UUID
 	integrationOnly(t, s)
 	for i, sn := range []string{"KEQ0000000", "KEQ0000001"} {
-		c, err := s.AddCube(ctx, Cube{Serial: sn, Configured: true, Name: "cube " + sn})
+		c, err := s.AddCube(ctx, Cube{Serial: sn, Configured: true, Name: "cube " + sn}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +378,7 @@ func TestRestoreSameBox(t *testing.T) {
 	s.Audit(ctx, AuditEntry{EffectiveUserID: dave.ID, Action: "login"})
 	anna, _, _ := s.User(ctx, "anna")
 	annaSession, annaSecret, _ := s.AddToken(ctx, anna.ID, "session", "anna's browser", time.Now().Add(time.Hour))
-	extra, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	extra, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	if _, err := s.UpdateCube(ctx, "KEQ0000000", func(c *Cube) error { c.Name = "renamed"; return nil }, 0); err != nil {
 		t.Fatal(err)
 	}

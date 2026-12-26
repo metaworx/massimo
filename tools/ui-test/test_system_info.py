@@ -21,8 +21,8 @@ import time
 
 import pytest
 
-from helpers import (OPERATOR_PASSWORD, frames, hold, page_text, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
-                     sign_in, INFO_PENDING, INFO_UNREAD, nothing_busy, own_page)
+from helpers import (OPERATOR_PASSWORD, answered, frames, hold, page_text, pause_clock, released, safe_route, scroll_width, settled, show_view,
+                     sign_off, sign_out, wait_held, wait_until, sign_in, INFO_PENDING, INFO_UNREAD, nothing_busy, own_page)
 
 OTHER = {"en": "Other: by hand, a container or another supervisor",
          "de": "Andere: von Hand, ein Container oder ein anderer Supervisor"}
@@ -409,6 +409,43 @@ def test_proxy_certificate_followed(page, case):
     finally:
         page.unroute("**/api/v1/system")
         show_view(page, "tiles")
+
+
+@pytest.mark.clock
+def test_a_late_certificate_reading_leaves_the_next_users_alone(new_context, case, watch, guard):
+    """A reading of a proxy's certificate from before a sign-out answers
+    while the next user's reading is on its way: it leaves that one under
+    way, so an event's read starts no readings beside it."""
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
+    box = dict(BOX, now=time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), time_zone="UTC", interfaces=[],
+               proxy={"proto": "https", "host": "massimo.example.net", "port": 443})
+    box.pop("tls")
+    answer = {"status": 200, "content_type": "application/json", "body": json.dumps(box)}
+    held, sent = [], []
+    hold(page, "**/api/v1/system", "GET", held, sent)
+    pause_clock(page)  # a held read keeps its time limit however long the sign-out takes
+
+    def reading(user):
+        n = len(held)
+        show_view(page, "info")
+        assert wait_held(page, held, n=n + 1), f"the {user}'s System info asks for the facts"
+        released(page, held[n], **answer)
+        page.clock.run_for(2000)
+        assert wait_held(page, held, n=n + 2), f"the {user}'s reading of the certificate is on its way"
+        return held[n + 1]
+
+    first = reading("owner")
+    sign_off(page, "sign-out")
+    reading("operator")
+    released(page, first, **answer)
+    n = len(held)
+    page.evaluate("""() => state.events.dispatchEvent(new MessageEvent("change", { data: JSON.stringify({
+        kind: "change", summary: { action: "cube.add" }, time: new Date().toISOString() }) }))""")
+    assert wait_held(page, held, n=n + 1), "the event's read"
+    released(page, held[n], **answer)
+    page.clock.run_for(2000)
+    answered(page, held=held)
+    assert len(sent) == n + 1, f"no reading beside the one on its way ({len(sent)} requests, {n + 1} expected)"
 
 
 NO_SCHEME = {"en": "The proxy sends no X-Forwarded-Proto", "de": "Der Proxy sendet kein X-Forwarded-Proto"}

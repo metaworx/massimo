@@ -20,7 +20,7 @@ import pytest
 from conftest import URL, api_call, backups_cleaned
 from helpers import (ASK_OPEN, axe_results, BACKUP_KEYS_API, BACKUP_TARGETS_API, BACKUPS_API, BACKUPS_CARD, TOAST, animations_done, choose_dots, data_path, long_page, own_page, page_text,
                      motion, pause_clock, scaled_ms, scrolled_to, settled, show_toast as show, show_view, toast_calm, toast_card, toast_cards as card, toast_counted, toast_look,
-                     toast_box, toast_pile, toast_settle, toast_stay, toast_unguarded, toasts_placed, toasts_at_rest, reload_with, wait_until)
+                     toast_box, toast_pile, toast_settle, toast_stay, toast_unguarded, toasts_placed, toasts_at_rest, reload_with, slide_choice, wait_until)
 
 SPEEDS = {"slow": 8, "medium": 12, "fast": 18}  # the characters a second (the setting "Reading speed")
 
@@ -54,7 +54,7 @@ def test_a_short_success_counts_its_full_time_as_the_lowest_preview_and_leaves(c
     """Over a front card, a success whose reading time is 10 s or less is a
     preview that counts its whole time and is gone, never piled; at each
     speed the reading time of 10 s is the border: 10 s is short, a
-    character more is bound for the pile (D80-A)."""
+    character more is bound for the pile (UiCleanup.D80-A)."""
     page = column
     for speed, per_second in SPEEDS.items():
         page.evaluate("(s) => setSetting('readingSpeed', s)", speed)
@@ -133,11 +133,12 @@ def counted_of(page):
 
 
 def test_no_time_runs_while_a_card_moves(column):
-    """Nothing counts while a card moves (D90-A): an arrival slides in over
-    the slide's time, and for that long, and the tick after it, no card of the
-    column counts anything; before it and after it they do. The window is
-    read as the store says it (moving), and set against the slide's time, which
-    the style sheet takes from the same constants."""
+    """Nothing counts while a card moves (UiCleanup.D90-A):
+    an arrival slides in over the slide's time, and for that long,
+    and the tick after it, no card of the column counts anything;
+    before it and after it they do. The window is read as the store says it
+    (moving), and set against the slide's time, which the style sheet takes from
+    the same constants."""
     page = column
     page.evaluate("setSetting('toastShown', 60)")  # room for all: nothing is pushed into the pile
     toast_stay(page, "Front.", "question")
@@ -848,10 +849,11 @@ def test_the_setting_shown_in_full_keeps_the_limit_of_the_previews(page):
     takes effect at once."""
     show_view(page, "prefs")
     select = page.locator("#toast-shown-select")
-    assert select.input_value() == "40", "40 % by default"
-    assert select.locator("option").evaluate_all("(o) => o.map((x) => x.value)") == ["25", "40", "60"]
-    assert select.locator("option[value='25']").inner_text() == page_text(page, "settings.toastShownPct", pct=25), "named in the page's language"
-    select.select_option("25")
+    assert slide_choice(select) == "40", "40 % by default"
+    assert select.locator("input").evaluate_all("(o) => o.map((x) => x.value)") == ["25", "40", "60"]
+    assert select.locator("label:has(input[value='25'])").inner_text() == page_text(page, "settings.toastShownShort", pct=25), "named in the page's language"
+    slide_choice(select, "25")
+    page.mouse.move(0, 0)  # the tap left the pointer where the column comes up: a card under it holds the others
     assert page.evaluate("[state.settings.toastShown, localStorage.getItem('massimo.toastShown')]") == [25, "25"]
     for i in range(8):
         show(page, prose(f"Preview {i}.", 60), kind="info", timeout=0)
@@ -861,7 +863,8 @@ def test_the_setting_shown_in_full_keeps_the_limit_of_the_previews(page):
     height = page.evaluate("innerHeight")
     assert small["counts"]["preview"] == 1, f"25 %: one preview, which is let to stand over the limit: {small['counts']}"
     page.evaluate("MassimoParts.toast.clear(true)")
-    select.select_option("60")
+    slide_choice(select, "60")
+    page.mouse.move(0, 0)
     assert page.evaluate("[state.settings.toastShown, localStorage.getItem('massimo.toastShown')]") == [60, "60"]
     for i in range(8):
         show(page, prose(f"Preview {i}.", 60), kind="info", timeout=0)
@@ -870,7 +873,7 @@ def test_the_setting_shown_in_full_keeps_the_limit_of_the_previews(page):
     big = toast_look(page)
     assert big["counts"]["preview"] >= 3 and big["extent"] <= height * 0.6 + 1, f"more previews with 60 %, within it: {big['counts']}, {big['extent']} of {height}"
     page.evaluate("MassimoParts.toast.clear(true)")
-    select.select_option("40")
+    slide_choice(select, "40")
     assert page.evaluate("[state.settings.toastShown, localStorage.getItem('massimo.toastShown')]") == [40, None], "the default is not stored"
 
 
@@ -1065,8 +1068,8 @@ def test_two_digit_counts_fit_the_bar_in_german_at_390(page, case):
 
 def test_the_ladder_falls_after_a_third_of_the_leaving_cards_way(column):
     """The cards above a preview that leaves fall once it has gone a third
-    of its way (D81-A), no later: their wait is that third's time by the
-    leaving card's curve, between nothing and the whole move; a test may set
+    of its way (UiCleanup.D81-A), no later: their wait is that third's time by
+    the leaving card's curve, between nothing and the whole move; a test may set
     the fraction (MassimoParts.toast.fractions), and with less motion asked
     for no card waits. The wait is read from the cell's own transition
     delay; CSS transitions do not run under the fake clock, so the move

@@ -1798,3 +1798,48 @@ func TestReplyTimeoutIsErrReplyTimeout(t *testing.T) {
 		t.Error("ErrBusy and a reply timeout taken for each other")
 	}
 }
+
+// DialNow asks Run to end its wait before the next dial, and does not ask
+// for a Cube that is connected or whose connection is held. It can still
+// leave a wake behind: one sent while a dial that succeeds is under way
+// stays for the wait after the next loss.
+func TestDialNow(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name         string
+		online, held bool
+		woken        int
+	}{{"not connected", false, false, 1}, {"connected", true, false, 0}, {"held", false, true, 0}} {
+		cl := New(Options{})
+		cl.online.Store(c.online)
+		cl.held.Store(c.held)
+		cl.DialNow()
+		if got := len(cl.wake); got != c.woken {
+			t.Errorf("%s: %d wakes, want %d", c.name, got, c.woken)
+		}
+	}
+}
+
+// A wait that a wake ended does not double the backoff: searches asked for
+// one after another leave the next automatic dial where it was.
+func TestAWakeDoesNotDoubleTheBackoff(t *testing.T) {
+	t.Parallel()
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	// Past the test's end unscaled, under the minute where doubling stops.
+	const backoff = 50 * time.Second
+	c := New(Options{Addr: "192.0.2.1", Backoff: backoff, Logger: logger,
+		Dialer: func(context.Context, string) (net.Conn, error) { return nil, errors.New("refused") }})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); c.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	_, from := logs.Await(t, 0, "the loss", testkit.Contains("cube connection lost"))
+	var rec testkit.Record
+	for range 3 {
+		c.DialNow()
+		rec, from = logs.Await(t, from, "the attempt after the wake", testkit.Contains("cube connection attempt failed"))
+	}
+	if got := rec.Attrs["retry_in"]; got != backoff.String() {
+		t.Errorf("after three wakes the next dial is in %s, want %s", got, backoff)
+	}
+}

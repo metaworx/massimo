@@ -12,9 +12,9 @@ import java.util.concurrent.RejectedExecutionException
  * a server (`remove`), which signs out first where no login is kept, and
  * Forget all stored credentials (`forgetAll`) alike (AP MobileApp, D56-A). Each key is revoked with the
  * session the app holds there, without a prompt, else with the key itself
- * after the prompt ([ByKey]), never over plain HTTP outside the private
- * ranges: one prompt a run for every login under the app key, so that Forget
- * all asks once (D63-A), and one for each login kept before it ([AppKey]);
+ * after the prompt ([ByKey]), never over plain HTTP: one prompt a run for
+ * every login under the app key, so that Forget all asks once (D63-A), and
+ * one for each login kept before it ([AppKey]);
  * then the session is signed out and the login forgotten on the phone
  * ([forgetLogin], with its Keystore key). A key with an id that
  * could not be revoked is left in [left] first, to revoke with the next

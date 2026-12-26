@@ -5,22 +5,22 @@ package server
 
 // Configuration writes compared with the C line (AP RoomConfirm v1.0,
 // Block 2). The Cube changes a device's C line only once the device has
-// acknowledged a configuration write: in T130 a written day was in it
-// exactly as sent within 17 s. So the follow-up's re-reads of the C line
-// (followup.go) compare it with what was written, field by field: the
-// preset temperatures, the offset and the window-open settings of 0x11,
-// the boost, decalcification and valve settings of 0x12, and the days of
-// the week programme of 0x10. Each written device is a write of its own,
+// acknowledged a configuration write: in a test of 2026-11-15
+// (docs/cube-protocol.md) a written day was in it exactly as sent within 17 s.
+// So the follow-up's re-reads of the C line (followup.go) compare it with what
+// was written, field by field: the preset temperatures,
+// the offset and the window-open settings of 0x11, the boost,
+// decalcification and valve settings of 0x12, and the days of the week
+// programme of 0x10. Each written device is a write of its own,
 // confirmed once its C line shows every field, and not confirmed after the
-// follow-up's last re-read, about six minutes on: the same unconfirmed
-// event as a setpoint's names the fields, and the device's confirmation
-// holds them until a later C line shows them, a line at info then, or a
-// newer write sets them. A write whose radiograms do not decode, a room
-// group's among them, keeps the follow-up's "changed at all". A write
-// that changes nothing, whose every radiogram decodes to values the C line
-// held already before it, to a device with no configuration write still
-// open, has its follow-up end at the first re-read (changesNothing, AP
-// SteadyTests v1.12, Block 58, D59-B).
+// follow-up's last re-read, about six minutes on: the same unconfirmed event as
+// a setpoint's names the fields, and the device's confirmation holds them until
+// a later C line shows them, a line at info then, or a newer write sets them.
+// A write whose radiograms do not decode, a room group's among them,
+// keeps the follow-up's "changed at all". A write that changes nothing,
+// whose every radiogram decodes to values the C line held already before it,
+// to a device with no configuration write still open, has its follow-up end at
+// the first re-read (changesNothing, AP SteadyTests v1.12, Block 58, D59-B).
 
 import (
 	"context"
@@ -137,6 +137,12 @@ func (rt *runtime) writtenConfig(rf cube.RFAddress, t cube.ThermostatConfig) cub
 	c.expireLocked()
 	cfg := rt.client.Snapshot().Config(rf)
 	c.settleLocked(cfg, rf)
+	return c.appliedLocked(cfg, rf, t)
+}
+
+// appliedLocked is t with the values on their way to rf, whose C line's
+// configuration is cfg.
+func (c *confirmations) appliedLocked(cfg *cube.DeviceConfig, rf cube.RFAddress, t cube.ThermostatConfig) cube.ThermostatConfig {
 	type set struct {
 		at     time.Time
 		fields []string
@@ -202,8 +208,8 @@ func setConfig(t *cube.ThermostatConfig, field string, v any) {
 // sentNote is what a copy or a repair set in a device's configuration,
 // held until its C line shows it or pendingTimeout passed. Unlike a write
 // of the API it is not reported (AP ConfigWrites v1.1, D5-A): the room
-// checks pause for a room with a write not confirmed (roomConfirmation),
-// which a device just brought in would cause. The fields a newer write
+// checks pause while a write to a room is pending (roomConfirming), which
+// a device just brought in would cause. The fields a newer write
 // sets are taken out of want (replaceLocked).
 type sentNote struct {
 	rf   cube.RFAddress
@@ -221,14 +227,19 @@ func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
 	if c == nil {
 		return nil
 	}
+	return overlaid(c, func(t cube.ThermostatConfig) cube.ThermostatConfig { return rt.writtenConfig(rf, t) })
+}
+
+// overlaid is c with its settings as apply leaves them.
+func overlaid(c *cube.DeviceConfig, apply func(cube.ThermostatConfig) cube.ThermostatConfig) *cube.DeviceConfig {
 	out := *c
 	switch {
 	case c.Thermostat != nil:
-		t := rt.writtenConfig(rf, *c.Thermostat)
+		t := apply(*c.Thermostat)
 		out.Thermostat = &t
 	case c.Wall != nil:
 		w := *c.Wall
-		t := rt.writtenConfig(rf, cube.ThermostatConfig{ComfortTemp: w.ComfortTemp, EcoTemp: w.EcoTemp, MaxSetpoint: w.MaxSetpoint,
+		t := apply(cube.ThermostatConfig{ComfortTemp: w.ComfortTemp, EcoTemp: w.EcoTemp, MaxSetpoint: w.MaxSetpoint,
 			MinSetpoint: w.MinSetpoint, TempOffset: w.TempOffset, WindowOpenTemp: w.WindowOpenTemp, BoostMinutes: w.BoostMinutes,
 			BoostValvePct: w.BoostValvePct, WeekProgram: w.WeekProgram})
 		w.ComfortTemp, w.EcoTemp, w.MaxSetpoint, w.MinSetpoint = t.ComfortTemp, t.EcoTemp, t.MaxSetpoint, t.MinSetpoint
@@ -248,10 +259,38 @@ func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
 // names a field once.
 func (rt *runtime) onWay(rf cube.RFAddress) (pending, unconfirmed []string, state map[string]any) {
 	cfg := rt.client.Snapshot().Config(rf)
-	state = map[string]any{}
 	c := &rt.confirms
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.onWayLocked(cfg, rf)
+}
+
+// valueOnWay says whether a write of field is on its way to rf, and the
+// value it brings (nil where rf holds no such field): both from one read
+// of the writes, so that a confirmation arriving between two reads cannot
+// be taken for another value.
+func (rt *runtime) valueOnWay(rf cube.RFAddress, field string) (value any, onWay bool) {
+	cfg := rt.client.Snapshot().Config(rf)
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expireLocked()
+	c.settleLocked(cfg, rf)
+	pending, _, state := c.onWayLocked(cfg, rf)
+	if !slices.ContainsFunc(pending, func(p string) bool { return p == field || p == field+".2" }) {
+		return nil, false
+	}
+	if v, ok := state[field]; ok {
+		return v, true
+	}
+	if cfg != nil {
+		value, _ = configValue(overlaid(cfg, func(t cube.ThermostatConfig) cube.ThermostatConfig { return c.appliedLocked(cfg, rf, t) }), field)
+	}
+	return value, true
+}
+
+func (c *confirmations) onWayLocked(cfg *cube.DeviceConfig, rf cube.RFAddress) (pending, unconfirmed []string, state map[string]any) {
+	state = map[string]any{}
 	for _, w := range c.writes {
 		fields := w.open[rf]
 		if w.late {

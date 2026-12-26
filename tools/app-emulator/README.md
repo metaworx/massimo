@@ -206,7 +206,7 @@ key signed.
 The fingerprint each server's log names as it makes its certificate
 (for `b` the certificate's file) is checked
 against the one it answers with, and handed to the tests,
-which compare it with the app's fingerprint sheet and pin it to read the audit.
+which compare it with the one the app pinned and pin it to read the audit.
 The directories go at the end of the run.
 
 ## The ports
@@ -505,7 +505,7 @@ In the suite's own run `EnrollTest` passes at once.
 
 | Test | What it checks | Block |
 |---|---|---|
-| `KeepTest.aServerIsAddedAndItsCertificateTrusted` | a server added by its address, the fingerprint sheet showing the server's, trusted | 2 |
+| `KeepTest.aServerIsAddedAndItsCertificateConfirmedByThePassword` | a server added by its address, confirmed by the password: its certificate and its box CA pinned | 2 |
 | `KeepTest.theLoginIsKeptAfterAPasswordSignInWithOnePrompt` | the login kept after a password's sign-in, one prompt, the key made at the server (its audit) | 8, 17 |
 | `TapTest.aTapAsksForTheFingerprintAndItsCancelOpensTheCard` | a tap with no session held asks for the fingerprint and opens the page signed in; cancelled, at its card with the fingerprint button | 15 |
 | `TapTest.aServerAskedAtEachReturnAsksAtEveryTap` | a server asked at each return, opened twice from the list, asks twice | 15 |
@@ -666,7 +666,7 @@ one line for the run and one for each test with how it went:
 
 ```text
 app-emulator: the suite: 14 tests, 0 skipped, 0 failed; 0 of the 14 the sources declare not run
-app-emulator:   passed   KeepTest.aServerIsAddedAndItsCertificateTrusted
+app-emulator:   passed   KeepTest.aServerIsAddedAndItsCertificateConfirmedByThePassword
 ```
 
 The tests it expects are those the sources declare,
@@ -699,8 +699,8 @@ Gradle's own logcat of a test killed before it began holds none of it.
 
 ```text
 app-emulator:   failed   android-test.testRunFailed (the instrumentation ended before the run did: a crash or a kill, the device's lines below)
-app-emulator:            Test instrumentation process crashed. Check ch.metaworx.massimo.KeepTest#aServerIsAddedAndItsCertificateTrusted.txt for details
-app-emulator:   not run  KeepTest.aServerIsAddedAndItsCertificateTrusted
+app-emulator:            Test instrumentation process crashed. Check ch.metaworx.massimo.KeepTest#aServerIsAddedAndItsCertificateConfirmedByThePassword.txt for details
+app-emulator:   not run  KeepTest.aServerIsAddedAndItsCertificateConfirmedByThePassword
 app-emulator:   device: … ActivityTaskManager: Destroy timeout of remove-task, attempt to kill Task{… #15 type=standard A=10196:ch.metaworx.massimo}
 app-emulator:   device: … ActivityManager: Killing 7793:ch.metaworx.massimo/u0a196 (adj -10000): remove task
 ```

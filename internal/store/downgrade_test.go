@@ -91,7 +91,7 @@ func TestDowngrade(t *testing.T) {
 	dir := t.TempDir()
 	later, raise := raiseMigrations(t, true)
 	s := openFresh(t, dir)
-	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Hall", Configured: true}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Hall", Configured: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

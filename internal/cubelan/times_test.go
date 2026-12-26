@@ -228,6 +228,15 @@ func TestStateTimesChanges(t *testing.T) {
 			}
 		}
 	}
+	// ended checks which of the values named ended by themselves.
+	ended := func(step string, tm StateTimes, is map[string]bool) {
+		t.Helper()
+		for k, e := range is {
+			if tm.Ended[k] != e {
+				t.Errorf("%s: %s ended by itself %v, want %v (%+v)", step, k, tm.Ended[k], e, tm.Ended)
+			}
+		}
+	}
 	t0 := time.Date(2026, 11, 23, 8, 0, 0, 0, time.Local)
 	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
 	tm := note(state(cube.ModeManual, 21, nil), at(0))
@@ -240,6 +249,7 @@ func TestStateTimesChanges(t *testing.T) {
 	want("a boost pressed", note(state(cube.ModeBoost, 22, nil), at(3)), at(3), map[string]bool{"mode": true})
 	tm = note(state(cube.ModeAuto, 22, nil), at(4))
 	want("the boost's end", tm, at(4), map[string]bool{"mode": false})
+	ended("the boost's end", tm, map[string]bool{"mode": true, "setpoint": false})
 	if tm.Fields["mode"] != at(4) {
 		t.Fatalf("the boost's end moved no time: %+v", tm.Fields)
 	}
@@ -247,6 +257,7 @@ func TestStateTimesChanges(t *testing.T) {
 	want("a holiday set", note(state(cube.ModeVacation, 15, &end), at(5)), at(5), map[string]bool{"mode": true, "setpoint": true, "until": false})
 	tm = note(state(cube.ModeAuto, 21, nil), at(6).Add(2*time.Minute))
 	want("the holiday's end at its until", tm, at(6), map[string]bool{"mode": false, "setpoint": false})
+	ended("the holiday's end", tm, map[string]bool{"mode": true, "setpoint": true})
 	if _, ok := tm.Changes["until"]; ok {
 		t.Fatalf("an until gone keeps its change: %+v", tm.Changes)
 	}
@@ -265,7 +276,10 @@ func TestStateTimesChanges(t *testing.T) {
 	want("a boost pressed again", note(state(cube.ModeBoost, 30, nil), at(11)), at(11), map[string]bool{"mode": true, "setpoint": true})
 	want("its end at the setpoint from before", note(state(cube.ModeManual, 19, nil), at(12)), at(12), map[string]bool{"mode": false, "setpoint": false})
 	note(state(cube.ModeBoost, 19, nil), at(13))
-	want("a boost ended at the wheel", note(state(cube.ModeManual, 24, nil), at(14)), at(14), map[string]bool{"mode": false, "setpoint": true})
+	tm = note(state(cube.ModeManual, 24, nil), at(14))
+	want("a boost ended at the wheel", tm, at(14), map[string]bool{"mode": false, "setpoint": true})
+	ended("a boost ended at the wheel", tm, map[string]bool{"mode": true, "setpoint": false})
+	ended("a value changed by hand", note(state(cube.ModeManual, 23, nil), at(14)), map[string]bool{"mode": true, "setpoint": false})
 
 	// With the Cube's time known, a holiday's end is read on its clock,
 	// here 2026-11-03 19:51 at the H line, the host's clock days later:
