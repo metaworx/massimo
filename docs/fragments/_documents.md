@@ -9,8 +9,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ## Using it
 
-- [README.md](README.md): what Massimo is, installing it, the server,
-  the command line, the versions and channels
+- [README.md](README.md): what Massimo is, and where each part is described
 - [docs/install/overview.md](docs/install/overview.md):
   installing: which binary, what its checks prove, the first settings
 - [docs/install/linux.md](docs/install/linux.md):
@@ -23,6 +22,18 @@ nor named in `packaging/site/site.py` as left unlisted.
   installing the Android app
 - [docs/install/source.md](docs/install/source.md):
   building from source
+- [docs/admin/server.md](docs/admin/server.md): running `massimo serve`:
+  the API, the log, restarts, the Cubes, the proxy, the original software
+- [docs/admin/https.md](docs/admin/https.md): HTTPS, the certificates and
+  the listener
+- [docs/admin/backup.md](docs/admin/backup.md): the key file, moving to a new
+  box, a stolen key
+- [docs/admin/cli.md](docs/admin/cli.md): the command line, `massimo store`
+  and `massimo user` included
+- [docs/admin/configuration.md](docs/admin/configuration.md): the settings file
+  and every variable
+- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
+  and screenshots
 - [packaging/README.md](packaging/README.md): the packages and services,
   the apt repository, Homebrew, updates
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
@@ -66,6 +77,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 - [GUIDELINES/README.md](GUIDELINES/README.md): how the project is worked on:
   the guidelines, the project's contract and its coding standard
+- [docs/releasing.md](docs/releasing.md): versions, releases and channels
 - [docs/roadmap.md](docs/roadmap.md): what comes next, in order
 - [docs/testing.md](docs/testing.md): the front page of the tests:
   every suite and how it runs, the rules of a steady test, the authors' rule,
