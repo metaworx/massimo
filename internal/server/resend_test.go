@@ -462,11 +462,9 @@ func TestResendCountEndsWithEachOutcome(t *testing.T) {
 			under := func() int {
 				r.rt.confirms.mu.Lock()
 				defer r.rt.confirms.mu.Unlock()
-				return len(r.rt.confirms.resending)
+				return len(r.rt.confirms.underWay)
 			}
-			r.rt.confirms.mu.Lock()
-			r.rt.confirms.resendStartLocked(2) // as confirmStep does
-			r.rt.confirms.mu.Unlock()
+			r.rt.confirms.startUnderWay(2) // as confirmStep does
 			r.s.resendUnconfirmed(ctx, r.rt, w)
 			testkit.Eventually(t, "no re-send under way", func() bool { return under() == 0 })
 			if c.outcome != "" {

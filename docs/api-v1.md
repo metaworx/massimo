@@ -6143,9 +6143,13 @@ a room while one of its windows is open (its thermostats then hold their own
 window-open temperature),
 while a structure change of Massimo's concerns it (see "Structure changes read back"),
 while a command to it waits or runs in the queue, and while a write to it
-is pending or its re-send is on its way
+is pending or on its way:
+a re-send
 (see "Writes confirmed by the devices":
-a room setpoint not confirmed is sent once more there);
+a room setpoint not confirmed is sent once more there),
+or a LAN proxy client's setpoint,
+from before it is sent until its confirmation starts
+or the write has failed;
 a difference not yet reported then starts again,
 and one reported and not yet sent for waits its 10 minutes again after a write.
 A write that is not confirmed does not leave the room out,
@@ -6257,11 +6261,18 @@ once the write is shown or replaced.
   the day's re-sends of both are read back from the log after a restart.
   It is never sent while the queue holds the radio for the duty cycle or the memory slots:
   it waits for a later check then.
-  A setpoint asked for through the API, to the room or one of its devices,
-  after the check and before the checks' own command is sent
-  drops that command (`not_resent`, `superseded`);
-  a LAN proxy client's counts once the Cube has taken it:
-  the day stays free, and a difference that lasts is taken up 10 minutes later.
+  The checks' own command is dropped, when its turn in the queue comes,
+  where since the check a setpoint has been asked for,
+  through the API or by a LAN proxy client,
+  to the room or one of its devices (`not_resent`, `superseded`);
+  where it is auto with a temperature
+  and a switch point of a thermostat's programme has passed,
+  or is due within the minute the Cube's time may be behind (`switched`);
+  or where a thermostat of the room shows something else
+  than at the check and than the command sets,
+  its programme's own change at a switch point aside (`changed`),
+  as far as the server has read it from the Cube by then.
+  The day stays free, and a difference that lasts is taken up 10 minutes later.
   Once they agree, an `agree` line settles the warning.
 - **A thermostat off its week programme:**
   in a room in auto, one whose setpoint has not been its own programme's
@@ -6495,6 +6506,8 @@ Nothing more is sent for it.
 It is not sent where a newer setpoint to the room or to one of its devices
 has been asked for since (`superseded`);
 where a thermostat that showed it shows something else now,
+or, when the queue's turn comes, any thermostat of the room shows
+something else than at the deadline and than the write,
 a person's change passed on in the room or its window open (`changed`;
 auto at its programme's temperature after a switch point,
 which ended a temperature sent in auto, is no change);
@@ -6510,6 +6523,11 @@ by this or by the room checks (`today`, see "The room checks").
 `superseded` and `changed` are asked again when the queue's turn comes,
 and `switched` is asked then:
 dropped then, nothing is sent and the room's day stays free.
+A re-send dropped as `superseded` or `changed` leaves the late write open:
+the room is then reported and not sent to
+until that write is shown, replaced by a newer setpoint
+or, for a temperature sent in auto, ended by a switch point
+(see "The room checks").
 A device's setpoint and a LAN proxy client's write are only reported,
 as the proxy's clients' writes are left to them.
 It costs one room command, about 3 % of the duty cycle and a memory slot
@@ -8442,8 +8460,11 @@ with the `room` and the `outcome` in its `summary`:
 `before_change` true for the state from before a structure change, its `mode`,
 `setpoint` and `until`, the budget's `duty_pct` and `free_slots`),
 `resend_failed` at `warn` with its `error`, `not_resent` (`why`: `today`,
-once a day at most, `superseded`, a setpoint asked for through the API before the command
-was sent, or `no_state`, only in lines written before RoomMajority),
+once a day at most, `superseded`, a setpoint asked for before the command
+was sent, `changed`, a thermostat of the room shows something else than
+at the check, `switched`,
+a switch point passed meanwhile,
+or `no_state`, only in lines written before RoomMajority),
 and `agree` once they agree again (`minutes`); `drift`, source `device`,
 a thermostat in auto that does not follow its week programme while the room's
 other thermostats follow theirs:

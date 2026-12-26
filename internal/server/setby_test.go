@@ -234,7 +234,9 @@ func TestSetByTheRoomCheck(t *testing.T) {
 	t.Parallel()
 	r := byRig(t, sbDevices)
 	firstConnected(t, r.ts)
-	r.s.resendRoom(t.Context(), r.rt, resend{room: 2, mode: cube.ModeManual, temp: 22})
+	decided := time.Now() // before the snapshot, as the check takes it (roomChecks)
+	seen := seenOf(r.rt.client.Snapshot(), decided, sbDevices)
+	r.s.resendRoom(t.Context(), r.rt, resend{room: 2, mode: cube.ModeManual, temp: 22, at: r.s.roomNow(), seen: seen})
 	ev := stateOf(t, r, "", 0x0a0204, "", 22)
 	isBy(t, ev, setByServer, "")
 	if ev.Command != 0 || len(ev.Summary) != 0 {
