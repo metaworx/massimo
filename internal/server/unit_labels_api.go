@@ -25,7 +25,7 @@ import (
 )
 
 // unitLabelRoutes registers the label routes of the units. {item} is one
-// path segment, percent-encoded: an option's value may hold "/".
+// path segment; an option's value in it is base64url (units.ItemOfWire).
 func (s *Server) unitLabelRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
 	for _, base := range []string{"/api/v1/units/{id}", "/api/v1/units/{id}/items/{item}"} {
 		api("GET "+base+"/labels", "rename", s.getUnitLabels)
@@ -48,28 +48,33 @@ func noDotItems(next http.Handler) http.Handler {
 	})
 }
 
-// labelledUnit is the unit a label route names, where the caller sees it,
-// and the store; any other answers as one that is not there.
-func (s *Server) labelledUnit(r *http.Request) (*store.Store, store.Unit, error) {
+// labelledUnit is the store, and the unit and the item a label route names,
+// where the caller sees the unit; any other answers as one that is not
+// there.
+func (s *Server) labelledUnit(r *http.Request) (*store.Store, store.Unit, string, error) {
 	st, err := s.labelStore()
 	if err != nil {
-		return nil, store.Unit{}, err
+		return nil, store.Unit{}, "", err
 	}
 	id := r.PathValue("id")
 	u, ok, err := st.UnitByUUID(r.Context(), id)
 	if err != nil {
-		return nil, store.Unit{}, fail(http.StatusInternalServerError, "%v", err)
+		return nil, store.Unit{}, "", fail(http.StatusInternalServerError, "%v", err)
 	}
 	if ok {
 		if ok, err = s.unitVisible(r.Context(), s.newUnitViewer(principalOf(r)), u); err != nil {
-			return nil, store.Unit{}, fail(http.StatusInternalServerError, "%v", err)
+			return nil, store.Unit{}, "", fail(http.StatusInternalServerError, "%v", err)
 		}
 	}
 	if !ok {
-		return nil, store.Unit{}, refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
+		return nil, store.Unit{}, "", refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+u.UUID)
-	return st, u, nil
+	item, ok := units.ItemOfWire(r.PathValue("item"))
+	if !ok {
+		return nil, store.Unit{}, "", refuse(http.StatusBadRequest, codeUnitItemEncoding, units.Cut(r.PathValue("item"), units.MaxEcho))
+	}
+	return st, u, item, nil
 }
 
 // unitLabelFail maps the store's errors of a unit's label to a refusal.
@@ -95,11 +100,11 @@ func (s *Server) unitLabelChanged(u store.Unit) {
 // getUnitLabels handles GET …/labels of a unit and of an item of it:
 // {"labels": {"default": "…", "de": "…"}}, only the languages that have one.
 func (s *Server) getUnitLabels(w http.ResponseWriter, r *http.Request) error {
-	st, u, err := s.labelledUnit(r)
+	st, u, item, err := s.labelledUnit(r)
 	if err != nil {
 		return err
 	}
-	labels, err := st.UnitLabels(r.Context(), u.ID, r.PathValue("item"))
+	labels, err := st.UnitLabels(r.Context(), u.ID, item)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -110,7 +115,7 @@ func (s *Server) getUnitLabels(w http.ResponseWriter, r *http.Request) error {
 // putUnitLabel handles PUT …/labels/{lang} with {"label": "…"}: the label of
 // the unit, or of the item of its description, set in the language.
 func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
-	st, u, err := s.labelledUnit(r)
+	st, u, item, err := s.labelledUnit(r)
 	if err != nil {
 		return err
 	}
@@ -132,7 +137,7 @@ func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
 	if req.Label == nil {
 		return fail(http.StatusBadRequest, "body must be {\"label\": \"…\"}")
 	}
-	stored, before, err := st.SetUnitLabel(r.Context(), u.ID, r.PathValue("item"), lang, *req.Label, byOf(r))
+	stored, before, err := st.SetUnitLabel(r.Context(), u.ID, item, lang, *req.Label, byOf(r))
 	if err != nil {
 		return unitLabelFail(err, r)
 	}
@@ -147,7 +152,7 @@ func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
 // one of an item that has left the description; one that was not set is no
 // error.
 func (s *Server) deleteUnitLabel(w http.ResponseWriter, r *http.Request) error {
-	st, u, err := s.labelledUnit(r)
+	st, u, item, err := s.labelledUnit(r)
 	if err != nil {
 		return err
 	}
@@ -155,7 +160,7 @@ func (s *Server) deleteUnitLabel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	before, err := st.DeleteUnitLabel(r.Context(), u.ID, r.PathValue("item"), lang, byOf(r))
+	before, err := st.DeleteUnitLabel(r.Context(), u.ID, item, lang, byOf(r))
 	if err != nil {
 		return unitLabelFail(err, r)
 	}

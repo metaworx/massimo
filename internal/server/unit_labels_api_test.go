@@ -17,8 +17,14 @@ import (
 )
 
 // itemLabels is the label path of an item of the unit of the uuid, the
-// unit's own for "".
+// unit's own for "". An option's item is given plain, its field without ":",
+// and put on the wire.
 func itemLabels(uuid, item string) string {
+	if rest, ok := strings.CutPrefix(item, units.ItemOption); ok {
+		if field, value, ok := strings.Cut(rest, ":"); ok {
+			item = units.WireOptionItem(field, value)
+		}
+	}
 	if item == "" {
 		return "/api/v1/units/" + uuid + "/labels"
 	}
@@ -263,20 +269,24 @@ func TestUnitLabelRefusals(t *testing.T) {
 	}
 }
 
-// An option's value is the source's text: with "/", "%", "?", "#", blanks,
-// dots and letters beyond ASCII it is one percent-encoded segment of the
-// path, and the label is that option's.
+// An option's value is the source's text: whatever it holds, it travels
+// base64url in one segment of the path, and the label is that option's. One
+// that left the description can still be read and removed, not set.
 func TestUnitLabelOfAnOptionWithAnyValue(t *testing.T) {
 	t.Parallel()
 	r, _, key, u := unitRig(t)
 	owner := userToken(t, r.st, "boss", store.RoleOwner)
-	values := []string{"Tag/Nacht", "a/../b", "/", "50 % ?#&;", "%2F", "Économie été – 暖房", "x:y"}
-	options := make([]string, len(values))
-	for i, v := range values {
-		options[i] = `{"value":"` + v + `"}`
+	values := []string{"Tag/Nacht", "a/../../../OTHER", "..", "/", "50 % ?#&;", "%2F", "Économie été – 暖房", "x:y", strings.Repeat("ü", units.MaxText/2)}
+	describe := func(values []string) {
+		t.Helper()
+		options := make([]string, len(values))
+		for i, v := range values {
+			options[i] = `{"value":"` + v + `"}`
+		}
+		writtenUnit(t, r, "PUT", unitPath, key, `{"kind":"heat_source","lang":"de","fields":[{"key":"mode","type":"enum","options":[`+
+			strings.Join(options, ",")+`]}]}`)
 	}
-	writtenUnit(t, r, "PUT", unitPath, key, `{"kind":"heat_source","lang":"de","fields":[{"key":"mode","type":"enum","options":[`+
-		strings.Join(options, ",")+`]}]}`)
+	describe(values)
 	for i, v := range values {
 		path := itemLabels(u.ID, "option:mode:"+v)
 		label := "n" + string(rune('a'+i))
@@ -291,6 +301,45 @@ func TestUnitLabelOfAnOptionWithAnyValue(t *testing.T) {
 	for i, o := range got[0].Fields[0].Options {
 		if want := "n" + string(rune('a'+i)); o.Value != values[i] || o.Label != want {
 			t.Errorf("option %q: %q %q, want %q", values[i], o.Value, o.Label, want)
+		}
+	}
+
+	describe(values[1:])
+	left := itemLabels(u.ID, "option:mode:"+values[0])
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+		want               string
+	}{
+		{"PUT", left + "/de", `{"label":"x"}`, 400, "unknown_item"},
+		{"GET", left, "", 200, `"de": "na"`},
+		{"DELETE", left + "/de", "", 200, `"ok": true`},
+		{"GET", left, "", 200, `"labels": {}`},
+	} {
+		if code, text := callAPI(t, r.ts, c.method, c.path, owner, c.body); code != c.code || !strings.Contains(text, c.want) {
+			t.Errorf("an option that left: %s: %d %s", c.method, code, text)
+		}
+	}
+}
+
+// An option's item has one form on the wire: the plain value, padding, other
+// letters and bytes that are no UTF-8 are refused by every method, of a unit
+// the caller sees.
+func TestUnitLabelItemEncoding(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	for _, item := range []string{"option:mode:Standby", "option:mode:U3RhbmRieQ==", "option:mode:a%2Fb", "option:mode:_w", "option:mode:Yh",
+		"option:mode:U3RhbmRieQ%0A", "option:mode"} {
+		base := "/api/v1/units/" + u.ID + "/items/" + item + "/labels"
+		for _, req := range [][3]string{{"GET", base, ""}, {"PUT", base + "/de", `{"label":"x"}`}, {"DELETE", base + "/de", ""}} {
+			if code, text := callAPI(t, r.ts, req[0], req[1], owner, req[2]); code != 400 || answerCode(text) != "unit_item_encoding" {
+				t.Errorf("%s %s: %d %s", req[0], item, code, text)
+			}
+			// the source does not see its unit, however it writes the item
+			if code, text := callAPI(t, r.ts, req[0], req[1], key, req[2]); code != 403 && code != 404 {
+				t.Errorf("the source: %s %s: %d %s", req[0], item, code, text)
+			}
 		}
 	}
 }
@@ -323,7 +372,8 @@ func TestUnitLabelAudit(t *testing.T) {
 		{"PUT", "option:mode:Verborgen", `{"label":"Geheim"}`, 400, "/items/option:mode:/labels/de"},
 		{"DELETE", "option:mode:Standby", "", 200, "/items/option:mode:/labels/de"},
 		{"DELETE", "Verborgen", "", 200, "/items/…/labels/de"},
-		{"DELETE", "option:Verborgen", "", 200, "/items/…/labels/de"},
+		{"DELETE", "option:Verborgen", "", 400, "/items/…/labels/de"},
+		{"DELETE", "option:mode:" + strings.Repeat("V", units.MaxText), "", 200, "/items/option:mode:/labels/de"},
 		{"PUT", "field:" + strings.Repeat("Verborgen", 20000), `{"label":"Geheim"}`, 400, "/items/…/labels/de"},
 		{"DELETE", "option:mode:" + strings.Repeat("Verborgen", 20000), "", 200, "/items/option:mode:/labels/de"},
 		{"PUT", "", `{"label":"Geheim"}`, 200, "/labels/de"},
@@ -346,16 +396,18 @@ func TestUnitLabelAudit(t *testing.T) {
 		if row.Target != "unit:"+u.ID || detailOf(t, row)["path"] != base+c.path || len(detail) > 600 {
 			t.Errorf("row %d %s %s: %.600s", i, row.Action, row.Target, detail)
 		}
-		for _, text := range []string{"Geheim", "Standby", "Verborgen"} {
+		long := units.WireOptionItem("mode", strings.Repeat("V", units.MaxText))
+		for _, text := range []string{"Geheim", "Standby", "Verborgen", strings.TrimPrefix(units.WireOptionItem("mode", "Standby"), "option:mode:"),
+			strings.TrimPrefix(long, "option:mode:")[:40]} {
 			if strings.Contains(detail, text) {
 				t.Errorf("row %d holds %q: %.600s", i, text, detail)
 			}
 		}
-		if e := detailOf(t, row)["error"]; row.Result == store.ResultFailed && e != "unknown_item" {
+		if e := detailOf(t, row)["error"]; row.Result == store.ResultFailed && e != "unknown_item" && e != "unit_item_encoding" {
 			t.Errorf("a refused row's error: %v", e)
 		}
 	}
-	if actions["unit.label"] != 6 || actions["unit.label_remove"] != 6 {
+	if actions["unit.label"] != 6 || actions["unit.label_remove"] != 7 {
 		t.Errorf("actions: %v", actions)
 	}
 	if n := commands(); n != before {
@@ -378,9 +430,10 @@ func TestRecordedPath(t *testing.T) {
 	t.Parallel()
 	const pattern = "PUT /api/v1/units/{id}/items/{item}/labels/{lang}"
 	for path, want := range map[string]string{
-		"/api/v1/units/x/items/option%3Amode%3ATag%2FNacht/labels/de": "/api/v1/units/x/items/option:mode:/labels/de",
-		"/api/v1/units/x/items/action:dhw_once/labels/de":             "/api/v1/units/x/items/action:dhw_once/labels/de",
-		"/api/v1/units/x/items/Verborgen/labels/de":                   "/api/v1/units/x/items/…/labels/de",
+		"/api/v1/units/x/items/option%3Amode%3ATag%2FNacht/labels/de":                                                "/api/v1/units/x/items/option:mode:/labels/de",
+		"/api/v1/units/x/items/" + units.WireOptionItem("mode", strings.Repeat("ü", units.MaxText/2)) + "/labels/de": "/api/v1/units/x/items/option:mode:/labels/de",
+		"/api/v1/units/x/items/action:dhw_once/labels/de":                                                            "/api/v1/units/x/items/action:dhw_once/labels/de",
+		"/api/v1/units/x/items/Verborgen/labels/de":                                                                  "/api/v1/units/x/items/…/labels/de",
 		"/api/v1/units/" + strings.Repeat("x", units.MaxKey+1) + "/items/group:circuit/labels/de": "/api/v1/units/" +
 			strings.Repeat("x", units.MaxKey) + "…/items/group:circuit/labels/de",
 	} {

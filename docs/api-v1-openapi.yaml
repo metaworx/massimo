@@ -9115,7 +9115,7 @@ components:
       name: item
       in: path
       required: true
-      description: "group:<key>, field:<key>, option:<field>:<value> or action:<key>, as one percent-encoded path segment"
+      description: "group:<key>, field:<key>, option:<field>:<value> or action:<key>, as one path segment; <value> is base64url (RFC 4648 section 5, no padding) of the option value's UTF-8 bytes, any other form 400 unit_item_encoding"
       schema: {type: string}
     labelLang:
       name: lang

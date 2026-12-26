@@ -1732,6 +1732,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
 | `unknown_item` | 400 | `item` | a label of a part of a unit that its description does not have, or has twice |
+| `unit_item_encoding` | 400 | `item` | a label path's option item whose value is not base64url of UTF-8 |
 
 **Settings** (see "GET and PUT /api/v1/settings"):
 
@@ -6117,8 +6118,24 @@ They are for display alone: values and keys stay the source's.
   `PUT` and `DELETE …/items/{item}/labels/{lang}`.
   `{item}` is `group:<key>`, `field:<key>`,
   `option:<field>:<value>` or `action:<key>`,
-  as **one** path segment, percent-encoded:
-  an option's value is the source's text, and its `/` is `%2F`.
+  as **one** path segment.
+  The keys hold `a`–`z`, `0`–`9`, `_`, `.`, `:` and `-` alone and go as they are.
+  An option's `<value>`, any text of the source's,
+  goes **base64url** (RFC 4648, section 5, without padding) of its UTF-8 bytes,
+  so that no reverse proxy finds a `/` or `..` in it:
+  the value `Tag/Nacht` of the field `mode` is
+  `…/items/option:mode:VGFnL05hY2h0/labels/de`.
+  A browser encodes the UTF-8 bytes (`TextEncoder`), not the string by `btoa` alone:
+
+  ```js
+  btoa(String.fromCharCode(...new TextEncoder().encode(value)))
+    .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+  ```
+
+  No other form is taken: a plain or padded value, or bytes that are no UTF-8,
+  are `400` `unit_item_encoding`.
+  Answers hold values as plain text;
+  an error's `item` repeats the path's segment as it was sent.
 
 All need `rename` and a unit the caller sees ("Who sees a unit"), not `units.control`;
 any other unit, a deleted one among them, is `404` `unit_unknown`.
@@ -6131,7 +6148,7 @@ a label also holds no format character but the zero-width joiner.
 - An item that leaves the description keeps its labels,
   which show again when it comes back;
   until then `GET` lists them and `DELETE` removes them.
-  A `DELETE` of a label not set answers `{"ok": true}`, whatever the item.
+  A `DELETE` of a label not set answers `{"ok": true}`, whatever the item names.
 - A body over 64 KiB is `413` `unit_body_too_large`.
 
 Each write is an audit row (`unit.label`, `unit.label_remove`)

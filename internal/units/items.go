@@ -3,6 +3,12 @@
 
 package units
 
+import (
+	"encoding/base64"
+	"strings"
+	"unicode/utf8"
+)
+
 // The items of a unit that an owner may name (AP HeatSource v1.3,
 // Block 7): the unit itself, "", and "group:<key>", "field:<key>",
 // "option:<field>:<value>" and "action:<key>".
@@ -17,6 +23,39 @@ const (
 
 // OptionItem is the item of an option of a field.
 func OptionItem(field, value string) string { return ItemOption + field + ":" + value }
+
+// In a path an option's value, the source's text, is base64url (RFC 4648,
+// section 5, without padding) of its UTF-8 bytes (AP HeatSource v1.3,
+// D28-A), so that nothing on the way, a reverse proxy among them, finds a
+// "/" or ".." to decode or resolve. The other items are their keys
+// (ValidKey), which need no encoding. The store keeps the items plain.
+
+// WireOptionItem is OptionItem as a path holds it.
+func WireOptionItem(field, value string) string {
+	return OptionItem(field, base64.RawURLEncoding.EncodeToString([]byte(value)))
+}
+
+// ItemOfWire is the item a path's segment names. false for an option's item
+// with no value after its field, or one that is not the one base64url form
+// of UTF-8; any other text is returned as it is. A field's key may hold ":",
+// the encoded value none, so the value follows the last.
+func ItemOfWire(wire string) (string, bool) {
+	rest, ok := strings.CutPrefix(wire, ItemOption)
+	if !ok {
+		return wire, true
+	}
+	i := strings.LastIndexByte(rest, ':')
+	if i < 0 {
+		return "", false
+	}
+	value, err := base64.RawURLEncoding.DecodeString(rest[i+1:])
+	// encoding back refuses what the decoder passes over: line breaks and
+	// bits left in the last character
+	if err != nil || base64.RawURLEncoding.EncodeToString(value) != rest[i+1:] || !utf8.Valid(value) {
+		return "", false
+	}
+	return OptionItem(rest[:i], string(value)), true
+}
 
 // Items are the items of d, each with how many parts of d have it. A key may
 // hold ":", so two options can have one item (field "a:b" with the value

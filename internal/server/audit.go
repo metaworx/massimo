@@ -582,7 +582,8 @@ func recordedPath(r *http.Request, pattern string) string {
 
 // recordedItem is an item of a unit as an audit row keeps it: the heading,
 // field or action of a key as it is, an option's field without the value,
-// which is the source's text and not for every holder of audit, and "…" for
+// encoded or not, which is the source's text and not for every holder of
+// audit, and "…" for
 // all else. It keeps what it knows and no more, so that another form of the
 // item on the wire is not recorded by itself. Of a field's key that holds
 // ":" an option keeps the part before it.

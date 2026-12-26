@@ -631,6 +631,7 @@
   "err.unit_body_too_large": "il contenuto per un impianto ha al massimo {max} byte",
   "err.unit_limit": "un'integrazione fornisce al massimo {max} impianti",
   "err.unknown_item": "la descrizione dell'impianto non ha un solo elemento {item}",
+  "err.unit_item_encoding": "il valore dell'opzione in {item} non è base64url di UTF-8",
   "err.vwt_address_invalid": "l'indirizzo radio deve avere sei cifre esadecimali, oppure essere vuoto per il numero della stanza",
   "err.vwt_address_real": "l'indirizzo radio è quello di {device}, un dispositivo reale: scegline un altro",
   "err.vwt_address_taken": "l'indirizzo radio {address} è quello del termostato a parete virtuale della stanza {room}: scegline un altro",

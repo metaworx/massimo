@@ -630,6 +630,7 @@
   "err.unit_body_too_large": "de inhoud voor een toestel is hoogstens {max} bytes",
   "err.unit_limit": "een integratie levert hoogstens {max} toestellen",
   "err.unknown_item": "de beschrijving van het toestel heeft niet precies één onderdeel {item}",
+  "err.unit_item_encoding": "de waarde van de optie in {item} is geen base64url van UTF-8",
   "err.vwt_address_invalid": "het radioadres moet uit zes hexadecimale cijfers bestaan, of leeg zijn voor het ruimtenummer",
   "err.vwt_address_real": "het radioadres is dat van {device}, een echt apparaat: kies een ander",
   "err.vwt_address_taken": "het radioadres {address} is dat van de virtuele wandthermostaat van de ruimte {room}: kies een ander",

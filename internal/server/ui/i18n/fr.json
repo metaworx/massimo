@@ -631,6 +631,7 @@
   "err.unit_body_too_large": "le contenu pour un chauffage compte au plus {max} octets",
   "err.unit_limit": "une intégration fournit au plus {max} chauffages",
   "err.unknown_item": "la description du chauffage n'a pas d'élément unique {item}",
+  "err.unit_item_encoding": "la valeur de l'option dans {item} n'est pas du base64url d'UTF-8",
   "err.vwt_address_invalid": "l'adresse radio doit comporter six chiffres hexadécimaux, ou rester vide pour le numéro de la pièce",
   "err.vwt_address_real": "l'adresse radio est celle de {device}, un appareil réel : choisissez-en une autre",
   "err.vwt_address_taken": "l'adresse radio {address} est celle du thermostat mural virtuel de la pièce {room} : choisissez-en une autre",
