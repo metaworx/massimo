@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import (CHANGES, StubLog, answered, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+from helpers import (CHANGES, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
                      undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -502,6 +502,7 @@ def test_log_of_every_cube(page, case, after_pages):
         assert wait_until(page, "!document.getElementById('log-cubes').classList.contains('hidden')", 5), "the choice with two Cubes"
         with page.expect_response(lambda r: urlparse(r.url).path.endswith("/api/v1/log")) as answer:
             choice.select_option("all")
+        page.evaluate("clearInterval(MassimoParts.log.state.pollTimer)")  # as open_every_cubes_log has it: the test's polls are the only ones
         assert answer.value.status == 200 and isinstance(answer.value.json(), list), "every Cube's log from the server"
         assert "cubes=all" in page.evaluate("location.hash"), "All Cubes in the address"
         head = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return { sn: c.serial, name: c.name || c.serial }; })()")
@@ -535,15 +536,14 @@ def test_log_of_every_cube(page, case, after_pages):
         assert page.evaluate("MassimoParts.log.state.lines.length") == n, "no line from the stream"
         lines.append({"id": 900004, "kind": "config", "device": "0a0fee", "serial": "MEQ0000999", "source": "device", "cube_serial": SECOND_CUBE, "time": iso(0)})
         asked.clear()
-        # MassimoParts.log.poll asks again until a poll brings it: one of the timer's may be on its way
-        assert wait_until(page, "(MassimoParts.log.poll(), MassimoParts.log.state.lines.some((l) => l.id === 900004))", 5), "the poll's new line"
+        page.evaluate("MassimoParts.log.poll()")  # the test's own poll, awaited: none is on its way as the test goes on
+        assert page.evaluate("MassimoParts.log.state.lines.some((l) => l.id === 900004)"), "the poll's new line"
         assert page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id >= 900001).length") == 4, "each line once"
         q = parse_qs(urlparse(asked[0]).query)
         assert q.get("after") == ["900003"] and "since" not in q, f"asked after the newest line's id ({q})"
         new = page.locator("#log-lines .log-line.kind-config").first.locator(".log-device")
         assert new.inner_text() == "Second › MEQ0000999", f"the other Cube's device ({new.inner_text()!r})"
-        page.unroute(every_cubes_log)
-        page.locator("#log-clear").click()
+        page.locator("#log-clear").click()  # the stub stays: the page then reads this Cube's own log, which its route does not match
         assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')", 5) and choice.input_value() == "", "Clear: this Cube again"
         answered(page)  # nothing of the second Cube's still being read as it goes
         api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")
@@ -1741,4 +1741,39 @@ def test_log_command_detail(page, case, stream):
     assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll with the detail open"
     btn.click()
     assert wait_until(page, "!document.querySelector('#log-lines .log-cmd-detail')", 5), "closed again"
+    show_view(page, "tiles")
+
+
+PROXY_MORE_SAYS = {
+    "en": {"one": "1 more event like #4711", "more": "3 more events like #4711", "unknown": "2 more events like an earlier one"},
+    "de": {"one": "1 weiteres Ereignis wie #4711", "more": "3 weitere Ereignisse wie #4711",
+           "unknown": "2 weitere Ereignisse wie ein früheres"},
+}
+
+
+def test_log_proxy_repeated_lines(page, case, reads):
+    """A line that counts a proxy client's repeated ones says how many
+    more and like which line, and expert mode shows each line's id
+    (AP ProxyLimits, Block 1; D2-A)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const send = (id, summary) => state.events.dispatchEvent(new MessageEvent("proxy_discarded", { data: JSON.stringify(
+        { kind: "proxy_discarded", source: "proxy", level: "warn", time: new Date().toISOString(), id, summary }) }));
+      send(4711, { remote: "192.0.2.1:50000", line: "s", duty_pct: 81 });
+      send(4712, { remote: "192.0.2.1", line: "s", duty_pct: 81, more: 1, like: 4711 });
+      send(4713, { remote: "192.0.2.1", line: "s", duty_pct: 81, more: 3, like: 4711 });
+      send(4714, { more: 2 });
+    }""")
+    says = PROXY_MORE_SAYS[case.lang]
+    lines = page.locator("#log-lines .log-line.kind-proxy_discarded")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-proxy_discarded').length === 4", 5), "the four lines"
+    texts = lines.locator(".log-text").all_inner_texts()
+    assert texts[:3] == [says["unknown"], says["more"], says["one"]], f"newest first: {texts}"
+    first = page.locator("#log-lines .log-line[data-id='4711'] .log-id")
+    assert first.inner_text() == "#4711" and not first.is_visible(), "the id for expert mode only"
+    expert(page)
+    assert first.is_visible(), "the id in expert mode"
+    expert(page, False)
     show_view(page, "tiles")

@@ -8,6 +8,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -99,6 +100,36 @@ func runBackup(args []string) error {
 	return nil
 }
 
+// lateChangeNote is what restore says before every plan: a device shows a
+// change minutes after it was made, and what a running serve has on its
+// way is not known here (AP ConfigWrites v1.5, D9-D).
+const lateChangeNote = "a setting or week program changed in the last few minutes may not show yet and is then missed here; run this again a few minutes later"
+
+// printRestorePlan prints what restoring f to the Cube that greeted with
+// h takes: the notes and the steps of p, or that there are none.
+func printRestorePlan(w io.Writer, f *backup.File, h *cube.Hello, p *backup.Plan) {
+	fmt.Fprintf(w, "backup from %s taken %s; cube %s fw %s, duty cycle %d%%, %d free slots\n",
+		f.Cube.Serial, f.TakenAt.Format(time.RFC3339), h.Serial, h.FirmwareVersion, h.DutyCycle, h.FreeMemorySlots)
+	fmt.Fprintln(w, "note:", lateChangeNote)
+	for _, n := range p.Notes {
+		fmt.Fprintln(w, "note:", n)
+	}
+	if p.Empty() {
+		fmt.Fprintln(w, "nothing to do: the cube shows what the backup holds")
+		return
+	}
+	radio := 0
+	for i, s := range p.Steps {
+		fmt.Fprintf(w, "%2d. %s\n", i+1, s.What)
+		for _, l := range s.Command.Lines {
+			if l.Type == 's' {
+				radio++
+			}
+		}
+	}
+	fmt.Fprintf(w, "%d steps, %d radio commands\n", len(p.Steps), radio)
+}
+
 // runRestore compares a backup with the Cube and writes the differences.
 func runRestore(args []string) error {
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
@@ -165,27 +196,8 @@ func runRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	h := c.Snapshot().Hello()
-	fmt.Printf("backup from %s taken %s; cube %s fw %s, duty cycle %d%%, %d free slots\n",
-		f.Cube.Serial, f.TakenAt.Format(time.RFC3339), h.Serial, h.FirmwareVersion, h.DutyCycle, h.FreeMemorySlots)
-	for _, n := range p.Notes {
-		fmt.Println("note:", n)
-	}
-	if p.Empty() {
-		fmt.Println("nothing to do: the cube matches the backup")
-		return nil
-	}
-	radio := 0
-	for i, s := range p.Steps {
-		fmt.Printf("%2d. %s\n", i+1, s.What)
-		for _, l := range s.Command.Lines {
-			if l.Type == 's' {
-				radio++
-			}
-		}
-	}
-	fmt.Printf("%d steps, %d radio commands\n", len(p.Steps), radio)
-	if *dry {
+	printRestorePlan(os.Stdout, f, c.Snapshot().Hello(), p)
+	if p.Empty() || *dry {
 		return nil
 	}
 	if !*yes {
