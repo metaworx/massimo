@@ -113,7 +113,7 @@ func (s *Server) viewMail(ctx context.Context, m store.Mail, secret store.MailSe
 	if err != nil {
 		return mailView{}, fail(http.StatusInternalServerError, "%v", err)
 	}
-	v := mailView{SecurityNotices: !m.NoticesOff, OffByRestore: restored.Off, PublicURL: s.mailPublicURL(), On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
+	v := mailView{SecurityNotices: !m.NoticesOff, OffByRestore: restored.Off && m.Ready(), PublicURL: s.mailPublicURL(), On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
 		From: m.From, ReplyTo: m.ReplyTo, PerHour: m.PerHour, PerDay: m.PerDay, Password: "none"}
 	switch {
 	case secret.Lost:
@@ -121,12 +121,16 @@ func (s *Server) viewMail(ctx context.Context, m store.Mail, secret store.MailSe
 	case secret.Set:
 		v.Password = "set"
 	}
+	// a hold of mail that is not set up shows nothing, and holds
 	if restored.Off {
+		v.On = false
+	}
+	if v.OffByRestore {
 		rows, err := s.opts.Store.QueuedMail(ctx)
 		if err != nil {
 			return mailView{}, fail(http.StatusInternalServerError, "%v", err)
 		}
-		v.On, v.Waiting = false, len(rows)
+		v.Waiting = len(rows)
 	}
 	return v, nil
 }
@@ -172,6 +176,10 @@ func (s *Server) writeMail(w http.ResponseWriter, r *http.Request, m store.Mail,
 func (s *Server) postMailDismiss(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
+		return err
+	}
+	// it ends the hold, which a session alone does not
+	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
 	s.settleMu.Lock()
@@ -314,15 +322,36 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	was := m.NoticesOff
+	old, was := m, m.NoticesOff
 	if err := req.apply(&m); err != nil {
 		return err
 	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	// the owners' last notice is queued before the switch takes effect
-	if !was && m.NoticesOff {
+	restored, err := st.MailRestore(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	// every change of how mail goes or whom it names, and switching it off,
+	// is told the owners by the settings of before, and so is the notices' own
+	// switch with it; else the owners' last notice is queued before that
+	// switch takes effect
+	same := m
+	same.On, same.NoticesOff = old.On, old.NoticesOff
+	changed := same != old || req.Password != nil && *req.Password != before.Password
+	silenced := old.On && !m.On
+	if old.Ready() && !restored.Off && !was && (silenced || changed) {
+		by := s.requestBy(r)
+		if silenced {
+			by.outcome = outcomeOff
+		}
+		told := []ownerNotice{{noticeMailChanged, by}}
+		if m.NoticesOff {
+			told = append(told, ownerNotice{noticeNoticesOff, s.requestBy(r)})
+		}
+		s.tellOwnersOfMail(r, told, old, before, old.On)
+	} else if !was && m.NoticesOff {
 		s.tellOwners(r, noticeNoticesOff)
 	}
 	m, secret, err := st.SetMail(r.Context(), req.apply, req.Password, byOf(r))

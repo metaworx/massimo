@@ -42,6 +42,24 @@ func TestMailOff(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Action != "mail.update" || strings.Contains(string(rows[0].Detail), password) {
 		t.Errorf("audit: %+v %v", rows, err)
 	}
+	// no owner is told from the box, which the log warns of, once: switched
+	// off already, nothing is silenced
+	untold := func() int {
+		t.Helper()
+		events := storekit.Events(t, st, store.EventQuery{Kind: "mail", Limit: 10})
+		for _, ev := range events {
+			if ev.Level != store.LevelWarn || !strings.Contains(string(ev.Data), `"untold"`) {
+				t.Errorf("the log: %+v %s", ev, ev.Data)
+			}
+		}
+		return len(events)
+	}
+	if k := untold(); k != 1 {
+		t.Errorf("%d warnings", k)
+	}
+	if err := mailCommand([]string{"off"}, &out); err != nil || untold() != 1 {
+		t.Errorf("off again: %v, %d warnings", err, untold())
+	}
 	for _, args := range [][]string{nil, {"on"}, {"off", "now"}} {
 		if err := mailCommand(args, &out); err == nil {
 			t.Errorf("mail %v: taken", args)

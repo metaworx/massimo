@@ -40,8 +40,8 @@ const (
 	// removed already keeps its time.
 	AddressAuto AddressFate = iota
 	// AddressRemove removes it: the account's becomes the address before
-	// (the oldest keeps its end) and gets security notices alone, and the
-	// address before goes at once.
+	// (the oldest keeps its end) and gets security notices alone. No fate
+	// removes the address before: it keeps its time (AddressKeep's doing).
 	AddressRemove
 	// AddressKeep keeps it: it counts as the user's own from then on.
 	AddressKeep
@@ -127,36 +127,29 @@ func (s *Store) settleDistrusted(ctx context.Context, tx *sql.Tx, distrusted int
 		return AddressAuto
 	}
 	for id, u := range gone {
-		var current, older *AddressFate
+		var current *AddressFate
 		if u.current {
 			f := of(u.e.Identity)
 			current = &f
 		}
-		if u.older {
-			f := of(u.e.OldIdentity)
-			older = &f
-		}
-		if err := s.settleAddresses(ctx, tx, id, u.e, current, older, by); err != nil {
+		if err := s.settleAddresses(ctx, tx, id, u.e, current, u.older, by); err != nil {
 			return failed(err)
 		}
 	}
 	return nil
 }
 
-// settleAddresses unties, in tx, the account's address of a user (current),
-// the one before (older), or both, each by its fate; nil leaves it as it is.
-func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e UserEmail, current, older *AddressFate, by int64) error {
+// settleAddresses unties, in tx, the account's address of a user (current,
+// by its fate; nil leaves it as it is), the one before (older), or both.
+// The one before only loses its tie: it keeps its seven days whatever the
+// action asks, so that no one who holds the password can cut the oldest
+// address off by unlinking an account.
+func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e UserEmail, current *AddressFate, older bool, by int64) error {
 	now := s.Now()
 	e.expireOld(now)
-	var removed, dropped string
-	// the one before first: where it goes, the account's takes its place
-	if older != nil && e.Old != "" {
-		if *older == AddressRemove {
-			dropped = e.Old
-			e.dropOld()
-		} else {
-			e.OldIdentity = 0
-		}
+	var removed string
+	if older {
+		e.OldIdentity = 0
 	}
 	if current != nil && e.Email != "" {
 		if *current == AddressKeep {
@@ -174,8 +167,7 @@ func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e Use
 			e.Removed = e.Pending == ""
 		}
 	}
-	switch {
-	case removed != "":
+	if removed != "" {
 		if err := s.moved(ctx, tx, id, &e, now); err != nil {
 			return err
 		}
@@ -183,25 +175,7 @@ func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e Use
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind != ?`, id, LinkVerify); err != nil {
 			return err
 		}
-	case dropped != "":
-		// the one before alone: its link, and the reset links that may have
-		// been mailed to it
-		e.ReleaseDue = false
-		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, id, LinkRelease); err != nil {
-			return err
-		}
-		if err := s.cancelLinkMail(ctx, tx, id, LinkRelease); err != nil {
-			return err
-		}
-		if err := dropResetLinks(ctx, tx, id); err != nil {
-			return err
-		}
-	}
-	for _, address := range []string{removed, dropped} {
-		if address == "" {
-			continue
-		}
-		if err := s.cancelMailTo(ctx, tx, id, address, e.Email, e.Pending, e.Old); err != nil {
+		if err := s.cancelMailTo(ctx, tx, id, removed, e.Email, e.Pending, e.Old); err != nil {
 			return err
 		}
 	}
@@ -211,12 +185,12 @@ func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e Use
 	if err := s.forgetRecipients(ctx, tx, id, e.mailed()...); err != nil {
 		return err
 	}
-	s.log.Info("address untied from its provider identity", "user", id, "removed", removed != "" || dropped != "")
+	s.log.Info("address untied from its provider identity", "user", id, "removed", removed != "")
 	return nil
 }
 
 // ProviderAddresses counts, by provider, the addresses that stand on an
-// identity at it: the account's and the one before while it lasts.
+// identity at it: the account's alone, the one an action can remove.
 func (s *Store) ProviderAddresses(ctx context.Context) (map[int64]int, error) {
 	failed := func(err error) (map[int64]int, error) {
 		return nil, fmt.Errorf("store: provider addresses: %w", err)
@@ -237,12 +211,11 @@ func (s *Store) ProviderAddresses(ctx context.Context) (map[int64]int, error) {
 	if err := errors.Join(identities.Err(), identities.Close()); err != nil {
 		return failed(err)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+emailColumns+` FROM users WHERE (email_identity IS NOT NULL OR email_old_identity IS NOT NULL) AND deleted_at IS NULL`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+emailColumns+` FROM users WHERE email_identity IS NOT NULL AND deleted_at IS NULL`)
 	if err != nil {
 		return failed(err)
 	}
 	defer rows.Close()
-	now := s.Now()
 	out := map[int64]int{}
 	for rows.Next() {
 		e, err := scanEmail(rows)
@@ -250,9 +223,6 @@ func (s *Store) ProviderAddresses(ctx context.Context) (map[int64]int, error) {
 			return failed(err)
 		}
 		if p, ok := at[e.Identity]; ok && e.Email != "" {
-			out[p]++
-		}
-		if p, ok := at[e.OldIdentity]; ok && e.OldAt(now) != "" {
 			out[p]++
 		}
 	}

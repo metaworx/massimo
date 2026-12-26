@@ -2845,7 +2845,8 @@ and a change taken after it takes the message away with the line's failure:
   "confirmed" in green, "not confirmed" in the warning colour while an address waits,
   none where the user has no address.
   Open, it shows the confirmed address where there is one,
-  a removed one that still receives security notices, with until when,
+  an earlier one, removed or replaced, that still receives security notices,
+  with until when,
   and for an address that waits a line saying that the link in the mail to it
   is to be opened, signed in, within 24 hours, with **Send again**;
   under it, always, a line saying the limit of the mails to such an address;
@@ -4492,7 +4493,8 @@ While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
 After a restore of the users, a block above the form says that mail is off
 for that reason and how many mails wait, with **Dismiss**
-(mail stays off); the switch **Send mail** reads off, and switching it on
+(mail stays off; it asks for the password);
+the switch **Send mail** reads off, and switching it on
 and saving sends what waited.
 
 The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)

@@ -861,7 +861,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always | – |
-| `POST /api/v1/mail/dismiss` | – | – |
+| `POST /api/v1/mail/dismiss` | always | – |
 | `POST /api/v1/mail/test` | – | always: it uses the stored settings alone |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -3021,6 +3021,8 @@ and every other step do not (`400`).
   sent once the factor was reset, turned off or set up anew, or the manager
   may not reset it any more or has another address; giving the factor, at a
   sign-in or anywhere else, cancels a waiting one.
+  So does deleting the manager, at once, and deleting the asking user,
+  when it is to be sent.
 - A restore of the users cancels every waiting one and holds mail off
   (`off_by_restore`): until mail is switched on again, the step offers no
   request and the route answers `409 mail_off`, as with mail off.
@@ -3657,6 +3659,8 @@ an address that waits receives the mail with its link and nothing else.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
   and an address that was the account's in between goes at once.
+  Where the address before is confirmed again,
+  the one it replaces becomes the address before, with 7 days of its own.
 - **The address before.**
   It only receives the account's security notices, and the release mail (below).
   It never counts as the account's address:
@@ -3671,8 +3675,9 @@ an address that waits receives the mail with its link and nothing else.
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
   user is void, the account has no address,
-  and a confirmed one removed receives the security notices for 7 days more,
-  shown as `email_kept` with `email_kept_until`.
+  and a confirmed one removed receives the security notices for 7 days more.
+  An earlier address, removed or replaced, is shown as `email_kept`
+  with `email_kept_until` for as long as it receives them.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
 - **The mail.**
@@ -3737,11 +3742,14 @@ an address that waits receives the mail with its link and nothing else.
   by the rule that the oldest keeps its end,
   and receives security notices alone for 7 days, with its release mail;
   the account then has no address, and no provider fills one in
-  (where an address waits, that one stays and no such mark is set);
-  an address before that stands on the identity goes at once.
+  (where an address waits, that one stays and no such mark is set).
+  No action removes the address before:
+  where it stands on the identity, it keeps its 7 days, whatever the field says,
+  so that the password alone cannot cut the oldest address off.
   Kept, the address counts as the user's own, with no new wait.
-  An identity's `addresses` in the list name what stands on it,
-  and a provider's `confirmed_addresses` counts them.
+  An identity's `addresses` in the list name the account's address
+  where it stands on it,
+  and a provider's `confirmed_addresses` counts those.
   Where an older binary unlinked an identity or removed a provider,
   and where a restore brings no identity for an address,
   the server removes the address at its start or in the restore;
@@ -4589,6 +4597,14 @@ one's own with the password
 another's by a caller who may set it, asked as any change that gives;
 a session that still owes its second factor makes neither.
 A link confirmed in place of that identity asks the same.
+
+A link of one's own that could give the account its first address
+asks for the password itself, never a session's mark:
+a confirmed link, an identity assigned to oneself or changed on one,
+at a provider whose `email_counts` is true,
+where the account has no address, waits for none and has removed none,
+and the user has a password.
+The next sign-in through that account would set the address.
 
 `POST /api/v1/users/{name}/identities/link/{key}` with `{"redirect": …}`,
 the user's own only (`403` for another's),
@@ -5594,21 +5610,43 @@ switching it on again a matching one (`notice_notices_on`).
 While it is off the log holds a `mail` warning of state `notices_off`,
 which the switch alone settles.
 
+**Switching mail off, or changing anything else of the settings**
+(`host`, `port`, `mode`, `user`, the password, `ca`, `from_name`, `from`,
+`reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
+is told every owner (`notice_mail_changed`),
+and so is the notices' own switch in the same request.
+Where mail was switched on, these mails are sent by the settings of **before**
+the change, and one that does not go then is queued;
+where it was off, they are queued like any notice.
+An address gets at most 6 of them a day.
+The log holds a `mail` warning of state `untold`, the owner's to settle,
+where an owner was not told by the settings of before:
+a send failed, the day's 6 were reached,
+or mail was switched off on the box (`massimo mail off`).
+While security notices wait with mail off the log holds a `mail` warning
+of state `notices_waiting`, which `notices_waiting_over` settles
+once mail is on again or none waits.
+
 **After a restore of the users** (the route, a new box's and
-`massimo store restore`; not a plan) mail is off where a smarthost
-and a sender are set up: `on` is false, `off_by_restore` true and
-`waiting` the number of mails that wait.
+`massimo store restore`; not a plan) mail is held off:
+`on` is false, and where a smarthost and a sender are set up
+`off_by_restore` true and `waiting` the number of mails that wait.
+The hold is marked also where mail is not set up,
+so that a later restore of the settings, or setting mail up, meets it.
 Nothing is sent and no waiting mail ages
 (neither the 24 hours of mail switched off nor the 72 hours count),
 whatever a later restore of the settings brings.
 The log holds a `mail` warning of state `restored`.
+Two requests alone end the hold, and each asks for the password:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
 as any mail switched off; the owner's settle of the log's warning
 does the same.
 Either way the 24 and 72 hours of the waiting mails run from that moment.
 A mail with a link that waited is cancelled by the restore,
-which removes its link.
+which removes its link,
+and so is one that waits for an address at which its restored user
+gets no security notices.
 
 `POST /api/v1/mail/test`, `{"to": "user@example.org"}`,
 sends one mail by the stored settings alone, switched on or off:
@@ -5685,7 +5723,9 @@ the one mail the outbox takes to an address the account no longer holds,
 read before the change.
 No request asks for one or turns them off,
 no answer changes where a notice cannot be queued or sent,
-and a disabled user's go too.
+and a disabled user's go too, as do a removed user's:
+those that waited, and one that says the account was deleted
+(`notice_user_deleted`), to the addresses read before the removal.
 They are queued while mail is set up and switched off.
 The recipient's 20 count anew from the confirmation of the address.
 At most 5 of one kind go to a user and address in a day.

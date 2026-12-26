@@ -3,19 +3,20 @@
 
 package store
 
-// An address a provider verified keeps its identity as the address before,
-// and goes with it there too (user_email_identity.go; AP Mail v1.0,
-// Block 6).
+// An address a provider verified keeps its identity as the address before;
+// no action that unties it cuts it off (user_email_identity.go; AP Mail
+// v1.0, Block 6).
 
 import (
 	"slices"
 	"testing"
 )
 
-// The three ways a provider's address outlived its identity as the address
-// before: removed by its user, with the provider's e-mail counting no more,
-// and replaced by an address a link verified.
-func TestMailOldAddressGoesWithItsIdentity(t *testing.T) {
+// A provider's address that is the address before, removed by its user or
+// replaced by one a link verified, keeps its seven days and its release link
+// when its identity goes, also where the action asks to remove addresses: who
+// holds the password can remove the address and then unlink the account.
+func TestMailOldAddressStaysWhenItsIdentityGoes(t *testing.T) {
 	t.Parallel()
 	const x, a = "x@example.org", "a@example.org"
 	for what, c := range map[string]struct {
@@ -67,12 +68,11 @@ func TestMailOldAddressGoesWithItsIdentity(t *testing.T) {
 			}
 			c.gone(t, s, id, identity)
 			e := addressNow(t, s, id)
-			if e.Old != "" || !e.OldUntil.IsZero() || e.OldIdentity != 0 || e.ReleaseDue || e.Verified() != c.stays || slices.Contains(e.Receives(s.Now()), x) {
-				t.Errorf("after: %+v", e)
+			if e.Old != x || e.OldIdentity != 0 || !e.OldUntil.Equal(before.OldUntil) || e.Verified() != c.stays || !slices.Contains(e.Receives(s.Now()), x) {
+				t.Errorf("after: %+v, before %+v", e, before)
 			}
-			var links int
-			if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM mail_links WHERE kind = ?`, LinkRelease).Scan(&links); err != nil || links != 0 {
-				t.Errorf("release links: %d %v", links, err)
+			if n := releaseLinks(t, s); n != 1 {
+				t.Errorf("release links: %d", n)
 			}
 		})
 	}

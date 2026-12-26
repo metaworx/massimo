@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,11 +94,47 @@ func TestRestoreSwitchesMailOff(t *testing.T) {
 		t.Error("lifted twice", lifted, err)
 	}
 
-	// no smarthost and sender, nothing to switch
+	// no smarthost and sender: nothing to switch, and the hold is marked
+	// all the same, for mail that is set up later
 	dst := open(t, t.TempDir())
 	restoreScopes(t, dst, without, false, ScopeUsers)
-	if _, off := mailState(t, dst); off {
-		t.Error("off with mail not set up")
+	if _, off := mailState(t, dst); !off {
+		t.Error("no mark with mail not set up")
+	}
+}
+
+// Users and then the settings restored from one backup, in two restores:
+// the settings bring mail on, and the mark of the first holds.
+func TestRestoreUsersThenSettingsKeepsMailHeld(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	mailOn(t, b.s)
+	dir := backupDir(t, b.s)
+	dst := open(t, t.TempDir())
+	restoreScopes(t, dst, dir, false, ScopeUsers)
+	restoreScopes(t, dst, dir, false, ScopeSettings)
+	if on, off := mailState(t, dst); !on || !off {
+		t.Errorf("after the two restores: on %v, held %v", on, off)
+	}
+}
+
+// A restore cancels what waits for an address its restored user does not get
+// security notices at: one confirmed after the backup would get it when mail
+// is switched on.
+func TestRestoreCancelsMailToAnAddressNoLongerTheirs(t *testing.T) {
+	t.Parallel()
+	b := newRestoreBox(t)
+	mailOn(t, b.s)
+	bob := userWithAddress(t, b.s, "bob")
+	dir := backupDir(t, b.s)
+	if _, err := b.s.db.Exec(`UPDATE users SET email = 'attacker@example.org' WHERE id = ?`, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	queueIn(t, b.s, bob.ID, "attacker@example.org", "to the other")
+	queueIn(t, b.s, bob.ID, "bob@example.org", "to bob")
+	restoreScopes(t, b.s, dir, false, ScopeUsers)
+	if got := subjectsOf(t, b.s); !slices.Equal(got, []string{"to bob"}) {
+		t.Errorf("waiting %v", got)
 	}
 }
 

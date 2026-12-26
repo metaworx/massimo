@@ -511,7 +511,7 @@ var askRoutes = []askRoute{
 	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
 	{"PUT /api/v1/mail", "always", "–"},
-	{"POST /api/v1/mail/dismiss", "–", "–"},
+	{"POST /api/v1/mail/dismiss", "always", "–"},
 	{"POST /api/v1/mail/test", "–", "always: it uses the stored settings alone"},
 	{"POST /api/v1/server-backups", "–", "always"},
 	{"POST /api/v1/server-backups/upload", "always", "–"},

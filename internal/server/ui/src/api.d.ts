@@ -825,8 +825,9 @@ export interface Provider {
    */
   email_counts: boolean;
   /**
-   * In the list: how many addresses of users stand on an identity at the
-   * provider, the account's and the one before; absent for none
+   * In the list: how many users' addresses stand on an identity at the provider
+   * (an earlier one that only receives security notices is not counted); absent
+   * for none
    */
   confirmed_addresses?: number;
   /** The redirect URI's path under the page's address */
@@ -1026,9 +1027,9 @@ export interface Identity {
   /** @format date-time */
   last_used_at?: string;
   /**
-   * The user's e-mail addresses that stand on this identity, in the list and in
-   * a pending link's replaces, to the user and to who may set them; its removal
-   * asks whether they go
+   * The user's e-mail address where it stands on this identity, in the list and
+   * in a pending link's replaces, to the user and to who may set them; its
+   * removal asks whether they go
    */
   addresses?: string[];
 }
@@ -1207,9 +1208,9 @@ export interface User {
   /** With email: true */
   email_verified?: boolean;
   /**
-   * A removed address that still receives the account's security notices, for
-   * its 7 days; only where no address is confirmed. Not the account's address.
-   * Shown as email is
+   * An earlier address, removed or replaced, that still receives the account's
+   * security notices, for its 7 days, also where a new one is confirmed. Not
+   * the account's address. Shown as email is
    */
   email_kept?: string;
   /**

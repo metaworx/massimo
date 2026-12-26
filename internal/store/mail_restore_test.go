@@ -16,18 +16,15 @@ func TestRestoreCancelsMailOfGoneUsers(t *testing.T) {
 	t.Parallel()
 	b := newRestoreBox(t)
 	ctx := context.Background()
+	bob := userWithAddress(t, b.s, "bob")
 	dir := backupDir(t, b.s)
 	later, err := b.s.AddUser(ctx, User{Name: "cleo", Role: "heater"}, "cleo's secret", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bob, ok, err := b.s.User(ctx, "bob")
-	if err != nil || !ok {
-		t.Fatal(ok, err)
-	}
 	now := b.s.Now()
 	for _, user := range []int64{later.ID, bob.ID} {
-		if _, err := b.s.NewMail(ctx, OutboxMail{MessageID: "<a@example.org>", Kind: "test", Recipient: "user@example.org", UserID: user,
+		if _, err := b.s.NewMail(ctx, OutboxMail{MessageID: "<a@example.org>", Kind: "test", Recipient: "bob@example.org", UserID: user,
 			GiveUp: now.Add(time.Hour), NextTry: now, Created: now}, "body", now, func([]OutboxMail) error { return nil }); err != nil {
 			t.Fatal(err)
 		}

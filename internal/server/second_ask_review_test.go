@@ -102,6 +102,21 @@ func TestAskManagerMootAtSend(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"the asking user is deleted": func(a askRig, t *testing.T) {
+			if err := a.st.DeleteUser(t.Context(), "ann", 0); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the manager is deleted": func(a askRig, t *testing.T) {
+			a.manager(t, "olaf", store.RoleOwner)
+			if err := a.st.DeleteUser(t.Context(), "olga", 0); err != nil {
+				t.Fatal(err)
+			}
+			// at once, unlike a notice of the deleted user's, which waits
+			if rows := a.askRows(t, kindFactorAsk); rows[0].State != store.MailCancelled || rows[0].Body != "" {
+				t.Errorf("the deleted manager's request: %s", rows[0].State)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

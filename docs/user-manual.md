@@ -781,7 +781,7 @@ which passes it on and signs it with DKIM.
   at the restored accounts before anything is mailed to them.
   The card says so and how many mails wait, and the log holds a warning.
   Switch **Send mail** on and save to send them,
-  or press **Dismiss** to leave mail off.
+  or press **Dismiss** to leave mail off; both ask for your password.
   Until you do one of the two, waiting mail does not get too old.
   `massimo store restore` says so too, with how many mails wait;
   run without a serving server, it also says how many users' addresses
@@ -791,6 +791,10 @@ which passes it on and signs it with DKIM.
   all other mail, such as confirmation links, goes on.
   Every owner is mailed when it is switched off and on again,
   and the card and the log say so while it is off.
+  Switching **Send mail** off, or changing any other setting of the card,
+  mails every owner too, by the settings of before, at most 6 a day.
+  The log warns where that mail could not go, also after `massimo mail off`,
+  and while security notices wait with mail off.
 
 ### Your e-mail address
 
@@ -810,6 +814,8 @@ then try again the next day or ask an administrator.
   Change or remove it again within that time
   and the oldest address keeps its seven days;
   one that was in use in between is dropped at once.
+  Where you go back to the old address and confirm it,
+  the one you leave gets the security mails for seven days in its place.
   An old address only receives security mails:
   it no longer counts as the account's address.
 - While a confirmed address and a new one stand side by side,
@@ -817,8 +823,8 @@ then try again the next day or ask an administrator.
   **Remove address** then asks first, naming both.
 - **Remove address** takes the password too;
   the account then has no address.
-  The removed one still receives the account's security mails for seven days,
-  and the fold says until when.
+  The removed one still receives the account's security mails for seven days.
+  The fold names an old address, removed or replaced, and until when.
 - After a change or a removal the old address gets a mail with a link
   that drops it at once, in place of after seven days.
   Open it only if you made the change yourself, signed in to your account.
@@ -837,6 +843,9 @@ then try again the next day or ask an administrator.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
+  Linking such an account while you have no address yet
+  takes your password itself, if you have one,
+  since your next sign-in through it gives you the address.
   When you remove that linked account, or link another in its place,
   the question asks whether the address goes too, and it does unless you switch that off.
   It also asks for your password, as removing the address does;
@@ -890,7 +899,8 @@ or what it may do:
   or you end all your other sessions and keys
   (not at an ordinary sign-out);
 - the server's users are restored from a backup:
-  passwords, second factors, keys and addresses are then those of the backup's time.
+  passwords, second factors, keys and addresses are then those of the backup's time;
+- your account is deleted.
 
 A notice says what happened, to which account, when,
 from which network address and by whom:

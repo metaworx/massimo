@@ -549,7 +549,9 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 			out[i].Settle = rights.may(out[i].line)
 		case out[i].Kind == "mail" && summaryText(out[i].line, "state") == mailStateRestored:
 			out[i].Settle = isOwner(p) && p.has(capMail) // to settle it is to dismiss it
-		case out[i].Kind == "mail" && summaryText(out[i].line, "state") == mailStateNoticesOff:
+		case out[i].Kind == "mail" && summaryText(out[i].line, "state") == mailStateUntold:
+			out[i].Settle = isOwner(p) && p.has(capMail) // the owner's to look at
+		case out[i].Kind == "mail" && slices.Contains([]string{mailStateNoticesOff, mailStateWaiting}, summaryText(out[i].line, "state")):
 			out[i].Settle = false // the switch ends it
 		case out[i].Kind == kindTimeZone, out[i].Kind == kindProxyApartments:
 			out[i].Settle = p.has("settings") // the time zone and the proxy are the settings' to put right
@@ -1123,7 +1125,7 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	restored := a.Kind == "mail" && a.line != nil && summaryText(a.line, "state") == mailStateRestored
 	switch {
 	case a.Settle:
-	case restored, ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments,
+	case restored, a.Kind == "mail" && a.line != nil && summaryText(a.line, "state") == mailStateUntold, ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments,
 		p.scoped() && a.Flag == "" && bySettle(a.Kind): // a house alert listed to a guest (D66-A)
 		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
 	default:
@@ -1141,7 +1143,10 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if restored {
-		// by hand is Dismiss of the Mail card
+		// by hand is Dismiss of the Mail card, and asks as it does
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
 		if err := s.dismissRestore(r); err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
