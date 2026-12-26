@@ -12,9 +12,9 @@
  * which drops them, the dialog asks first (login.js logout). Moving
  * inside the page, to another of its pages or another Cube, leaves the
  * page loaded and asks nothing. A region of its own, drawn once into its
- * place at the end of the page as parts.js loads, since the page's chrome
- * is plain and no region may import another: it knows the forms only
- * through shared/forms.ts.
+ * place at the end of the page as parts.js loads, since it is no part of
+ * the page's chrome and no region imports another: it knows the forms
+ * only through shared/forms.ts.
  */
 
 import { effect, signal } from "@preact/signals";

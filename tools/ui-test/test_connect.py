@@ -9059,7 +9059,7 @@ def test_connect_forget_login_question_goes_with_its_button(new_context, case, w
 def test_connect_questions_leave_the_messages_alone(new_context, case, watch, guard):
     """Each of the page's four questions in the shared box (Sign out of all, Forget all, Remove server, Forget login) has the column of
     messages step aside and drops nothing (AP UiCleanup, D107-A, Block 14): a message that has a time is in the store while the box is open
-    and when it closes. The page's hideToast() before each question took such a message away."""
+    and when it closes. The page once cleared the messages that have a time before each question, and took such a message away."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])

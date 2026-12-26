@@ -80,9 +80,7 @@ var notSymbols = map[string]string{
 	"icon-factor-preview": "the id of the factor icons' preview (prefs/Appearance)",
 	"icon-factor-select":  "the id of the factor icons' select (prefs/Appearance)",
 	"icon-preview":        "the class of a choice's preview (prefs/Appearance)",
-	"icon-radio-preview":  "the id of the radio icons' preview (prefs/Appearance)",
 	"icon-radio-select":   "the id of the radio icons' select (prefs/Appearance)",
-	"icon-window-preview": "the id of the window icons' preview (prefs/Appearance)",
 	"icon-window-select":  "the id of the window icons' select (prefs/Appearance)",
 }
 
