@@ -26,7 +26,9 @@ export interface ActionRunner {
   say(text: string, ok?: boolean): void;
   /**
    * run sends fn's request, reloads, and says ok, or what fail makes of
-   * the error's message; it resolves to whether the request was taken.
+   * the request's error message; it resolves to whether the request was
+   * taken. A reload that fails leaves it taken: ok is then said, with why
+   * the reload failed.
    */
   run(fn: () => Promise<unknown>, ok: string, fail: (error: string) => string): Promise<boolean>;
 }
@@ -52,13 +54,26 @@ export function fader(set: (res: Outcome | null) => void, ms?: number): (res: Ou
 }
 
 /**
+ * taken waits for a write's answer and hands it to write, which puts it
+ * into the stored entry before the read that follows: a read that fails
+ * then leaves no control showing, or a form sending again, what was. A
+ * write answered after a sign-out is handed to nobody.
+ */
+export async function taken<T>(send: Promise<T>, write: (answer: T) => void): Promise<T> {
+  const n = session();
+  const answer = await send;
+  if (stillSession(n)) write(answer);
+  return answer;
+}
+
+/**
  * actionRunner makes a region's runner. Its outcome goes to where, the
  * message line at the time of saying (a region shown in two places has
  * two), and to set, a part's state that a ResultLine draws; fade is how
  * long a success stays, in ms, where it goes again; reload is what
- * follows a request taken; bound drops the reload and the outcome of a
- * request that answers after a sign-out (shared/session.ts), and the run
- * then resolves false.
+ * follows a request taken, its failure said beside the success; bound
+ * drops the reload and the outcome of a request that answers after a
+ * sign-out (shared/session.ts), and the run then resolves false.
  */
 export function actionRunner({ where, set, fade, reload, bound }: {
   where?: () => HTMLElement | null;
@@ -81,13 +96,19 @@ export function actionRunner({ where, set, fade, reload, bound }: {
       const still = () => !bound || stillSession(n);
       try {
         await fn();
-        if (reload && still()) await reload();
-        if (still()) say(ok, true);
-        return still();
       } catch (e) {
         if (still()) say(fail((e as Error).message), false);
         return false;
       }
+      // taken: a read that fails now does not make it a failure, it says why the list still shows what was
+      let text = ok;
+      try {
+        if (reload && still()) await reload();
+      } catch (e) {
+        text += " " + t("msg.cannotLoad", { error: (e as Error).message });
+      }
+      if (still()) say(text, true);
+      return still();
     },
   };
 }
