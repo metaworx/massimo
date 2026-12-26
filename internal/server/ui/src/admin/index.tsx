@@ -23,6 +23,7 @@ import { UsersCard } from "./Users";
 import { loadPasswordLogin, loadUsers, usersMsg } from "./sendUsers";
 import { onView } from "../shared/pages";
 import { can, canManageUsersOf } from "../shared/me";
+import { session, stillSession } from "../shared/session";
 
 const mountUsers = mounter("sys-users-body", () => <UsersCard />);
 
@@ -47,18 +48,30 @@ const mountProviders = mounter("sys-providers-body", () => <ProvidersCard />);
 /** signedOut forgets what the lists kept of the user who was signed in (MassimoParts.signedOut, index.ts). */
 export const signedOut = forgetAdmin;
 
-// System settings shown: the users read and drawn, the open panels' sessions, keys and identities with them
+// System settings shown: the users read and drawn, the open panels' sessions, keys and identities with them,
+// and the card's settings read, whether or not the users were: what could not be read is said on the card's
+// line, the users' own where both could not; only the newest showing speaks, and a change's line stays
+let showing = 0;
 onView("system", () => {
+  const mine = ++showing;
   said.users = null;
   keptOff.showing = false; // a server's keeping open turned off in the last showing: its row goes now
   if (!canManageUsersOf()) return;
   mountUsers();
+  const n = session();
+  let listRead = true;
   loadUsers()
     .then(() => {
       reads.value++;
-      return loadPasswordLogin();
     })
-    .catch((e: Error) => usersMsg(t("users.failed", { name: "", error: e.message }), false));
+    .catch((e: Error) => {
+      listRead = false;
+      if (stillSession(n) && mine === showing) usersMsg(t("users.failed", { name: "", error: e.message }), false);
+    })
+    .then(loadPasswordLogin)
+    .catch((e: Error) => {
+      if (listRead && stillSession(n) && mine === showing && !said.users) usersMsg(t("maint.cannotAsk", { error: e.message }), false);
+    });
 });
 
 // System settings shown: the roles and the capabilities read and drawn

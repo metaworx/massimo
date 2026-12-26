@@ -121,26 +121,36 @@ type confirmations struct {
 	// was last asked for, by the API or a client of the LAN proxy: a
 	// newer write that supersedes an older one's re-send (resend.go).
 	setAt map[uint8]time.Time
-	// resending counts, per room, the re-sends of a late room setpoint
-	// under way (resend.go): from the moment the write is marked late
-	// until the re-send's own write is open or nothing is to be sent.
-	resending map[uint8]int
+	// underWay counts, per room, the writes on their way that are not in
+	// writes yet: the re-send of a late room setpoint (resend.go), from
+	// the moment the write is marked late until the re-send's own write is
+	// open or nothing is to be sent; and a LAN proxy client's setpoint,
+	// from before it is queued until its confirmation is registered
+	// (proxyWriting).
+	underWay map[uint8]int
 }
 
-// resendStartLocked counts a re-send to room as under way, with c.mu held.
-func (c *confirmations) resendStartLocked(room uint8) {
-	if c.resending == nil {
-		c.resending = map[uint8]int{}
-	}
-	c.resending[room]++
-}
-
-// resendDone ends one re-send to room.
-func (c *confirmations) resendDone(room uint8) {
+// startUnderWay counts a write to room as under way.
+func (c *confirmations) startUnderWay(room uint8) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.resending[room]--; c.resending[room] <= 0 {
-		delete(c.resending, room)
+	c.startUnderWayLocked(room)
+}
+
+// startUnderWayLocked is startUnderWay with c.mu held.
+func (c *confirmations) startUnderWayLocked(room uint8) {
+	if c.underWay == nil {
+		c.underWay = map[uint8]int{}
+	}
+	c.underWay[room]++
+}
+
+// endUnderWay ends one write to room under way.
+func (c *confirmations) endUnderWay(room uint8) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.underWay[room]--; c.underWay[room] <= 0 {
+		delete(c.underWay, room)
 	}
 }
 
@@ -540,7 +550,7 @@ func (s *Server) confirmStep(ctx context.Context, rt *runtime) {
 		}
 		w.late = true
 		if w.sent != nil && !w.resend {
-			c.resendStartLocked(w.room) // counted with the mark: no check sees neither
+			c.startUnderWayLocked(w.room) // counted with the mark: no check sees neither
 		}
 		due = append(due, report(w, left...))
 		at := spanSince(snap, w.at)
@@ -701,8 +711,9 @@ func (rt *runtime) roomConfirmation(room uint8) *view.Confirmation {
 }
 
 // roomConfirming reports whether a write keeps the room checks off the
-// room: one to a visible thermostat of it still pending, or a re-send to
-// it under way (resend.go). A write past its deadline does not
+// room: one to a visible thermostat of it still pending, or one to it
+// under way, a re-send or a LAN proxy client's setpoint (underWay). A
+// write past its deadline does not
 // (setpointUnshown says what a late setpoint still stops).
 func (rt *runtime) roomConfirming(room uint8) bool {
 	radiators, walls := roomThermostats(rt, room)
@@ -710,7 +721,7 @@ func (rt *runtime) roomConfirming(room uint8) bool {
 	c := &rt.confirms
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.resending[room] > 0 || slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
+	return c.underWay[room] > 0 || slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
 		return !w.late && w.openFor(members)
 	})
 }
