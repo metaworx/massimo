@@ -327,8 +327,14 @@ second factors added or changed since,
 and the changes of who gets in from the audit log,
 as far back as the log is kept.
 
-A restore of users and sign-in from a backup made before brings that backup's
-passwords and keys again.
+A restore from a backup made before these steps
+does not bring the removed passwords and keys back:
+the users come back without a password and get in by a one-time code,
+and no API key of the backup is taken
+but one that is live here now, the settings file's among them.
+The restore's plan and outcome say so.
+A box set up anew does not know of the steps
+(docs/store.md, "A backup older than an invalidation").
 
 ## One name at home and away
 

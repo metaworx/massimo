@@ -3821,6 +3821,23 @@ export interface ServerRestoreReport {
   removed?: ServerRestoreCount[];
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
+  /**
+   * What of the backup stays out since it was removed for everybody after the
+   * backup was made (docs/store.md, "A backup older than an invalidation");
+   * absent for nothing
+   */
+  invalidated?: {
+    /**
+     * When every password was removed: none comes back from this backup
+     * @format date-time
+     */
+    passwords?: string;
+    /**
+     * When every API key was ended: none comes back from this backup
+     * @format date-time
+     */
+    keys?: string;
+  };
   cubes?: ServerRestoreCube[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A

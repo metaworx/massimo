@@ -9994,6 +9994,20 @@ the references `cleared` and the rows `removed` with a row the restore removed;
 and the sealed secrets that did not open (`secrets_lost`),
 each to be entered again.
 
+#### A backup older than an invalidation
+
+Where this server removed every password or API key after the backup was made
+(docs/store.md, "A backup older than an invalidation"),
+the plan's and the answer's `report` hold `invalidated`,
+with the time of each step whose credentials stay out:
+
+```json
+{"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z"}
+```
+
+Each member is absent where the backup's come back as ever,
+and `invalidated` where both do.
+
 #### A backup from before the box's key
 
 A backup that names this box and is not signed with its current key,

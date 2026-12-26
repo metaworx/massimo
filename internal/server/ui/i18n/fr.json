@@ -3723,6 +3723,8 @@
   "serverbackup.restore.accountsConfirm": "Les ajouter",
   "serverbackup.restore.restrictedReplaces": "Les utilisateurs, la connexion et les intégrations ajoutent seulement ce qui manque, les réglages ne changent que les durées de conservation et l'horaire des sauvegardes ; les Cubes et l'historique sont remplacés :",
   "serverbackup.restore.restrictedDone": "Les comptes ajoutés n'ont pas de mot de passe : donnez-en un à chacun sous Utilisateurs.",
+  "serverbackup.restore.oldPasswords": "Les mots de passe de cette sauvegarde ne sont pas restaurés : ils ont été supprimés pour tout le monde le {day}. Les utilisateurs entrent avec un code à usage unique.",
+  "serverbackup.restore.oldKeys": "Les clés d'API de cette sauvegarde ne sont pas restaurées : elles ont été supprimées pour tout le monde le {day}.",
   "serverbackup.restore.restartByHand": "Redémarrez le serveur ensuite : il ne peut pas redémarrer de lui-même ({blocked}).",
   "serverbackup.restore.run": "Restaurer",
   "serverbackup.restore.doneTitle": "Restauré, chaque fois entièrement :",

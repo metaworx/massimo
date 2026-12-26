@@ -34,6 +34,10 @@ const (
 	StepKeys      = "keys"
 )
 
+// noPasswordSet empties a user's password record; it takes the time and
+// the node.
+const noPasswordSet = `password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, updated_at = ?, updated_by = NULL, origin = ?, version = version + 1`
+
 // ErrSettingsKeyUnread is the keys' step refused: the store holds a key
 // labelled as the settings file's, and the token the caller read is none
 // of the store's live keys. Ending it would end it for good, since a
@@ -195,7 +199,7 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan
 		if err := count(&r.Passwords, `SELECT count(*) FROM users WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND deleted_at IS NULL`); err != nil {
 			return failed(err)
 		}
-		if err := run(nil, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, updated_at = ?, updated_by = NULL, origin = ?, version = version + 1
+		if err := run(nil, `UPDATE users SET `+noPasswordSet+`
 			WHERE password_hash <> '' OR opaque_record IS NOT NULL`, now, s.nodeID); err != nil {
 			return failed(err)
 		}

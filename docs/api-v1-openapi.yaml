@@ -9637,6 +9637,12 @@ components:
           description: Live rows outside the scopes that went with a row the restore removed
           items: {$ref: "#/components/schemas/ServerRestoreCount"}
         secrets_lost: {type: integer, description: 'Sealed secrets that did not open, each to be entered again'}
+        invalidated:
+          type: object
+          description: 'What of the backup stays out since it was removed for everybody after the backup was made (docs/store.md, "A backup older than an invalidation"); absent for nothing'
+          properties:
+            passwords: {type: string, format: date-time, description: 'When every password was removed: none comes back from this backup'}
+            keys: {type: string, format: date-time, description: 'When every API key was ended: none comes back from this backup'}
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}

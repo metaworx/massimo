@@ -3723,6 +3723,8 @@
   "serverbackup.restore.accountsConfirm": "Aggiungi questi",
   "serverbackup.restore.restrictedReplaces": "Utenti, accesso e integrazioni aggiungono solo ciò che manca, le impostazioni cambiano solo la conservazione e l'orario dei backup; Cube e cronologia vengono sostituiti:",
   "serverbackup.restore.restrictedDone": "Gli account aggiunti non hanno password: assegnane una a ciascuno in Utenti.",
+  "serverbackup.restore.oldPasswords": "Le password di questo backup non vengono ripristinate: sono state rimosse per tutti il {day}. Gli utenti entrano con un codice monouso.",
+  "serverbackup.restore.oldKeys": "Le chiavi API di questo backup non vengono ripristinate: sono state rimosse per tutti il {day}.",
   "serverbackup.restore.restartByHand": "Riavvia il server dopo: non può riavviarsi da solo ({blocked}).",
   "serverbackup.restore.run": "Ripristina",
   "serverbackup.restore.doneTitle": "Ripristinato, ciascuno per intero:",

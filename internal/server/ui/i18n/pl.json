@@ -3840,6 +3840,8 @@
   "serverbackup.restore.accountsConfirm": "Dodaj te",
   "serverbackup.restore.restrictedReplaces": "Użytkownicy, logowanie i integracje dodają tylko to, czego brakuje, ustawienia zmieniają tylko okresy przechowywania i porę kopii; Cube'y i historia są zastępowane:",
   "serverbackup.restore.restrictedDone": "Dodane konta nie mają hasła: nadaj każdemu nowe w sekcji Użytkownicy.",
+  "serverbackup.restore.oldPasswords": "Hasła z tej kopii nie są przywracane: {day} usunięto je wszystkim. Użytkownicy wchodzą za pomocą jednorazowego kodu.",
+  "serverbackup.restore.oldKeys": "Klucze API z tej kopii nie są przywracane: {day} usunięto je wszystkim.",
   "serverbackup.restore.restartByHand": "Uruchom serwer ponownie potem: nie może sam się uruchomić ponownie ({blocked}).",
   "serverbackup.restore.run": "Przywróć",
   "serverbackup.restore.doneTitle": "Przywrócono, każde w całości:",

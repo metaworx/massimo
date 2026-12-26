@@ -3970,6 +3970,43 @@ a table added later is placed there, or a restore would leave it out.
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
+##### A backup older than an invalidation
+
+Where every password or API key was removed for everybody
+(docs/server.md, "Invalidating for all"),
+a restore does not bring them back
+(AP IncidentTools v1.0, D14-A; `internal/store/restore_invalidated.go`).
+A backup is of after a step only where its own store holds
+the very time this store holds in `auth.invalidated_at`,
+or `auth.keys_invalidated_at` for the keys:
+no restore brings these settings,
+so only a store that went through the step holds it.
+A backup with an earlier time, another box's, none, or one that does not read
+is older; no clock of the backup's is asked.
+A store that holds no such time restores as ever.
+
+- **Older than the passwords' step:**
+  the users come back without a password record
+  and, as after every restore, without a usable one-time code;
+  second factors, recovery codes, linked accounts and preferences come as ever.
+  Users get in by a one-time code
+  (`massimo user passwd <name> -code`, or a manager's from the page).
+- **Older than the keys' step:**
+  no API key is taken from the backup, a user's or an integration's,
+  but one that is live here now, the settings file's among them,
+  and the integrations' open requests are closed.
+  A key made since the step that the backup lacks is removed,
+  as by any restore.
+
+The plan and the answer say so (`report.invalidated`),
+and so do the page's confirmation and `massimo store restore`,
+through the server or on the store.
+A restricted restore (below) brings no credential anyway.
+The restore never changes the two times.
+A new box does not know them:
+it restores an old backup in full,
+and so does a box's files put back by hand (`massimo store decrypt`).
+
 ##### A backup from before the box's key
 
 A backup that names this box, by its node id or by one of the fingerprints of

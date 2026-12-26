@@ -391,6 +391,9 @@ type RestoreReport struct {
 	// AccountsOnly is what a restricted restore brings back
 	// (RestoreSelection.Restricted); nil for any other.
 	AccountsOnly *AccountsOnly `json:"accounts_only,omitempty"`
+	// Invalidated is what of the backup stays out since it was removed for
+	// everybody after the backup was made; nil for nothing.
+	Invalidated *RestoreInvalidated `json:"invalidated,omitempty"`
 	// Cubes are the Cubes of ScopeCubes, as the store holds them after.
 	Cubes []RestoredCube `json:"cubes"`
 }
@@ -511,6 +514,11 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 		if had, err = wayInOf(ctx, tx); err != nil {
 			return r.rep, fmt.Errorf("store: restore: %w", err)
 		}
+	}
+	// Before anything changes, and before a restricted restore narrows the
+	// scopes: it tells of them too.
+	if err := r.latches(ctx); err != nil {
+		return r.rep, err
 	}
 	if err := r.restore(ctx); err != nil {
 		return r.rep, err
@@ -664,7 +672,7 @@ func (r *restorer) entries() []scopeTable {
 	var out []scopeTable
 	for _, e := range scopeTables {
 		if e.scope != "" && r.scopes[e.scope] {
-			out = append(out, e)
+			out = append(out, r.latch(e))
 		}
 	}
 	return out
@@ -840,6 +848,11 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.temp(ctx, "restore_revoked", `AS SELECT hash FROM main.tokens WHERE kind = 'api' AND deleted_at IS NOT NULL`); err != nil {
 		return err
 	}
+	if r.keysLatched() {
+		if err := r.temp(ctx, keysSince, `AS SELECT hash FROM main.tokens WHERE kind = 'api' AND deleted_at IS NULL`); err != nil {
+			return err
+		}
+	}
 	if err := r.temp(ctx, "restore_map", `(tbl TEXT NOT NULL, old INTEGER NOT NULL, new INTEGER NOT NULL, mine INTEGER NOT NULL, matched INTEGER NOT NULL, PRIMARY KEY (tbl, old))`); err != nil {
 		return err
 	}
@@ -879,6 +892,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.expireCodes(ctx); err != nil {
+		return err
+	}
+	if err := r.withhold(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1241,7 +1257,9 @@ func (r *restorer) missing(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				if fk.onDelete == "SET NULL" || never > 0 && !ti.col(fk.from).notNull {
+				// a key that stays out is let go as a session is
+				gone := never > 0 || fk.parent == "tokens" && r.keysLatched()
+				if fk.onDelete == "SET NULL" || gone && !ti.col(fk.from).notNull {
 					cleared[[2]string{e.table, fk.from}] += f.n
 					continue
 				}

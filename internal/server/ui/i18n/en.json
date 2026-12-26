@@ -3721,6 +3721,8 @@
   "serverbackup.restore.accountsConfirm": "Add these",
   "serverbackup.restore.restrictedReplaces": "Users and sign-in and integrations only add what is missing, settings only change how long things are kept and when backups are made; Cubes and history are replaced:",
   "serverbackup.restore.restrictedDone": "The accounts added have no password: give each a new one under Users.",
+  "serverbackup.restore.oldPasswords": "Passwords from this backup are not restored: they were removed for everybody on {day}. Users get in by a one-time code.",
+  "serverbackup.restore.oldKeys": "API keys from this backup are not restored: they were removed for everybody on {day}.",
   "serverbackup.restore.restartByHand": "Restart the server afterwards: it cannot restart itself ({blocked}).",
   "serverbackup.restore.run": "Restore",
   "serverbackup.restore.doneTitle": "Restored, each whole:",
