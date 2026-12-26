@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.2: Log and command rates
+# AP ProxyLimits v1.3: Log and command rates
 
 ## TL;DR
 
@@ -18,7 +18,7 @@ and each client address gets a limit on what it may ask.
 
 1. The log counts a proxy's repeated lines (`maint/0.17`)
 2. Command, read and connection limits (`main`)
-3. `a:` is refused outside a window (`main`)
+3. `a:` is refused outside a window; factory reset on Maintenance (`main`)
 
 ## Discussion
 
@@ -53,6 +53,11 @@ and each client address gets a limit on what it may ask.
   API, and a button with a countdown in the Cube's settings, expert view.
 - **D12-A:**
   refusal and window together, on `main`.
+- **D13-A:**
+  no integration may hold `factory.reset`.
+  Rejected: B, grantable to an integration.
+- **A factory reset on the Maintenance page:**
+  Massimo sends `a:` itself.
 
 ### Open decisions
 
@@ -114,11 +119,6 @@ and each client address gets a limit on what it may ask.
     six languages and tests.
   - B.
     Settings, with these values as defaults.
-- **D13.
-  Integrations.**
-  - **A (recommended).**
-    No integration may hold `factory.reset`, whatever its owner grants.
-  - B. An integration may be granted it, as it may `restore`.
 
 ## Analysis
 
@@ -262,7 +262,7 @@ What the two clients we know send:
 - **Capability** `factory.reset`:
   in the server's list, the docs' table and the page's copy;
   the owner holds it, no other role by default,
-  and it can be granted like any other; integrations: D13.
+  and it can be granted like any other, but to no integration (D13-A).
 - **Proxy:**
   a client's `a:` is not passed on while no window is open:
   a warning (`proxy_reset_refused`), counted by Block 1, and no reply,
@@ -276,6 +276,15 @@ What the two clients we know send:
   While one waits for its answer, another is refused.
   Kept in memory: a restart closes it.
   Opening, closing and the passed line are logged, with the user.
+- **Factory reset:**
+  `POST /api/v1/cubes/{sn}/factory-reset`, `factory.reset`,
+  sends the Cube `a:` and reports accepted only on its `A:`;
+  logged with the user.
+  On the Maintenance page, shown with `factory.reset`:
+  choose the Cube, then a confirmation that names it,
+  says that rooms, devices and programmes on it are lost
+  and that a backup comes first.
+  It needs no window: the window is for proxy clients.
 - **UI:**
   the button and countdown (D11-A), shown with `factory.reset`;
   the texts and the capability's name in the six languages.
@@ -286,12 +295,15 @@ What the two clients we know send:
   who may open it, with and without the granted capability;
   a UI test in the four cases.
 - **Docs:**
-  `docs/proxy.md`, `docs/api-v1.md`, the OpenAPI file.
+  `docs/proxy.md`, `docs/api-v1.md`, the OpenAPI file,
+  `docs/cube-protocol.md` (`a:`, unverified).
 - **CHANGELOG:**
-  `CHANGELOG.d/0.21/Changed/`: `a:` is refused unless an owner allows it.
+  `CHANGELOG.d/0.21/Changed/`: `a:` is refused unless an owner allows it;
+  `CHANGELOG.d/0.21/Added/`: a Cube's factory reset on Maintenance.
 - **Unverified:**
   what `a:` does in the Cube and whether it answers `A:`
   (never tried on one), and how a client bears the missing reply.
+  The tests use the fake Cube, which answers `A:` by assumption.
 
 ## Proposed commit message
 
@@ -302,7 +314,8 @@ The plan: `chore(aps): +ProxyLimits v1.0`
 - Block 2:
   `feat(proxy): Each client address has limits on commands, reads and connections`
 - Block 3:
-  `feat(proxy): A client's a: command passes only in an opened window`
+  `feat(proxy): A client's a: command passes only in an opened window`,
+  `feat(server): A Cube can be factory-reset from the Maintenance page`
 
 ## Change History
 
@@ -314,3 +327,5 @@ The plan: `chore(aps): +ProxyLimits v1.0`
 - v1.2 (2026-12-26): D9-C (`factory.reset`, the owner's by default),
   D10-A on the Cube's acceptance, D11-A, D12-A (the owner's words);
   D13 asked.
+- v1.3 (2026-12-26): D13-A and a factory reset on the Maintenance page,
+  in Block 3 (the owner's words).
