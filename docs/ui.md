@@ -3066,7 +3066,8 @@ and a change taken after it takes the message away with the line's failure:
   ("The password asked again", below), one's own at every time,
   the manager's in a user's panel as any change that asks,
   and a user without a password is told in the line under the card
-  to set one first, the account staying; a user's panel under System settings (manager) has
+  to set one first, the account staying;
+  a user's panel under System settings (manager) has
   **Change…**, first, for an account no sign-in used yet, whose form floats
   from the **⋯**, and no **Link again** and no **?**, which only My profile has;
   My profile's **?** that explains the group is in the title's row,
