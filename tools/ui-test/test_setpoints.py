@@ -471,8 +471,10 @@ def test_a_room_command_is_one_entry(page, case):
     entry of its view, and of one of its devices' view."""
     room, other = page.evaluate(RADIATORS)[:2]
     temp = 22.5 + (case.width < 500) + 2 * (case.lang == "de")  # a new one for each case: the file's cases share the server
-    # a placement takes longer than the usual limit of a request: it sends the room's state and link to the device
-    api_call("PUT", "/api/v1/cubes/KEQ0000100/devices/" + other["rf"], {"room_id": room["id"]}, seconds=60)
+    # no room of the Cube holds two, so one moves in, without the copy of the room's settings: the server would keep those
+    # as written past the fake Cube's reset, and a later file's backup would differ from the Cube by them.
+    # A placement takes longer than the usual limit of a request: it sends the link to the device
+    api_call("PUT", "/api/v1/cubes/KEQ0000100/devices/" + other["rf"], {"room_id": room["id"], "copy": False}, seconds=60)
     api_call("PUT", "/api/v1/cubes/KEQ0000100/rooms/%d/setpoint" % room["id"], {"mode": "manual", "temp": temp}, seconds=60)
     def moved():
         """Both thermostats' rows of the command, once the server has kept them."""
