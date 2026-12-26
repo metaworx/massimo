@@ -63,6 +63,9 @@ type mailView struct {
 	PerDay   int    `json:"per_day"`
 	// Password is none, set or lost (it does not open); never the password.
 	Password string `json:"password"`
+	// PublicURL is the https address mailed links go to, "" where the
+	// server has none and so mails no link (AP Mail v1.0, Block 5).
+	PublicURL string `json:"public_url"`
 }
 
 // mailRequest is the body of PUT /api/v1/mail: a field left out keeps what
@@ -97,8 +100,8 @@ type mailTestView struct {
 	Line  string `json:"line,omitempty"`
 }
 
-func viewMail(m store.Mail, secret store.MailSecret) mailView {
-	v := mailView{On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
+func (s *Server) viewMail(m store.Mail, secret store.MailSecret) mailView {
+	v := mailView{PublicURL: s.mailPublicURL(), On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
 		From: m.From, ReplyTo: m.ReplyTo, PerHour: m.PerHour, PerDay: m.PerDay, Password: "none"}
 	switch {
 	case secret.Lost:
@@ -131,7 +134,7 @@ func (s *Server) getMail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	writeJSON(w, http.StatusOK, viewMail(m, secret))
+	writeJSON(w, http.StatusOK, s.viewMail(m, secret))
 	return nil
 }
 
@@ -268,7 +271,7 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	auditDetail(r, map[string]any{"mail": map[string]any{"on": m.On, "host": m.Host, "port": m.Port, "mode": m.Mode,
 		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password}})
 	s.log.Info("mail settings changed", "on", m.On, "host", m.Host, "port", m.Port, "mode", m.Mode, "remote", s.clientIP(r))
-	writeJSON(w, http.StatusOK, viewMail(m, secret))
+	writeJSON(w, http.StatusOK, s.viewMail(m, secret))
 	return nil
 }
 
@@ -344,7 +347,7 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: subject, Body: text, MessageID: id}
 	// a send begun is not cut short by a client that leaves, but ends within
 	// mailTestDeadline, before the page gives up
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.mailDeadline)
+	ctx, cancel := s.mailSendContext(context.WithoutCancel(r.Context()), s.mailDeadline)
 	defer cancel()
 	err = s.mailClient(m, secret).Send(ctx, "", msg)
 	out := mailTestView{OK: err == nil}

@@ -73,6 +73,9 @@ var actions = map[string]string{
 	"PUT /api/v1/settings":                                       "settings.update",
 	"PUT /api/v1/mail":                                           "mail.update",
 	"POST /api/v1/mail/test":                                     "mail.test",
+	"POST /api/v1/mail-links/open":                               "", // consumes nothing
+	"POST /api/v1/mail-links/register":                           "", // nothing is kept
+	"POST /api/v1/mail-links/redeem":                             "mail_link.redeem",
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint":               "setpoint",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint":                 "setpoint",
 	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint":      "setpoint",
@@ -255,7 +258,9 @@ var changeLines = map[string]string{
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	// a test mail changes nothing
 	"mail.update": "change", "mail.test": "",
-	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
+	// what a link does is its own change's to say (Blocks 6, 9 and 10)
+	"mail_link.redeem": "",
+	"setpoint":         "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
@@ -305,7 +310,9 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	// one-time code, shown once: no command row keeps them
 	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true,
 	// mail's bodies hold a password or an address, whose hash no row keeps
-	"mail.update": true, "mail.test": true}
+	"mail.update": true, "mail.test": true,
+	// a link's redeem holds its token, and its second try is refused
+	"mail_link.redeem": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
@@ -571,11 +578,12 @@ func resultOf(status int) string {
 	return store.ResultFailed
 }
 
-// redacted is the body as the row keeps it: the JSON with the secret
+// redacted is the body as the row keeps it: the JSON object with the secret
 // fields replaced wherever they sit, in an object within the body as at
 // its top, a refused body's as an accepted one's (secretKeys), when it is
-// JSON and short; nothing otherwise. also names further fields that are
-// secret here (routeSecrets).
+// an object and short; nothing otherwise, as a bare string or a list has no
+// key that would say it is secret. also names further fields that are secret
+// here (routeSecrets).
 func redacted(body []byte, also ...string) json.RawMessage {
 	if len(body) == 0 || len(body) > maxAuditBody || !json.Valid(body) {
 		return nil
@@ -584,6 +592,9 @@ func redacted(body []byte, also ...string) json.RawMessage {
 	dec.UseNumber()
 	var v any
 	if dec.Decode(&v) != nil {
+		return nil
+	}
+	if _, object := v.(map[string]any); !object {
 		return nil
 	}
 	keys := secretKeys()

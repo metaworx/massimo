@@ -60,6 +60,7 @@
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
+//	POST /api/v1/mail-links/open|register|redeem     a mailed link (mail_links.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/login/handover                      at the home address, a session for a handover token, ending its own (handover_api.go)
 //	POST /api/v1/login/handover/check                at the home address, whether the exchange would take a handover token, which stays (handover_api.go)
@@ -482,7 +483,9 @@ type Options struct {
 	mailClock notify.Clock
 	mailCrash func() bool
 	// mailKinds are further kinds of mail, for the tests (mailKinds).
-	mailKinds map[string]store.MailClass
+	mailKinds map[string]mailKind
+	// linkKinds are kinds of link in place of linkKinds' own, for the tests.
+	linkKinds map[string]linkKind
 	// asksOff keeps the password's asks off (asks.go; AP KeyLife, D40-A):
 	// for the tests that predate the asks alone, which storeOptions
 	// builds. Nothing outside the package sets it: no flag, setting or
@@ -573,11 +576,19 @@ type Server struct {
 	integrationRequests requestLimit
 	// mailTests bounds the test mails, of every caller together
 	mailDeadline time.Duration // of a whole test mail
-	mailTests    requestLimit
-	outbox       mailState         // the outbox's worker (mail_outbox.go)
-	integFound   foundIntegrations // integrations_found.go
-	logins       opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
-	factorMu     sync.Mutex        // one code of a second factor judged at a time (second_api.go)
+	// mailSendContext bounds a test mail by mailDeadline
+	// (context.WithTimeout); a test ends it at a moment of its own.
+	mailSendContext func(context.Context, time.Duration) (context.Context, context.CancelFunc)
+	mailTests       requestLimit
+	// linkByAddress, linkRegisters and linkAll bound the mail link routes
+	// (mail_links.go).
+	linkByAddress requestLimit
+	linkRegisters requestLimit
+	linkAll       requestLimit
+	outbox        mailState         // the outbox's worker (mail_outbox.go)
+	integFound    foundIntegrations // integrations_found.go
+	logins        opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
+	factorMu      sync.Mutex        // one code of a second factor judged at a time (second_api.go)
 	// enrolments are the new secrets waiting for their first code, by
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
@@ -603,6 +614,10 @@ type Server struct {
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
 	codeRefusals *refusalAudit
+	// linkRefusals are the refused redeems of mailed links, counted as
+	// codeRefusals and apart from them: a row names one route, so that one
+	// route's refusals are not hidden in the other's count.
+	linkRefusals *refusalAudit
 	// steps writes the queues' step rows in order (commands.go).
 	steps   serialWorker
 	updates updateCheck
@@ -1170,8 +1185,11 @@ func New(opts Options) *Server {
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery},
-		mailDeadline: mailTestDeadline, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
-		outbox: mailState{wake: make(chan struct{}, 1)}}
+		mailDeadline: mailTestDeadline, mailSendContext: context.WithTimeout, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
+		outbox:        mailState{wake: make(chan struct{}, 1)},
+		linkByAddress: requestLimit{burst: linkPerAddress, window: linkWindow},
+		linkRegisters: requestLimit{burst: linkRegisterPerAddress, window: linkWindow},
+		linkAll:       requestLimit{burst: linkOverall, window: linkWindow}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -1198,6 +1216,7 @@ func New(opts Options) *Server {
 		s.webPush = s.newWebPush()
 		s.refusals = newRefusalAudit(s.writeRefusal)
 		s.codeRefusals = newRefusalAudit(s.writeRefusal)
+		s.linkRefusals = newRefusalAudit(s.writeRefusal)
 		// MASSIMO_API_TOKEN becomes the owner's key, or follows the file (docs/store.md section 6);
 		// an owner made from it is told what the open server left (AP AccessEnds, D14).
 		if res, err := opts.Store.Bootstrap(context.Background(), opts.Token); err != nil {
@@ -1325,6 +1344,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
 	s.refusals.close()
 	s.codeRefusals.close()
+	s.linkRefusals.close()
 	stopWriter()
 	<-writerDone
 	return ctx.Err()
@@ -2185,6 +2205,9 @@ func (s *Server) routes() {
 	api("GET /api/v1/mail", capMail, s.getMail)
 	api("PUT /api/v1/mail", capMail, s.putMail)
 	api("POST /api/v1/mail/test", capMail, s.postMailTest)
+	api("POST /api/v1/mail-links/open", "none", s.postLinkOpen)
+	api("POST /api/v1/mail-links/register", "none", s.postLinkRegister)
+	api("POST /api/v1/mail-links/redeem", "none", s.postLinkRedeem)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)

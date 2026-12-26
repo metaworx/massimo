@@ -1543,12 +1543,16 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `role_disabled` | 403 | `role` | the token's user's role is disabled |
 | `capability_required` | 403 | `capability` | the caller lacks the capability, outside a call through an integration (`forbidden`) |
 | `capability_owner_only` | 403 | – | the route is the owner's alone, and the caller is no owner |
-| `mail_needs_users` | 403 | – | a mail route on a server without users |
-| `mail_bad_value` | 400 | `field` | a mail setting the server does not take |
-| `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
-| `mail_password_missing` | 409 | – | a test mail while the smarthost has a user and no password is stored |
-| `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
 | `mail_address_bad` | 400 | – | the test mail's recipient is not one plain address |
+| `mail_bad_value` | 400 | `field` | a mail setting the server does not take |
+| `mail_link_gone` | 404 | – | a mailed link that is unknown, used or expired |
+| `mail_link_limit` | 429 | – | too many requests of the mailed links (`Retry-After`) |
+| `mail_link_sign_in` | 403 | – | a link that needs its user's own session, without it |
+| `mail_needs_users` | 403 | – | a mail route on a server without users |
+| `mail_no_public_address` | 409 | – | a link to be mailed while the server has no `https` public address |
+| `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
+| `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
+| `mail_password_missing` | 409 | – | a test mail while the smarthost has a user and no password is stored |
 | `mail_test_limit` | 429 | – | a sixth test mail within 10 minutes (`Retry-After`) |
 | `owner_capability` | 400 | `capability` | a role other than `owner` given a capability that is the owner's alone |
 
@@ -5319,7 +5323,8 @@ a limited or scoped session and every integration are refused too.
 `on`, `host`, `port` (587), `mode` (`starttls`, `tls` or `plain`,
 the last to this computer alone), `user`, `ca` (the smarthost's CA certificate
 as PEM text, empty for the system's), `from_name`, `from`, `reply_to`,
-`per_hour` (30), `per_day` (200, the server's own limits on mail)
+`per_hour` (30), `per_day` (200, the server's own limits on mail),
+`public_url` (the address mailed links go to, "Mailed links")
 and `password`, `none`, `set` or `lost` (stored, and not opened by `opaque.key`
 or not sealed for the server now stored).
 The password is never answered.
@@ -5383,6 +5388,58 @@ A recipient gets at most 10 mails a day (20 security notices),
 The log's line of kind `mail` says that mail fails, that three recipients
 in a row were refused for good, or that the outbox is paused, and another
 that it goes out again ("The log", below).
+
+### Mailed links: /api/v1/mail-links
+
+A mail that asks for an act holds one link,
+`<public address>/#mail=<token>` (AP Mail).
+The public address is `MASSIMO_PUBLIC_URL`,
+else the one host the proxy's certificate names, over `https`,
+and never a request's `Host` or a header of it.
+Without an `https` address no link is made and no mail that needs one is queued;
+`GET /api/v1/mail` answers `public_url` as `""`.
+The token is 32 random bytes, of which the store holds the SHA-256 alone.
+It stands in the fragment, which no server, proxy log or `Referer` holds;
+the page removes it from the address at once.
+
+A link is bound to what it does, its user
+and the address it was mailed to, lives for a limited time
+(24 hours to confirm an address, 30 minutes to reset a password,
+7 days for an invitation, each at most),
+and is used once.
+A newer link of the same kind replaces the older one.
+It ends when its user is removed or disabled;
+a reset link also when the password, the second factor or the role changes.
+No restore brings a link back.
+
+The three routes are public and take the token in the body:
+
+- `POST /api/v1/mail-links/open`, `{"token"}`, answers
+  `{"purpose", "user", "name", "sign_in"}` and consumes nothing.
+- `POST /api/v1/mail-links/register`, `{"token", "request"}`,
+  answers `{"response", "ksf"}`, the first half of a password's registration
+  with a reset link.
+  It consumes nothing; after 5 the link is void,
+  and an address makes 10 in 10 minutes, whatever the link.
+- `POST /api/v1/mail-links/redeem`, `{"token", "purpose"}`,
+  does what the link permits, once, and answers `204`.
+  A link that confirms an address takes the user's own session
+  (`403 mail_link_sign_in`; `403 2fa_full_session` for a session
+  that has given no second factor where its user needs one).
+  It signs nobody in.
+  What the act refuses keeps the link.
+
+An unknown, used, expired, replaced or wrong-kind token
+is the one refusal `404 mail_link_gone`.
+A refused token, and what the act refuses,
+counts toward the lockout of the client's address,
+an IPv6 client's by its /64; a registration that is answered does not.
+The routes take 30 requests of an address in 10 minutes,
+and 600 refused tokens of all addresses together,
+past which a refused token is answered `429 mail_link_limit`
+and a usable link works as before.
+Refused redeems are audited as one row per address and minute.
+A server without a store answers `503 user_no_store`.
 
 ### Preferences: /api/v1/me/preferences
 

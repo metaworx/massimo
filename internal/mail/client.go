@@ -292,6 +292,7 @@ func (s *session) send(sender string, m Message, data []byte) error {
 	if err != nil {
 		return s.fail(StageConnect, err)
 	}
+	s.log.Debug("smtp connected", "server", addr)
 	defer raw.Close()
 	stop := context.AfterFunc(s.ctx, func() { raw.Close() })
 	defer stop()

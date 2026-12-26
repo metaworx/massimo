@@ -5,6 +5,14 @@ package applink
 
 import "strings"
 
+// HTTPS is s as an address a link may name: an https URL of a host that is
+// not the loopback, without user, query or fragment, ending in "/"; "" for
+// any other.
+func HTTPS(s string) string {
+	a, _ := address(s)
+	return a
+}
+
 // Public is the address a link takes as MASSIMO_PUBLIC_URL (Reach.PublicURL)
 // (AP ServerTrust, D55-A): set, where it is set, which always wins and
 // leaves the proxy's certificates unread; else https:// and the host that

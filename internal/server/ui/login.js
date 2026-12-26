@@ -350,6 +350,15 @@ async function oidcReturn() {
   }
 }
 
+// --- a link from a mail ---------------------------------------------------
+
+// showMailLink shows what the link of token does (ui/src/signin/MailLink.tsx);
+// nothing for null. It is not awaited: the sign-in's card may be open behind
+// it.
+function showMailLink(token) {
+  if (token !== null) MassimoParts.signIn.mailLink(token);
+}
+
 // --- a session handed over to the home address --------------------------
 
 // takeHandover asks about the session the page was opened with (handedOver,

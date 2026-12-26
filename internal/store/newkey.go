@@ -360,6 +360,8 @@ func (s *Store) newKeyRows(ctx context.Context, old, next *KeySet) (rep NewKeyRe
 		// as a restore ends a code: what the sign-in asks of it stays
 		{`UPDATE setup_codes SET expires_at = ? WHERE expires_at > ?`, []any{now, now}},
 		{`UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE kind = ? AND deleted_at IS NULL`, []any{now, s.nodeID, TokenSession}},
+		// every password is gone: no reset link stands
+		{`DELETE FROM mail_links WHERE kind = ?`, []any{LinkReset}},
 	} {
 		if _, err := tx.ExecContext(ctx, q.query, q.args...); err != nil {
 			return failed(err)

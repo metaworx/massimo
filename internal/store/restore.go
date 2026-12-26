@@ -281,6 +281,8 @@ var scopeTables = []scopeTable{
 	{table: "server_backup_copies"},
 	// the mail queued and sent: a restore must not send old mail
 	{table: "mail_outbox"},
+	// the links mailed: a restore must not make one valid again
+	{table: "mail_links"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -1691,9 +1693,14 @@ func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) erro
 // cancelMail cancels the waiting mails of a user that the restore removed
 // or disabled, their bodies erased. The outbox is never restored, and repair
 // would only clear such a row's user_id, so that the mail still went out.
+// Every link goes too: the accounts it was made for are replaced, and an id
+// may be another user's after the restore.
 func (r *restorer) cancelMail(ctx context.Context) error {
 	if !r.scopes[ScopeUsers] && !r.scopes[ScopeIntegrations] {
 		return nil
+	}
+	if _, err := r.exec(ctx, `DELETE FROM main.mail_links`); err != nil {
+		return err
 	}
 	_, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
 		WHERE state IN (?, ?) AND user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main.users WHERE deleted_at IS NULL AND disabled = 0)`,

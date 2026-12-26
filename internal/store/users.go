@@ -612,6 +612,14 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 		if err := s.cancelUserMail(ctx, tx, u.ID); err != nil {
 			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 		}
+		if err := dropMailLinks(ctx, tx, u.ID); err != nil {
+			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
+		}
+	}
+	if u.Role != was.Role {
+		if err := dropResetLinks(ctx, tx, u.ID); err != nil {
+			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
@@ -795,6 +803,9 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 		return Pruned{}, err
 	}
 	if err := endHandovers(ctx, tx, id); err != nil {
+		return failed(err)
+	}
+	if err := dropResetLinks(ctx, tx, id); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -985,6 +996,9 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	if err := s.cancelUserMail(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	if err := dropMailLinks(ctx, tx, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
 	// The user's row stays, so nothing cascades.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
@@ -1073,6 +1087,9 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := endHandovers(ctx, tx, u.ID); err != nil {
+		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+	}
+	if err := dropResetLinks(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := tx.Commit(); err != nil {

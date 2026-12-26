@@ -64,7 +64,7 @@ func startOutbox(t *testing.T, fo smtpfake.Options, change ...func(*Options)) *o
 	r := &outboxRig{clock: testkit.NewClock(outboxStart), fake: smtpfake.Start(t, fo), dir: t.TempDir(), fired: &atomic.Int64{}}
 	r.o = storeOptions(t, r.dir, "secret")
 	r.o.mailClock = firedClock{kitClock{r.clock}, r.fired}
-	r.o.mailKinds = map[string]store.MailClass{"notice": store.MailNotice, "reset": store.MailReset}
+	r.o.mailKinds = map[string]mailKind{"notice": {class: store.MailNotice}, "reset": {class: store.MailReset}}
 	for _, c := range change {
 		c(&r.o)
 	}
