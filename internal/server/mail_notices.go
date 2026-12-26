@@ -70,6 +70,8 @@ const (
 	noticeScopeCleared      = store.NoticeScopeCleared
 	noticeBoundCleared      = store.NoticeBoundCleared
 	noticeAddressReleased   = store.NoticeAddressReleased
+	noticeNoticesOff        = store.NoticeNoticesOff
+	noticeNoticesOn         = store.NoticeNoticesOn
 )
 
 // noticeTimeout bounds the queueing of a notice, which goes on although the
@@ -274,6 +276,10 @@ func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to 
 	}
 	if !on && !m.Ready() {
 		s.log.Info("mail: a security notice not queued: mail is not set up", "mail", kind, "user", userID)
+		return nil
+	}
+	if m.NoticesOff {
+		s.log.Info("mail: a security notice not queued: the security notices are switched off", "mail", kind, "user", userID)
 		return nil
 	}
 	u, ok, err := s.opts.Store.UserByID(ctx, userID)
@@ -542,6 +548,33 @@ func (s *Server) watchProviderAddresses(ctx context.Context) func(r *http.Reques
 				by.unvouched = true
 				s.tellAccount(id, noticeAddressRemoved, by, nil)
 			}
+		}
+	}
+}
+
+// tellOwners queues the notice of kind to every owner's addresses, before it
+// returns: the last one before the security notices are switched off, and the
+// first after they are switched on.
+func (s *Server) tellOwners(r *http.Request, kind string) {
+	st := s.opts.Store
+	ctx := context.WithoutCancel(r.Context())
+	users, err := st.Users(ctx)
+	if err != nil {
+		s.log.Warn("mail: security notices not queued: the owners not read", "mail", kind, "error", err)
+		return
+	}
+	now := s.mailClock().Now()
+	for _, u := range users {
+		if u.Role != store.RoleOwner {
+			continue
+		}
+		e, ok, err := st.UserEmail(ctx, u.ID)
+		if err != nil {
+			s.log.Warn("mail: a security notice not queued: the address not read", "mail", kind, "user", u.ID, "error", err)
+			continue
+		}
+		if to := e.Receives(now); ok && len(to) > 0 {
+			s.queueOne(ctx, u.ID, kind, to, now, s.requestBy(r), nil)
 		}
 	}
 }

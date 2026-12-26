@@ -379,7 +379,8 @@ func TestRestoreNoticesOfTheFurtherKinds(t *testing.T) {
 	bob := userWithAddress(t, b.s, "bob")
 	kinds := []string{NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored,
-		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased}
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased,
+		NoticeNoticesOff, NoticeNoticesOn}
 	for _, kind := range kinds {
 		queueIn(t, b.s, bob.ID, "bob@example.org", kind, func(m *OutboxMail) { m.Kind = kind })
 	}

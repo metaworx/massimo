@@ -66,7 +66,7 @@ func TestMailNoticeSentAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.clock.Add(time.Minute)
-	a.s.wakeMail()
+	switchMailOn(t, a)
 	testkit.Eventually(t, "the restored notice sent", func() bool { return len(a.fake.Messages()) == 1 })
 	m := a.fake.Messages()[0]
 	if m.To[0] != "ann@example.org" || !strings.Contains(mailBodyText(t, m), "The account's login name: “ann”\r\n") ||
@@ -99,8 +99,13 @@ func TestMailNoticeRestoreTakesAnotherKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.fake.SetReply(smtpfake.MAIL, "")
+	// held until the restart, and off by the restore: past the longest wait
+	// nothing goes
+	if r, err := a.st.MailRestore(t.Context()); err != nil || !r.Off {
+		t.Fatal("not off by the restore", r, err)
+	}
 	a.step(t, "the wake", a.s.wakeMail)
-	a.pass(t, mailIdle)
+	a.pass(t, mailMaxAge+time.Hour)
 	rows := a.rows(t)
 	if len(rows) != 2 || len(a.fake.Messages()) != 0 {
 		t.Fatalf("%d rows, %d mails", len(rows), len(a.fake.Messages()))
@@ -151,7 +156,8 @@ func TestMailNoticeRestoreRouteWakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.ok(t, 200, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", a.olgaSession, string(body), n.olgaProof(t))
-	// the restore tells of itself beside it
+	// the restore tells of itself beside it; both go once mail is on again
+	switchMailOn(t, a)
 	subject := "Subject: " + mailTables(t)["en"]["mail."+noticeKeyMade+".subject"] + "\r\n"
 	testkit.Eventually(t, "the restored notice sent", func() bool {
 		return slices.ContainsFunc(a.fake.Messages(), func(m smtpfake.Message) bool { return strings.Contains(m.Data, subject) })
@@ -177,6 +183,8 @@ func TestMailNoticeSealedForTheNextStart(t *testing.T) {
 	if _, err := a.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir, TakeKey: true}); err != nil {
 		t.Fatal(err)
 	}
+	// the hold of the other key alone from here on
+	switchMailOn(t, a)
 	a.step(t, "the wake", a.s.wakeMail)
 	if !strings.Contains(a.mailLines(t), "paused") {
 		t.Errorf("no warning of the hold: %q", a.mailLines(t))

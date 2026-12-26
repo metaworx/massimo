@@ -19,6 +19,8 @@ package server
 //     hourly, and at once when the settings change (mailChanged);
 //   - a mail over the server's limit waits; the 24 hours run neither then
 //     nor while the outbox is paused, the expiry does;
+//   - after a restore of the users mail is off until a person answers
+//     (store/mail_off.go): nothing is sent and no waiting mail ages;
 //   - a warning line of kind mail says that mail fails, that the smarthost
 //     refuses one recipient after another, or that the outbox is paused, and
 //     one line that mail goes out again (logalerts.go settles the alert).
@@ -199,6 +201,9 @@ type mailWorker struct {
 	// refused are the recipients refused for good since the last mail that
 	// went.
 	refused map[string]bool
+	// noticesOff says that the log's last word on the security notices is
+	// that they are off (stands).
+	noticesOff bool
 }
 
 var (
@@ -218,7 +223,12 @@ func (s *Server) mailSetup(ctx context.Context) (store.Mail, store.MailSecret, b
 	if err != nil {
 		return store.Mail{}, store.MailSecret{}, false, err
 	}
-	return m, secret, m.Enabled(), nil
+	// off by a restore, also where a later one brought the switch on
+	restored, err := s.opts.Store.MailRestore(ctx)
+	if err != nil {
+		return store.Mail{}, store.MailSecret{}, false, err
+	}
+	return m, secret, m.Enabled() && !restored.Off, nil
 }
 
 // mailClock is the outbox's clock: Options.mailClock in the tests.
@@ -266,6 +276,9 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	// a security notice waits while mail is set up and off, as the rows
 	// queued before it was switched off do
 	if !on && !(class == store.MailNotice && m.Ready()) || s.opts.Store.ReadOnly() {
+		return mailOff, nil
+	}
+	if class == store.MailNotice && m.NoticesOff {
 		return mailOff, nil
 	}
 	if k.link && s.mailPublicURL() == "" {
@@ -579,7 +592,14 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 		if err := st.PruneEmailOld(ctx, now); err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the addresses replaced not forgotten", "error", err)
 		}
-		s.sendReleases(ctx)
+		if restored, err := w.stands(ctx); err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("mail: the switches not read", "error", err)
+			}
+		} else if !restored {
+			// while a restore holds mail off, the release mails stay due
+			s.sendReleases(ctx)
+		}
 		next, err := w.pass(ctx)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("mail: the outbox failed", "error", err)
@@ -604,22 +624,69 @@ func (s *Server) mailOutboxLoop(ctx context.Context) {
 	}
 }
 
-// readAlert takes the warning that is out from the log, so that a restart
-// writes it no second time.
+// readAlert takes the warnings that are out from the log, so that a restart
+// writes none a second time.
 func (w *mailWorker) readAlert(ctx context.Context) {
-	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: "mail", Limit: 1})
+	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: "mail", Limit: 100})
 	if err != nil {
 		w.s.log.Warn("mail: the log's mail lines not read", "error", err)
 		return
 	}
-	var data struct {
-		Summary struct {
-			State string `json:"state"`
-		} `json:"summary"`
+	slices.SortFunc(evs, func(a, b store.Event) int { return cmp.Compare(b.ID, a.ID) }) // the newest first
+	sending, notices := false, false                                                    // each found
+	for _, ev := range evs {
+		var data struct {
+			Summary struct {
+				State string `json:"state"`
+			} `json:"summary"`
+		}
+		if json.Unmarshal(ev.Data, &data) != nil {
+			continue
+		}
+		switch state := data.Summary.State; state {
+		case mailStateOK, mailStateFailing, mailStateRefusing, mailStatePaused:
+			if !sending && state != mailStateOK {
+				w.alert = state
+			}
+			sending = true
+		case mailStateNoticesOff, mailStateNoticesOn:
+			if !notices {
+				w.noticesOff = state == mailStateNoticesOff
+			}
+			notices = true
+		}
 	}
-	if len(evs) > 0 && evs[0].Level >= store.LevelWarn && json.Unmarshal(evs[0].Data, &data) == nil {
-		w.alert = data.Summary.State
+}
+
+// stands writes the warnings of the two switches where the log has not got
+// them, that a restore switched mail off and that the security notices are
+// off, and reports the former.
+func (w *mailWorker) stands(ctx context.Context) (bool, error) {
+	w.s.settleMu.Lock()
+	defer w.s.settleMu.Unlock()
+	restored, err := w.st.MailRestore(ctx)
+	if err != nil {
+		return false, err
 	}
+	m, _, err := w.st.Mail(ctx)
+	if err != nil {
+		return restored.Off, err
+	}
+	if restored.Off && !restored.Logged {
+		if err := w.st.MailRestoreLogged(ctx); err != nil {
+			return true, err
+		}
+		w.s.logMail(mailStateRestored, "warn")
+	}
+	if m.NoticesOff != w.noticesOff {
+		w.noticesOff = m.NoticesOff
+		if m.NoticesOff {
+			w.s.logMail(mailStateNoticesOff, "warn")
+		} else {
+			w.s.logMail(mailStateNoticesOn, "info")
+		}
+	}
+	return restored.Off, nil
 }
 
 // pass sends every mail that is due, and returns when the next thing is
@@ -634,10 +701,19 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				return time.Time{}, err
 			}
 		}
+		restored, err := w.st.MailRestore(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
 		// a restore gave the store another key: the rows are sealed with it
 		// and wait for the restart, whose worker sends them
 		if w.st.KeyReplaced() {
-			return w.held(ctx, now)
+			return w.held(ctx, now, restored)
+		}
+		// off by a restore: nothing is sent and nothing ages
+		if restored.Off {
+			w.paused = false
+			return time.Time{}, nil
 		}
 		rows, err := w.st.QueuedMail(ctx)
 		if err != nil {
@@ -660,7 +736,7 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 		var next time.Time
 		live := rows[:0]
 		for _, row := range rows {
-			old := row.Created.Add(mailMaxAge)
+			old := ageFrom(row, restored).Add(mailMaxAge)
 			if expired := !row.Expires.IsZero() && !now.Before(row.Expires); expired || !now.Before(old) || !on && !now.Before(row.GiveUp) {
 				w.s.log.Warn("mail given up unsent", "mail", row.Kind, "to", mail.Mask(row.Recipient), "expired", expired)
 				if err := w.st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now); err != nil {
@@ -744,11 +820,20 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 	return time.Time{}, nil
 }
 
+// ageFrom is when row's longest wait began: its making, or the end of the
+// time a restore held mail off.
+func ageFrom(row store.OutboxMail, restored store.MailRestore) time.Time {
+	if restored.Lifted.After(row.Created) {
+		return restored.Lifted
+	}
+	return row.Created
+}
+
 // held is pass while a restore's key waits for the restart: nothing is sent
 // or given up for what does not open, a warning says so, and a mail past its
 // expiry or its longest wait goes, as it would after the restart; a security
 // notice stays.
-func (w *mailWorker) held(ctx context.Context, now time.Time) (time.Time, error) {
+func (w *mailWorker) held(ctx context.Context, now time.Time, restored store.MailRestore) (time.Time, error) {
 	rows, err := w.st.QueuedMail(ctx)
 	if err != nil {
 		return time.Time{}, err
@@ -756,10 +841,10 @@ func (w *mailWorker) held(ctx context.Context, now time.Time) (time.Time, error)
 	w.fails(mailStatePaused, "restart", 0)
 	var next time.Time
 	for _, row := range rows {
-		if row.Class == store.MailNotice {
+		if row.Class == store.MailNotice || restored.Off {
 			continue
 		}
-		old := row.Created.Add(mailMaxAge)
+		old := ageFrom(row, restored).Add(mailMaxAge)
 		if !row.Expires.IsZero() && row.Expires.Before(old) {
 			old = row.Expires
 		}
@@ -932,6 +1017,37 @@ const (
 	mailStatePaused   = "paused"   // the outbox paused
 )
 
+// The states of mail going out again and of the two switches, whose warnings
+// only their own answers settle (sameMailAlert).
+const (
+	mailStateOK         = "ok"
+	mailStateRestored   = "restored"    // a restore switched mail off
+	mailStateSwitchedOn = "switched_on" // and it was switched on again
+	mailStateDismissed  = "dismissed"   // or the warning dismissed
+	mailStateNoticesOff = "notices_off" // the security notices are off
+	mailStateNoticesOn  = "notices_on"
+)
+
+// logMail writes a line of kind mail of state.
+func (s *Server) logMail(state, level string) {
+	ev := systemEvent("mail", 0, map[string]any{"state": state})
+	ev.Level = level
+	s.logServer(ev)
+}
+
+// sameMailAlert reports whether a later line of kind mail settles an alert of
+// that kind: each switch's by its own answers, any other by mail going out.
+func sameMailAlert(alert, later *event) bool {
+	state := summaryText(later, "state")
+	switch summaryText(alert, "state") {
+	case mailStateRestored:
+		return state == mailStateSwitchedOn || state == mailStateDismissed
+	case mailStateNoticesOff:
+		return state == mailStateNoticesOn
+	}
+	return state == mailStateOK
+}
+
 // mailStateRank says which warning says more than another.
 var mailStateRank = map[string]int{mailStateFailing: 1, mailStateRefusing: 2, mailStatePaused: 3}
 
@@ -964,5 +1080,5 @@ func (w *mailWorker) works() {
 		return
 	}
 	w.alert, w.rearmed = "", false
-	w.s.logServer(systemEvent("mail", 0, map[string]any{"state": "ok"}))
+	w.s.logServer(systemEvent("mail", 0, map[string]any{"state": mailStateOK}))
 }

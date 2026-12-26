@@ -1382,8 +1382,10 @@ Notes on the tables:
   `GET /api/v1/settings` does not show it.
   Account mail is two settings (AP Mail, docs/api-v1.md, "Mail"):
   `mail`, a JSON object of the switch, the smarthost's host, port, mode,
-  user and CA certificate, the sender and reply addresses
-  and the server's two limits,
+  user and CA certificate, the sender and reply addresses,
+  the server's two limits
+  and `notices_off`, the switch of the security notices turned off
+  (left out while they are on),
   and `mail.password`, sealed as `push.vapid` is, its key its additional data;
   the box holds the password with a mark of the host, port, mode, user
   and CA it was entered for, and reads as lost beside any other,
@@ -4666,6 +4668,30 @@ A notice whose body does not open with the backup's key is left;
 the log says how many were queued and how many left.
 The server's limits of an hour and a day hold for it as for any other mail.
 A restricted restore brings none: its backup is not trusted.
+With the security notices switched off, as the settings are after the restore,
+none is brought over either, and the line counts them as left.
+
+##### Mail off by a restore
+
+A restore of `users` (`internal/store/mail_off.go`), where the mail settings
+after it name a smarthost and a sender, writes in its own transaction:
+
+- the switch of `mail` off;
+- the setting `mail.off_by_restore`,
+  `{"off": true, "since": …, "lifted": …, "logged": …}`.
+  It is the box's own, restored by no restore, so that restored settings
+  with mail on neither switch it on nor lift it,
+  and it survives restarts, a key taken by the restore included
+  (the outbox is then held until the restart, and off by the restore after it);
+- the waiting mails that carry a link cancelled: the restore removed the links.
+
+While `off` is true nothing is sent, no waiting mail is given up by its age,
+and no release mail is made.
+Switching mail on or dismissing the warning sets `off` false and `lifted`,
+and gives every waiting mail 24 hours from then;
+the 72 hours of a mail run from `lifted` where that is later than its making.
+The server writes the `mail` warning of state `restored` once (`logged`),
+at its next start where the restore ran without one.
 
 A restore that gives the store another key holds the outbox
 until the server's restart, and a `mail` warning says that it is paused:
@@ -4674,7 +4700,7 @@ while the running server still holds the key of before.
 A mail queued in that time is sealed with the restore's key,
 so that the next start sends it;
 a row past its expiry or 72 hours old goes although the outbox is held,
-but no security notice.
+but no security notice, and none while mail is off by the restore.
 Until that restart, the server refuses any further restore and its plan
 (`server_restore_key_waits`, 409):
 it would seal with the key of before.

@@ -216,7 +216,7 @@ const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.s
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + MailRestoreKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -276,6 +276,8 @@ var scopeTables = []scopeTable{
 	// that the server has had a way in: a restore sets it and never clears
 	// it (keepWayIn)
 	{table: "settings", where: `key = '` + WayInKey + `'`},
+	// that a restore switched mail off (mail_off.go)
+	{table: "settings", where: `key = '` + MailRestoreKey + `'`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},
@@ -931,6 +933,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.bringNotices(ctx); err != nil {
+		return err
+	}
+	if err := r.mailOff(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {

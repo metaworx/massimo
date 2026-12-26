@@ -346,7 +346,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
-| `mail` | account mail: the smarthost, the sender and the test mail ("Mail", below); the owner's alone: no other role can be given it, no integration's maximum holds it, and an open server refuses its routes | `GET`/`PUT /api/v1/mail`, `POST /api/v1/mail/test` |
+| `mail` | account mail: the smarthost, the sender and the test mail ("Mail", below); the owner's alone: no other role can be given it, no integration's maximum holds it, and an open server refuses its routes | `GET`/`PUT /api/v1/mail`, `POST /api/v1/mail/test`, `POST /api/v1/mail/dismiss` |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
@@ -861,6 +861,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always | – |
+| `POST /api/v1/mail/dismiss` | – | – |
 | `POST /api/v1/mail/test` | – | always: it uses the stored settings alone |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -5464,6 +5465,7 @@ the last to this computer alone), `user`, `ca` (the smarthost's CA certificate
 as PEM text, empty for the system's), `from_name`, `from`, `reply_to`,
 `per_hour` (30), `per_day` (200, the server's own limits on mail),
 `public_url` (the address mailed links go to, "Mailed links")
+`security_notices`, `off_by_restore` and `waiting` (below),
 and `password`, `none`, `set` or `lost` (stored, and not opened by `opaque.key`
 or not sealed for the server now stored).
 The password is never answered.
@@ -5485,6 +5487,31 @@ certificates, of which it holds the SHA-256 (`ca_sha256`),
 and says of the password `set`, `kept`, `lost`, `cleared` or `none`.
 `"on": false` switches mail off and keeps the settings,
 as `massimo mail off` does on the box.
+
+`security_notices` (true by default) is a switch of its own.
+False, no security notice is queued, every other mail goes as before,
+and a restore brings no waiting notice over.
+Switching it off first queues a last notice (`notice_notices_off`)
+to every owner's confirmed addresses, saying who did it and from where,
+switching it on again a matching one (`notice_notices_on`).
+While it is off the log holds a `mail` warning of state `notices_off`,
+which the switch alone settles.
+
+**After a restore of the users** (the route, a new box's and
+`massimo store restore`; not a plan) mail is off where a smarthost
+and a sender are set up: `on` is false, `off_by_restore` true and
+`waiting` the number of mails that wait.
+Nothing is sent and no waiting mail ages
+(neither the 24 hours of mail switched off nor the 72 hours count),
+whatever a later restore of the settings brings.
+The log holds a `mail` warning of state `restored`.
+`PUT /api/v1/mail` with `"on": true` switches mail on again,
+`POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
+as any mail switched off; the owner's settle of the log's warning
+does the same.
+Either way the 24 and 72 hours of the waiting mails run from that moment.
+A mail with a link that waited is cancelled by the restore,
+which removes its link.
 
 `POST /api/v1/mail/test`, `{"to": "user@example.org"}`,
 sends one mail by the stored settings alone, switched on or off:

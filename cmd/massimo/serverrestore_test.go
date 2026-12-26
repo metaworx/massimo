@@ -42,6 +42,12 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	if _, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOwner}, "x", 0); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := st.SetMail(ctx, func(m *store.Mail) error {
+		m.On, m.Host, m.From = true, "smtp.example.org", "massimo@example.org"
+		return nil
+	}, nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	st.Close()
 	keyFile := filepath.Join(t.TempDir(), "key.txt")
 	os.WriteFile(keyFile, k.File(time.Now()), 0o600)
@@ -95,6 +101,13 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	defer s.Close()
 	if _, ok, _ := s.User(ctx, "late"); ok {
 		t.Fatal("a user added since stayed")
+	}
+	// the command's restore switches mail off too
+	if off, err := s.MailRestore(ctx); err != nil || !off.Off || off.Logged {
+		t.Errorf("mail after the restore: %+v %v", off, err)
+	}
+	if m, _, err := s.Mail(ctx); err != nil || m.On {
+		t.Errorf("mail stayed on: %v %v", m.On, err)
 	}
 	if err := c.restore(ctx, id, restoreArgs{scopes: []string{"bogus"}, keyFile: keyFile}); err == nil || !strings.Contains(err.Error(), "no scope") {
 		t.Fatalf("a bogus scope: %v", err)

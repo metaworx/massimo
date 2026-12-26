@@ -45,6 +45,8 @@ type Mail struct {
 	ReplyTo  string `json:"reply_to"`
 	PerHour  int    `json:"per_hour"`
 	PerDay   int    `json:"per_day"`
+	// NoticesOff is the switch of the security notices, off: none is queued.
+	NoticesOff bool `json:"notices_off,omitempty"`
 }
 
 // DefaultMail is the settings of a server that has none.

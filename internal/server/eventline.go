@@ -88,6 +88,16 @@ func eventMessage(ev event) string {
 			return "mail not sent, tried again later"
 		case "refusing":
 			return "mail refused for one recipient after another: the smarthost's set-up may be wrong"
+		case mailStateRestored:
+			return "mail is off: the users were restored from a backup; switch it on or dismiss this"
+		case mailStateSwitchedOn:
+			return "mail switched on again after the restore"
+		case mailStateDismissed:
+			return "the restore's warning dismissed: mail stays off"
+		case mailStateNoticesOff:
+			return "security notices are switched off"
+		case mailStateNoticesOn:
+			return "security notices are switched on again"
 		}
 		return "mail goes out again"
 	case "key_file":

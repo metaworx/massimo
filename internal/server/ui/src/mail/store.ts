@@ -58,6 +58,15 @@ export function saveMail(body: Record<string, unknown>): Promise<boolean> {
   }, t("mail.saved"), (error) => t("mail.failed", { error }));
 }
 
+/** dismissRestore dismisses the warning that a restore switched mail off. */
+export function dismissRestore(): Promise<boolean> {
+  return runner.run(async () => {
+    const n = session();
+    const got = await api<MailSettings>("POST", "api/v1/mail/dismiss");
+    if (stillSession(n)) settings.value = got;
+  }, t("mail.saved"), (error) => t("mail.failed", { error }));
+}
+
 /** testSaid is what a test mail's answer says: sent, or the step it stopped at and the smarthost's reply. */
 function testSaid(r: MailTest): Outcome {
   if (r.ok) return { text: t("mail.testSent"), ok: true };

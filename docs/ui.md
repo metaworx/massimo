@@ -4450,7 +4450,9 @@ holds, and how many more you may not see;
 The card **E-mail** (`#sys-mail`, a part, `ui/src/mail/`; AP Mail),
 after Sign-in providers, shows to the owner alone,
 and not on a server without users.
-Its form has the switch **Send mail** first, then the smarthost, port,
+Its form has the switches **Send mail** and **Security notices** first
+(under the second, while off, a standing line that nobody is told of changes),
+then the smarthost, port,
 connection, user name, password, CA certificate (PEM text),
 sender name and address, reply-to address and the two limits, and **Save**,
 which sends the changed fields and, as every change that gives access,
@@ -4464,9 +4466,13 @@ with its reply where it gave one;
 it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
+After a restore of the users, a block above the form says that mail is off
+for that reason and how many mails wait, with **Dismiss**
+(mail stays off); the switch **Send mail** reads off, and switching it on
+and saving sends what waited.
 
 The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)
-have no part in the page and no switch: a user cannot turn them off.
+have no part in the page but the owner's switch above: a user cannot turn them off.
 The server mails one to a user's confirmed address,
 and for seven days after a change or removal to the old one too,
 when the password is set, changed or removed, a one-time code is given,

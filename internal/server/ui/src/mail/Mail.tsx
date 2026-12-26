@@ -20,7 +20,7 @@ import { busyProps, useBusy } from "../shared/question";
 import { isShown, showView } from "../shared/pages";
 import { showCard } from "../shared/card";
 import { useLook } from "../shared/look";
-import { said, saveMail, settings, tested, testMail } from "./store";
+import { dismissRestore, said, saveMail, settings, tested, testMail } from "./store";
 import type { MailSettings } from "../api";
 
 const trim = (v: string) => v.trim();
@@ -39,6 +39,7 @@ function MailForm({ m }: { m: MailSettings }) {
   useLook();
   const form = useForm({ key: "mail", name: { key: "mail.formName" }, open: openMail });
   const on = useDraft(m.on, undefined, form.place("on"));
+  const notices = useDraft(m.security_notices, undefined, form.place("security_notices"));
   const host = useDraft(m.host, trim, form.place("host"));
   const port = useDraft(String(m.port), numberNorm, form.place("port"));
   const mode = useDraft(m.mode, undefined, form.place("mode"));
@@ -51,13 +52,14 @@ function MailForm({ m }: { m: MailSettings }) {
   const perDay = useDraft(String(m.per_day), numberNorm, form.place("per_day"));
   // written only: the part's own state, not the forms' store
   const [password, setPassword] = useState("");
-  const drafts = [on, host, port, mode, user, ca, fromName, from, replyTo, perHour, perDay];
+  const drafts = [on, notices, host, port, mode, user, ca, fromName, from, replyTo, perHour, perDay];
   const changed = drafts.some((d) => d.changed) || password !== "";
   form.track(changed, [...drafts, { take: () => setPassword("") }]);
   const server = host.changed || port.changed || mode.changed || user.changed || ca.changed;
   const body = (): Record<string, unknown> => {
     const b: Record<string, unknown> = {};
     if (on.changed) b.on = on.value;
+    if (notices.changed) b.security_notices = notices.value;
     if (host.changed) b.host = host.value.trim();
     if (port.changed) b.port = Number(port.value);
     if (mode.changed) b.mode = mode.value;
@@ -85,8 +87,11 @@ function MailForm({ m }: { m: MailSettings }) {
   return (
     <>
       {!m.public_url && <p class="small bad mail-no-url">{t("mail.noPublicUrl")}</p>}
+      {m.off_by_restore && <MailRestored waiting={m.waiting} />}
       <form {...form.props} class="mail-form" onSubmit={submit}>
         <Switch id="mail-on" name="on" label={t("mail.on")} draft={on} />
+        <Switch id="mail-security-notices" name="security_notices" label={t("mail.securityNotices")} draft={notices} />
+        {!m.security_notices && <p class="small bad wide mail-notices-off">{t("mail.noticesOffWarning")}</p>}
         <TextField label={t("mail.host")} id="mail-host" name="host" inputMode="url" autocapitalize="none" maxLength={255} placeholder="mail.example.org" draft={host} />
         <NumberField label={t("mail.port")} id="mail-port" name="port" min={1} max={65535} step={1} inputMode="numeric" draft={port} />
         <Select label={t("mail.mode")} id="mail-mode" name="mode" wide options={modes} draft={mode} />
@@ -113,6 +118,17 @@ function MailForm({ m }: { m: MailSettings }) {
       <ResultLine res={said.value} cls="small" id="mail-msg" role="status" />
       <MailTestForm unsaved={changed} />
     </>
+  );
+}
+
+/** MailRestored says that a restore switched mail off and what waits, and dismisses that. */
+function MailRestored({ waiting }: { waiting: number }) {
+  const dismiss = useBusy();
+  return (
+    <div class="mail-restored">
+      <p class="small bad">{t("mail.restoredOff")} {t("mail.restoredWaiting", { n: waiting })}</p>
+      <button type="button" {...busyProps("mail-dismiss", dismiss.busy)} onClick={() => dismiss.run(dismissRestore)}>{t("mail.dismiss")}</button>
+    </div>
   );
 }
 

@@ -61,6 +61,12 @@ type mailView struct {
 	ReplyTo  string `json:"reply_to"`
 	PerHour  int    `json:"per_hour"`
 	PerDay   int    `json:"per_day"`
+	// SecurityNotices is the switch of the security notices, apart from On.
+	SecurityNotices bool `json:"security_notices"`
+	// OffByRestore says that a restore of the users switched mail off and
+	// nobody has answered it; Waiting is how many mails wait for that.
+	OffByRestore bool `json:"off_by_restore"`
+	Waiting      int  `json:"waiting"`
 	// Password is none, set or lost (it does not open); never the password.
 	Password string `json:"password"`
 	// PublicURL is the https address mailed links go to, "" where the
@@ -83,6 +89,8 @@ type mailRequest struct {
 	PerHour  *int    `json:"per_hour"`
 	PerDay   *int    `json:"per_day"`
 	Password *string `json:"password"`
+	// SecurityNotices switches the security notices.
+	SecurityNotices *bool `json:"security_notices"`
 }
 
 // mailTestRequest is the body of POST /api/v1/mail/test: the recipient, and
@@ -100,8 +108,12 @@ type mailTestView struct {
 	Line  string `json:"line,omitempty"`
 }
 
-func (s *Server) viewMail(m store.Mail, secret store.MailSecret) mailView {
-	v := mailView{PublicURL: s.mailPublicURL(), On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
+func (s *Server) viewMail(ctx context.Context, m store.Mail, secret store.MailSecret) (mailView, error) {
+	restored, err := s.opts.Store.MailRestore(ctx)
+	if err != nil {
+		return mailView{}, fail(http.StatusInternalServerError, "%v", err)
+	}
+	v := mailView{SecurityNotices: !m.NoticesOff, OffByRestore: restored.Off, PublicURL: s.mailPublicURL(), On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
 		From: m.From, ReplyTo: m.ReplyTo, PerHour: m.PerHour, PerDay: m.PerDay, Password: "none"}
 	switch {
 	case secret.Lost:
@@ -109,7 +121,14 @@ func (s *Server) viewMail(m store.Mail, secret store.MailSecret) mailView {
 	case secret.Set:
 		v.Password = "set"
 	}
-	return v
+	if restored.Off {
+		rows, err := s.opts.Store.QueuedMail(ctx)
+		if err != nil {
+			return mailView{}, fail(http.StatusInternalServerError, "%v", err)
+		}
+		v.On, v.Waiting = false, len(rows)
+	}
+	return v, nil
 }
 
 // decodeMail reads a body of the mail routes into v: known fields alone,
@@ -134,7 +153,59 @@ func (s *Server) getMail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	writeJSON(w, http.StatusOK, s.viewMail(m, secret))
+	return s.writeMail(w, r, m, secret)
+}
+
+// writeMail answers the settings as stored.
+func (s *Server) writeMail(w http.ResponseWriter, r *http.Request, m store.Mail, secret store.MailSecret) error {
+	v, err := s.viewMail(r.Context(), m, secret)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, v)
+	return nil
+}
+
+// postMailDismiss handles POST /api/v1/mail/dismiss: the warning that a
+// restore switched mail off is dismissed, and mail stays switched off as any
+// other.
+func (s *Server) postMailDismiss(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	s.settleMu.Lock()
+	err = s.dismissRestore(r)
+	s.settleMu.Unlock()
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	m, secret, err := st.Mail(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	return s.writeMail(w, r, m, secret)
+}
+
+// dismissRestore ends a restore's hold of mail with mail switched off. The
+// caller holds s.settleMu.
+func (s *Server) dismissRestore(r *http.Request) error {
+	st := s.opts.Store
+	ctx := context.WithoutCancel(r.Context())
+	restored, err := st.MailRestore(ctx)
+	if err != nil || !restored.Off {
+		return err
+	}
+	// off first: a later restore of the settings may have brought it on
+	if _, _, err := st.SetMail(ctx, func(m *store.Mail) error { m.On = false; return nil }, nil, byOf(r)); err != nil {
+		return err
+	}
+	if _, err := st.LiftMailRestore(ctx, s.mailClock().Now(), byOf(r)); err != nil {
+		return err
+	}
+	s.logMail(mailStateDismissed, "info")
+	s.mailChanged()
+	s.log.Info("mail stays off: the restore's warning dismissed", "remote", s.clientIP(r))
 	return nil
 }
 
@@ -148,6 +219,9 @@ func (q mailRequest) apply(m *store.Mail) error {
 	}
 	if q.On != nil {
 		m.On = *q.On
+	}
+	if q.SecurityNotices != nil {
+		m.NoticesOff = !*q.SecurityNotices
 	}
 	if q.Host != nil {
 		v := strings.TrimSpace(*q.Host)
@@ -240,11 +314,16 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	was := m.NoticesOff
 	if err := req.apply(&m); err != nil {
 		return err
 	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
+	}
+	// the owners' last notice is queued before the switch takes effect
+	if !was && m.NoticesOff {
+		s.tellOwners(r, noticeNoticesOff)
 	}
 	m, secret, err := st.SetMail(r.Context(), req.apply, req.Password, byOf(r))
 	if err != nil {
@@ -267,12 +346,26 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	case before.Set:
 		password = "cleared"
 	}
+	if was && !m.NoticesOff {
+		s.tellOwners(r, noticeNoticesOn)
+	}
+	// switching mail on answers a restore's hold
+	if req.On != nil && *req.On {
+		s.settleMu.Lock()
+		lifted, err := st.LiftMailRestore(context.WithoutCancel(r.Context()), s.mailClock().Now(), byOf(r))
+		if lifted {
+			s.logMail(mailStateSwitchedOn, "info")
+		}
+		s.settleMu.Unlock()
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
 	s.mailChanged() // a paused outbox tries at once
 	auditDetail(r, map[string]any{"mail": map[string]any{"on": m.On, "host": m.Host, "port": m.Port, "mode": m.Mode,
-		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password}})
+		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password, "security_notices": !m.NoticesOff}})
 	s.log.Info("mail settings changed", "on", m.On, "host", m.Host, "port", m.Port, "mode", m.Mode, "remote", s.clientIP(r))
-	writeJSON(w, http.StatusOK, s.viewMail(m, secret))
-	return nil
+	return s.writeMail(w, r, m, secret)
 }
 
 // caFingerprint is the SHA-256 of the certificates of a canonical CA text,

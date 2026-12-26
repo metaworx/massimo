@@ -5,12 +5,13 @@ smarthost and the sender saved, the password never read back, forgotten
 when the server changes, and a test mail to a smarthost that does not
 answer. No mail leaves the machine: the smarthost is a port of this
 computer with nothing behind it."""
+import json
 import socket
 
 import pytest
 
 from conftest import api_call
-from helpers import named_buttons, scroll_width, show_view, wait_until
+from helpers import named_buttons, safe_route, scroll_width, show_view, wait_until
 
 PASSWORD = "smtp-password-of-the-ui-test"
 DEFAULTS = {"on": False, "host": "", "port": 587, "mode": "starttls", "user": "", "ca": "", "from_name": "", "from": "",
@@ -68,3 +69,51 @@ def test_settings_and_test_mail(page, case):
             "no switch for every role on mail, the owner's alone"
     finally:
         api_call("PUT", "api/v1/mail", DEFAULTS)
+
+
+@pytest.mark.fresh_session
+def test_security_notices_switch(page, case):
+    """The security notices have a switch of their own: off, saved, the card
+    says so in a standing line, also after it is shown anew; on again the
+    line goes."""
+    try:
+        show_view(page, "system")
+        card = page.locator("#sys-mail")
+        switch = card.locator("#mail-security-notices")
+        card.locator("#mail-host").wait_for()
+        assert switch.is_checked() and card.locator(".mail-notices-off").count() == 0, "on by default"
+        card.locator("label.switch:has(#mail-security-notices)").click()
+        card.locator(".mail-form button[type=submit]").click()
+        card.locator(".mail-notices-off").wait_for()
+        assert card.locator(".mail-notices-off").inner_text() == page.evaluate("t('mail.noticesOffWarning')")
+        assert api_call("GET", "api/v1/mail")["security_notices"] is False
+        named_buttons(page, "System settings → E-mail")
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
+        card.locator("label.switch:has(#mail-security-notices)").click()
+        card.locator(".mail-form button[type=submit]").click()
+        assert wait_until(page, "!document.querySelector('#sys-mail .mail-notices-off')", 5), "on again"
+        assert api_call("GET", "api/v1/mail")["security_notices"] is True
+    finally:
+        api_call("PUT", "api/v1/mail", {**DEFAULTS, "security_notices": True})
+
+
+@pytest.mark.fresh_session
+def test_mail_off_by_a_restore(page, case):
+    """After a restore the card says why mail is off and how much waits, its
+    switch off; Dismiss takes the notice away. The server's answer is made
+    up: the suite restores nothing."""
+    stored = api_call("GET", "api/v1/mail")
+    held = {**stored, "on": False, "off_by_restore": True, "waiting": 3}
+    safe_route(page, "**/api/v1/mail", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(held)))
+    safe_route(page, "**/api/v1/mail/dismiss", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(stored)))
+    show_view(page, "system")
+    card = page.locator("#sys-mail")
+    banner = card.locator(".mail-restored")
+    banner.wait_for()
+    said = page.evaluate("t('mail.restoredOff') + ' ' + t('mail.restoredWaiting', {n: 3})")
+    assert banner.locator("p").inner_text() == said
+    assert not card.locator("#mail-on").is_checked(), "the switch off"
+    named_buttons(page, "System settings → E-mail")
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
+    banner.locator("button").click()
+    assert wait_until(page, "!document.querySelector('#sys-mail .mail-restored')", 5), "dismissed"

@@ -777,6 +777,17 @@ which passes it on and signs it with DKIM.
   the one chosen under **My settings**,
   else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
+- **After a restore of the users** mail is off, so that you can look
+  at the restored accounts before anything is mailed to them.
+  The card says so and how many mails wait, and the log holds a warning.
+  Switch **Send mail** on and save to send them,
+  or press **Dismiss** to leave mail off.
+  Until you do one of the two, waiting mail does not get too old.
+- **Security notices** is a switch of its own, on by default.
+  Off, nobody is told of changes to their account;
+  all other mail, such as confirmation links, goes on.
+  Every owner is mailed when it is switched off and on again,
+  and the card and the log say so while it is off.
 
 ### Your e-mail address
 
@@ -880,7 +891,9 @@ Massimo never asks you by mail to call a number, open a link or send a password.
   the old one receives them too.
 - An address that goes with its provider's account receives nothing more.
   Where no older address lasts, nobody can be told.
-- You cannot turn them off, and a disabled account still gets them.
+- You cannot turn them off for your account, and a disabled account
+  still gets them. The owner can switch them off for the whole server
+  ("E-mail" above).
 - One wrong code sends no mail.
 - Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
   The password, the address, turning off or resetting the second factor,

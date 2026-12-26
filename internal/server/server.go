@@ -2220,6 +2220,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/mail", capMail, s.getMail)
 	api("PUT /api/v1/mail", capMail, s.putMail)
 	api("POST /api/v1/mail/test", capMail, s.postMailTest)
+	api("POST /api/v1/mail/dismiss", capMail, s.postMailDismiss)
 	api("POST /api/v1/mail-links/open", "none", s.postLinkOpen)
 	api("POST /api/v1/mail-links/register", "none", s.postLinkRegister)
 	api("POST /api/v1/mail-links/redeem", "none", s.postLinkRedeem)

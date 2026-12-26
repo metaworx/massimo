@@ -47,6 +47,9 @@ const (
 	NoticeScopeCleared      = "notice_scope_cleared"
 	NoticeBoundCleared      = "notice_bound_cleared"
 	NoticeAddressReleased   = "notice_address_released"
+	// The two of the security notices' own switch, told to the owners.
+	NoticeNoticesOff = "notice_notices_off"
+	NoticeNoticesOn  = "notice_notices_on"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -58,7 +61,8 @@ func NoticeKinds() []string {
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
 		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
-		NoticeBoundCleared, NoticeAddressReleased, NoticeMore}
+		NoticeBoundCleared, NoticeAddressReleased,
+		NoticeNoticesOff, NoticeNoticesOn, NoticeMore}
 }
 
 // NoticeReserved reports whether a kind of notice tells of a takeover: it
@@ -69,7 +73,8 @@ func NoticeReserved(kind string) bool {
 	case NoticePasswordSet, NoticePasswordChanged, NoticePasswordRemoved, NoticeAddressChanged, NoticeAddressRemoved,
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
-		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased:
+		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased,
+		NoticeNoticesOff, NoticeNoticesOn:
 		return true
 	}
 	return false
