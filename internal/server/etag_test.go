@@ -4,13 +4,17 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	goruntime "runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
@@ -127,6 +131,109 @@ func TestProgramTag(t *testing.T) {
 	// Without If-Match a write is unconditional.
 	if code, _ := putProgram(t, base+"rooms/2/program", "", monday); code != 200 {
 		t.Fatalf("without If-Match: %d", code)
+	}
+}
+
+// parkedInProgramOf reports whether the goroutine of the test function
+// named by caller waits for a mutex inside programOf: its stack is the
+// one thing that shows a call has got as far as the lock, where the
+// product keeps no mark of it.
+func parkedInProgramOf(caller string) bool {
+	buf := make([]byte, 1<<16)
+	n := goruntime.Stack(buf, true)
+	for n == len(buf) { // cut short: the stacks of the parallel tests are many
+		buf = make([]byte, 2*len(buf))
+		n = goruntime.Stack(buf, true)
+	}
+	for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+		header, _, _ := strings.Cut(g, "\n")
+		waits := strings.Contains(header, "[sync.Mutex.Lock") || strings.Contains(header, "[semacquire")
+		if waits && strings.Contains(g, "(*runtime).programOf(") && strings.Contains(g, caller) {
+			return true
+		}
+	}
+	return false
+}
+
+// A call of programOf that waits for the lock of the pending programmes,
+// while another call sees the Cube's new configuration and ends the
+// entry, answers with the new programme: it reads the configuration
+// under that lock. Read before the lock, it showed the old programme as
+// no longer pending, under a tag the room never had. The test holds the
+// lock, so that the call is known to wait at it (its stack shows that;
+// the product keeps no mark of it): a read before the lock is done by
+// then.
+func TestProgramOfReadsUnderTheLock(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, storedRooms(), quiet())
+	rt, snap := r.rt, r.rt.client.Snapshot()
+	const rf cube.RFAddress = 0x0a0204
+	rt.pumpSync(t) // the greeting's events handled: no call of the pump meets the lock held below
+	c := snap.Config(rf)
+	if c == nil || c.Thermostat == nil {
+		t.Fatalf("0a0204's configuration %+v", c)
+	}
+	old := c.Thermostat.WeekProgram
+	written := old
+	written[cube.Monday] = cube.DayProgram{{Temp: 17, Until: 360}, {Temp: 21.5, Until: 1320}, {Temp: 17, Until: 1440}}
+	newRaw, err := cube.EncodeWeekProgram(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := slices.Clone(c.Raw)
+	at := -1 // where the week programme lies in the C line
+	for i := 0; at < 0 && i+cube.WeekProgramSize <= len(raw); i++ {
+		if samePrograms(cube.DecodeWeekProgram(raw[i:i+cube.WeekProgramSize]), old) {
+			at = i
+		}
+	}
+	if at < 0 || samePrograms(old, written) {
+		t.Fatalf("0a0204's programme is not in its C line, or the written one is the old one")
+	}
+	copy(raw[at:], newRaw)
+	if got, err := cube.DecodeConfig(raw); err != nil || !samePrograms(got.Thermostat.WeekProgram, written) {
+		t.Fatalf("the C line with the written programme: %v, %v", got, err)
+	}
+	arrived := cube.Message{Type: 'C', Data: rf.String() + "," + base64.StdEncoding.EncodeToString(raw)}
+	rt.programs.note(rf, written) // the write on its way
+
+	p := &rt.programs
+	p.mu.Lock()
+	unlock := sync.OnceFunc(p.mu.Unlock)
+	t.Cleanup(unlock)
+	type answer struct {
+		prog        cube.WeekProgram
+		pending, ok bool
+	}
+	got := make(chan answer, 1)
+	go func() {
+		prog, pending, ok := rt.programOf(rf)
+		got <- answer{prog, pending, ok}
+	}()
+	testkit.Eventually(t, "the call to wait for the lock", func() bool {
+		return parkedInProgramOf("TestProgramOfReadsUnderTheLock")
+	})
+	// The Cube's new line arrives, and another call, the pump's, sees it
+	// and ends the entry.
+	if err := snap.Apply(arrived, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	delete(p.set, rf)
+	unlock()
+	select {
+	case a := <-got:
+		if !a.ok || a.pending || !samePrograms(a.prog, written) {
+			which := "neither the old nor the written programme"
+			switch {
+			case samePrograms(a.prog, old):
+				which = "the old programme"
+			case samePrograms(a.prog, written):
+				which = "the written programme"
+			}
+			t.Fatalf("answered %s, pending %v, ok %v: want the written programme, no longer pending", which, a.pending, a.ok)
+		}
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("the call did not answer once the lock was free")
 	}
 }
 
