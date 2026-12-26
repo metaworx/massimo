@@ -25,8 +25,11 @@ package server
 // An id is a number a client can make up, so the stream keeps for each
 // key, and each user a key acts for, the number it first subscribed at and
 // the units it was sent: it resumes no id from before that, and tells no
-// unit_gone of a unit it did not send it, whose uuid it would give away. A
-// unit that is gone and in no change of the ring is forgotten, and a stream
+// unit_gone of a unit it did not send it, whose uuid it would give away.
+// A replay tells gone also a unit that came and went since the id it
+// resumes, where the key was sent it meanwhile: a client may have read it
+// and been cut off before an id that says so (sentSince). A unit that is
+// gone and in no change of the ring is forgotten, and a stream
 // that reaches a change the ring has dropped ends.
 
 import (
@@ -165,7 +168,10 @@ func unitCallerOf(p *principal) unitCaller {
 
 // unitTold is what the ring has sent a caller: first is the number of the
 // newest change at its first subscription, before which no id is one it
-// read, and units the uuids it was sent. marked is the newest change's
+// read; where that subscription was told to start over (resynced), first
+// itself may be the id it came with, and is not resumed either. units is
+// the uuids it was sent, each with the newest change's number at the last
+// sending. marked is the newest change's
 // number when an event was last sent to it with units.control held, and
 // without: a client with an id no newer than that of the other value may
 // show the other control marks. One key may have several clients, each
@@ -173,10 +179,11 @@ func unitCallerOf(p *principal) unitCaller {
 // by what was sent, not by what is seen. streams counts those open. Under
 // the stream's mu.
 type unitTold struct {
-	first   uint64
-	units   map[string]bool
-	marked  map[bool]uint64
-	streams int
+	first    uint64
+	resynced bool
+	units    map[string]uint64
+	marked   map[bool]uint64
+	streams  int
 }
 
 // publish numbers a change, keeps it and hands it to the subscribers. One
@@ -394,15 +401,17 @@ func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) 
 		if len(h.told) >= maxTracked {
 			maps.DeleteFunc(h.told, func(_ unitCaller, t *unitTold) bool { return t.streams == 0 })
 		}
-		told = &unitTold{first: h.seq, units: map[string]bool{}, marked: map[bool]uint64{}}
+		told = &unitTold{first: h.seq, resynced: last != "", units: map[string]uint64{}, marked: map[bool]uint64{}}
 		h.told[caller] = told
 	}
 	told.streams++
 	sub.told = told
-	if kept, ok := h.after(last); ok && !first && h.seq-uint64(len(kept)) >= told.first {
+	kept, ok := h.after(last)
+	from := h.seq - uint64(len(kept)) // the number of last, where ok
+	if ok && !first && (from > told.first || from == told.first && !told.resynced) {
 		sub.replay, sub.resumed = slices.Clone(kept), true
 		at, sent := told.marked[!p.has("units.control")]
-		sub.remark = sent && h.seq-uint64(len(kept)) <= at
+		sub.remark = sent && from <= at
 	} else {
 		sub.units = oldestUnits(h.known)
 	}
@@ -452,14 +461,23 @@ func (s *Server) tellUnit(sub *unitSubscription, kind, uuid string, control bool
 	}
 	switch {
 	case kind == unitGoneEvent:
-		if !sub.told.units[uuid] {
+		if _, sent := sub.told.units[uuid]; !sent {
 			return false, true
 		}
 	case h.holds(uuid):
-		sub.told.units[uuid] = true
+		sub.told.units[uuid] = h.seq
 	}
 	sub.told.marked[control] = h.seq
 	return true, true
+}
+
+// sentSince says whether the caller of sub was sent the unit uuid when
+// the newest change's number was seq or later.
+func (s *Server) sentSince(sub *unitSubscription, uuid string, seq uint64) bool {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	at, sent := sub.told.units[uuid]
+	return sent && at >= seq
 }
 
 // currentUnit is the unit as last announced, nil for one gone; false where
@@ -611,7 +629,12 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			return false
 		}
 		if kind == "" {
-			return true
+			// A replay's unit that was neither there for the caller at
+			// the id nor is now, c.first being its first change since.
+			if c.first == 0 || !s.sentSince(sub, c.id, c.first) {
+				return true
+			}
+			kind, data = unitGoneEvent, unitGone{ID: c.id}
 		}
 		send, held := s.tellUnit(sub, kind, c.id, who.has("units.control"), c.seq)
 		if send {
@@ -640,9 +663,10 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		return ok
 	}
 	if sub.resumed {
-		// before the replay: it carries no id, so a client cut off in it
-		// resumes from one that still asks for it, and one that reads an
-		// id of the replay has had it
+		// Before the replay, so that a client that reads an id of the
+		// replay has had all of it. One cut off sooner resumes from its
+		// old id, which still asks for it, and is told gone what it was
+		// shown and is gone by then (sentSince).
 		if sub.remark && !remark() {
 			return nil
 		}
@@ -653,6 +677,10 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		}
 	} else {
 		if last != "" {
+			// An empty id has an EventSource forget its last one: cut off
+			// before the last unit, which alone carries an id, it asks for
+			// all of them again.
+			fmt.Fprint(w, "id:\n")
 			writeEvent(w, event{Kind: "resync", Source: "system", Level: "info", Time: time.Now()}, "")
 		}
 		views, ok := s.seenUnits(ctx, who, sub.units)

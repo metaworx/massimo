@@ -6153,7 +6153,16 @@ then the units it sees, and the client drops any other.
 So does an id from before the first stream that the same key,
 for the same user it acts for, opened:
 a new key starts over.
+The `resync` event carries an empty `id:`,
+so that an `EventSource` forgets its last id;
+a client that passes `last_event_id` itself drops it on `resync`,
+and every unit it shows.
+Cut off before the next id, it then starts over.
+Where the server has forgotten the key,
+the newest id itself may get `resync` once more.
 A `unit_gone` comes only for a unit that the stream sent that key.
+A replay may name one that the client does not show,
+made and deleted again since its id; the client ignores it.
 Another installation id accepted for an integration,
 and a restore of a server backup, end every units stream,
 and its client gets `resync`.

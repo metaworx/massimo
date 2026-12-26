@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -344,7 +345,8 @@ func replayed(t *testing.T, r *rig, last, token string, headers map[string]strin
 
 // A replay tells each unit once, however often it changed: as unit where its
 // description did, a deleted one once and without its content, one made and
-// deleted meanwhile not at all.
+// deleted meanwhile not at all, unless the key was sent it meanwhile: a
+// client of it may show it.
 func TestUnitStreamReplayCollapsed(t *testing.T) {
 	t.Parallel()
 	r, _, key, u := unitRig(t)
@@ -354,6 +356,7 @@ func TestUnitStreamReplayCollapsed(t *testing.T) {
 	described := writtenUnit(t, r, "PUT", unitPath+"3", key, unitDesc)
 	first := openUnits(t, r, "", owner, nil)
 	ev, _ := first.Await(t, testkit.Cursor(0), "the state's id", func(e testkit.Event) bool { return e.ID != "" })
+	endUnitStreams(t, r, first)
 	patch := func(path, mode string) {
 		t.Helper()
 		writtenUnit(t, r, "PATCH", path+"/state", key, `{"values":{"mode":"`+mode+`"}}`)
@@ -394,6 +397,17 @@ func TestUnitStreamReplayCollapsed(t *testing.T) {
 	// each id has told every change before it: the last is the newest
 	if last := got[len(got)-1].ID; last == "" || got[0].ID == "" {
 		t.Errorf("the replay's ids: %q %q", got[0].ID, last)
+	}
+
+	// another client of the key is sent a unit that then goes
+	other := openUnits(t, r, "", owner, nil)
+	seen := writtenUnit(t, r, "PUT", unitPath+"5", key, unitDesc)
+	unitEventOf(t, other, testkit.Cursor(0), "unit", seen.ID)
+	remove(unitPath + "5")
+	_, got = replayed(t, r, ev.ID, owner, nil)
+	all := fmt.Sprint(got)
+	if len(got) != 4 || got[3].Kind != "unit_gone" || !strings.Contains(got[3].Data, seen.ID) || strings.Contains(all, brief.ID) {
+		t.Errorf("the replay after another client's unit: %s", all)
 	}
 }
 
@@ -1016,5 +1030,107 @@ func TestUnitStreamControlChangedByTheMaximum(t *testing.T) {
 	}
 	if _, data, _ := unitEventOf(t, w, at, "unit", u.ID); controlMarks(data) != [2]any{false, false} {
 		t.Errorf("told again: %v", data)
+	}
+}
+
+// wasToldGone fails unless got takes the unit id away.
+func wasToldGone(t *testing.T, got []testkit.Event, id string) {
+	t.Helper()
+	if !slices.ContainsFunc(got, func(e testkit.Event) bool { return e.Kind == "unit_gone" && strings.Contains(e.Data, id) }) {
+		t.Errorf("a client keeps a unit that is gone: %+v", got)
+	}
+}
+
+// A client that reads a new unit from the resend of a resume, or from an
+// event of a replay that carries no id, and is cut off before the next id,
+// is told gone when the unit is deleted before it resumes.
+func TestUnitStreamGoneAfterACut(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"the resend", "an event without an id"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			r, key, u, token, set := controlRig(t, "a user")
+			w := openUnits(t, r, "", token, nil)
+			ev, _, _ := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+			endUnitStreams(t, r, w)
+			if how == "the resend" {
+				set("read", "units.read")
+			} else {
+				r.s.unitChanged(t.Context(), u.ID)
+			}
+			made := writtenUnit(t, r, "PUT", unitPath+"2", key, unitDesc)
+			r.s.unitChanged(t.Context(), u.ID)
+			w, got := replayed(t, r, ev.ID, token, nil)
+			endUnitStreams(t, r, w)
+			// what the client reads before it is cut off has no id
+			at := slices.IndexFunc(got, func(e testkit.Event) bool { return strings.Contains(e.Data, made.ID) })
+			if at < 0 || slices.ContainsFunc(got[:at+1], func(e testkit.Event) bool { return e.ID != "" }) {
+				t.Fatalf("the new unit before any id: %+v", got)
+			}
+			deleteUnit(t, r, unitPath+"2", key)
+			_, got = replayed(t, r, ev.ID, token, nil)
+			wasToldGone(t, got, made.ID)
+		})
+	}
+}
+
+// firstLines is the first n lines a stream sends.
+func firstLines(t *testing.T, r *rig, query, token string, n int) []string {
+	t.Helper()
+	resp, _ := testkit.Request(t, r.ts.URL, "GET", unitStreamPath+query, token, "",
+		testkit.WithoutContentType(), testkit.OpenBody())
+	defer resp.Body.Close()
+	rd := bufio.NewScanner(resp.Body)
+	var lines []string
+	for len(lines) < n && rd.Scan() {
+		lines = append(lines, rd.Text())
+	}
+	return lines
+}
+
+// A caller the server does not know comes with the newest id, is told to
+// start over and is cut off before the last unit, the only one with an id.
+// The resync has an EventSource forget its id, and the same id sent again
+// starts over again.
+func TestUnitStreamResyncCutOff(t *testing.T) {
+	t.Parallel()
+	r, _, key, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	r.keepAliveByTest()
+	second := writtenUnit(t, r, "PUT", unitPath+"2", key, unitDesc)
+	w := openUnits(t, r, "", owner, nil)
+	ev, _ := w.Await(t, testkit.Cursor(0), "the state's id", func(e testkit.Event) bool { return e.ID != "" })
+	endUnitStreams(t, r, w)
+	h := &r.s.unitStream
+	h.mu.Lock()
+	clear(h.told)
+	h.mu.Unlock()
+	if got := firstLines(t, r, "?last_event_id="+ev.ID, owner, 2); !slices.Equal(got, []string{"id:", "event: resync"}) {
+		t.Fatalf("the resync: %q", got)
+	}
+	for _, c := range []struct {
+		who, last string
+		resync    bool
+	}{
+		{"the old id again", ev.ID, true},
+		{"no id, as an EventSource sends after the empty one", "", false},
+	} {
+		w, got := replayed(t, r, c.last, owner, nil)
+		endUnitStreams(t, r, w)
+		want := []string{"unit " + u.ID, "unit " + second.ID}
+		if c.resync {
+			want = append([]string{"resync "}, want...)
+		}
+		var told []string
+		for _, e := range got {
+			var d struct{ ID string }
+			if err := json.Unmarshal([]byte(e.Data), &d); err != nil {
+				t.Fatal(err)
+			}
+			told = append(told, e.Kind+" "+d.ID)
+		}
+		if !slices.Equal(told, want) {
+			t.Errorf("%s: %q, want %q", c.who, told, want)
+		}
 	}
 }

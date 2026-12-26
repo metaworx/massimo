@@ -80,6 +80,11 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
   - An id is resumed only from a key's first stream on,
     and `unit_gone` goes only for a unit sent to that key,
     so that a made-up id gives away no unit's uuid.
+    A replay also sends `unit_gone` for a unit made and deleted since the id
+    where the key was sent it,
+    since a client may have read it and been cut off.
+  - `resync` carries an empty `id:`,
+    so that a client cut off within what follows starts over.
 - **D23-A**, taken by the owner on 2026-12-26:
   a unit that becomes unavailable is sent on the units' stream
   as `unit_state`, or as `unit` where its description changed too,

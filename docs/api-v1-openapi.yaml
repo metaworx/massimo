@@ -1193,6 +1193,10 @@ paths:
         last_event_id, gets one event for each unit that changed since, not
         every one with an id; an id the server no longer holds, or one from
         before the key's first stream, gets a resync event, then the units.
+        The resync carries an empty id, so that an EventSource forgets its
+        last one; a client that passes last_event_id itself drops it, and
+        its units, on resync. A replay may send unit_gone for a unit the
+        client does not show; it ignores that.
         The stream asks units.read, not read, at each keep-alive comment
         (every 30 seconds); a caller that gained or lost units.control is
         sent its units again there, as unit events with no id, and a resume

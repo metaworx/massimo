@@ -470,8 +470,9 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		h()
 	}
 	var unitsWere bool
+	var capsWere []string
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
-		unitsWere = i.UnitsToIntegrations
+		unitsWere, capsWere = i.UnitsToIntegrations, i.MaxCaps
 		if err := mayGive(*i); err != nil {
 			return err
 		}
@@ -496,11 +497,11 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}, principalOf(r).userID())
 	s.unitsChanged(r.Context()) // also where only the read after the commit failed
-	if req.MaxCaps != nil {
-		s.streamNudge.nudge() // its streams look at their capabilities at once
-	}
 	if err != nil {
 		return integrationFail(err)
+	}
+	if !slices.Equal(capsWere, i.MaxCaps) {
+		s.streamNudge.nudge() // its streams look at their capabilities at once
 	}
 	if unitsWere != i.UnitsToIntegrations {
 		auditChange(r, "units_to_integrations", unitsWere, i.UnitsToIntegrations)
