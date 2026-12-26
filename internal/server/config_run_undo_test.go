@@ -7,6 +7,7 @@ package server
 // Block 4, after its review).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -109,7 +110,7 @@ func halfDay(on *atomic.Bool) startOpt {
 func TestConfigRunUndoHalfADay(t *testing.T) {
 	t.Parallel()
 	for _, third := range []string{"", "before the plan", "while waiting"} {
-		t.Run(third, func(t *testing.T) {
+		t.Run(cmp.Or(third, "nobody"), func(t *testing.T) {
 			t.Parallel()
 			var on atomic.Bool
 			on.Store(true)
