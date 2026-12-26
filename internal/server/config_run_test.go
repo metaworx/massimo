@@ -233,7 +233,8 @@ func TestConfigRunWaitsAtTheCeiling(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "POST", runPath+"?plan="+r.planned(other).Plan, "", other); code != 409 || !strings.Contains(text, "config_run_running") {
 		t.Errorf("second run: %d %s", code, text)
 	}
-	if why := r.s.radioBusy(); !strings.Contains(why, "settings run") {
+	// A waiting run holds no update.
+	if why := r.s.radioBusy(); why != "" {
 		t.Errorf("radio busy %q", why)
 	}
 

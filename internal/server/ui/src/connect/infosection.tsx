@@ -138,8 +138,8 @@ function Fold({ id, url }: { id: string; url: string }) {
  * certificate shows once the server answers; where the certificate changed, the one trusted and
  * the new one; where the server answers over HTTPS, the certificate the
  * probe found at the address in use, its subject, issuer, names, validity
- * and fingerprint, and since when it is trusted: since the user compared
- * its fingerprint (trust), or by the phone, a certificate authority
+ * and fingerprint, and since when it is trusted: since the user confirmed
+ * the server, or by the phone, a certificate authority
  * having signed it; where it does not answer, the fingerprint pinned and
  * since when (connect.certPinned), or where none is pinned that the
  * certificate shows once it answers (connect.certWaiting); over plain

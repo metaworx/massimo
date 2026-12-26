@@ -180,7 +180,7 @@ func TestRepairRelink(t *testing.T) {
 	}
 	// 14 radiograms, three of them with the room flag to a room of three:
 	// two more slots each, held until the members' next wakeup.
-	if p.Radiograms != 14 || p.DutyCostPct != 14*radioCostPct || p.Slots != 20 || p.Held != 6 || p.Wakeups != 3 || p.Resets != 0 || p.Metadata {
+	if p.Radiograms != 14 || p.DutyCostPct != radioCostEstimate(3, 14) || p.DutyCostPct != 26.5 || p.Slots != 20 || p.Held != 6 || p.Wakeups != 3 || p.Resets != 0 || p.Metadata {
 		t.Fatalf("preview's cost: %s", body)
 	}
 	var shown []string
@@ -329,6 +329,41 @@ func TestRepairRefusedForTheSlots(t *testing.T) {
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
 		t.Fatalf("sent %v", cubewatch.Strings(got))
+	}
+}
+
+// A repair is refused for its radiograms' cost alone: the preview's
+// higher figure, with the wakeups, refuses nothing that runs without them
+// (AP ServerLeftovers v1.1, Block 5, D6-B).
+func TestRepairRefusalLeavesWakeupsOut(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		what, duty string // duty as the H line writes it, hex
+		pct        int
+		refused    bool
+	}{{"at 70 %", "46", 70, false}, {"at 78 %", "4e", 78, true}} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, repairing(), withFake(func(fc *fakecube.Server) {
+				withContactInRoom1(t, fc.Greeting)
+				fc.Greeting = withHelloField(t, fc.Greeting, 5, c.duty)
+			}))
+			const path = "/api/v1/cubes/KEQ0000100/rooms/1/repair/relink"
+			code, p, body := previewOf(t, r.ts, path)
+			if code != 200 || p.Budget.DutyCyclePct != c.pct || p.DutyCostPct != 26.5 || (p.Refused != "") != c.refused {
+				t.Fatalf("preview: %d %s", code, body)
+			}
+			code, out := do(t, r.ts, "POST", path+"?plan="+p.Plan, "")
+			if !c.refused {
+				if code != 200 || out["ok"] != true {
+					t.Fatalf("run: %d %v", code, out)
+				}
+				return
+			}
+			if code != http.StatusConflict || p.Code != "repair_duty_cycle" || p.Params["cost"] != 17.5 || !strings.Contains(p.Refused, "17.5") {
+				t.Fatalf("run: %d %v; preview %s", code, out, body)
+			}
+		})
 	}
 }
 

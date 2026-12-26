@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Software: the update channel, the buttons while the
+"""☰ → Maintenance → Software update: the update channel, the buttons while the
 update helper works, and Update asking in the page. GET /api/v1/update is
 stubbed, and the setting update.channel where the channel is chosen, and
 GET /api/v1/restart where the next start refuses the settings file;
@@ -254,7 +254,8 @@ def test_update_backup_line(page):
     page.locator("#update-check").click()
     line_is("update.backup.ready")
     assert not page.locator("#update-no-backup").is_visible(), "no Update without a backup while the backup works"
-    # a hint under the version, drawn as every state is (D128-A): its words in a result line's text, neither green nor red, no ×
+    # a hint under the version, drawn as every state is (UiCleanup.D128-A):
+    # its words in a result line's text, neither green nor red, no ×
     shape = page.evaluate("""() => { const p = document.getElementById('update-backup');
         return [p.tagName, [...p.classList].sort().join(' '), p.querySelectorAll(':scope > .result-text').length, p.querySelectorAll('.result-x').length]; }""")
     assert shape == ["P", "muted small", 1, 0], f"the backup's line is a state line: {shape}"

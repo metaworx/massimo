@@ -499,6 +499,9 @@ func TestIncludes(t *testing.T) {
 	if !slices.Equal(includes["update"], []string{"restart"}) || !slices.Equal(includes["reboot"], []string{"restart"}) {
 		t.Errorf("includes %v, want update and reboot to include restart alone", includes)
 	}
+	if !slices.Equal(includes["cubes"], []string{"discover"}) {
+		t.Errorf("includes %v, want cubes to include discover", includes)
+	}
 }
 
 // Without a service manager that starts the server again, while an

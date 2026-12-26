@@ -420,7 +420,7 @@ func TestBackupAndInfo(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000001", Configured: true}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000001", Configured: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "copy.db")
@@ -515,7 +515,7 @@ func TestCloseCheckpointsBesideAnotherConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000001", Configured: true}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000001", Configured: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	other, err := OpenReadOnly(dir, Options{})
@@ -540,7 +540,7 @@ func TestCheckpoint(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000001", Configured: true}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000001", Configured: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	ck, err := s.Checkpoint(ctx)
@@ -553,7 +553,7 @@ func TestCheckpoint(t *testing.T) {
 	if cubes, err := copyAlone(t, dir).Cubes(ctx); err != nil || len(cubes) != 1 {
 		t.Fatalf("massimo.db alone after the checkpoint holds %d cubes (%v), want 1", len(cubes), err)
 	}
-	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000002", Configured: true}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "keq0000002", Configured: true}, 0); err != nil {
 		t.Fatalf("a write after the checkpoint: %v", err)
 	}
 	ro, err := OpenReadOnly(dir, Options{})

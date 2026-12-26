@@ -36,9 +36,33 @@ import (
 func do(t *testing.T, ts *httptest.Server, method, path, body string) (int, map[string]any) {
 	t.Helper()
 	resp, text := testkit.Request(t, ts.URL, method, path, "", body, testkit.Raw())
+	return resp.StatusCode, answerMap(text)
+}
+
+// answerMap is the text of an answer decoded into a map, as far as it is one.
+func answerMap(text string) map[string]any {
 	var out map[string]any
 	json.NewDecoder(strings.NewReader(text)).Decode(&out)
-	return resp.StatusCode, out
+	return out
+}
+
+// reply is what a request from a goroutine other than the test's brought:
+// the status and the answer, or why there is none. The test judges it where
+// it waits.
+type reply struct {
+	code int
+	out  map[string]any
+	err  error
+}
+
+// tryDo is do for a goroutine other than the test's: it returns the error
+// where do fails the test.
+func tryDo(ts *httptest.Server, method, path, body string) reply {
+	resp, text, err := testkit.TryRequest(ts.URL, method, path, "", body, testkit.Raw())
+	if err != nil {
+		return reply{err: err}
+	}
+	return reply{code: resp.StatusCode, out: answerMap(text)}
 }
 
 // radioBytes decodes s: lines, as a watch of the fake Cube's lines gives
@@ -889,18 +913,21 @@ func TestConcurrentAddsIntoOneRoom(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withGreeting(copyGreeting(t)))
 	fc, ts, s := r.fc, r.ts, r.s
-	answers := make(chan map[string]any, 2)
+	answers := make(chan reply, 2)
 	for _, rf := range []string{"0a0b0c", "0b0c0d"} {
-		go func() {
-			code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/"+rf, `{"room_id":1}`)
-			if code != 200 {
-				out = map[string]any{"code": code, "answer": out}
-			}
-			answers <- out
-		}()
+		go func() { answers <- tryDo(ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/"+rf, `{"room_id":1}`) }()
 	}
+	testkit.Eventually(t, "both adds' answers", func() bool { return len(answers) == 2 }, testkit.For(30*time.Second))
 	for range 2 {
-		if out := <-answers; out["ok"] != true || out["copied"].(map[string]any)["valve"] != true {
+		a := <-answers
+		if a.err != nil {
+			t.Fatal(a.err)
+		}
+		out := a.out
+		if a.code != 200 {
+			out = map[string]any{"code": a.code, "answer": a.out}
+		}
+		if out["ok"] != true || out["copied"].(map[string]any)["valve"] != true {
 			t.Fatalf("an add: %v", out)
 		}
 	}
@@ -995,18 +1022,19 @@ func TestRemoveAndAddAtOnce(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withGreeting(copyGreeting(t)))
 	ts, s := r.ts, r.s
-	codes := make(chan int, 2)
+	answers := make(chan reply, 2)
+	go func() { answers <- tryDo(ts, "DELETE", "/api/v1/cubes/KEQ0000100/devices/0a010a", "") }()
 	go func() {
-		code, _ := do(t, ts, "DELETE", "/api/v1/cubes/KEQ0000100/devices/0a010a", "")
-		codes <- code
+		answers <- tryDo(ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/0a0b0c", `{"room_id":1,"copy":false}`)
 	}()
-	go func() {
-		code, _ := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/0a0b0c", `{"room_id":1,"copy":false}`)
-		codes <- code
-	}()
+	testkit.Eventually(t, "the removal's and the add's answers", func() bool { return len(answers) == 2 }, testkit.For(30*time.Second))
 	for range 2 {
-		if code := <-codes; code != 200 {
-			t.Fatalf("a request answered %d", code)
+		a := <-answers
+		if a.err != nil {
+			t.Fatal(a.err)
+		}
+		if a.code != 200 {
+			t.Fatalf("a request answered %d %v", a.code, a.out)
 		}
 	}
 	added, removed := false, true
@@ -1772,15 +1800,14 @@ func TestCopyTakesANewerSetpoint(t *testing.T) {
 	})
 	r.set(0x0a0202, "manual", 5)
 	var once sync.Once
-	setpoint := make(chan int, 1)
+	setpoint := make(chan reply, 1)
 	r.fc.OnReceive(func(m cube.Message) {
 		rc, err := cube.ParseRadioCommand(m.Data)
 		switch {
 		case m.Type == 's' && err == nil && rc.Command == cube.RFAddLinkPartner:
 			once.Do(func() {
 				go func() {
-					code, _ := do(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/setpoint", `{"mode":"manual","temp":21}`)
-					setpoint <- code
+					setpoint <- tryDo(r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/setpoint", `{"mode":"manual","temp":21}`)
 				}()
 				// the setpoint in the queue before the link half ends
 				if !testkit.Within(testkit.Wait, func() bool {
@@ -1798,8 +1825,11 @@ func TestCopyTakesANewerSetpoint(t *testing.T) {
 	})
 	sent := r.lines.Mark()
 	out := r.putNewcomer(1)
-	if code := <-setpoint; code != 200 {
-		t.Fatalf("the room setpoint: %d", code)
+	testkit.Eventually(t, "the room setpoint's answer", func() bool { return len(setpoint) == 1 }, testkit.For(30*time.Second))
+	if a := <-setpoint; a.err != nil {
+		t.Fatal(a.err)
+	} else if a.code != 200 {
+		t.Fatalf("the room setpoint: %d %v", a.code, a.out)
 	}
 	link := newcomerLink()
 	half := slices.Index(link, "m:") // the link half, before the metadata

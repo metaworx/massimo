@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// What a settings run does after a restart, and when it must not go on (AP
+// HouseSettings v1.5, Block 3): no room begins until seven minutes after
+// the Cube's first greeting, since values on their way before the restart
+// live in memory alone until their follow-up ends; then the Cube is read
+// again, and what was on its way is judged by the C line: new is
+// confirmed, old is sent again, once, anything else was changed. A run
+// ends where the server was away too long, or its starter may not any
+// more; an automatic update gets its turn.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/view"
+)
+
+// cubeWall is the Cube's clock at now, read as this host's local time,
+// false where the Cube said none.
+func (rt *runtime) cubeWall(now time.Time) (time.Time, bool) {
+	c, ok := rt.client.Snapshot().CubeClock(now)
+	if !ok {
+		return time.Time{}, false
+	}
+	return time.Date(c.Year(), c.Month(), c.Day(), c.Hour(), c.Minute(), c.Second(), 0, time.Local), true
+}
+
+// sinceAlive is how far the later of the server's and the Cube's clock is
+// past alive, negative where both are before it.
+func (rt *runtime) sinceAlive(alive, now time.Time) time.Duration {
+	latest := now
+	if c, ok := rt.cubeWall(now); ok && c.After(latest) {
+		latest = c
+	}
+	return latest.Sub(alive)
+}
+
+// starterGone reports whether the user the run acts for, or the API key
+// that started it, may not send its values any more: gone, disabled, or
+// without configure (lock for key locks). A run of an open server or of
+// no user passes. The error is a store that could not be read, which says
+// nothing about the starter.
+func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) {
+	st := s.opts.Store
+	if st == nil || run.userID == 0 {
+		return false, nil
+	}
+	may := func(tok store.Token) (bool, error) {
+		p, err := s.principalFor(ctx, tok, time.Now())
+		var refused *forbiddenError
+		switch {
+		case errors.Is(err, errBadToken), errors.As(err, &refused):
+			return false, nil
+		case err != nil:
+			return false, err
+		}
+		return p.has("configure") && (!run.locks || p.has("lock")), nil
+	}
+	if _, ok, err := st.LiveUser(ctx, run.userID); err != nil || !ok {
+		return !ok, err
+	}
+	tok := store.Token{UserID: run.userID}
+	if run.identityID != 0 {
+		return s.actsForGone(ctx, run)
+	}
+	if run.tokenID != 0 {
+		key, ok, err := st.LiveToken(ctx, run.tokenID)
+		if err != nil || !ok {
+			return !ok, err
+		}
+		if key.Kind != store.TokenAPI {
+			return true, nil // the id is not the key's any more
+		}
+		ok, err = may(key)
+		if err != nil || !ok {
+			return !ok, err
+		}
+		if key.UserID == run.userID {
+			return false, nil
+		}
+	}
+	ok, err := may(tok)
+	return !ok && err == nil, err
+}
+
+// actsForGone is starterGone for a run a call through an integration
+// started for one of its users: the integration's key, the installation
+// it was accepted for, its own user, the link and the chain at that call's
+// level must still leave configure (lock for key locks).
+func (s *Server) actsForGone(ctx context.Context, run *configRun) (bool, error) {
+	st, now := s.opts.Store, time.Now()
+	key, ok, err := st.LiveToken(ctx, run.tokenID)
+	if err != nil || !ok {
+		return !ok && err == nil, err
+	}
+	if key.Kind != store.TokenAPI {
+		return true, nil
+	}
+	p, err := s.principalFor(ctx, key, now)
+	var refused *forbiddenError
+	switch {
+	case errors.Is(err, errBadToken), errors.As(err, &refused):
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	integ, ok, err := st.IntegrationOfUser(ctx, p.user.ID)
+	if err != nil || !ok || integ.State != store.IntegrationActive || integ.InstanceID != run.instance {
+		return err == nil, err
+	}
+	id, ok, err := st.IntegrationIdentityByID(ctx, run.identityID)
+	if err != nil || !ok || id.IntegrationID != integ.ID || id.EffectiveUserID != run.userID {
+		return err == nil, err
+	}
+	q, no := s.actingFor(ctx, p, withinIntegration(p.caps, integ), &integ, &id, run.level, now)
+	if no != nil {
+		if no.status >= http.StatusInternalServerError {
+			return false, errors.New(no.msg)
+		}
+		return true, nil
+	}
+	return !q.has("configure") || run.locks && !q.has("lock"), nil
+}
+
+// holdsRuns reports whether no settings run is to begin a room now: an
+// automatic update that is due has its turn (nightTick), or an update is
+// being started or runs.
+func (s *Server) holdsRuns() bool {
+	return time.Now().UnixNano() < s.yieldUntil.Load() || s.startUnderWay() != nil || s.helperRunning() != nil
+}
+
+// noteRun writes a line of the run that is no state of it: paused at the
+// server's stop, resumed after its start.
+func (s *Server) noteRun(rt *runtime, run *configRun, note string) {
+	s.emitBy(rt, s.runEvent(rt, run, note, ""))
+}
+
+// resumeRun is a loaded run's way back into the run's loop: it waits for
+// the Cube's first greeting, judges how long the server was away, waits
+// runTimes.settle from that greeting, has the Cube read again and judges
+// what was on its way. over says that the run ended meanwhile, as state
+// and why.
+func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, waiting func(string)) (state, why string, over bool) {
+	times := s.opts.run.withDefaults()
+	s.noteRun(rt, run, runResumed)
+	server := s.runContext()
+	// wait waits a tick, unless the run is over meanwhile.
+	wait := func() bool {
+		switch {
+		case abort.Err() != nil || server.Err() != nil:
+			state, why, over = runInterrupted, whyStopped, true
+		case run.idleFor(time.Now()) >= times.idle:
+			state, why, over = runInterrupted, whyIdle, true
+		default:
+			waiting(whyRestart)
+			_ = s.saveRun(rt, run, false)
+			select {
+			case <-abort.Done():
+			case <-time.After(times.tick):
+			}
+		}
+		return !over
+	}
+	var first time.Time
+	for first.IsZero() {
+		if rt.client.Connected() {
+			first = rt.client.Snapshot().HelloAt()
+		}
+		if first.IsZero() && !wait() {
+			return
+		}
+	}
+	if rt.sinceAlive(run.kept.alive, time.Now()) > times.away {
+		return runInterrupted, whyAway, true
+	}
+	for {
+		gone, err := s.starterGone(abort, run)
+		if gone {
+			return runInterrupted, whyStarter, true
+		}
+		if err == nil {
+			break
+		}
+		if !wait() {
+			return
+		}
+	}
+	// The wait for the settle time is no idle time.
+	for last := time.Now(); time.Since(first) < times.settle; {
+		if !wait() {
+			return
+		}
+		run.leaveOut(time.Since(last))
+		last = time.Now()
+	}
+	s.reached("settled")
+	var readAt time.Time
+	for {
+		readAt = time.Now()
+		res := rt.queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true}).Wait(abort)
+		if res.Err == nil {
+			break
+		}
+		if !wait() {
+			return
+		}
+	}
+	// Judged again by the greeting of that read: a box without a clock of
+	// its own may have set it, and the Cube's, since the first one.
+	if d := rt.sinceAlive(run.kept.alive, time.Now()); d > times.away || d < -times.ahead {
+		return runInterrupted, whyAway, true
+	}
+	run.saveMu.Lock()
+	run.kept.judged = true
+	run.saveMu.Unlock()
+	for _, u := range run.units {
+		u.resume(readAt)
+	}
+	_ = s.saveRun(rt, run, true)
+	return "", "", false
+}
+
+// resume judges, after a restart, what of the room was on its way, by the
+// C lines and the device list read since readAt: it goes the way of a
+// command the connection cut off (resolve), sent again after a restart
+// once at most. A value still to be sent that the device shows is
+// confirmed.
+func (u *roomUnit) resume(readAt time.Time) {
+	times := u.s.opts.run.withDefaults()
+	radiators, walls := roomThermostats(u.rt, u.room)
+	here := append(radiators, walls...)
+	// Which members were silent when the run began is not stored: those
+	// silent now are not waited for.
+	silent := view.Silent(u.rt.client.Snapshot(), u.room, nil)
+	u.run.mu.Lock()
+	for _, rf := range silent {
+		u.silent[rf] = true
+	}
+	u.run.mu.Unlock()
+	type open struct {
+		rf cube.RFAddress
+		f  *runField
+	}
+	var all []open
+	u.run.mu.Lock()
+	for rf, f := range u.fields {
+		all = append(all, open{rf, f})
+	}
+	u.run.mu.Unlock()
+	for _, o := range all {
+		_, holds := u.rt.currentValue(o.rf, o.f.name)
+		shows := u.rt.shownByDevice(o.rf, o.f.name, o.f.new)
+		now, known := u.rt.deviceShows(o.rf, o.f.name)
+		u.run.mu.Lock()
+		f := o.f
+		cut := f.state == unitSending || f.state == unitSent || f.state == unitUnknown || f.state == unitWaiting && f.partial
+		// A power cut may have lost the "sending" commit after the first
+		// radiogram of a day: a day that is neither the old nor the new one
+		// is judged half by half too.
+		if isLongDay(f.new) && f.state == unitWaiting && known && !shows && !sameValue(now, f.old) {
+			cut = true
+		}
+		switch {
+		case (cut || f.state == unitWaiting) && (!holds || !slices.Contains(here, o.rf)):
+			f.state, f.why, f.cutAt = unitSkipped, skipGone, time.Time{}
+		case cut:
+			f.state, f.cutAt, f.askedAt, f.afterRestart = unitUnknown, readAt.Add(-times.answer), time.Time{}, true
+		case f.state == unitWaiting && shows:
+			f.state = unitConfirmed
+		}
+		u.run.mu.Unlock()
+	}
+	u.resolve(time.Now())
+}
+
+// judgeRestart judges a field that was on its way at a restart, by what
+// its device shows: a day of two radiograms half by half. old is the value
+// written at the plan, was what the device showed before the send.
+func judgeRestart(old, was, new, shown any, partial bool) cutVerdict {
+	next, ok := new.(cube.DayProgram)
+	if !ok || len(next) <= firstPoints {
+		return judgeCutOff(old, was, new, shown, partial, false)
+	}
+	day, _ := shown.(cube.DayProgram)
+	switch {
+	case sameValue(shown, new):
+		return cutConfirmed
+	case sameValue(shown, old), sameValue(shown, was), old == nil && was == nil:
+		return cutResend
+	}
+	for _, v := range []any{was, old} {
+		before, ok := v.(cube.DayProgram)
+		switch {
+		case !ok:
+		case (cube.DayProgramPart{Points: next[:firstPoints]}).Shown(day):
+			// The second radiogram is missing. What the device held there
+			// before shows only where that day was as long.
+			if len(before) <= firstPoints || len(day) >= firstPoints && slices.Equal(day[firstPoints:], before[firstPoints:]) {
+				return cutResend
+			}
+		case len(before) > firstPoints && (cube.DayProgramPart{Points: before[:firstPoints]}).Shown(day) &&
+			(len(day) == firstPoints || (cube.DayProgramPart{From: firstPoints, Points: next[firstPoints:], Last: true}).Shown(day)):
+			// The first radiogram is missing: the rest is the new day's.
+			return cutResend
+		}
+	}
+	return cutChanged
+}
+
+// isLongDay reports whether v is a day of two radiograms.
+func isLongDay(v any) bool {
+	day, ok := v.(cube.DayProgram)
+	return ok && len(day) > firstPoints
+}
+
+// firstPoints are the switch points of a day's first radiogram.
+const firstPoints = 7

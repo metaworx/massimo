@@ -26,7 +26,7 @@ func TestCopiesShareNothing(t *testing.T) {
 			t.Fatalf("schema version %d, want %d", v, store.SchemaVersion())
 		}
 	}
-	if _, err := a.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true}); err != nil {
+	if _, err := a.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if cubes, err := other.Cubes(ctx); err != nil || len(cubes) != 0 {
@@ -91,7 +91,7 @@ func TestTemplateChecked(t *testing.T) {
 			return err
 		}
 		t.Cleanup(func() { st.Close() })
-		_, err = st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000001", Configured: true})
+		_, err = st.AddCube(context.Background(), store.Cube{Serial: "KEQ0000001", Configured: true}, 0)
 		return err
 	}
 	if _, err := testkit.FileTemplate(store.FileName, open, check)(); err == nil || !strings.Contains(err.Error(), "-wal behind") {
