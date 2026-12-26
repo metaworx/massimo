@@ -46,6 +46,9 @@ type UserEmail struct {
 	// Old is the address before, which receives notices until OldUntil.
 	Old      string
 	OldUntil time.Time
+	// Removed says that the address was removed and none was set since: no
+	// sign-in provider fills one in (ProviderEmail).
+	Removed bool
 }
 
 // Nothing writes Email without VerifiedAt: the branches for an address in
@@ -111,12 +114,12 @@ func (e UserEmail) ChangedSince(now time.Time) time.Time {
 	return e.VerifiedAt
 }
 
-const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until`
+const emailColumns = `email, email_verified_at, email_pending, email_old, email_old_until, email_removed`
 
 func scanEmail(row scanner, more ...any) (UserEmail, error) {
 	var e UserEmail
 	var verified, until sql.NullString
-	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until}, more...)...); err != nil {
+	if err := row.Scan(append([]any{&e.Email, &verified, &e.Pending, &e.Old, &until, &e.Removed}, more...)...); err != nil {
 		return UserEmail{}, err
 	}
 	e.VerifiedAt, e.OldUntil = parseTime(verified), parseTime(until)
@@ -178,9 +181,9 @@ func (s *Store) UserEmails(ctx context.Context) (map[int64]UserEmail, error) {
 
 // writeEmail writes the addresses of a user as a change of its row.
 func (s *Store) writeEmail(ctx context.Context, tx *sql.Tx, userID int64, e UserEmail, by int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?,
+	_, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, email_verified_at = ?, email_pending = ?, email_old = ?, email_old_until = ?, email_removed = ?,
 		updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), s.nowText(), nullID(by), s.nodeID, userID)
+		e.Email, nullTime(e.VerifiedAt), e.Pending, e.Old, nullTime(e.OldUntil), e.Removed, s.nowText(), nullID(by), s.nodeID, userID)
 	return err
 }
 
@@ -220,6 +223,9 @@ func (e *UserEmail) expireOld(now time.Time) {
 // link of the user, which were mailed to it. ErrBadEmail for an address
 // that is none, ErrNoUser for no user, ErrIntegrationUser for an
 // integration's, which has no address.
+//
+// A removal that leaves no address is remembered (UserEmail.Removed) until
+// an address is set again.
 func (s *Store) SetEmail(ctx context.Context, userID int64, address string, now time.Time, by int64) (UserEmail, error) {
 	return s.SetEmailIf(ctx, userID, address, now, by, nil)
 }
@@ -266,6 +272,14 @@ func (s *Store) SetEmailIf(ctx context.Context, userID int64, address string, no
 	if verified == "" {
 		// never verified: simply replaced, or removed
 		e.Email, e.VerifiedAt = "", time.Time{}
+	}
+	// A removal that leaves no address is remembered, and any address set
+	// again forgets it. Nothing to remove marks nothing.
+	switch {
+	case address != "":
+		e.Removed = false
+	case e.Email != "" || e.Pending != "":
+		e.Removed = true
 	}
 	switch {
 	case address == "":
@@ -352,7 +366,8 @@ func (s *Store) VerifyEmail(ctx context.Context, tx *sql.Tx, l MailLink, now tim
 // the user's own, at the user's sign-in through it: it fills an address
 // that is empty, and verifies the same address where that waits or is in
 // effect unverified. It never replaces an address the user set, verified
-// or waiting, and writes nothing for an integration's user. It reports
+// or waiting, fills and verifies nothing for a user whose address was
+// removed and not set again, and writes nothing for an integration's user. It reports
 // whether the address took effect.
 func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string, now time.Time) (bool, error) {
 	if err := s.writable(); err != nil {
@@ -381,6 +396,8 @@ func (s *Store) ProviderEmail(ctx context.Context, userID int64, address string,
 	switch {
 	case e.Pending != "":
 		takes = strings.EqualFold(e.Pending, address) // the one that waits, and no other
+	case e.Removed:
+		takes = false // removed: only an address set again counts
 	case e.Email == "":
 		takes = true // empty
 	case e.Verified() == "":

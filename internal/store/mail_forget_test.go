@@ -123,12 +123,16 @@ func TestMailVerifyForgetsEarlierRecipients(t *testing.T) {
 	verified(t, s, ann.ID, "three@example.org") // and now two@ is
 	wantRecipient(t, s, "a link's", first, "one@example.org", false)
 
-	// removed, its time over and not yet pruned: a provider's fills the empty
+	// removed and another set; the removed one's time over and not yet pruned:
+	// a provider verifies the one that waits
 	if _, err := s.SetEmail(ctx, ann.ID, "", s.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
 	third := sentTo(t, s, ann.ID, "three@example.org")
 	wantRecipient(t, s, "removed, still the one before", third, "three@example.org", true)
+	if _, err := s.SetEmail(ctx, ann.ID, "four@example.org", s.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
 	if took, err := s.ProviderEmail(ctx, ann.ID, "four@example.org", s.Now().Add(emailOldLife+time.Hour)); err != nil || !took {
 		t.Fatal(took, err)
 	}

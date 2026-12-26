@@ -420,7 +420,8 @@ CREATE TABLE users (
     email_verified_at TEXT,                      -- migration 0309: when it was verified
     email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0309: an address set and not yet verified
     email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
-    email_old_until TEXT                         -- migration 0309: until when email_old counts, 7 days
+    email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
+    email_removed INTEGER NOT NULL DEFAULT 0     -- migration 0310: 1, the address was removed and none set since
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -1402,7 +1403,10 @@ Notes on the tables:
   The verification mail, its link and the cancelling of the one before are written
   in one transaction (`Store.QueueVerification`).
   The three addresses are content columns: no index, no filter; they are matched in Go.
-  A removed user's are cleared.
+  A removal that leaves a user no address sets `email_removed`,
+  and every `SetEmail` of an address clears it;
+  while it stands, `Store.ProviderEmail` writes nothing.
+  A removed user's are cleared, the mark with them.
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.
@@ -2217,6 +2221,10 @@ Its down part drops the table: the links mailed and not used open nothing.
 and `auth_providers.email_counts` (section 5), and keeps `min_reader` 305:
 the columns are additive, empty where not written.
 Its down part drops the six columns: the addresses are lost.
+
+`0310_users_email_removed.sql` (AP Mail v1.0, Block 6) adds `users.email_removed`,
+and keeps `min_reader` 305: additive, 0 where not written.
+Its down part drops the column: a provider may then fill a removed address again.
 
 #### Two lines of releases
 

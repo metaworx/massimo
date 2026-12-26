@@ -805,6 +805,8 @@ Until then the address is **not confirmed** and receives nothing else.
   the address the provider has verified is taken as confirmed,
   unless the provider's switch for it is off.
   It never replaces an address the user gave.
+  An address you removed stays removed, also when a manager removed it:
+  the provider fills none in until an address is set again here.
   With a second factor, this happens only
   where the sign-in through the provider asks for its code;
   a user whose role needs a factor and whose session is limited gets none,

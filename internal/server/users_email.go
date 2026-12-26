@@ -415,7 +415,8 @@ func vouchedBy(p store.AuthProvider, u store.User, c oidcClaims) *vouchedAddress
 // where its user needs one, takes none, and so does a session without the
 // factor's mark of a user who has a factor: the provider's account alone
 // sets no address of theirs. It fills an empty address or verifies the same
-// one (store.ProviderEmail), and never replaces one the user set. A failure
+// one (store.ProviderEmail), never replaces one the user set, and fills none
+// that was removed. A failure
 // is logged and fails no sign-in.
 func (s *Server) takeVouched(r *http.Request, u store.User, secret string, v *vouchedAddress) {
 	ctx := context.WithoutCancel(r.Context())

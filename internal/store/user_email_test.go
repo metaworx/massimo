@@ -128,7 +128,7 @@ func TestEmailRemove(t *testing.T) {
 	if _, err := s.SetEmail(ctx, ann.ID, "ann@example.org", now, ann.ID); err != nil {
 		t.Fatal(err)
 	}
-	if e, err := s.SetEmail(ctx, ann.ID, "", now, ann.ID); err != nil || e != (UserEmail{}) {
+	if e, err := s.SetEmail(ctx, ann.ID, "", now, ann.ID); err != nil || e != (UserEmail{Removed: true}) {
 		t.Fatalf("a pending one removed: %+v %v", e, err)
 	}
 	verifyBy(t, s, ann.ID, "ann@example.org", now)

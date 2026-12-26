@@ -549,3 +549,50 @@ func TestEmailWaitingDroppedAlone(t *testing.T) {
 		t.Errorf("the dropped address's link: %d %s", code, why)
 	}
 }
+
+// A removal, one's own or a manager's, holds against the provider: its
+// sign-in days later fills nothing, until an address is set again, which it
+// then verifies.
+func TestEmailRemovalHoldsAgainstTheProvider(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(outboxStart)
+	r := limitedRig(t, func(o *Options) { o.AuthFailures, o.mailClock = 100, kitClock{clock} })
+	r.withSecond(t, "olga", store.RoleOwner)
+	olga, _, err := r.st.User(t.Context(), "olga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, remove := range map[string]func(p providerUser) (int, string){
+		"ben": func(p providerUser) (int, string) { // the user's own
+			return callAPI(t, r.ts, "PUT", ownRoute, r.session(t, p.user, false), `{"email":"","current_password":"`+secondPassword+`"}`)
+		},
+		"cora": func(p providerUser) (int, string) { // a manager's
+			return callAPI(t, r.ts, "PUT", "/api/v1/users/cora", r.session(t, olga, true), `{"email":""}`)
+		},
+	} {
+		p := r.withProvider(t, name, store.RoleViewer)
+		address := name + "@example.org"
+		p.signIn(t, address)
+		if got := p.address(t).Verified(); got != address {
+			t.Fatalf("%s: the first is not filled: %q", name, got)
+		}
+		if code, text := remove(p); code != 200 {
+			t.Fatalf("%s: remove: %d %s", name, code, text)
+		}
+		clock.Add(8 * 24 * time.Hour)
+		p.signIn(t, address)
+		if e := p.address(t); e.Email != "" || e.Pending != "" {
+			t.Errorf("%s: filled again: %+v", name, e)
+		}
+		if _, text := callAPI(t, r.ts, "GET", "/api/v1/audit", "secret", ""); strings.Contains(text, address) {
+			t.Errorf("%s: an address in the audit: %s", name, text)
+		}
+		if _, err := r.st.SetEmail(t.Context(), p.user.ID, address, clock.Now(), 0); err != nil {
+			t.Fatal(err)
+		}
+		p.signIn(t, address)
+		if got := p.address(t).Verified(); got != address {
+			t.Errorf("%s: set again and vouched for: %q", name, got)
+		}
+	}
+}

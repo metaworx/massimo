@@ -3593,6 +3593,8 @@ an address that waits receives the mail with its link and nothing else.
 - **Removing it.**
   `{"email": ""}`, proved as a change: nothing waits any more, every link mailed to the
   user is void, and a confirmed address stays in effect for 7 days.
+  The removal is remembered: no provider fills an address in again
+  until the user, or whoever may set it, sets one.
 - **The mail.**
   The answer's `email_mail` says whether the mail was handed to the outbox (`sent`),
   or why not: `off` (the e-mail is off), `no_public_address` (no `https` public address
@@ -3623,6 +3625,8 @@ an address that waits receives the mail with its link and nothing else.
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
   and confirms the same one that waits; it never replaces an address.
+  After a removal it fills and confirms nothing until an address is set again,
+  which it then confirms where it is the same.
   It is taken once the sign-in's session is made.
   A user who has a second factor gets it only at a sign-in that asked for the factor
   (`PUT …/second-factor/provider`);
