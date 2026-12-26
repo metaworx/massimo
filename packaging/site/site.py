@@ -6,7 +6,7 @@
   site.py docs  --tree DIR --out DIR --channel NAME --commit SHA --version V
                 --pin SHA --repo OWNER/NAME --md-html PATH [--suites LIST] [--strict] [--fdroid]
   site.py index --out DIR
-  site.py check --out DIR
+  site.py check --out DIR [--no-docs]
 
 docs: the documents docs/fragments/_documents.md lists, in the tree of one
 channel's commit (DIR, as git archive wrote it), each converted by md_html.py
@@ -31,6 +31,10 @@ links and images pointing into docs/<channel>/.
 
 check: every relative or root-relative link and image of every page under
 OUT resolves to a file written, and an anchor on a page to an id on it.
+--no-docs is for a site that build.sh built with its --no-docs, as the
+shell tests do, never one to deploy: it has no OUT/docs, so a relative link
+into docs/, the home's to its documents, is counted and not checked. Every
+other link is checked as before. A site that has OUT/docs refuses it.
 
 Exit 0 done, 1 a finding, 2 a usage error.
 """
@@ -329,7 +333,12 @@ IDS = re.compile(r'\sid="([^"]*)"')
 
 def check(a):
     out = os.path.abspath(a.out)
+    documents = os.path.join(out, 'docs')
+    if a.no_docs and os.path.exists(documents):
+        print('site.py: %s holds the documents: check it without --no-docs' % a.out, file=sys.stderr)
+        return 2
     ids = {}
+    left = 0
 
     def ids_of(path):
         if path not in ids:
@@ -360,7 +369,9 @@ def check(a):
                 if os.path.isdir(target):
                     target = os.path.join(target, 'index.html')
                 rel = os.path.relpath(page, out)
-                if not os.path.isfile(target):
+                if a.no_docs and not path.startswith('/') and target.startswith(documents + os.sep):
+                    left += 1
+                elif not os.path.isfile(target):
                     broken.append('%s: %s: no such file' % (rel, link))
                 elif frag and target.endswith('.html') and frag not in ids_of(target):
                     broken.append('%s: %s: no such id' % (rel, link))
@@ -369,7 +380,8 @@ def check(a):
     if broken:
         print('site.py: %d broken link(s)' % len(broken), file=sys.stderr)
         return 1
-    print('site.py: every link of the pages under %s resolves' % a.out)
+    but = ', but for %d into docs/, which this site is built without (--no-docs)' % left if left else ''
+    print('site.py: every link of the pages under %s resolves%s' % (a.out, but))
     return 0
 
 
@@ -383,8 +395,10 @@ def main():
     d.add_argument('--suites', default='none')
     d.add_argument('--strict', action='store_true')
     d.add_argument('--fdroid', action='store_true')
-    for name in ('index', 'check'):
-        sub.add_parser(name).add_argument('--out', required=True)
+    sub.add_parser('index').add_argument('--out', required=True)
+    c = sub.add_parser('check')
+    c.add_argument('--out', required=True)
+    c.add_argument('--no-docs', action='store_true')
     a = p.parse_args()
     return {'docs': docs, 'index': index, 'check': check}[a.cmd](a)
 

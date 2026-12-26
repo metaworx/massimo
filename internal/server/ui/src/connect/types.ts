@@ -254,7 +254,7 @@ export interface CoreStatus {
   owner?: boolean;
 }
 
-/** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge"). */
+/** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge, window.massimo"). */
 export interface CoreCalls {
   status(): Promise<CoreStatus>;
   setMode(mode: string): Promise<CoreStatus>;

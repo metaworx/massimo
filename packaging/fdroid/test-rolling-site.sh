@@ -412,7 +412,7 @@ rolling_page_ok() {
 	[ ! -e "$site/fdroid-rolling-repo.html" ] || fail "the template fdroid-rolling-repo.html is a page at the root of $site"
 	[ ! -e "$site/fdroid.html" ] || fail "the template fdroid.html is a page at the root of $site"
 	numbered_page_ok "$site"
-	python3 -I "$root/packaging/site/site.py" check --out "$site" >/dev/null || fail "a link of the site's pages is dead (the rolling part and its page included)"
+	python3 -I "$root/packaging/site/site.py" check --no-docs --out "$site" >/dev/null || fail "a link of the site's pages is dead (the rolling part and its page included)"
 }
 # has_rolling <site> <build log>: the build kept the rolling repository: no warning, and the directory is there.
 has_rolling() {
@@ -850,7 +850,7 @@ addon_parts() {
 	[ "$(grep -cF '<!-- BEGIN ADDON ' "$page")" = $((n ? 4 : 0)) ] || fail "$site: /fdroid/ keeps the markers of a part it does not have"
 	[ "$(grep -cF '<!-- BEGIN NIGHTLY-ADDON ' "$page")" = $((r ? 4 : 0)) ] || fail "$site: /fdroid/ keeps the markers of a nightly part it does not have"
 	! grep -qF '{{' "$page" "$land" "$rland" || fail "$site keeps a placeholder"
-	python3 -I "$root/packaging/site/site.py" check --out "$site" >/dev/null || fail "$site has a dead link"
+	python3 -I "$root/packaging/site/site.py" check --no-docs --out "$site" >/dev/null || fail "$site has a dead link"
 }
 [ "$(grep -c '<!-- BEGIN ADDON ' "$root/packaging/site/fdroid.html")" = 4 ] || fail "the template has not two ADDON blocks in each language"
 [ "$(grep -c '<!-- END ADDON ' "$root/packaging/site/fdroid.html")" = 4 ] || fail "the template has not two END ADDON markers in each language"
