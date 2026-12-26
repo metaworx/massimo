@@ -19,7 +19,8 @@ package server
 // that the caller is to take the unit away: one that only became
 // unavailable is told whole, with available false (D23-A). A keep-alive
 // that finds units.control gained or lost tells the units again, so that
-// their control marks are right (D24-B).
+// their control marks are right (D24-B), and so does a resume from an id
+// no newer than the newest such change the stream has seen of the key.
 //
 // An id is a number a client can make up, so the stream keeps for each
 // key, and each user a key acts for, the number it first subscribed at and
@@ -162,10 +163,24 @@ func unitCallerOf(p *principal) unitCaller {
 
 // unitTold is what the ring has sent a caller: first is the number of the
 // newest change at its first subscription, before which no id is one it
-// read, and units the uuids it was sent. Under the stream's mu.
+// read, and units the uuids it was sent. control is whether it held
+// units.control when last seen; where that has changed, flipped is set and
+// flippedAt is the newest change then: a client with an id no newer may
+// show the old control marks. One key may have several clients, each with
+// its own id, so no one of them clears it. Under the stream's mu.
 type unitTold struct {
-	first uint64
-	units map[string]bool
+	first            uint64
+	units            map[string]bool
+	control, flipped bool
+	flippedAt        uint64
+}
+
+// sees notes that the caller holds units.control or not, head being the
+// newest change.
+func (t *unitTold) sees(control bool, head uint64) {
+	if t.control != control {
+		t.control, t.flipped, t.flippedAt = control, true, head
+	}
 }
 
 // publish numbers a change, keeps it and hands it to the subscribers. One
@@ -330,6 +345,7 @@ type unitSubscription struct {
 	epoch   string
 	replay  []unitChange
 	resumed bool
+	remark  bool        // resumed: the units are to be told again, for their control marks
 	units   []*unitSnap // where not resumed, the oldest first
 	head    string      // the id of the newest change so far
 	told    *unitTold
@@ -358,18 +374,21 @@ func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) 
 	sub := &unitSubscription{ch: make(chan unitChange, unitSubscriberBuffer), gone: make(chan struct{}), epoch: h.epoch, head: h.streamID(h.seq)}
 	caller := unitCallerOf(p)
 	told := h.told[caller]
+	control := p.has("units.control")
 	first := told == nil
 	if first {
 		// Forgetting all costs each caller one resync.
 		if h.told == nil || len(h.told) >= maxTracked {
 			h.told = map[unitCaller]*unitTold{}
 		}
-		told = &unitTold{first: h.seq, units: map[string]bool{}}
+		told = &unitTold{first: h.seq, units: map[string]bool{}, control: control}
 		h.told[caller] = told
 	}
+	told.sees(control, h.seq)
 	sub.told = told
 	if kept, ok := h.after(last); ok && !first && h.seq-uint64(len(kept)) >= told.first {
 		sub.replay, sub.resumed = slices.Clone(kept), true
+		sub.remark = told.flipped && h.seq-uint64(len(kept)) <= told.flippedAt
 	} else {
 		sub.units = oldestUnits(h.known)
 	}
@@ -414,6 +433,14 @@ func (s *Server) tellUnit(sub *unitSubscription, kind, uuid string) bool {
 	}
 	sub.told.units[uuid] = true
 	return true
+}
+
+// seesControl notes, at a keep-alive, whether the caller of sub holds
+// units.control.
+func (s *Server) seesControl(sub *unitSubscription, control bool) {
+	s.unitStream.mu.Lock()
+	defer s.unitStream.mu.Unlock()
+	sub.told.sees(control, s.unitStream.seq)
 }
 
 // currentUnit is the unit as last announced, nil for one gone; false where
@@ -573,11 +600,32 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		}
 		return true
 	}
+	// remark tells the caller its units again, for their control marks
+	// (D24-B); false ends the stream. The events carry no id: they are no
+	// changes of the ring, and a resume is to skip none for them. Where the
+	// ring is no more, the stream ends by sub.gone.
+	remark := func() bool {
+		snaps, live := s.currentUnits(sub.epoch)
+		if !live {
+			return true
+		}
+		views, ok := s.seenUnits(ctx, who, snaps)
+		for _, view := range views {
+			s.tellUnit(sub, unitEvent, view.ID)
+			writeUnitEvent(w, unitEvent, view, "")
+		}
+		return ok
+	}
 	if sub.resumed {
 		for _, c := range collapseUnitChanges(sub.replay) {
 			if !write(c) {
 				return nil
 			}
+		}
+		// after the replay: a client cut off in it resumes from an id
+		// that still asks for this
+		if sub.remark && !remark() {
+			return nil
 		}
 	} else {
 		if last != "" {
@@ -610,20 +658,10 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		who = q
 		ls.refreshLanguage(q.userID())
 		ls.reset()
-		// Told again with no id: these are no changes of the ring, and a
-		// resume is to skip none for them (D24-B). Where the ring is no
-		// more, the stream ends by sub.gone.
-		if q.has("units.control") != controlled {
-			if snaps, live := s.currentUnits(sub.epoch); live {
-				views, ok := s.seenUnits(ctx, q, snaps)
-				if !ok {
-					return false
-				}
-				for _, view := range views {
-					s.tellUnit(sub, unitEvent, view.ID)
-					writeUnitEvent(w, unitEvent, view, "")
-				}
-			}
+		control := q.has("units.control")
+		s.seesControl(sub, control)
+		if control != controlled && !remark() {
+			return false
 		}
 		fmt.Fprint(w, ": keep-alive\n\n")
 		fl.Flush()

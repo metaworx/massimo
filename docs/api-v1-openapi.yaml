@@ -1194,7 +1194,8 @@ paths:
         server no longer holds, or one from before the key's first stream, gets a resync event, then the units. The
         stream asks units.read, not read, at each keep-alive comment (every
         30 seconds); a caller that gained or lost units.control is sent its
-        units again there, as unit events with no id.
+        units again there, as unit events with no id, and a resume from an
+        id no newer than such a change gets them after its replay.
       security:
         - bearer: []
         - ticket: []

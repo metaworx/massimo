@@ -427,14 +427,7 @@ func TestUnitStreamMadeUpID(t *testing.T) {
 	epoch := epochOf(t, r, owner)
 	away := openUnits(t, r, "", before, nil)
 	// ended as a stream that fell behind is, so that it is sent nothing more
-	h := &r.s.unitStream
-	h.mu.Lock()
-	for ch, gone := range h.subs {
-		delete(h.subs, ch)
-		close(gone)
-	}
-	h.mu.Unlock()
-	testkit.Eventually(t, "the end of the stream that goes away", away.Ended)
+	endUnitStreams(t, r, away)
 	// An integration that is sent the unit while the flag is on is told,
 	// at its reconnection, that it is gone.
 	_, saw := registerHAAt(t, r.st, strings.Repeat("7", 32), integrationCeiling)
@@ -628,6 +621,41 @@ func controlMarks(data map[string]any) [2]any {
 	return [2]any{first("fields"), first("actions")}
 }
 
+// controlRig is a unitRig with a caller of its own that holds
+// units.control, "a user" or "an integration", and set, which gives it the
+// capabilities caps.
+func controlRig(t *testing.T, who string) (r *rig, key string, u unitWritten, token string, set func(caps ...string)) {
+	t.Helper()
+	r, i, key, u := unitRig(t)
+	r.keepAliveByTest()
+	userToken(t, r.st, "boss", store.RoleOwner)
+	if who == "a user" {
+		if _, err := r.st.AddRole(t.Context(), store.Role{Key: "heating", Name: "Heating", Capabilities: []string{"units.read", "units.control"}}, 0); err != nil {
+			t.Fatal(err)
+		}
+		token = userToken(t, r.st, "hans", "heating")
+		set = func(caps ...string) {
+			t.Helper()
+			if _, err := r.st.UpdateRole(t.Context(), "heating", func(x *store.Role) error { x.Capabilities = caps; return nil }, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	} else {
+		other, theirs := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+		token = theirs
+		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
+			t.Fatalf("the flag: %d %s", code, text)
+		}
+		set = func(caps ...string) {
+			t.Helper()
+			if _, err := r.st.SetIntegration(t.Context(), other.UUID, func(x *store.Integration) error { x.MaxCaps = caps; return nil }, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return r, key, u, token, set
+}
+
 // A caller that loses or gains units.control while its stream is open is
 // told its units again at the keep-alive that notices it, with no id; one
 // whose units.control stays is told nothing (D24-B). A user by its role,
@@ -637,35 +665,7 @@ func TestUnitStreamControlChanged(t *testing.T) {
 	for _, who := range []string{"a user", "an integration"} {
 		t.Run(who, func(t *testing.T) {
 			t.Parallel()
-			r, i, _, u := unitRig(t)
-			r.keepAliveByTest()
-			userToken(t, r.st, "boss", store.RoleOwner)
-			var token string
-			var set func(caps ...string)
-			if who == "a user" {
-				if _, err := r.st.AddRole(t.Context(), store.Role{Key: "heating", Name: "Heating", Capabilities: []string{"units.read", "units.control"}}, 0); err != nil {
-					t.Fatal(err)
-				}
-				token = userToken(t, r.st, "hans", "heating")
-				set = func(caps ...string) {
-					t.Helper()
-					if _, err := r.st.UpdateRole(t.Context(), "heating", func(x *store.Role) error { x.Capabilities = caps; return nil }, 0); err != nil {
-						t.Fatal(err)
-					}
-				}
-			} else {
-				other, key := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
-				token = key
-				if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
-					t.Fatalf("the flag: %d %s", code, text)
-				}
-				set = func(caps ...string) {
-					t.Helper()
-					if _, err := r.st.SetIntegration(t.Context(), other.UUID, func(x *store.Integration) error { x.MaxCaps = caps; return nil }, 0); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
+			r, _, u, token, set := controlRig(t, who)
 			w := openUnits(t, r, "", token, nil)
 			_, data, _ := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
 			if controlMarks(data) != [2]any{true, true} {
@@ -706,6 +706,90 @@ func TestUnitStreamControlChanged(t *testing.T) {
 				}
 				quiet("again " + c.what)
 			}
+		})
+	}
+}
+
+// endUnitStreams ends every units stream, as one that fell behind is, and
+// waits for the end of w.
+func endUnitStreams(t *testing.T, r *rig, w eventStream) {
+	t.Helper()
+	h := &r.s.unitStream
+	h.mu.Lock()
+	for ch, gone := range h.subs {
+		delete(h.subs, ch)
+		close(gone)
+	}
+	h.mu.Unlock()
+	testkit.Eventually(t, "the end of the stream", w.Ended)
+}
+
+// A resume after units.control was gained or lost tells the units again,
+// after the replay and with no id, to every client of the key with an id
+// from before; one whose units.control stays is told the changes alone
+// (D24-B).
+func TestUnitStreamControlChangedAway(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"a user", "an integration"} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			r, key, u, token, set := controlRig(t, who)
+			w := openUnits(t, r, "", token, nil)
+			ev, _, _ := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+			endUnitStreams(t, r, w)
+			// resume is what a client that resumes from last is sent, each
+			// event as its kind, whether it has an id, and its marks.
+			resume := func(last string) ([]string, string) {
+				t.Helper()
+				w, got := replayed(t, r, last, token, nil)
+				endUnitStreams(t, r, w)
+				var told []string
+				newest := last
+				for _, e := range got {
+					var d map[string]any
+					if err := json.Unmarshal([]byte(e.Data), &d); err != nil || d["id"] != u.ID {
+						t.Fatalf("an event of the resume: %v %+v", err, e)
+					}
+					told = append(told, fmt.Sprintf("%s %v %v", e.Kind, e.ID != "", controlMarks(d)))
+					if e.ID != "" {
+						newest = e.ID
+					}
+				}
+				return told, newest
+			}
+			check := func(what, last string, want ...string) string {
+				t.Helper()
+				got, newest := resume(last)
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: %q, want %q", what, got, want)
+				}
+				return newest
+			}
+			change := func(mode string) {
+				t.Helper()
+				writtenUnit(t, r, "PATCH", unitPath+"/state", key, `{"values":{"mode":"`+mode+`"}}`)
+			}
+
+			check("with nothing changed", ev.ID)
+			set("read", "units.read")
+			change("Heizbetrieb")
+			check("without units.control", ev.ID, "unit_state true [false false]", "unit false [false false]")
+			newest := check("a second client of the key", ev.ID, "unit_state true [false false]", "unit false [false false]")
+			change("Standby")
+			newest = check("from an id before the loss was seen", newest, "unit_state true [false false]", "unit false [false false]")
+			change("Heizbetrieb")
+			newest = check("from an id newer than the loss", newest, "unit_state true [false false]")
+			set("read", "units.read", "units.control")
+			check("with units.control again", newest, "unit false [true true]")
+
+			// A change that an open stream saw counts for a client that
+			// was away, too.
+			w = openUnits(t, r, "", token, nil)
+			ev, _, _ = unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
+			set("read", "units.read")
+			r.keepAlive("without units.control", []eventStream{w}, nil)
+			endUnitStreams(t, r, w)
+			check("after another client saw the loss", ev.ID, "unit false [false false]")
 		})
 	}
 }
