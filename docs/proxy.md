@@ -264,6 +264,11 @@ the client receives `S:<duty>,1,<slots>`, a discarded answer,
 which is what the Cube itself does at 100 %.
 Below the limit the command is sent and the real answer relayed.
 
+While the server sends a settings run to the Cube,
+a client's week programme, temperature, valve, display and key lock commands
+get the same discarded answer and are not sent;
+setpoints pass (docs/api-v1.md, "The settings lock").
+
 ## Discovery
 
 The server answers the UDP discovery request (port 23272,
