@@ -5329,6 +5329,12 @@ the server then asks for the password where none was entered in the last
 The answered maintenance key takes the row's place, shown once,
 with its copy and **Enter with the key**, which enters as the card does.
 The page keeps the key in no storage.
+If the page is reloaded, the tab closed, the network drops,
+or somebody signs out or in in that tab before the key is copied,
+the mode is on, nobody holds the key, and only the box ends it.
+While the key is shown the page asks `/healthz` every 5 s,
+and loads itself anew once it says the mode is over,
+so that a dead key does not stay on the screen.
 From before the request until a load of the page or a sign-out,
 `app.js` holds the maintenance card back (`holdMaintenance`):
 the first refusal stops the poll and the stream, and the key stays;

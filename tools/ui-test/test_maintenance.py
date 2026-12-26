@@ -78,6 +78,28 @@ def test_the_card_the_key_and_the_switch(new_context, case, watch, guard):
         assert page.evaluate(KEPT) == kept, "the kept session's page again"
 
 
+def test_a_key_of_a_mode_ended_on_the_box_goes(new_context, case, watch, guard, after_pages):
+    """Where massimo maintenance off ends the mode while the switch's key is
+    on the screen, the page loads itself anew, without the dead key."""
+    name, password = f"ui-test-ended-{case.width}-{case.lang}", "copper-lane-orchard-7"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "owner", "password": password})
+    after_pages(lambda: remove_user(name))
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, name, password)
+    show_view(page, "maint")
+    try:
+        page.locator("#maint-switch-on").click()
+        page.locator(".confirm-yes").click()
+        page.locator(".maint-key").wait_for()
+        maintenance("off")
+        assert wait_until(page, "!document.querySelector('.maint-key') && !!state.me && !!document.getElementById('maint-switch-on')",
+                          CARD_SECONDS), "the ordinary page again, the key gone"
+        assert page.locator("#maintenance-form").count() == 0, "no card"
+    finally:
+        maintenance("off")
+
+
 def test_the_owner_switches_the_mode_on(new_context, case, watch, guard, after_pages):
     """The owner's switch on Maintenance: it asks, then for the password, and
     shows the maintenance key once, the maintenance card held back while the

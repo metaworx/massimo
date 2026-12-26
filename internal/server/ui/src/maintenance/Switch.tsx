@@ -11,11 +11,12 @@
  * place, shown once, with its copy and the button that enters with it.
  * The key lives in this page alone, never in its storage; while it is on
  * the screen app.js holds the maintenance card back (holdMaintenance), and
- * a sign-out forgets it.
+ * a sign-out forgets it. Where the mode is ended on the box meanwhile, the
+ * page loads itself anew, and the dead key is gone with it.
  */
 
 import { signal } from "@preact/signals";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
 import { enterWithKey } from "../shared/maintkey";
@@ -33,9 +34,23 @@ export function forgetSwitch(): void {
   releaseMaintenance();
 }
 
+/** ENDED_POLL_MS is how often /healthz is asked, while the key is shown, whether the mode still holds. */
+const ENDED_POLL_MS = 5000;
+
 /** MaintenanceKey is the key, shown once, with its copy and the way in. */
 function MaintenanceKey() {
   const [said, setSaid] = useState("");
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const h = await apiRequest<{ maintenance?: boolean }>("GET", "healthz", undefined, { auth: false });
+        if (!h.maintenance) location.reload();
+      } catch {
+        // out of reach: asked again
+      }
+    }, ENDED_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div class="action-row maint-switch">
       <div>

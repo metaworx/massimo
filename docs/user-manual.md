@@ -669,7 +669,12 @@ The page then shows the maintenance key **once**:
 copy it and keep it as you keep a password,
 since without it the mode ends only on the server.
 **Enter with the key** takes you in with it.
-Do not close or reload the page before you have the key.
+Do not close or reload the page before you have copied the key.
+If the page is reloaded, the tab is closed, the network drops,
+or somebody signs out or in in that tab before the key is copied,
+the mode is on, nobody holds the key,
+and it can only be ended on the server.
+Once it is ended there, the page loads itself anew and the key goes.
 Your sign-in, like everybody's, waits until the mode has ended.
 An app on a phone that runs its own server has no such switch.
 
