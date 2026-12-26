@@ -27,7 +27,7 @@
 
 import { signal } from "@preact/signals";
 import type { Integration, User } from "../api";
-import { actionRunner, type Outcome } from "../shared/action";
+import { actionRunner, type Outcome, taken } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { live, liveMap } from "../shared/live";
 import { session, stillSession } from "../shared/session";
@@ -149,7 +149,13 @@ export function keyState(i: Integration): "" | "waiting" | "expired" {
 export async function loadDetails(uuid: string): Promise<void> {
   const n = session();
   const read = detailsRead(uuid);
-  const i = await api<Integration>("GET", integrationPath(uuid));
+  let i: Integration;
+  try {
+    i = await api<Integration>("GET", integrationPath(uuid));
+  } catch (e) {
+    if (read !== newestDetails.get(uuid)) return; // as for an older read's answer
+    throw e;
+  }
   if (stillSession(n) && read === newestDetails.get(uuid)) data.details = { ...data.details, [uuid]: i };
 }
 
@@ -163,7 +169,13 @@ export async function loadIntegrations(): Promise<void> {
   if (!can("integrations")) return;
   const n = session();
   const read = ++newest.list;
-  const list = (await api<Integration[]>("GET", "api/v1/integrations")) || [];
+  let list: Integration[];
+  try {
+    list = (await api<Integration[]>("GET", "api/v1/integrations")) || [];
+  } catch (e) {
+    if (read !== newest.list) return; // an older read's failure says nothing of the list
+    throw e;
+  }
   if (!stillSession(n)) return; // signed out meanwhile: nothing of it is the next user's
   if (read !== newest.list) return; // a later read's answer is the list
   // a key collected while no reading followed it (another page shown, the card folded) is said all the same
@@ -274,6 +286,23 @@ export function msgIn(n: number, text: string, ok: boolean): void {
 /** run sends a change of the integration name, says ok, or that it failed and why. */
 export function run(name: string, fn: () => Promise<unknown>, ok: string): Promise<boolean> {
   return runner.run(fn, ok, (error) => t("integrations.failed", { name, error }));
+}
+
+/** saveIntegration sends an integration's fields (PUT), its name, maximum or state, and puts the answer into the list. */
+export function saveIntegration(uuid: string, body: Record<string, unknown>): Promise<Integration> {
+  return taken(api<Integration>("PUT", integrationPath(uuid), body), (now) => {
+    data.list = data.list.map((i) => (i.uuid === now.uuid ? now : i));
+  });
+}
+
+/** linkUser links an integration's user to the Massimo user user, or unlinks it with null (PUT), and puts that into the open panel's users. */
+export function linkUser(uuid: string, id: string, user: string | null): Promise<{ linked: boolean }> {
+  return taken(api<{ linked: boolean }>("PUT", integrationPath(uuid, "/users/" + encodeURIComponent(id)), { user }), ({ linked }) => {
+    const i = data.details[uuid];
+    if (!i) return;
+    const users = (i.users || []).map((u) => (u.id === id ? { ...u, linked, user: user ?? u.own_user } : u));
+    data.details = { ...data.details, [uuid]: { ...i, users } };
+  });
 }
 
 /** setRequests lets integrations ask, or not, saved at once; refused, the switch stays as stored. */

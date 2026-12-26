@@ -16,7 +16,7 @@
  */
 
 import type { Capability, Role } from "../api";
-import { actionRunner } from "../shared/action";
+import { actionRunner, taken } from "../shared/action";
 import { capLabel } from "../model/cap";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
@@ -67,14 +67,19 @@ function run(key: string, fn: () => Promise<unknown>, ok: string): Promise<boole
   return runner.run(fn, ok, (error) => t("roles.failed", { role: key, error }));
 }
 
+/** storeRole puts a role as a write answered it into the list. */
+function storeRole(now: Role): void {
+  if (roles.list) roles.list = roles.list.map((r) => (r.key === now.key ? now : r));
+}
+
 /** saveRole sends a role's change, its name and its set where they differ (PUT). */
 export function saveRole(r: Role, body: Record<string, unknown>): Promise<boolean> {
-  return run(r.key, () => api("PUT", rolePath(r.key), body), t("roles.saved", { role: r.key }));
+  return run(r.key, () => taken(api<Role>("PUT", rolePath(r.key), body), storeRole), t("roles.saved", { role: r.key }));
 }
 
 /** disableRole disables a role, or enables it again (PUT …/disabled). */
 export function disableRole(r: Role): Promise<boolean> {
-  return run(r.key, () => api("PUT", rolePath(r.key, "/disabled"), { disabled: !r.disabled }),
+  return run(r.key, () => taken(api<Role>("PUT", rolePath(r.key, "/disabled"), { disabled: !r.disabled }), storeRole),
     t(r.disabled ? "roles.enabledNow" : "roles.disabledNow", { role: r.key }));
 }
 
@@ -90,6 +95,7 @@ export function createRole(body: { key: string; capabilities: string[]; name?: s
 
 /** setCapability switches a capability on or off for every role but the owner (PUT /api/v1/capabilities/{key}). */
 export function setCapability(key: string, on: boolean): Promise<boolean> {
-  return run(key, () => api("PUT", "api/v1/capabilities/" + encodeURIComponent(key), { disabled: !on }),
+  const send = () => api<Capability>("PUT", "api/v1/capabilities/" + encodeURIComponent(key), { disabled: !on });
+  return run(key, () => taken(send(), (now) => { roles.caps = roles.caps.map((c) => (c.key === now.key ? now : c)); }),
     t(on ? "roles.capEnabled" : "roles.capDisabled", { cap: capLabel(key) }));
 }

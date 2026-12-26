@@ -119,7 +119,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
   const made = useRef<string | null>(null);
   const [label, setLabel] = useState("");
   const ul = useRef<HTMLUListElement>(null);
-  // read when its place opens and at every change of the caller's counter while it is open; the key just made shown by this read alone
+  // read when its place opens and at every change of the caller's counter while it is open; the key just made is shown by make, and by the read
+  // that follows where one does, and goes at the read after
   // biome-ignore lint/correctness/useExhaustiveDependencies: reads is the caller's change counter, which asks for the read again by its change alone.
   useEffect(() => {
     if (!open || off) return;
@@ -154,7 +155,15 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
       say(t("users.keyLabelNeeded"), false);
       return;
     }
-    if (await createKey(run, u.name, l, (key) => { made.current = key; })) setLabel("");
+    let key = "";
+    if (await createKey(run, u.name, l, (k) => { made.current = key = k; })) {
+      setLabel("");
+      if (!key) return;
+      // shown now, for where the caller's reload failed and no read follows; held again for the read that does follow, since a
+      // read an earlier key asked for may have taken it from made meanwhile
+      made.current = key;
+      setShown(key);
+    }
   };
   return (
     <div class={"user-tokens-box" + hid(off)}>
