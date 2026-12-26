@@ -51,12 +51,24 @@ func (s *Store) MailRestore(ctx context.Context) (MailRestore, error) {
 
 // MailRestoreLogged says that the log has the warning's line.
 func (s *Store) MailRestoreLogged(ctx context.Context) error {
-	m, err := s.MailRestore(ctx)
-	if err != nil || !m.Off || m.Logged {
-		return err
+	// read and written in one, so that a lift between is not undone
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: %s: %w", MailRestoreKey, err)
+	}
+	defer tx.Rollback()
+	var m MailRestore
+	if err := readSettingIn(ctx, tx, MailRestoreKey, &m); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if !m.Off || m.Logged {
+		return nil
 	}
 	m.Logged = true
-	return s.SetSetting(ctx, MailRestoreKey, m)
+	if err := s.putMailRestore(ctx, tx, m, 0); err != nil {
+		return fmt.Errorf("store: %s: %w", MailRestoreKey, err)
+	}
+	return tx.Commit()
 }
 
 // LiftMailRestore ends the state at at, and reports whether it was on: the
