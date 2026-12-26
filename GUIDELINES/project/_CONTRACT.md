@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.42.2)
+# {{project_name}} — Project Contract (v1.42.3)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -298,7 +298,7 @@ the ones an agent trips over most come first:
     CSS variables for light and dark, phone width first (390 px),
     verified with `make ui-test` at 1100 and 390 px.
 - **Documents move with the code**:
-  `docs/admin/cli.md` and `docs/admin/configuration.md` for the command line,
+  the pages under `docs/admin/` for the command line,
   `docs/api-v1.md` and the OpenAPI file for every route,
   `packaging/` and `docs/update-windows.md` for the installers,
   `docs/ui.md` for the UI,

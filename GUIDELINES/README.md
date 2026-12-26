@@ -57,7 +57,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.42.2)
+# Massimo — Project Contract (v1.42.3)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -371,7 +371,7 @@ the ones an agent trips over most come first:
     CSS variables for light and dark, phone width first (390 px),
     verified with `make ui-test` at 1100 and 390 px.
 - **Documents move with the code**:
-  `docs/admin/cli.md` and `docs/admin/configuration.md` for the command line,
+  the pages under `docs/admin/` for the command line,
   `docs/api-v1.md` and the OpenAPI file for every route,
   `packaging/` and `docs/update-windows.md` for the installers,
   `docs/ui.md` for the UI,
