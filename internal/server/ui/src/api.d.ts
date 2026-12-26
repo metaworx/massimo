@@ -3828,7 +3828,8 @@ export interface ServerRestoreReport {
    */
   invalidated?: {
     /**
-     * When every password was removed: none comes back from this backup
+     * When every password was removed: none comes back from this backup, a
+     * password set here since stays
      * @format date-time
      */
     passwords?: string;
