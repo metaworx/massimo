@@ -11,7 +11,7 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import choose_cube, expert, pause_clock, safe_route, wait_held, wait_until
+from helpers import choose_cube, expert, held_poll, pause_clock, safe_route, wait_held, wait_until
 
 FIRST = "KEQ0000100"
 SECOND = "KEQ0000710"
@@ -673,19 +673,22 @@ def test_a_failed_read_stays_under_a_later_success(page, case, cubes, watch):
 @pytest.mark.parametrize("cube", [SECOND, FIRST])
 def test_a_failed_read_is_taken_back_when_the_poll_reads(page, case, cubes, watch, cube):
     """After a choice of another Cube, whose rooms the poll then reads, and
-    for the Cube drawn, whose read failed."""
-    if cube == SECOND:
-        cubes.fail_read_of_second(watch)
-        cubes.release_reads()
-    else:
-        watch.expected.append(("devices=all", 503))
-        cubes.failing_first = 1
-        page.evaluate("async () => { await refresh(); }")
-    text = cannot(page)
-    assert message_is(page, f"(t) => t.includes({json.dumps(text)})"), "said"
-    page.evaluate("async () => { await poll(false); }")
-    assert wait_until(page, f"state.roomsOf === '{cube}'", 5), "read"
-    assert page.locator("#message").is_hidden(), page.locator("#message").text_content()
+    for the Cube drawn, whose read failed. The page's own poll is held
+    meanwhile: its read would take the line back before the test looks at
+    it, and the poll the test makes by hand is the one that does."""
+    with held_poll(page):
+        if cube == SECOND:
+            cubes.fail_read_of_second(watch)
+            cubes.release_reads()
+        else:
+            watch.expected.append(("devices=all", 503))
+            cubes.failing_first = 1
+            page.evaluate("async () => { await refresh(); }")
+        text = cannot(page)
+        assert message_is(page, f"(t) => t.includes({json.dumps(text)})"), "said"
+        page.evaluate("async () => { await poll(false); }")
+        assert wait_until(page, f"state.roomsOf === '{cube}'", 5), "read"
+        assert page.locator("#message").is_hidden(), page.locator("#message").text_content()
 
 
 def loose(page, cubes):
@@ -731,14 +734,15 @@ def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes
     page.locator("#unlisted-devices .remove-device").click()
     page.locator("#unlisted-devices .confirm-yes").click()
     cubes.wrote(1)
-    cubes.choose_second()
-    cubes.release()
-    cubes.holding = False
-    cubes.refuse_route(cubes.reads.pop(0), 503)  # the choice's read, the removal's waiting behind it
-    assert wait_held(page, cubes.reads), "the removal reads the chosen Cube"
-    cubes.refuse_route(cubes.reads.pop(0), 503)
-    removed = page.evaluate("t('device.removed', {device: 'Loose'})")
-    assert message_is(page, f"(t) => t.includes({json.dumps(name + ': ' + removed)})"), page.locator("#message").text_content()
+    with held_poll(page):  # a poll's read of the chosen Cube would be held among the two this test refuses
+        cubes.choose_second()
+        cubes.release()
+        cubes.holding = False
+        cubes.refuse_route(cubes.reads.pop(0), 503)  # the choice's read, the removal's waiting behind it
+        assert wait_held(page, cubes.reads), "the removal reads the chosen Cube"
+        cubes.refuse_route(cubes.reads.pop(0), 503)
+        removed = page.evaluate("t('device.removed', {device: 'Loose'})")
+        assert message_is(page, f"(t) => t.includes({json.dumps(name + ': ' + removed)})"), page.locator("#message").text_content()
 
 
 def test_the_line_under_the_devices_without_a_room_goes_with_its_cube(page, case, cubes, watch):
