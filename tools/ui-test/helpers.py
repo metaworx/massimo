@@ -336,6 +336,23 @@ def scrolled_to(page, y):
     return page.evaluate("window.scrollY")
 
 
+def scroll_at_rest(page, read="window.scrollY", seconds=5):
+    """scroll_settled for a page whose clock is paused (pause_clock): the
+    frames it counts are the page's, and a paused clock runs none, so that
+    it never comes back. Looks from here, as settled does, at the page
+    expression read (the window's scroll, or a scroller's scrollTop) until
+    four looks 100 ms apart agree, for seconds (scaled) at most; returns
+    whether they did. A smooth scroll the browser makes itself, by a key
+    or by the wheel, is waited to its end before the next key, wheel or
+    instant scroll: one sent while it runs can be lost to it."""
+    looks = []
+
+    def quiet(got):
+        looks.append(got)
+        return len(looks) >= 4 and len(set(looks[-4:])) == 1
+    return settled(page, lambda: page.evaluate(read), quiet, seconds)[0]
+
+
 # ANIMATIONS_DONE waits in the page for the finite animations under an
 # element, transitions among them, its pseudo-elements' too, to finish.
 # getAnimations flushes the style first, so that a transition a change just

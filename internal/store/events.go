@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -129,6 +130,47 @@ type Event struct {
 	CommandID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
+	// Ref, where set, is filled with the row's id once it is written.
+	Ref *LogRef
+	// Like, where set, is a row written before: its id is added to the
+	// summary of Data as "like", where the writer has it.
+	Like *LogRef
+}
+
+// LogRef is the id of a row of the log that may not be written yet: the
+// writer gives the id, so that a later row can name the row (AP
+// ProxyLimits, Block 1). A nil LogRef, and one of a row dropped, has
+// none.
+type LogRef struct{ id atomic.Int64 }
+
+// ID is the row's id, 0 where it has none.
+func (r *LogRef) ID() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.id.Load()
+}
+
+// Set gives the row its id.
+func (r *LogRef) Set(id int64) { r.id.Store(id) }
+
+// withLike is data with id as its summary's "like"; data as it is where
+// it cannot be read.
+func withLike(data json.RawMessage, id int64) json.RawMessage {
+	var ev, summary map[string]json.RawMessage
+	if json.Unmarshal(data, &ev) != nil || (ev["summary"] != nil && json.Unmarshal(ev["summary"], &summary) != nil) {
+		return data
+	}
+	if summary == nil {
+		summary = map[string]json.RawMessage{}
+	}
+	summary["like"] = json.RawMessage(strconv.FormatInt(id, 10))
+	ev["summary"], _ = json.Marshal(summary)
+	out, err := json.Marshal(ev)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
@@ -407,6 +449,9 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			return err
 		}
 		defer stmt.Close()
+		// The ids of the batch's rows that are referred to, given to their
+		// refs once the batch is committed.
+		ids := map[*LogRef]int64{}
 		for _, e := range batch {
 			at := e.Time
 			if at.IsZero() {
@@ -420,10 +465,25 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			if realID == 0 {
 				realID = e.EffectiveUserID
 			}
-			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis)
+			data := e.Data
+			if e.Like != nil {
+				id, ok := ids[e.Like]
+				if !ok {
+					id = e.Like.ID()
+				}
+				if id != 0 {
+					data = withLike(data, id)
+				}
+			}
+			res, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+				nullID(e.EffectiveUserID), nullID(realID), string(data), nullID(e.CommandID), vis)
 			switch {
 			case err == nil:
+				if e.Ref != nil {
+					if ids[e.Ref], err = res.LastInsertId(); err != nil {
+						return err
+					}
+				}
 			case refusedRow(err):
 				if n++; refused == nil {
 					bad, refused = e, fmt.Errorf("store: events: %w", err)
@@ -432,7 +492,13 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				return err
 			}
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		for ref, id := range ids {
+			ref.Set(id)
+		}
+		return nil
 	}()
 	if err != nil {
 		s.ev.dropped.Add(int64(len(batch)))

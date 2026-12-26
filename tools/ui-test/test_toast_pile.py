@@ -23,7 +23,7 @@ import pytest
 from conftest import HEIGHT
 from helpers import (TOAST, axe_results, click_in, dots_button, has_focus, long_page, motion, own_page, pause_clock, press_prevented, show_view, toast_box,
                      toast_calm, toast_card, toast_look, toast_cards, toast_open, toast_pile, settled, toast_settle, toast_stay, touch_drag, touch_lift,
-                     toasts_placed, wait_until)
+                     scroll_at_rest, toasts_placed, wait_until)
 
 KINDS = ("error", "question", "warning", "success", "info")
 
@@ -424,6 +424,7 @@ def test_the_keys_move_through_the_open_pile_and_keep_their_meaning_closed(colum
     page.mouse.move(300, 200)
     page.keyboard.press("PageDown")
     assert wait_until(page, "window.scrollY > 100", 5), "closed: Page Down scrolls the page"
+    assert scroll_at_rest(page), "and its scroll comes to rest, where a Home that comes while it runs can be lost to it"
     page.keyboard.press("Home")
     assert wait_until(page, "window.scrollY === 0", 5), "and Home"
     page.locator(TOGGLE).click()
@@ -945,6 +946,14 @@ def test_the_focus_goes_back_when_the_bar_of_a_lone_card_goes_with_the_pile(colu
         assert wait_until(page, "document.activeElement === document.body", 3), f"the focus is let go of, on the page: {page.evaluate(ACTIVE)}"
 
 
+def wheel_look(page):
+    """Where the page and the pile stand, for the message of a wait on the wheel: the page's scroll, the column's classes (aside), whether its view
+    is pulled, and what lies under the pointer at (300, 300)."""
+    return page.evaluate(f"""() => {{ const at = document.elementFromPoint(300, 300);
+      return {{scrollY: Math.round(window.scrollY), toasts: document.getElementById('toasts').className,
+        pulled: {VIEW}?.classList.contains('pulled'), under: at ? at.tagName + '.' + at.className : null}}; }}""")
+
+
 def test_the_open_pile_leaves_the_keys_and_the_wheel_to_a_question_box_that_makes_it_step_aside(column):
     """A question box that opens while the pile is open (Reboot's: the column steps aside, hidden, the pile open as it was, nothing dropped) has
     the keys that scroll and the wheel to itself and the page: Page Down scrolls the page and the wheel turned over it does too; Escape closes the
@@ -966,19 +975,22 @@ def test_the_open_pile_leaves_the_keys_and_the_wheel_to_a_question_box_that_make
     assert page.evaluate("window.scrollY") == 0
     assert not press_prevented(page, "PageDown"), "Page Down is not the pile's while the question is asked"
     assert wait_until(page, "window.scrollY > 100", 5), "it scrolled the page"
+    # Page Down's smooth scroll runs in the browser's own time, and a wheel that comes while it does is lost to it: it is over before the wheel
+    assert scroll_at_rest(page), f"Page Down's scroll comes to rest: {wheel_look(page)}"
     page.mouse.move(300, 300)
     before = page.evaluate("window.scrollY")
     page.mouse.wheel(0, 400)
-    assert wait_until(page, f"window.scrollY > {before} + 100", 5), "the wheel scrolled the page"
+    assert wait_until(page, f"window.scrollY > {before} + 100", 5), f"the wheel scrolled the page, from {before}: {wheel_look(page)}"
+    assert scroll_at_rest(page), f"and the wheel's scroll comes to rest: {wheel_look(page)}"
     assert not page.evaluate(f"{VIEW}.classList.contains('pulled')"), "the pile was not pulled"
     page.keyboard.press("Escape")
     box.wait_for(state="detached")
     assert wait_until(page, "!document.getElementById('toasts').classList.contains('aside')", 3), "the column is back"
     assert is_open(page), "Escape closed the question only, the pile is as it was"
-    page.evaluate("window.scrollTo(0, 0)")
+    page.evaluate("window.scrollTo(0, 0)")  # instant, and nothing of the wheel's scroll is on its way to undo it
     page.mouse.wheel(0, 400)
-    assert wait_until(page, f"{VIEW}.classList.contains('pulled')", 5), "the pile has the wheel again"
-    assert page.evaluate("window.scrollY") == 0, "and the page does not scroll"
+    assert wait_until(page, f"{VIEW}.classList.contains('pulled')", 5), f"the pile has the wheel again: {wheel_look(page)}"
+    assert page.evaluate("window.scrollY") == 0, f"and the page does not scroll: {wheel_look(page)}"
     page.clock.run_for(200)
     page.keyboard.press("Escape")
     closed(page)
@@ -1022,6 +1034,7 @@ def test_nothing_behind_clear_all_scrolls_by_the_wheel_over_its_parts(column):
     page.mouse.move(300, 300)
     page.mouse.wheel(0, -300)
     assert wait_until(page, f"{VIEW}.scrollTop < -50", 5), "the column scrolls where the wheel is turned on it"
+    assert scroll_at_rest(page, f"{VIEW}.scrollTop"), "and its scroll comes to rest, before the place it rests at is read to be kept"
     page.locator(CLEAR_ALL).click()
     box = page.locator(".toast-clear")
     box.wait_for(state="visible")
