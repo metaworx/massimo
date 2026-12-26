@@ -616,7 +616,10 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 		}
 	}
-	if u.Role != was.Role {
+	// an end written or taken away past its date: what was mailed before
+	// stays void, though the date is cleared again
+	ended := !u.ExpiresAt.Equal(was.ExpiresAt) && (u.Expired(s.now()) || was.Expired(s.now()))
+	if u.Role != was.Role || ended {
 		if err := s.dropResetLinks(ctx, tx, u.ID); err != nil {
 			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 		}

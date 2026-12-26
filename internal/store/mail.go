@@ -180,8 +180,9 @@ func (s *Store) SetMail(ctx context.Context, change func(*Mail) error, password 
 	if err := s.writeSettingIn(ctx, tx, MailKey, string(raw), by); err != nil {
 		return fail(err)
 	}
-	// the reset turned off, or a role left out of it, voids what was mailed
-	if !m.Reset {
+	// mail or the reset turned off, or a role left out of it, voids what was
+	// mailed: no link comes back when it is turned on again
+	if !m.On || !m.Reset {
 		if err := s.voidResets(ctx, tx, ""); err != nil {
 			return fail(err)
 		}
