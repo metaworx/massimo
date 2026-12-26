@@ -539,10 +539,7 @@ func (u *userCmd) passwd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("user passwd: %w", err)
 	}
-	err = u.st.SetPasswordOpaque(u.ctx, us.Name, pw, 0)
-	if err == nil {
-		err = u.st.RevokeSessions(u.ctx, us.ID)
-	}
+	err = u.st.SetPasswordOpaque(u.ctx, us.Name, pw, 0, store.EndSessions)
 	u.audit("user.update", "user:"+us.Name, map[string]any{"password": true}, err)
 	if err != nil {
 		return fmt.Errorf("user passwd: %w", err)
@@ -612,10 +609,7 @@ func (u *userCmd) rename(args []string) error {
 			return fmt.Errorf("user rename: %w", err)
 		}
 	}
-	renamed, err := u.st.RenameUser(u.ctx, us.Name, names[1], pw, 0)
-	if err == nil {
-		err = u.st.RevokeSessions(u.ctx, us.ID)
-	}
+	renamed, err := u.st.RenameUser(u.ctx, us.Name, names[1], pw, 0, store.EndSessions)
 	target := "user:" + us.Name
 	if err == nil {
 		target = "user:" + renamed.Name

@@ -2954,7 +2954,8 @@ and `the role <key> lies beyond the maximum of its integration`.
 A `password` is held to the rule of `POST`,
 before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
-a password set by someone else ends the user's sessions;
+a password set by someone else ends the user's sessions, in the one write:
+where they cannot be ended, the password stays as it was;
 an empty password removes it.
 Every password stored, one's own or another's, a plain one or a record,
 also voids what was given or begun with the old one
