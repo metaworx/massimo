@@ -328,7 +328,7 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 	}
 	// the address that waits set again is a mail sent again: its link and
 	// mail stay until another is queued (QueueVerification)
-	again := address != "" && strings.EqualFold(address, e.Pending)
+	again := drop == "" && address != "" && strings.EqualFold(address, e.Pending)
 	if verified == "" {
 		// never verified: simply replaced, or removed
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
@@ -356,8 +356,11 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 		}
 	case strings.EqualFold(address, verified):
 		e.Pending = ""
-		if by == userID && drop == "" {
-			e.Identity = 0 // set again by the user, with the password
+		// A provider's address set again by the user waits for its link: the
+		// password is no proof of the mailbox. It stays in effect meanwhile,
+		// and goes with its identity until the link is redeemed.
+		if by == userID && drop == "" && e.Identity != 0 {
+			e.Pending = address
 		}
 	default:
 		e.Pending = address
@@ -477,7 +480,9 @@ func (s *Store) ProviderEmail(ctx context.Context, userID, identity int64, addre
 	var takes bool
 	switch {
 	case e.Pending != "":
-		takes = strings.EqualFold(e.Pending, address) // the one that waits, and no other
+		// the one that waits, and no other; but not a provider's address its
+		// user set again, which waits for the link alone
+		takes = strings.EqualFold(e.Pending, address) && !(e.Identity != 0 && strings.EqualFold(e.Pending, e.Email))
 	case e.Removed:
 		takes = false // removed: only an address set again counts
 	case e.Email == "":

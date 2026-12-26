@@ -3661,8 +3661,11 @@ an address that waits receives the mail with its link and nothing else.
   It is not kept for 7 days and is no removal of the user's;
   an older address before that still lasts stays,
   and so does an address that waits.
-  Confirmed by a mailed link, or set again by the user with the password,
-  the address is the user's own and stays.
+  Confirmed by a mailed link, the address is the user's own and stays.
+  The same address set by the user waits for such a link,
+  as `email_pending` beside `email`, and is mailed one;
+  until it is redeemed, a sign-in at the provider does not end the wait,
+  and the address stays the provider's.
   After a removal it fills and confirms nothing until an address is set again,
   which it then confirms where it is the same.
   It is taken once the sign-in's session is made.

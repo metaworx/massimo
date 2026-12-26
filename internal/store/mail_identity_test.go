@@ -114,9 +114,9 @@ func TestMailProviderAddressGoesWithItsIdentity(t *testing.T) {
 	gone("the provider removed", cora.ID)
 }
 
-// A link, or the user's own set, makes a provider's address the user's: it
-// stays when the identity goes; an older address before stays beside one
-// that goes.
+// A link makes a provider's address the user's, which the user's own set of
+// it does not: it stays when the identity goes; an older address before
+// stays beside one that goes.
 func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -139,14 +139,31 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 	if e := addressNow(t, s, ben.ID); e.Identity != id {
 		t.Errorf("set again by a manager: %+v", e)
 	}
+	// set again by the user: it waits for its link, in effect meanwhile, and
+	// a sign-in at the provider does not take that wait away
 	if _, err := s.SetEmail(ctx, ben.ID, "ben@example.org", later, ben.ID); err != nil {
 		t.Fatal(err)
+	}
+	if vouch(t, s, ben.ID, "ben@example.org", 0) {
+		t.Error("the provider confirmed what waits for its link")
+	}
+	if e := addressNow(t, s, ben.ID); e.Verified() != "ben@example.org" || e.Pending != "ben@example.org" || e.Identity != id {
+		t.Errorf("set again by the user: %+v", e)
 	}
 	if err := s.DeleteIdentity(ctx, ben.ID, id); err != nil {
 		t.Fatal(err)
 	}
-	if e := addressNow(t, s, ben.ID); e.Verified() != "ben@example.org" {
-		t.Errorf("set again by the user: %+v", e)
+	if e := addressNow(t, s, ben.ID); e.InEffect(later) != "" || e.Pending != "ben@example.org" {
+		t.Errorf("unlinked before the link: %+v", e)
+	}
+
+	dan, id := providerAddress(t, s, "dan")
+	verifyBy(t, s, dan.ID, "dan@example.org", later)
+	if err := s.DeleteIdentity(ctx, dan.ID, id); err != nil {
+		t.Fatal(err)
+	}
+	if e := addressNow(t, s, dan.ID); e.Verified() != "dan@example.org" || e.Identity != 0 || e.Pending != "" {
+		t.Errorf("unlinked after the link: %+v", e)
 	}
 
 	// v, then a provider's verification of the one set after it
