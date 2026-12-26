@@ -2,7 +2,7 @@
 
 Steps 1 to 6 of [testing-writes.md](../testing-writes.md) were run
 against the live house Cube (firmware 1.1.3).
-They used room 2 and its only radiator thermostat 05cdc6 (firmware 22),
+They used room 2 and its only radiator thermostat 0a0102 (firmware 22),
 not room 1, because room 1's thermostat has its keys locked,
 so its eco and boost buttons cannot be pressed to check a value.
 Step 7 (moving a device) followed later the same day,
@@ -140,14 +140,17 @@ and nothing reports that except the device's link-error flag.
 
 ## Open items from the install (until confirmed)
 
-- DHCP reservations in the mobile router's network: the Cube at .118 and the Pi.
-  Without one the Pi's DHCP address changed from .48 to .41 after the outage;
-  it stayed reachable on its fixed .200.
+- DHCP reservations in the mobile router's network:
+  the Cube at 192.0.2.30 and the Pi.
+  Without one the Pi's DHCP address changed from 192.0.2.31 to 192.0.2.32
+  after the outage;
+  it stayed reachable on its fixed 192.0.2.210.
 - During the update helper's restart of `serve` the proxy was gone for a few seconds,
   and `massimo status` on another machine fell back to the Cube itself,
   taking its only client slot until it gave up.
   Commands run from other machines should name the proxy with `-addr` instead of
   relying on the fallback.
-- The Pi's fixed addresses .200 (web UI and API) and .201 (Cube proxy) are
+- The Pi's fixed addresses 192.0.2.210 (web UI and API)
+  and 192.0.2.211 (Cube proxy) are
   outside the router's DHCP range of 20 to 199 (confirmed by the owner).
-  The earlier .49 and .50 are no longer used.
+  The earlier 192.0.2.33 and 192.0.2.34 are no longer used.

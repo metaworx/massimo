@@ -1,5 +1,5 @@
 # Starts massimo-update.service when the server (running unprivileged as
-# massimo) asks for an update by creating /var/lib/massimo/update-request,
+# _massimo) asks for an update by creating /var/lib/massimo/update-request,
 # as POST /api/v1/update does. Install and enable it next to
 # massimo.service, see packaging/README.md.
 
