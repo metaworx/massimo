@@ -1013,7 +1013,7 @@ func TestMailNoticeTurns(t *testing.T) {
 func TestMailNoticeReserveOfTheFirsts(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
-	const users = 100
+	const users = 25 // 75 firsts, past the hour's 60
 	kinds := []string{noticePasswordChanged, noticeFactorReset, noticeAddressChanged}
 	for i := range users {
 		u := n.user(t, "u"+strconv.Itoa(i))
