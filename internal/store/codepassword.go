@@ -173,6 +173,11 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 			return none, fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
 		}
 	}
+	if !sets {
+		if err := passwordRemoved(ctx, tx, "name = ?", NormalName(name)); err != nil {
+			return failed(err)
+		}
+	}
 	res, err := tx.ExecContext(ctx, update, args...)
 	if err != nil {
 		return failed(err)

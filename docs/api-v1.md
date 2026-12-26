@@ -2510,7 +2510,7 @@ A password that matched does not always give what it was sent for
 |---|---|
 | has a second factor, a code of an authenticator app (docs/store.md section 6, "The second factor") | the factor's code (`second` `totp`) |
 | has none, and the factor was reset ("One-time codes") | the one-time code (`second` `setup_code`), whether or not the code is still good |
-| has none, needs one ("Needing a second factor"), has never signed in, and no one-time code was ever made for them | setting one up (`second` `enrol`) |
+| has none, needs one ("Needing a second factor"), has never signed in, no one-time code was ever made for them and no password of theirs removed | setting one up (`second` `enrol`) |
 | anyone else, one whose one-time code a manager made among them | none: the session, limited where the user needs a factor and has none |
 
 The password asked again (`"purpose": "proof"`) takes only the first row:
@@ -3157,6 +3157,8 @@ No code is needed
   `GET /api/v1/me` says so.
   Such a user takes no code for later either, or whoever holds the provider
   sign-in could unlock everything with it.
+  A user whose password was removed, by themselves or another,
+  does not count as signing in only through a provider.
 
 An API key, and a session made from one, needs the code whatever its mark:
 a key and the password must not tie a phone to the account.

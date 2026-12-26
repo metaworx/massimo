@@ -139,8 +139,8 @@ paths:
         once toward the lockout until the code clears it. After a reset
         of the factor a sign-in is answered by the step that asks the
         one-time code, a SecondCodeStep. A first sign-in by a user who
-        needs a factor, has none and for whom no one-time code was ever
-        made is answered by the step that sets one up, a SecondSetupStep.
+        needs a factor, has none, for whom no one-time code was ever made
+        and no password of theirs removed is answered by the step that sets one up, a SecondSetupStep.
         The proof is answered by neither.
       security: []
       requestBody:
@@ -7746,7 +7746,7 @@ components:
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none, for a key and once the password is another"}
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
-        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
+        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code and had no password removed, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array

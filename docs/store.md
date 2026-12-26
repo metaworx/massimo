@@ -416,7 +416,7 @@ CREATE TABLE users (
     updated_by    INTEGER REFERENCES users (id),
     last_login_at TEXT,
     provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
-    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
+    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or one-time code was made, or a password removed
     password_changed_at TEXT                     -- migration 0203: when the password was last set; NULL for none, or one set before 0203
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
@@ -2968,8 +2968,9 @@ migration 0201).
   migration 0202), marked once for all roles.
   A user needs a factor where their role holds a marked capability,
   includes counted; an integration's user never does.
-  One who needs a factor, has none, has never signed in and was never given
-  a one-time code sets it up inside the first password sign-in,
+  One who needs a factor, has none, has never signed in, was never given
+  a one-time code and had no password removed
+  sets it up inside the first password sign-in,
   before a session is made
   (docs/api-v1.md, "Setting a factor up at the sign-in").
   A session that gave none is limited:
@@ -2987,7 +2988,8 @@ migration 0201).
   asks the factor: set only while the user has one (`SetProviderFactor`),
   kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
-  made for the user, and nothing sets it back.
+  made for the user, or a password of theirs removed,
+  and nothing sets it back.
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.

@@ -342,6 +342,44 @@ func TestProviderUserSetsUpWithoutACode(t *testing.T) {
 	factorCall(t, r, "POST", factorPath("kai"), r.session(t, kai, false), "", "").want(t, "a user without a password or a provider", 403, "2fa_setup_code_needed")
 }
 
+// A user who had a password does not become one of a provider alone by
+// removing it: with the password, a thief could else remove it and set a
+// factor up without the code, on a linked account or on their own, linked
+// before or after (ANALYSIS ReviewThree, M1).
+func TestPasswordRemovedStillTakesTheCode(t *testing.T) {
+	t.Parallel()
+	r := limitedRig(t)
+	p, err := r.st.AddProvider(t.Context(), store.AuthProvider{Key: "cloud", Issuer: "https://cloud.example.com", ClientID: "massimo", Enabled: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := func(u store.User) {
+		t.Helper()
+		if _, err := r.st.LinkIdentity(t.Context(), u.ID, p.ID, "sub-"+u.Name, store.IdentityDetails{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name       string
+		linkBefore bool
+	}{{"pat", true}, {"lee", false}} {
+		u := r.withPassword(t, c.name, store.RoleOperator)
+		if c.linkBefore {
+			link(u)
+		}
+		sess := r.session(t, u, false)
+		factorCall(t, r, "POST", factorPath(c.name), sess, "", "").want(t, c.name+": with the password", 403, "2fa_setup_code_needed")
+		r.wantCode(t, c.name+": the password removed", "PUT", "/api/v1/users/"+c.name, sess, `{"password":"","current_password":"`+secondPassword+`"}`, 200, "")
+		if !c.linkBefore {
+			link(u)
+		}
+		if r.me(t, sess).SetupWithoutCode {
+			t.Errorf("%s: me says a code is not needed", c.name)
+		}
+		factorCall(t, r, "POST", factorPath(c.name), sess, "", "").want(t, c.name+": once it is removed", 403, "2fa_setup_code_needed")
+	}
+}
+
 // A proof of the password given with the factor's code marks the session
 // that redeems it; one without a code marks nothing.
 func TestAProofWithTheCodeMarks(t *testing.T) {
