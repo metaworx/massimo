@@ -669,6 +669,14 @@ Ask an owner or a manager for one,
 sign in with it under **OTP** and choose a new password.
 A second factor you had stays.
 An account linked at a sign-in provider signs in as before.
+They make it on the page once the server is open again;
+it is good for seven days.
+An owner who has no other owner to ask, and no linked account,
+asks whoever runs the server.
+Where every API key was ended too, an app's login by fingerprint
+and an integration stop working:
+sign in again in the app, and have the integration connected again.
+Your RTs and WTs go on by their week programmes meanwhile.
 
 ## At home, in a browser
 

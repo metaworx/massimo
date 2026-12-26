@@ -184,3 +184,14 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     (`temp_invalid`, `config_valve_pct_invalid`).
 30. **One help button and a part for a card's frame**,
     after the home page work has changed the head rows.
+31. **AP IncidentTools, Stage 2** (the plan's Blocks 7 to 9;
+    the owner, 2026-12-26), after AP Mail:
+    the owner's buttons (maintenance mode on, sessions, passwords);
+    notices by mail, the command line's runs included;
+    reset by mail as a way back for a user whose password a step removed;
+    "Confirm your address again", with its restore rule.
+    Two leftovers of Stage 1 go with it:
+    the Android app's prober passes `/healthz`'s `maintenance` on,
+    so that the connect page on a phone says "in maintenance",
+    and the Maintenance page warns after an invalidation
+    until an owner settles it.
