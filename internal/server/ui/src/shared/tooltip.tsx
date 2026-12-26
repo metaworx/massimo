@@ -15,7 +15,11 @@
  * It shows on hover, HOVER_MS after a real move of the mouse onto the
  * button (the page scrolling under a still mouse moves nothing), at once on
  * keyboard focus (:focus-visible), and on touch after a hold of HOLD_MS,
- * the release of a hold that showed it not pressing the button. It goes on
+ * the release of a hold that showed it not pressing the button. A hover's
+ * tip can be hovered (WCAG 1.4.13): it takes the pointer and stays while
+ * the mouse is on it or in the gap between it and its button, and a press
+ * on it presses nothing and takes it away, so that a second press reaches
+ * what it covered (AP PageLeftovers, D6-D). It goes on
  * leaving, blur, Escape (which it does not take: a menu closes by it as it
  * did), a press, a scroll that moves the button and a resize. Its box is
  * aria-hidden: the button's own accessible name is what a screen reader reads,
@@ -115,7 +119,7 @@ function Tooltip() {
     at = tip.el.getBoundingClientRect();
   });
   if (!tip) return null;
-  return <div ref={box} id="tooltip" class="tooltip" role="tooltip" aria-hidden="true">{tip.text}</div>;
+  return <div ref={box} id="tooltip" class={"tooltip" + (tip.how === "hover" ? " hover" : "")} role="tooltip" aria-hidden="true">{tip.text}</div>;
 }
 
 /** drawn says whether a button can be seen: it has a box and is not in a closed fold's body (which keeps its boxes but is not drawn; the fold's summary is, and a button in it). */
@@ -168,11 +172,31 @@ function moved(el: HTMLElement): boolean {
   return !at || Math.abs(r.left - at.left) >= 0.5 || Math.abs(r.top - at.top) >= 0.5;
 }
 
-/** A real move of the mouse: onto a button with a tip, which shows after HOVER_MS; off it, which takes the tip away. */
+/** onTip says whether a target is in the tip's box, which takes the pointer only where the mouse showed it. */
+function onTip(target: EventTarget | null): boolean {
+  return !!host && target instanceof Node && host.contains(target);
+}
+
+/** inGap says whether the mouse is between the tip's box and its button: between the two edges that face each other, across the width of both, with 1 px of play. */
+function inGap(ev: PointerEvent, button: HTMLElement): boolean {
+  const box = host?.firstElementChild?.getBoundingClientRect();
+  if (!box) return false;
+  const b = button.getBoundingClientRect();
+  const [top, bottom] = box.bottom <= b.top ? [box.bottom, b.top] : [b.bottom, box.top];
+  return ev.clientY >= top - 1 && ev.clientY <= bottom + 1 && ev.clientX >= Math.min(box.left, b.left) - 1 && ev.clientX <= Math.max(box.right, b.right) + 1;
+}
+
+/** A real move of the mouse: onto a button with a tip, which shows after HOVER_MS; off it and off its tip, which takes the tip away. */
 function mouseMoved(ev: PointerEvent): void {
   if (ev.pointerType !== "mouse") return;
   const el = tipOf(ev.target);
   const now = shown.value;
+  // on a hover's tip, or on the way to it, the tip stays; another button with a tip takes over
+  if (now?.how === "hover" && (onTip(ev.target) || (!el && inGap(ev, now.el)))) {
+    clearTimeout(hoverTimer);
+    pending = null;
+    return;
+  }
   if (el === (now?.el ?? pending)) return;
   if (!el) {
     // off a button: the tip of a hover goes, and one to come; the keyboard's and a held finger's stay
@@ -189,8 +213,9 @@ function mouseMoved(ev: PointerEvent): void {
   }, HOVER_MS);
 }
 
-/** A press: it takes the tip away; a finger down on a button with a tip starts its hold. */
+/** A press: it takes the tip away, but on the tip itself, which its click takes away (clicked); a finger down on a button with a tip starts its hold. */
 function pressed(ev: PointerEvent): void {
+  if (onTip(ev.target)) return; // gone between press and release, the click could reach the page
   hide();
   held = null;
   quiet = false;
@@ -227,8 +252,15 @@ function lifted(ev: PointerEvent): void {
   down = null;
 }
 
-/** The click that ends a hold that showed a tip is not a press of the button. */
+/** A click on the tip, and the click that ends a hold that showed one, presses nothing. */
 function clicked(ev: MouseEvent): void {
+  if (onTip(ev.target)) {
+    // before the popups' click outside; the tip goes, and the next press reaches what it covered
+    ev.preventDefault();
+    ev.stopPropagation();
+    hide();
+    return;
+  }
   if (!held) return;
   const was = held;
   held = null;
@@ -274,6 +306,11 @@ function scrolled(): void {
   else hide();
 }
 
+/** A mouse pressed on the tip leaves the focus where it is. */
+function mouseDown(ev: MouseEvent): void {
+  if (onTip(ev.target)) ev.preventDefault();
+}
+
 /** A long press on a button with a tip is no request for the browser's menu: while a finger is down on it and once its hold has shown the tip. */
 function menued(ev: Event): void {
   if (held || (down && down.contains(ev.target as Node))) ev.preventDefault();
@@ -308,8 +345,9 @@ export function mountTooltip(): void {
   on("keyup", released);
   on("scroll", scrolled);
   on("mouseout", left);
-  // the click of a hold's release and its menu are stopped, which a passive listener cannot do
+  // the click of a hold's release and on the tip, the tip's focus move and the menu are stopped, which a passive listener cannot do
   window.addEventListener("click", clicked, true);
+  window.addEventListener("mousedown", mouseDown, true);
   window.addEventListener("contextmenu", menued, true);
   window.addEventListener("resize", hide);
   window.addEventListener("blur", hide);
