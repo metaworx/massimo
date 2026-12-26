@@ -127,7 +127,8 @@ func (r *restorer) mailOff(ctx context.Context) error {
 	if !m.Ready() {
 		return nil
 	}
-	if m.On {
+	switched := m.On
+	if switched {
 		m.On = false
 		raw, err := json.Marshal(m)
 		if err != nil {
@@ -143,6 +144,13 @@ func (r *restorer) mailOff(ctx context.Context) error {
 	if _, err := r.tx.ExecContext(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
 		WHERE state IN (?, ?) AND expires_at IS NOT NULL`, MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
 		return failed(err)
+	}
+	if switched {
+		var off RestoreMailOff
+		if err := r.tx.QueryRowContext(ctx, `SELECT count(*) FROM main.mail_outbox WHERE state IN (?, ?)`, MailQueued, MailSending).Scan(&off.Waiting); err != nil {
+			return failed(err)
+		}
+		r.rep.MailOff = &off
 	}
 	return nil
 }

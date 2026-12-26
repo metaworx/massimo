@@ -11959,6 +11959,11 @@ components:
           description: Live rows outside the scopes that went with a row the restore removed
           items: {$ref: "#/components/schemas/ServerRestoreCount"}
         secrets_lost: {type: integer, description: 'Sealed secrets that did not open, each to be entered again'}
+        mail_off:
+          type: object
+          description: Present where the restore switched mail off
+          properties:
+            waiting: {type: integer, description: Mails that wait for mail to be switched on again}
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}

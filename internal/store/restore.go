@@ -412,9 +412,17 @@ type RestoreReport struct {
 	AccountsOnly *AccountsOnly `json:"accounts_only,omitempty"`
 	// Cubes are the Cubes of ScopeCubes, as the store holds them after.
 	Cubes []RestoredCube `json:"cubes"`
+	// MailOff is set where the restore switched mail off.
+	MailOff *RestoreMailOff `json:"mail_off,omitempty"`
 	// Untied are the users whose addresses stood on a sign-in provider's
 	// account that did not come with the restore, for their notices.
 	Untied []Untied `json:"-"`
+}
+
+// RestoreMailOff is what a restore left behind that switched mail off:
+// Waiting mails that wait for it to be switched on again.
+type RestoreMailOff struct {
+	Waiting int `json:"waiting"`
 }
 
 // Untied is a user's addresses before and after the restore untied them.

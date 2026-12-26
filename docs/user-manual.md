@@ -783,6 +783,9 @@ which passes it on and signs it with DKIM.
   Switch **Send mail** on and save to send them,
   or press **Dismiss** to leave mail off.
   Until you do one of the two, waiting mail does not get too old.
+  `massimo store restore` says so too, with how many mails wait;
+  run without a serving server, it also says how many users' addresses
+  no longer stand on a provider's account, of which no mail can tell them.
 - **Security notices** is a switch of its own, on by default.
   Off, nobody is told of changes to their account;
   all other mail, such as confirmation links, goes on.

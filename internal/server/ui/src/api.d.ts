@@ -4371,6 +4371,11 @@ export interface ServerRestoreReport {
   removed?: ServerRestoreCount[];
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
+  /** Present where the restore switched mail off */
+  mail_off?: {
+    /** Mails that wait for mail to be switched on again */
+    waiting?: number;
+  };
   cubes?: ServerRestoreCube[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A

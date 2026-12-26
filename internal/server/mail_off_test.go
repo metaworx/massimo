@@ -5,6 +5,8 @@ package server
 
 import (
 	"encoding/json"
+	"mime"
+	netmail "net/mail"
 	"slices"
 	"strconv"
 	"strings"
@@ -217,4 +219,42 @@ func TestMailSecurityNoticesSwitch(t *testing.T) {
 	if len(got) != 1 {
 		t.Errorf("a notice after: %v", got)
 	}
+}
+
+// A release mail that is due while mail is off by a restore waits, and goes
+// once mail is switched on.
+func TestMailReleaseWaitsWhileOffByARestore(t *testing.T) {
+	t.Parallel()
+	n := heldByRestore(t)
+	if _, err := n.st.SetEmail(t.Context(), n.ann.ID, "new@example.org", n.clock.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	sent := len(n.fake.Messages())
+	if took, err := n.st.ProviderEmail(t.Context(), n.ann.ID, mailIdentityOf(t, n.st, n.ann.ID), "new@example.org", n.clock.Now()); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	n.step(t, "a pass while off", func() { n.s.wakeMail() })
+	due, err := n.st.ReleaseDue(t.Context())
+	if _, waits := due[n.ann.ID]; err != nil || !waits {
+		t.Fatalf("the release mail does not wait: %v %v", due, err)
+	}
+	for _, m := range n.rows(t) {
+		if m.Kind == kindReleaseMail {
+			t.Fatalf("queued while off: %+v", m)
+		}
+	}
+	switchMailOn(t, n.addressRig)
+	release := mailTables(t)["en"]["mail.release.subject"]
+	testkit.Eventually(t, "the release mail sent", func() bool {
+		for _, m := range n.fake.Messages()[sent:] {
+			msg, err := netmail.ReadMessage(strings.NewReader(m.Data))
+			if err != nil || m.To[0] != "ann@example.org" {
+				continue
+			}
+			if got, err := new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject")); err == nil && got == release {
+				return true
+			}
+		}
+		return false
+	})
 }

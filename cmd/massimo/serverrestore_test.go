@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -48,7 +49,32 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	}, nil, 0); err != nil {
 		t.Fatal(err)
 	}
+	// an address that stands on an account at a provider
+	if _, err := st.AddProvider(ctx, store.AuthProvider{Key: "idp", Issuer: "https://idp.example.org", ClientID: "massimo", ClientSecret: "s3cret"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	anna, _, err := st.User(ctx, "anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := st.AddSubjectIdentity(ctx, anna.ID, "idp", "sub-anna", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took, err := st.ProviderEmail(ctx, anna.ID, identity.ID, "anna@example.org", st.Now()); err != nil || !took {
+		t.Fatal(took, err)
+	}
 	st.Close()
+	// its account unlinked as an older binary does it, which knows no tie: the
+	// restore of this state unties the address
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(store.Path(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ? WHERE id = ?`, "2026-01-01T00:00:00Z", identity.ID); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
 	keyFile := filepath.Join(t.TempDir(), "key.txt")
 	os.WriteFile(keyFile, k.File(time.Now()), 0o600)
 	var out bytes.Buffer
@@ -76,6 +102,12 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	}
 	s := reopen()
 	s.AddUser(ctx, store.User{Name: "late", Role: store.RoleViewer}, "x", 0)
+	// a mail that waits
+	now := s.Now()
+	if _, err := s.NewMail(ctx, store.OutboxMail{MessageID: "<a@example.org>", Kind: store.NoticeKeyMade, Class: store.MailNotice, Recipient: "anna@example.org",
+		UserID: anna.ID, GiveUp: now.Add(store.MailGiveUp), NextTry: now, Created: now}, "{}", now, func([]store.OutboxMail) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 
 	out.Reset()
@@ -96,6 +128,11 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "restored users") || !strings.Contains(out.String(), "pinned for 30 days") || !strings.Contains(out.String(), "start it") {
 		t.Fatalf("restore:\n%s", out.String())
+	}
+	for _, line := range []string{"mail is off until it is switched on again on the Mail settings card; 1 mails wait", "addresses of 1 users no longer stand"} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("no %q in:\n%s", line, out.String())
+		}
 	}
 	s = reopen()
 	defer s.Close()
