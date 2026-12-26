@@ -3000,21 +3000,34 @@ The password asked again, a sign-in through a provider,
 one by a one-time code in place of the password
 and every other step do not (`400`).
 
-- Every user who may reset that user's factor
+- The users who may reset that user's factor
   (`DELETE /api/v1/users/{name}/second-factor`, signed in with their own
-  factor) and has a **verified** address is mailed:
-  the login name, the time and the address the request came from.
-  The mail holds no secret and no link; the manager resets the factor in
-  **Users**.
+  factor) and have a **verified** address are mailed, **10 at most** for
+  one request: those whose day is not full first, among them the lowest
+  role that suffices, then those with the fewest requests today.
+  No disabled or ended user is mailed.
+- The mail names the login as the store holds it, the time and the address
+  the request came from, and says that somebody who entered the password
+  could not give the code. Before how to reset it says to check with the
+  person by another way than mail, what to do where they did not ask,
+  and that the one-time code a reset shows is handed over in person or by
+  phone. It holds no secret and no link.
+  It is no security notice and has limits of its own
+  ("Mail: /api/v1/mail and /api/v1/mail/test").
+- A request **lasts a day**. It is judged again when it is sent: it is not
+  sent once the factor was reset, turned off or set up anew, or the manager
+  may not reset it any more or has another address; giving the factor, at a
+  sign-in or anywhere else, cancels a waiting one. A restore of the users
+  cancels every waiting one.
+- A user asks **once a day**, whatever the number of sign-ins; where nothing
+  could be queued although somebody may reset the factor, the day is not
+  spent. A manager gets at most 5 requests a day, and where one more is left
+  out, one mail a day that says so. Both limits are stored, so a restart
+  keeps them. After a restore of the users, a manager's count goes on from
+  the outbox as it is (the cancelled ones not counted), and the time a user
+  last asked is the backup's.
 - Where the asking user has a verified address, a security notice says
   that the request was made.
-- A user asks **once a day**, whatever the number of sign-ins,
-  and a manager gets at most 5 such mails a day.
-  Both limits are stored, so a restart keeps them.
-  The mail is no security notice: it names the login as the store holds it,
-  says that somebody who entered its password asked,
-  and has limits of its own ("Mail: /api/v1/mail and /api/v1/mail/test").
-  No disabled or ended user is mailed.
 - The answer is the same whether or not anybody is mailed,
   and whether or not the day's request was used;
   the mails are queued beside the request.
@@ -3024,7 +3037,9 @@ and every other step do not (`400`).
   address is `401 2fa_not_started`, a locked out one `429`,
   and on a server that sends no mail `409 mail_off`.
 
-The audit action is `second_factor.ask`; no row keeps the pending step.
+The audit action is `second_factor.ask`: one row for a step that asks,
+none for a request without a live step or for a step's later ones.
+No row keeps the pending step.
 
 **The one-time code.**
 The right one turns the same pending step into one that sets a factor up
@@ -5522,7 +5537,8 @@ A mail is not queued while twice `per_day` mails already wait
 Security notices are sent first and have limits of their own
 (30 an hour, 200 a day), which no other mail counts against.
 So have the requests to managers ("Asking a manager to reset the factor"):
-30 an hour, 200 a day and 5 a manager a day;
+30 an hour, 200 a day, and 5 a manager a day beside the one mail a day
+that says that more asked;
 they count against no other limit and no other mail against theirs.
 A recipient gets at most 10 mails a day (20 security notices),
 3 password resets, and 2 while its address is unverified.
@@ -5536,14 +5552,15 @@ when the password, a one-time code, the second factor or its recovery codes,
 an API key, a provider's account or the address changes,
 a session is unlocked, or a reset of the second factor is asked for
 (the events are listed in docs/user-manual.md, "Security notices").
-No request asks for one or turns them off,
+No request turns them off,
 no answer changes where a notice cannot be queued or sent,
 and a disabled user's go too.
 They are queued while mail is set up and switched off.
 At most 5 of one kind go to a user and address in a day.
 The recipient's 20 a day leave out password set, changed and removed,
 address changed and removed, factor turned off and reset,
-a one-time code in place of the password and a linked account,
+a one-time code in place of the password, a linked account
+and a requested reset of the second factor,
 which are also sent first and are queued however many wait.
 Where a notice is dropped for a limit or a full queue,
 a mail says that more changes followed: one a day to a recipient,

@@ -485,7 +485,10 @@ type Options struct {
 	// noticeQueuing runs in the goroutine that queues a security notice,
 	// before it does (a test's).
 	noticeQueuing func(ctx context.Context, kind string)
-	mailCrash     func() bool
+	// askQueuing runs in the goroutine of a request to a manager, after the
+	// day's one is taken and before anything is queued (a test's).
+	askQueuing func(ctx context.Context)
+	mailCrash  func() bool
 	// mailKinds are further kinds of mail, for the tests (mailKinds).
 	mailKinds map[string]mailKind
 	// linkKinds are kinds of link in place of linkKinds' own, for the tests.

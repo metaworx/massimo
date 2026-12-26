@@ -536,6 +536,15 @@ func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, end
 // code for a factor closed to codes.
 func (s *Server) judgeFactor(ctx context.Context, f store.Factor, code, recovery string) (right bool, failures int, err error) {
 	st := s.opts.Store
+	// who gives the factor asks no manager to reset it
+	defer func() {
+		if !right || err != nil {
+			return
+		}
+		if err := st.CancelAsks(context.WithoutCancel(ctx), f.UUID); err != nil {
+			s.log.Warn("mail: a waiting request for a factor's reset not cancelled", "user", f.UserID, "error", err)
+		}
+	}()
 	if recovery != "" {
 		return st.UseRecovery(ctx, f.UUID, recovery)
 	}

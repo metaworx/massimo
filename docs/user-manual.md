@@ -846,7 +846,8 @@ Massimo never asks you by mail to call a number, open a link or send a password.
 - One wrong code sends no mail.
 - Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
   The password, the address, turning off or resetting the second factor,
-  a one-time code in place of the password and a linked account
+  a one-time code in place of the password, a linked account
+  and a requested reset of the second factor
   are held by the five alone.
   When a notice is left out, a mail says that more changes followed:
   check your account then.
@@ -866,11 +867,18 @@ Sign in with your password, and at the code press
 It is there where the server sends e-mail.
 Everyone who may reset your factor and has a confirmed address is mailed
 your login name, the time and the network address you asked from;
-they reset it under **System settings → Users**.
+they reset it under **System settings → Users**, in your user's **⋯** menu
+with **Reset 2FA…**, and give you the one-time code in person or by phone.
 You can ask once a day, and the page says the same whether anybody was
 reached: if you hear nothing, ask them yourself.
 If you have a confirmed address, you are told of the request too;
 if it was not you, somebody knows your password: change it.
+
+The button is not there if you sign in through a provider or with a
+one-time code; ask an administrator in person.
+If you are the only one who may reset factors (a sole owner),
+nobody can be mailed: turn your factor off on the computer Massimo runs
+on, with `massimo user totp <your name> off`.
 
 ## At home, in a browser
 

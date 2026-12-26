@@ -898,6 +898,7 @@ CREATE TABLE mail_outbox (                    -- migration 0306: account mail qu
     recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
     user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up
+    asked_factor TEXT,                        -- migration 0310: a request to a manager's factor, its uuid
     state      TEXT    NOT NULL,             -- queued, sending, sent, failed or cancelled
     tries      INTEGER NOT NULL DEFAULT 0,
     reply_code INTEGER NOT NULL DEFAULT 0,
@@ -2221,7 +2222,8 @@ and `auth_providers.email_counts` (section 5), and keeps `min_reader` 305:
 the columns are additive, empty where not written.
 Its down part drops the six columns: the addresses are lost.
 
-`0310_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `users.factor_asked_at`,
+`0310_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
+and `users.factor_asked_at`,
 when the user last asked a manager to reset the second factor
 (docs/api-v1.md, "Asking a manager to reset the factor"),
 and keeps `min_reader` 305: a binary for 305 writes users without it.
@@ -4583,6 +4585,9 @@ a table added later is placed there, or a restore would leave it out.
 ##### Waiting security notices
 
 `mail_outbox` belongs to no scope's replacement: the live queue stays as it is.
+A restore of the users cancels every waiting request to a manager
+(class 3; AP Mail v1.0, Block 8), which was judged against the accounts
+it replaces; `users.factor_asked_at` comes from the backup with its user.
 A restore of `users` adds the backup's security notices that still wait
 (the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
 and asks nothing.

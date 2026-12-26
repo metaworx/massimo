@@ -5,5 +5,7 @@
 -- docs/store.md section 5, "Migrations"): massimo store downgrade runs it
 -- to take a file back to schema 309.
 --
--- Lost: when each user last asked for a reset of its second factor.
+-- Lost: when each user last asked for a reset of its second factor, and
+-- which factor a waiting request to a manager is about.
+ALTER TABLE mail_outbox DROP COLUMN asked_factor;
 ALTER TABLE users DROP COLUMN factor_asked_at;

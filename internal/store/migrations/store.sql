@@ -373,7 +373,7 @@ CREATE TABLE mail_outbox (
     sent_at    TEXT,
     created_at TEXT    NOT NULL,
     updated_at TEXT    NOT NULL
-);
+, asked_factor TEXT);
 
 CREATE INDEX mail_outbox_state ON mail_outbox (state);
 

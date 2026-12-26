@@ -136,6 +136,8 @@ var mailKinds = map[string]mailKind{
 	// the request to a manager (second_ask.go): the asking user's stored
 	// login name, shown so that no mail program makes a link of it
 	kindFactorAsk: {class: store.MailAsk, serverValues: []string{"user", "when", "from"}, logins: []string{"user"}},
+	// and the one that says that more asked than a manager is mailed about
+	kindFactorAskMore: {class: store.MailAsk},
 }
 
 // kindTestMail is the kind of the test mail.
@@ -374,8 +376,11 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 	// else the recipient gets
 	if class == store.MailAsk {
 		asks := 0
+		if q.Kind != kindFactorAsk {
+			return false // the one that says that more asked: once, by its kind
+		}
 		for _, m := range rows {
-			if m.Class == store.MailAsk && m.UserID == q.UserID && m.Created.After(since) && m.State != store.MailCancelled {
+			if m.Kind == kindFactorAsk && m.UserID == q.UserID && m.Created.After(since) && m.State != store.MailCancelled {
 				asks++
 			}
 		}
@@ -791,6 +796,15 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 			return err
 		}
 		if gone {
+			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
+		}
+	}
+	if row.Kind == kindFactorAsk {
+		moot, err := s.askMoot(ctx, row)
+		if err != nil {
+			return err
+		}
+		if moot {
 			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
 		}
 	}

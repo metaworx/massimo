@@ -491,7 +491,10 @@ export interface SecondStep {
    * place of the password
    */
   second: "totp" | "code";
-  /** The pending step, for POST /api/v1/login/second alone; no token */
+  /**
+   * The pending step, for POST /api/v1/login/second and, where ask_manager is
+   * true, POST /api/v1/login/second/ask; no token
+   */
   pending: string;
   /**
    * Five minutes from now

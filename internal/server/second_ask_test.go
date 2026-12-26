@@ -135,7 +135,7 @@ func TestAskManagerMails(t *testing.T) {
 	}
 	asked := mailTables(t)["en"]["mail."+noticeFactorAsked+".subject"]
 	for _, m := range got {
-		login := "Someone who entered the password of “ann” asked"
+		login := "Someone who entered the password of “ann”, but could not give the code"
 		if m.subject == asked {
 			login = "The account's login name: “ann”\r\n"
 		}
@@ -230,12 +230,14 @@ func TestAskManagerOncePerDay(t *testing.T) {
 	}
 }
 
-// One manager is mailed at most factorAsksPerManager times a day, whoever
-// asks.
+// One manager is mailed at most factorAsksPerManager requests a day, whoever
+// asks, then once that more asked; a request nobody could be mailed does not
+// spend the asker's day.
 func TestAskManagerPerManagerLimit(t *testing.T) {
 	t.Parallel()
 	a := startAsk(t)
-	var mailed int
+	var got []noticed
+	var last store.User
 	for i := range factorAsksPerManager + 2 {
 		name := "user" + string(rune('a'+i))
 		u, err := a.st.AddUser(t.Context(), store.User{Name: name, Role: store.RoleViewer}, secondPassword, 0)
@@ -245,10 +247,23 @@ func TestAskManagerPerManagerLimit(t *testing.T) {
 		if _, err := a.st.SetFactor(t.Context(), u.ID, secondSecret, 0); err != nil {
 			t.Fatal(err)
 		}
-		mailed += len(a.asked(t, a.step(t, name, secondPassword).Pending))
+		from := a.log.Mark()
+		got = append(got, a.asked(t, a.step(t, name, secondPassword).Pending)...)
+		last = u
+		if i >= factorAsksPerManager {
+			a.log.Await(t, from, "the line of what was mailed", func(rec testkit.Record) bool {
+				return strings.Contains(rec.Line, "second factor was asked for") && strings.Contains(rec.Line, "mailed=0")
+			})
+		}
 	}
-	if mailed != factorAsksPerManager {
-		t.Errorf("olga was mailed %d times, want %d", mailed, factorAsksPerManager)
+	if n := len(a.recipients(t, got, kindFactorAsk)); n != factorAsksPerManager {
+		t.Errorf("olga was mailed %d requests, want %d", n, factorAsksPerManager)
+	}
+	if n := len(a.recipients(t, got, kindFactorAskMore)); n != 1 {
+		t.Errorf("olga was told %d times that more asked", n)
+	}
+	if claimed, err := a.st.ClaimFactorAsk(t.Context(), last.ID, a.clock.Now(), factorAskWindow); err != nil || !claimed {
+		t.Errorf("the day of a request not mailed is spent: %v %v", claimed, err)
 	}
 	// the requests spend nothing of what else the manager gets
 	for i := range mailPerRecipient {
@@ -501,8 +516,8 @@ func TestAskManagerNoPendingKept(t *testing.T) {
 			t.Errorf("row %+v", row)
 		}
 	}
-	if seen != 2 {
-		t.Errorf("%d rows of the request, want 2", seen)
+	if seen != 1 {
+		t.Errorf("%d rows of the request, want 1", seen)
 	}
 	a.s.notices.Wait()
 	if n := a.log.Count(0, testkit.Contains(step.Pending)); n != 0 {

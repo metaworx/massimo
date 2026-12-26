@@ -13,19 +13,26 @@ package server
 // It changes nothing on the account, spends no step and counts no code. The
 // answer is the same whether or not anybody is mailed: all that depends on
 // who may be, the limit among it, happens beside the request (askManagers).
-// A user asks once a day, as the store holds it (ClaimFactorAsk), and one
-// manager gets factorAsksPerManager such mails a day, whoever asks. The mail
-// is no security notice: it has a class of its own (store.MailAsk), whose
-// limits no other mail counts against. Where
-// mail goes, the user's own verified address is told of the request
+// A user asks once a day, as the store holds it (ClaimFactorAsk; taken back
+// where nothing could be queued), one ask reaches factorAsksPerAsk managers
+// at most, and one manager gets factorAsksPerManager such mails a day,
+// whoever asks, and one that says that more asked. The mail is no security
+// notice: it has a class of its own (store.MailAsk), whose limits no other
+// mail counts against. A request lasts a day, and is judged again when it is
+// sent (askMoot): a factor reset, turned off, set up anew or used since asks
+// for nothing. Where mail goes, the user's own verified address is told of the request
 // (noticeFactorAsked), so that a request made with a stolen password is
 // seen by whom it names.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"runtime/debug"
+	"slices"
+	"strings"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -34,6 +41,11 @@ import (
 const (
 	// kindFactorAsk is the kind of the mail to a manager (mailKinds).
 	kindFactorAsk = "factor_ask"
+	// kindFactorAskMore is the kind of the mail that says that more asked
+	// than a manager is mailed about.
+	kindFactorAskMore = "factor_ask_more"
+	// factorAsksPerAsk is the most managers one ask is mailed to.
+	factorAsksPerAsk = 10
 	// factorAskWindow is the time between two requests of one user.
 	factorAskWindow = 24 * time.Hour
 	// factorAsksPerManager is the most such mails one manager gets a day.
@@ -73,6 +85,10 @@ func (s *Server) loginSecondAsk(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Pending == "" {
 		return fail(http.StatusBadRequest, "body must have \"pending\"")
 	}
+	// anybody may send this, so only the first ask of a live step has a row
+	if a := auditOf(r); a != nil {
+		a.skip = true
+	}
 	if err := s.takeAsk(w, r, req.Pending); err != nil {
 		return err
 	}
@@ -93,7 +109,6 @@ func (s *Server) takeAsk(w http.ResponseWriter, r *http.Request, id string) erro
 	if !ok || p.login.addrKey != store.LockoutAddr(ip) {
 		return gone
 	}
-	auditTarget(r, "user:"+p.login.name)
 	if err := s.stepLockedOut(w, ctx, p); err != nil {
 		return err
 	}
@@ -110,10 +125,12 @@ func (s *Server) takeAsk(w http.ResponseWriter, r *http.Request, id string) erro
 	if !st.PasswordLogin(ctx) {
 		return refuse(http.StatusForbidden, codeLoginPasswordOff)
 	}
-	if _, has, err := st.Factor(ctx, u.ID); errors.Is(err, store.ErrNoFactor) || err == nil && !has {
-		return gone // reset meanwhile
-	} else if err != nil {
+	f, has, err := st.Factor(ctx, u.ID)
+	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !has {
+		return gone // reset meanwhile
 	}
 	if _, _, on, err := s.mailSetup(ctx); err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -122,17 +139,30 @@ func (s *Server) takeAsk(w http.ResponseWriter, r *http.Request, id string) erro
 	}
 	if !p.asked {
 		p.asked = true
-		s.askManagers(u, ip)
+		if a := auditOf(r); a != nil {
+			a.skip = false
+		}
+		auditTarget(r, "user:"+p.login.name)
+		s.askManagers(u, f.UUID, ip)
 	}
 	return nil
 }
 
-// askManagers takes the day's one request of u and mails it, and returns at
-// once: nothing the caller sees or waits for depends on the limit or on who
-// is mailed.
-func (s *Server) askManagers(u store.User, from string) {
-	ctx := s.track()
-	if ctx == nil {
+// logPanic, deferred, logs a panic of a goroutine that works beside a
+// request, which would end the server.
+func (s *Server) logPanic(msg string, args ...any) {
+	if p := recover(); p != nil {
+		s.log.Error(msg, append(args, "panic", p, "stack", string(debug.Stack()))...)
+	}
+}
+
+// askManagers takes the day's one request of u, about the factor of uuid
+// factor, and mails it, and returns at once: nothing the caller sees or
+// waits for depends on the limit or on who is mailed. A stop of the server
+// does not cut short what was begun.
+func (s *Server) askManagers(u store.User, factor, from string) {
+	tracked := s.track()
+	if tracked == nil {
 		s.log.Warn("mail: a request for a factor's reset not sent: the server is stopping", "user", u.Name)
 		return
 	}
@@ -141,6 +171,9 @@ func (s *Server) askManagers(u store.User, from string) {
 	go func() {
 		defer s.wg.Done()
 		defer s.notices.Done()
+		defer s.logPanic("mail: a request for a factor's reset panicked", "user", u.Name)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(tracked), noticeTimeout)
+		defer cancel()
 		claimed, err := s.opts.Store.ClaimFactorAsk(ctx, u.ID, now, factorAskWindow)
 		if err != nil || !claimed {
 			if err != nil {
@@ -150,46 +183,89 @@ func (s *Server) askManagers(u store.User, from string) {
 			}
 			return
 		}
+		// the day is spent where the request is queued, or nobody may get it
+		spent := false
+		defer func() {
+			if spent {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(tracked), noticeTimeout)
+			defer cancel()
+			if err := s.opts.Store.ReleaseFactorAsk(ctx, u.ID, now); err != nil {
+				s.log.Warn("mail: a request for a factor's reset stays counted", "user", u.Name, "error", err)
+			}
+		}()
+		if s.opts.askQueuing != nil {
+			s.opts.askQueuing(ctx)
+		}
 		s.tellAccount(u.ID, noticeFactorAsked, toldBy{cause: causeSignIn, from: from}, nil)
-		if err := s.mailResetters(ctx, u, from, now); err != nil {
+		queued, anyone, err := s.mailResetters(ctx, u, factor, from, now)
+		spent = queued > 0 || err == nil && !anyone
+		if err != nil {
 			s.log.Warn("mail: a request for a factor's reset not sent", "user", u.Name, "error", err)
 		}
 	}()
 }
 
-// resetter is who is mailed of a request: a user who may reset the factor,
-// with the verified address.
+// resetter is who may be mailed of a request: a user who may reset the
+// factor, with the verified address, its role's rank and the requests it
+// had today.
 type resetter struct {
-	id      int64
-	address string
+	id         int64
+	address    string
+	rank, asks int
 }
 
 // mailResetters queues the request of u, made at at from the address from,
-// to everyone who may reset its factor and has a verified address.
-func (s *Server) mailResetters(ctx context.Context, u store.User, from string, at time.Time) error {
+// to those who may reset its factor and have a verified address. It returns
+// how many were queued, and whether there is anybody to mail.
+func (s *Server) mailResetters(ctx context.Context, u store.User, factor, from string, at time.Time) (queued int, anyone bool, err error) {
 	// rights and ends are judged as a request of the manager would be
-	to, err := s.factorResetters(ctx, u, s.now())
+	to, err := s.factorResetters(ctx, u, at, s.now())
 	if err != nil {
-		return err
+		return 0, false, err
 	}
-	// the log alone says that nobody is reached; the caller is not told
-	s.log.Info("mail: a reset of a second factor was asked for", "user", u.Name, "remote", from, "mailed", len(to))
 	zone, _ := s.opts.Store.ServerZone(ctx) // as the notices say a time
 	values := map[string]string{"user": u.Name, "when": at.In(zone).Format("2006-01-02 15:04 MST"), "from": from}
 	var failed error
 	for _, m := range to {
-		subject, body, err := s.mailText(ctx, m.id, kindFactorAsk, values)
-		if err == nil {
-			_, err = s.queueMail(ctx, outgoingMail{Kind: kindFactorAsk, To: m.address, UserID: m.id, Subject: subject, Body: body})
+		res, err := s.mailAsk(ctx, m, kindFactorAsk, factor, values, at)
+		switch {
+		case res == mailQueued:
+			queued++
+		case res == mailLimited:
+			// the manager's day is full: it hears once that more asked
+			_, err = s.mailAsk(ctx, m, kindFactorAskMore, "", nil, at)
 		}
 		failed = errors.Join(failed, err)
 	}
-	return failed
+	// the log alone says who is reached; the caller is not told
+	s.log.Info("mail: a reset of a second factor was asked for", "user", u.Name, "remote", from, "mailed", queued)
+	return queued, len(to) > 0, failed
+}
+
+// mailAsk queues one mail of the kinds of a request to the manager m, which
+// lasts a day from at.
+func (s *Server) mailAsk(ctx context.Context, m resetter, kind, factor string, values map[string]string, at time.Time) (mailQueueResult, error) {
+	subject, body, err := s.mailText(ctx, m.id, kind, values)
+	if err != nil {
+		return mailOff, err
+	}
+	q := outgoingMail{Kind: kind, To: m.address, UserID: m.id, Subject: subject, Body: body, Expires: at.Add(factorAskWindow),
+		add: func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error) {
+			return s.opts.Store.QueueAsk(ctx, factor, row, body, since, admit)
+		}}
+	if kind == kindFactorAskMore {
+		q.perKind = 1
+	}
+	return s.queueMail(ctx, q)
 }
 
 // factorResetters are the users who may reset the factor of u and have a
-// verified address.
-func (s *Server) factorResetters(ctx context.Context, u store.User, now time.Time) ([]resetter, error) {
+// verified address: factorAsksPerAsk at most, those whose day is not full
+// first, among them the lowest rank that suffices, then those with the
+// fewest requests today.
+func (s *Server) factorResetters(ctx context.Context, u store.User, at, now time.Time) ([]resetter, error) {
 	st := s.opts.Store
 	users, err := st.Users(ctx)
 	if err != nil {
@@ -199,15 +275,71 @@ func (s *Server) factorResetters(ctx context.Context, u store.User, now time.Tim
 	if err != nil {
 		return nil, err
 	}
+	roles, err := st.Roles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	asks, err := st.AsksSince(ctx, kindFactorAsk, at.Add(-24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	rank := map[string]int{store.RoleOwner: len(capabilities) + 1}
+	for _, r := range roles {
+		if r.Key != store.RoleOwner {
+			rank[r.Key] = len(r.Capabilities)
+		}
+	}
 	var out []resetter
 	for _, m := range users {
 		address := emails[m.ID].Verified()
-		if m.ID == u.ID || address == "" || !s.mayResetFactorOf(ctx, m, u, now) {
+		if address == "" || !s.mayResetFactorOf(ctx, m, u, now) {
 			continue
 		}
-		out = append(out, resetter{m.ID, address})
+		out = append(out, resetter{m.ID, address, rank[m.Role], asks[m.ID]})
 	}
-	return out, nil
+	full := func(r resetter) int {
+		if r.asks >= factorAsksPerManager {
+			return 1
+		}
+		return 0
+	}
+	slices.SortFunc(out, func(a, b resetter) int {
+		return cmp.Or(cmp.Compare(full(a), full(b)), cmp.Compare(a.rank, b.rank), cmp.Compare(a.asks, b.asks), cmp.Compare(a.id, b.id))
+	})
+	return out[:min(len(out), factorAsksPerAsk)], nil
+}
+
+// askMoot reports whether the request of row is for nothing by now: its
+// factor is gone, or its recipient may not reset it any more or holds the
+// address no longer.
+func (s *Server) askMoot(ctx context.Context, row store.OutboxMail) (bool, error) {
+	st := s.opts.Store
+	asker, ok, err := st.AskedBy(ctx, row.ID)
+	if err != nil || !ok {
+		return !ok, err
+	}
+	users, err := st.Users(ctx)
+	if err != nil {
+		return false, err
+	}
+	var u, m store.User
+	for _, x := range users {
+		switch x.ID {
+		case asker:
+			u = x
+		case row.UserID:
+			m = x
+		}
+	}
+	if u.ID == 0 || m.ID == 0 || !s.mayResetFactorOf(ctx, m, u, s.now()) {
+		return true, nil
+	}
+	// the address of today, not one that a removal still tells of changes
+	emails, err := st.UserEmails(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !strings.EqualFold(emails[m.ID].Verified(), row.Recipient), nil
 }
 
 // mayResetFactorOf reports whether the user m, signed in with its second

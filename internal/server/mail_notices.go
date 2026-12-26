@@ -24,7 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -172,11 +171,7 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 		return
 	}
 	queue := func() {
-		defer func() {
-			if p := recover(); p != nil {
-				s.log.Error("mail: queueing a security notice panicked", "mail", kind, "user", userID, "panic", p, "stack", string(debug.Stack()))
-			}
-		}()
+		defer s.logPanic("mail: queueing a security notice panicked", "mail", kind, "user", userID)
 		// Run waits for this before the store closes
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noticeTimeout)
 		defer cancel()

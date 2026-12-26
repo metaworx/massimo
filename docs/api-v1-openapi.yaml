@@ -9723,7 +9723,7 @@ components:
       required: [second, pending, expires_at, recovery_left]
       properties:
         second: {type: string, enum: [totp, code], description: "The factor's kind, totp; code where the step follows a one-time code in place of the password"}
-        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second and, where ask_manager is true, POST /api/v1/login/second/ask; no token"}
         expires_at: {type: string, format: date-time, description: Five minutes from now}
         recovery_left: {type: integer, description: The recovery codes not used yet}
         ask_manager: {type: boolean, description: "Present and true where POST /api/v1/login/second/ask is offered: a password sign-in's code step on a server that sends mail"}
