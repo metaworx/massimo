@@ -358,6 +358,12 @@ func TestResetNotMailed(t *testing.T) {
 			r := startMailReset(t)
 			arrange(t, r)
 			r.s.notices.Wait()
+			switch name {
+			case "the reset off", "mail off", "held by a restore":
+				if code, text := callAPI(t, r.ts, "GET", resetRoute, "", ""); code != 200 || strings.Contains(text, "true") {
+					t.Errorf("offered: %d %s", code, text)
+				}
+			}
 			for _, asked := range []string{"ann", "ann@example.org"} {
 				if code, text := r.ask(t, asked); code != 202 {
 					t.Fatalf("%s: %d %s", asked, code, text)
@@ -600,6 +606,98 @@ func TestResetKeepsWhatWasAsked(t *testing.T) {
 	for _, row := range auditRows(t, r.ts, "secret", "?limit=200") {
 		if strings.HasPrefix(row.Action, "password_reset.") && strings.Contains(string(row.Detail)+row.Target, "example.org") {
 			t.Errorf("%s: %s %s", row.Action, row.Target, row.Detail)
+		}
+	}
+}
+
+// release drops ann's address before, as its mailed link does.
+func (r *mailResetRig) release(t *testing.T, old string) {
+	t.Helper()
+	ctx, now, hash := t.Context(), r.clock.Now(), store.LinkHash("release")
+	if err := r.st.NewMailLink(ctx, hash, store.LinkRelease, r.ann.ID, old, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := r.st.RedeemMailLink(ctx, hash, store.LinkRelease, now, func(tx *sql.Tx, l store.MailLink) error {
+		return r.st.ReleaseOldAddress(ctx, tx, l, now)
+	}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
+// Dropping the old address lifts no hold, and voids a link mailed before it.
+func TestResetAfterARelease(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	r.changeAddress(t, "new@example.org")
+	r.release(t, "ann@example.org")
+	r.ask(t, "ann")
+	if got := r.resetMails(t); len(got) != 0 {
+		t.Fatalf("within the day, the old one released: %+v", got)
+	}
+	s := startMailReset(t)
+	s.changeAddress(t, "new@example.org")
+	s.advance(t, resetHold)
+	token := s.link(t, "ann", "new@example.org")
+	s.release(t, "ann@example.org")
+	code, text := s.redeem(token)
+	s.gone(t, "after the release", code, text)
+}
+
+// A removed address is not filled again by a provider, so no reset goes.
+func TestResetOfARemovedAddress(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	if _, err := r.st.SetEmail(t.Context(), r.ann.ID, "", r.clock.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	took, err := r.st.ProviderEmail(t.Context(), r.ann.ID, mailIdentityOf(t, r.st, r.ann.ID), "ann@example.org", r.clock.Now())
+	if err != nil || took {
+		t.Fatal(took, err)
+	}
+	r.advance(t, resetHold)
+	r.ask(t, "ann")
+	r.ask(t, "ann@example.org")
+	if got := r.resetMails(t); len(got) != 0 {
+		t.Errorf("mails %+v", got)
+	}
+}
+
+// A recipient's three reset mails a day are not counted anew by a
+// confirmation of the address.
+func TestResetRecipientCountStands(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	_, ben := keyWithPassword(t, r.st, "ben", store.RoleViewer, "ben's password 1")
+	_, carla := keyWithPassword(t, r.st, "carla", store.RoleViewer, "carla's password 1")
+	r.confirmed(t, ben, "ann@example.org")
+	r.advance(t, resetHold)
+	for i := range 3 {
+		if i > 0 {
+			r.advance(t, resetLater)
+		}
+		r.link(t, "ann", "ann@example.org")
+	}
+	r.confirmed(t, carla, "ann@example.org")
+	r.ask(t, "ben")
+	if n := len(r.resetMails(t)); n != 3 {
+		t.Errorf("%d reset mails to one recipient in a day", n)
+	}
+}
+
+// The security notices off silence the notice of a reset, not the reset.
+func TestResetWithSecurityNoticesOff(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	r.put(t, `{"security_notices":false}`)
+	r.advance(t, time.Hour)
+	token := r.link(t, "ann", "ann@example.org")
+	if code, text := r.redeem(token); code != 204 {
+		t.Fatalf("redeem: %d %s", code, text)
+	}
+	r.s.notices.Wait()
+	for _, m := range r.rows(t) {
+		if m.Kind == store.NoticePasswordReset {
+			t.Errorf("a notice %+v", m)
 		}
 	}
 }

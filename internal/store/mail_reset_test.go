@@ -213,3 +213,25 @@ func TestRestoreNeverTurnsResetOn(t *testing.T) {
 		}
 	})
 }
+
+// A restore of the users takes the backup's address as it was, its
+// confirmation's time too: no hold of its own begins.
+func TestRestoreKeepsTheAddressesAge(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b, bob := resetBox(t)
+	read := func() UserEmail {
+		t.Helper()
+		e, _, err := b.s.UserEmail(ctx, bob.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	want := read()
+	dir := backupDir(t, b.s)
+	restoreScopes(t, b.s, dir, false, ScopeUsers)
+	if got := read(); want.Verified() == "" || got.Verified() != want.Verified() || !got.SettledAt().Equal(want.SettledAt()) {
+		t.Errorf("restored %+v, was %+v", got, want)
+	}
+}
