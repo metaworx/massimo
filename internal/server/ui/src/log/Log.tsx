@@ -16,7 +16,8 @@
  * once into its section and updated in place: a new line adds its
  * element and builds no other, and draws its block alone (blocks.ts);
  * each line's element is kept while it is the same event, and the
- * scroll moves as log.js moved it (store.ts).
+ * scroll moves as log.js moved it (store.ts). While the address asks for
+ * the setpoint changes, their view stands in the log's place (Setpoints.tsx).
  */
 
 import type { VNode } from "preact";
@@ -27,6 +28,7 @@ import { clearOff, cubeOptions, cubesHidden, cubesMore, deviceOptions, deviceVal
 import { LOG_COUNT_RANGE, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES } from "./kinds";
 import { Line } from "./Line";
 import type { LogLine } from "./lines";
+import { Setpoints } from "./Setpoints";
 import { logState } from "./state";
 import {
   chooseCubes, clearLogFilter, drawn, filterTyped, headButton, loadOlder, logChoicesChanged, markFocus, markShownLogSeen, scrolled, setBox, showAllAlerts,
@@ -169,6 +171,7 @@ function Head() {
 
 /** Log is the log's page, drawn into its section (#logview). */
 export function Log() {
+  if (logState.setpoints) return <Setpoints />;
   return (
     <>
       <Head />
