@@ -30,6 +30,14 @@ export interface LogUser {
   display_name?: string;
 }
 
+/** The log's view of setpoint changes (setpointsStore.ts): the week programme's shown or not, the room by its uid, the device by its S/N, how far back. */
+export interface SetpointsView {
+  show: "all" | "no_program";
+  room: string;
+  device: string;
+  range: string;
+}
+
 /** logState is what the log keeps, each field a signal underneath. */
 export const logState = live({
   /** The log's page is shown. */
@@ -83,6 +91,8 @@ export const logState = live({
   cubeRooms: new Map<string, CubeRooms | null>(),
   /** The Cubes the choices were last filled for (logCubesPolled). */
   cubesSeen: "",
+  /** The view of setpoint changes, shown in the log's place; null for the log itself. */
+  setpoints: null as SetpointsView | null,
   /** The poll of new lines under All Cubes (logPollSet). */
   pollTimer: null as ReturnType<typeof setInterval> | null,
   /** A poll is on its way. */

@@ -194,6 +194,25 @@ func (f *followUp) forget(rf cube.RFAddress) {
 	f.mu.Unlock()
 }
 
+// proxyWriting notes a setpoint a client of the LAN proxy sends, before
+// it is queued, as the API notes its own (setpointAsked), and counts its
+// room as written to until the function returned is called, once the
+// write has ended: by then proxyWrote has registered its confirmation
+// (AP ServerLeftovers v1.4, Block 7, D12-A). A write the Cube then
+// refuses only drops a re-send or a command of the room checks.
+func (rt *runtime) proxyWriting(c cube.RadioCommand) (done func()) {
+	if c.Command != cube.RFSetTemperature {
+		return func() {}
+	}
+	room := rt.roomOf(c.Target)
+	if room == 0 {
+		return func() {}
+	}
+	rt.confirms.startUnderWay(room) // before the note: no check sees neither
+	rt.setpointAsked(c.Target)
+	return func() { rt.confirms.endUnderWay(room) }
+}
+
 // proxyWrote follows up a radio write that a client of the LAN proxy
 // sent, as the API follows up its own: a configuration write (week
 // programme, preset temperatures, valve settings, room group) has the C

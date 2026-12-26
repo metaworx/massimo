@@ -139,7 +139,7 @@ func (r *versionRepo) short(rev string) string { return r.git("rev-parse", "--sh
 
 // TestVersionScript: packaging/version.sh names a build by the nearest
 // version tag, and by the release line of its line file, 0.dev, where main
-// has moved on to a line that has no tag yet (packaging/README.md,
+// has moved on to a line that has no tag yet (../README.md,
 // "Versions").
 func TestVersionScript(t *testing.T) {
 	t.Parallel()

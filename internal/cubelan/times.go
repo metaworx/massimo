@@ -41,6 +41,15 @@ type StateTimes struct {
 	// wish, and these are no one's). Fields' times are the same either
 	// way.
 	Changes map[string]bool
+	// Ended is, per value of Fields, whether it is one the device set by
+	// itself as its current value appeared: the mode with which a boost
+	// ends, and its setpoint where that is the one from before the boost
+	// (or that is not known); the mode, setpoint and until with which a
+	// holiday ends at its until. Changes is false for these too, as it is
+	// for a value's first sighting; Ended tells the two apart. A boost
+	// left early by a press at the device reads as ended too: the entry
+	// does not tell it.
+	Ended map[string]bool
 	// ModeBeforeBoost is the mode the device had when its boost began,
 	// named as Fields' mode is: auto, manual or vacation. The entry right
 	// before the boost gives it, one out of date too, with its last
@@ -140,7 +149,7 @@ func stateValues(st cube.DeviceState) map[string]string {
 func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.DeviceState, now time.Time) {
 	t, ok := s.times[st.RFAddress]
 	if !ok {
-		t = &StateTimes{Fields: map[string]time.Time{}, Changes: map[string]bool{}}
+		t = &StateTimes{Fields: map[string]time.Time{}, Changes: map[string]bool{}, Ended: map[string]bool{}}
 		s.times[st.RFAddress] = t
 	}
 	// A greeting's entry, or the first after a hold, may be of a boost
@@ -162,7 +171,9 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 		if _, seen := t.Fields[k]; !seen || before[k] != v {
 			t.Fields[k] = now
 			_, earlier := before[k]
-			t.Changes[k] = seen && earlier && !s.noOnes(t, old, st, k, v, now)
+			ended := s.noOnes(t, old, st, k, v, now)
+			t.Changes[k] = seen && earlier && !ended
+			t.Ended[k] = had && ended
 		}
 	}
 	if st.Mode == cube.ModeBoost && (!had || old.Mode != cube.ModeBoost) {
@@ -180,6 +191,7 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 		if _, ok := after[k]; !ok {
 			delete(t.Fields, k)
 			delete(t.Changes, k)
+			delete(t.Ended, k)
 		}
 	}
 }
@@ -194,12 +206,15 @@ func (s *Snapshot) Times(rf cube.RFAddress) (StateTimes, bool) {
 		return StateTimes{}, false
 	}
 	cp := StateTimes{Changed: t.Changed, Fields: make(map[string]time.Time, len(t.Fields)), Changes: make(map[string]bool, len(t.Changes)),
-		ModeBeforeBoost: t.ModeBeforeBoost}
+		Ended: make(map[string]bool, len(t.Ended)), ModeBeforeBoost: t.ModeBeforeBoost}
 	for k, v := range t.Fields {
 		cp.Fields[k] = v
 	}
 	for k, v := range t.Changes {
 		cp.Changes[k] = v
+	}
+	for k, v := range t.Ended {
+		cp.Ended[k] = v
 	}
 	return cp, true
 }

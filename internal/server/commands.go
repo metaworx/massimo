@@ -127,6 +127,9 @@ func (s *Server) newObserver(rt *runtime) engine.Observer {
 // stepEvent is the log's line of a step of the command parent, in a
 // state: the device it is for, the step's row and what it says.
 func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, level string, summary map[string]any) {
+	if cmd.Quiet && state != store.StateAcknowledged {
+		return
+	}
 	if summary == nil {
 		summary = map[string]any{}
 	}
@@ -418,7 +421,7 @@ func (s *Server) beginCommand(w http.ResponseWriter, r *http.Request, a *auditIn
 // laterRuns are the actions whose 202 is followed by a run that ends
 // the command (finishCommand); another 202, such as the update's, which
 // hands the work to the helper, is acknowledged with its answer.
-var laterRuns = map[string]bool{"restore.start": true}
+var laterRuns = map[string]bool{"restore.start": true, "config.run": true}
 
 // endCommand sets the parent's final state from the answer: 2xx is
 // acknowledged, 202 of a later run sent, 4xx and 503 dropped, the rest

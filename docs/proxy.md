@@ -9,6 +9,8 @@ Only the server talks to the Cube,
 and its command queue sees every radio command,
 so the duty cycle and the memory slots are accounted for once.
 
+**The proxy has no authentication, like the Cube: bind it to a trusted LAN.**
+
 ```bash
 massimo serve                       # proxy on :62910, discovery on UDP 23272
 massimo serve -proxy 192.168.1.5    # one interface
@@ -216,8 +218,12 @@ Nothing of a virtual wall thermostat reaches the Cube:
 Pairing a real wall thermostat through the original software is refused by it,
 since every room shows one: pair it through Massimo's web UI,
 or with the option off.
-The option is off until the test with the original software has passed (AP RoomApi,
-Block 8).
+The option is off until a test with the original software has passed:
+through the proxy with the option on, the greeting, a setpoint,
+a week programme, a configuration,
+a move of an RT into a room with a virtual wall thermostat,
+a rename and a metadata write,
+and nothing reaching a device it would not reach without the option.
 
 ## Pairing
 
@@ -240,6 +246,18 @@ the proxy asks for 60 or 255 seconds, the longest a Cube keeps the mode
 (docs/cube-protocol.md, "Pairing a device, as the original software does it");
 its log names the time a client asked for where it was more.
 
+## The log's repeated lines
+
+Any program on the LAN may connect at any rate,
+so the Cube's log does not get a line for each of a client's events:
+the first is written at once,
+and the equal ones of the next five minutes as one line,
+"3 more events like #4711"
+(`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
+Expert mode shows each line's id;
+a line that came in while the log was open shows it once the log is loaded again.
+The stream and the server's own log get the same lines.
+
 ## Firewall
 
 On a host with ufw, the ports to open on the LAN interface: 62910/tcp (proxy),
@@ -257,6 +275,11 @@ a radio command from a client is not sent;
 the client receives `S:<duty>,1,<slots>`, a discarded answer,
 which is what the Cube itself does at 100 %.
 Below the limit the command is sent and the real answer relayed.
+
+While the server sends a settings run to the Cube,
+a client's week programme, temperature, valve, display and key lock commands
+get the same discarded answer and are not sent;
+setpoints pass (docs/api-v1.md, "The settings lock").
 
 ## Discovery
 
@@ -350,7 +373,3 @@ at its own address, with this server's address under `proxies`.
 A Cube it serves by serial only goes to the proxy,
 since this server holds the Cube's one LAN connection,
 and stays there while the proxy answers.
-
-## Not supported yet
-
-The proxy has no authentication, like the Cube; bind it to a trusted LAN.

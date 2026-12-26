@@ -40,10 +40,10 @@ function notifyText(n, t, num) {
 }
 
 // notifyBody is a notification's body. A device_error's names its flags
-// (D180-B): the communication error (byte 5's 0x08), with the radiogram
-// that failed where the server gives it, the link error (byte 6's 0x40),
-// or both; one that names neither keeps the kind's own body. A
-// second_factor's says what happened, by its value event
+// (RadioHealth.D180-B): the communication error (byte 5's 0x08),
+// with the radiogram that failed where the server gives it,
+// the link error (byte 6's 0x40), or both; one that names neither keeps the
+// kind's own body. A second_factor's says what happened, by its value event
 // (notify.second_factor.<event>), an event the tables do not know keeping
 // the kind's own body.
 function notifyBody(kind, v, t, params) {

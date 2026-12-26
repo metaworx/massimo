@@ -206,6 +206,10 @@ func (s *Server) integrationPrincipal(ctx context.Context, r *http.Request, p *p
 	return q, nil
 }
 
+// msgActingNotRead is the line of a call through an integration refused
+// because its user, or the role of one, could not be read (actingFor).
+const msgActingNotRead = "api: a call through an integration is refused, its user or role not read"
+
 // actingFor is the principal of a call through integration integ for its
 // user id, at level, the rest of the chain once the identity is known:
 // p is the key's principal and caps what links 2 and 4 left of it; the
@@ -218,6 +222,7 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 	st := s.opts.Store
 	own, ok, err := st.UserByID(ctx, id.RealUserID)
 	if err != nil || !ok {
+		s.logUnread(ctx, msgActingNotRead, err, "token", p.token.ID, "refusal", "the integration's user is missing")
 		return nil, &onBehalfRefusal{http.StatusInternalServerError, nil, "the integration's user is missing"}
 	}
 	if own.Disabled || own.Expired(now) {
@@ -225,6 +230,7 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 	}
 	ownCaps, ownOff, roleOff, err := st.Effective(ctx, own.Role, capabilities)
 	if err != nil {
+		s.logUnread(ctx, msgActingNotRead, err, "token", p.token.ID, "refusal", err.Error())
 		return nil, &onBehalfRefusal{http.StatusInternalServerError, nil, err.Error()}
 	}
 	if roleOff {
@@ -239,6 +245,7 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 	if id.Linked() {
 		linked, ok, err := st.UserByID(ctx, id.EffectiveUserID)
 		if err != nil || !ok {
+			s.logUnread(ctx, msgActingNotRead, err, "token", p.token.ID, "refusal", "the linked user is missing")
 			return nil, &onBehalfRefusal{http.StatusInternalServerError, nil, "the linked user is missing"}
 		}
 		if linked.Disabled || linked.Expired(now) {
@@ -246,6 +253,7 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 		}
 		linkedCaps, linkedOff, roleOff, err := st.Effective(ctx, linked.Role, capabilities)
 		if err != nil {
+			s.logUnread(ctx, msgActingNotRead, err, "token", p.token.ID, "refusal", err.Error())
 			return nil, &onBehalfRefusal{http.StatusInternalServerError, nil, err.Error()}
 		}
 		if roleOff {
@@ -276,6 +284,9 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Time) (*principal, bool) {
 	st := s.opts.Store
 	integ, ok, err := st.IntegrationOfUser(ctx, np.user.ID)
+	if err != nil {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", np.token.ID)
+	}
 	if err != nil || !ok || integ.State != store.IntegrationActive || p.integration == nil || integ.ID != p.integration.ID {
 		return nil, false
 	}
@@ -285,6 +296,9 @@ func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Ti
 		return nil, false
 	}
 	id, ok, err := st.IntegrationIdentityByID(ctx, p.actsFor.ID)
+	if err != nil {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", np.token.ID)
+	}
 	if err != nil || !ok || id.EffectiveUserID != p.user.ID || id.RealUserID != p.actsFor.RealUserID {
 		return nil, false
 	}

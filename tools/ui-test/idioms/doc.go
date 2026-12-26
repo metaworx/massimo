@@ -25,8 +25,12 @@
 // rest (axe_run.txt), and its reads of a message card's rendered text,
 // inner_text of a selector of the messages at the page's foot, which is
 // none of a card that is not drawn yet, in place of the kit's wait_toast
-// (toast_text.txt). A
-// list may only fall:
+// (toast_text.txt); and per Python file of the suite, the kit's among them,
+// the boxes of two elements it reads apart, two bounding_box() reads of
+// different expressions in one function whose results are used together,
+// outside a settled(…) look and a boxes(…) call and in a function that does
+// not pause the page's clock, in place of boxes() of helpers.py inside
+// settled() (separate_boxes.txt). A list may only fall:
 // a count above its listed one fails `go test`, and so does a count
 // below it, until the commit that lowered it lowers the list too
 // (docs/ui-testing.md, section 1). It has no code of its own;

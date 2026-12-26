@@ -33,7 +33,8 @@ const stateCommandFor = 2 * time.Minute
 var proxyActions = map[byte]string{'s': "proxy.radio", 't': "proxy.delete", 'm': "proxy.metadata", 'c': "proxy.config", 'g': "proxy.walls",
 	'z': "proxy.wakeup", 'a': "proxy.reset", 'u': "proxy.url"}
 
-// proxyEvent keeps a proxy's event as a line of the Cube's log.
+// proxyEvent keeps a proxy's event as a line of the Cube's log, or
+// counts it (proxycount.go).
 func (rt *runtime) proxyEvent(pe proxy.Event) {
 	summary := map[string]any{}
 	for k, v := range pe.Summary {
@@ -46,7 +47,16 @@ func (rt *runtime) proxyEvent(pe proxy.Event) {
 	if pe.Err != nil {
 		ev.Error = pe.Err.Error()
 	}
-	rt.emit(ev)
+	ev.settle()
+	rt.proxyLines.add(ev)
+}
+
+// proxyLocked reports whether the Cube's settings are locked for the
+// proxy's clients: by a settings run, and where the store cannot say
+// whether there is one.
+func (s *Server) proxyLocked(rt *runtime) bool {
+	id, err := s.lockedBy(context.Background(), rt)
+	return err != nil || id != ""
 }
 
 // proxyCommand is the proxy's Command for the Cube: who asks, the

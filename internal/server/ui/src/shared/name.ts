@@ -5,8 +5,9 @@
  * @file internal/server/ui/src/shared/name.ts
  *
  * A name as the Cube keeps it: at most NAME_BYTES bytes of UTF-8, and the
- * name a device is offered where it is put into a room (PutForm, D200-A)
- * or listed in one (a repair's listing, D185), as the server's default
+ * name a device is offered where it is put into a room (PutForm,
+ * RadioHealth.D200-A) or listed in one (a repair's listing,
+ * RadioHealth.D185), as the server's default
  * (repair_api.go, defaultDeviceName) with the type's word in the page's
  * language. Moved from config.js with the pairing and the repairs (AP
  * UiParts, Block 9).

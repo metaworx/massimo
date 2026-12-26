@@ -103,13 +103,13 @@ func TestSeedFoundAndRemoved(t *testing.T) {
 	if _, isNew, err := s.NoteDiscovered(ctx, Discovered{Serial: "KEQ0000001", Address: "10.0.0.1", MAC: "00:1a:22:00:00:01", RFAddress: "0aa001", Firmware: "1.1.3"}); err != nil || !isNew {
 		t.Fatalf("%v %v", isNew, err)
 	}
-	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true, Address: "10.0.0.2"}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true, Address: "10.0.0.2"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpdateCube(ctx, "KEQ0000002", func(c *Cube) error { c.Configured = false; return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000003", Configured: true, Address: "10.0.0.3"}); err != nil {
+	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000003", Configured: true, Address: "10.0.0.3"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RemoveCube(ctx, "KEQ0000003", 0); err != nil {
@@ -157,7 +157,7 @@ func TestFoundCubeSurvivesRestart(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("%d rows", len(all))
 	}
-	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000009"}); !errors.Is(err, ErrExists) {
+	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000009"}, 0); !errors.Is(err, ErrExists) {
 		t.Fatalf("add over a row: %v", err)
 	}
 	if _, err := s.UpdateCube(ctx, "KEQ0000008", func(*Cube) error { return nil }, 0); !errors.Is(err, ErrNotFound) {
@@ -171,7 +171,7 @@ func TestCubeProxyVirtual(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil || c.ProxyVirtual {
 		t.Fatalf("defaults %+v %v", c, err)
 	}
@@ -209,7 +209,7 @@ func TestRemovedCubeAddedOrRestored(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true})
+	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestRemovedCubeAddedOrRestored(t *testing.T) {
 		t.Fatalf("discovery made a row beside a removed one: %+v", all)
 	}
 
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true}, 0)
 	if err != nil || fresh.ID == old.ID || fresh.Name != "New" {
 		t.Fatalf("added as new: %+v %v", fresh, err)
 	}
@@ -288,10 +288,10 @@ func TestRemovedCubeAddedOrRestored(t *testing.T) {
 	if err != nil || len(removed) != 2 || removed[0].ID != fresh.ID || removed[1].ID != old.ID || removed[1].Name != "Old" || !removed[0].RemovedAt.After(removed[1].RemovedAt) {
 		t.Fatalf("removed rows: %+v %v", removed, err)
 	}
-	if _, err := s.AddCube(ctx, Cube{UUID: fresh.UUID + "x", Serial: "KEQ0000001"}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.AddCube(ctx, Cube{UUID: fresh.UUID + "x", Serial: "KEQ0000001"}, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("restore of no removed row: %v", err)
 	}
-	back, err := s.AddCube(ctx, Cube{UUID: old.UUID, Serial: "KEQ0000001", Name: "Back", Configured: true})
+	back, err := s.AddCube(ctx, Cube{UUID: old.UUID, Serial: "KEQ0000001", Name: "Back", Configured: true}, 0)
 	if err != nil || back.ID != old.ID || back.Name != "Back" || back.Version != gone.Version+1 {
 		t.Fatalf("restored: %+v %v", back, err)
 	}
@@ -300,7 +300,7 @@ func TestRemovedCubeAddedOrRestored(t *testing.T) {
 	if removed, _ := s.RemovedCubes(ctx, "KEQ0000001"); len(removed) != 1 || removed[0].ID != fresh.ID {
 		t.Fatalf("removed rows after the restore: %+v", removed)
 	}
-	if _, err := s.AddCube(ctx, Cube{UUID: fresh.UUID, Serial: "KEQ0000001"}); !errors.Is(err, ErrExists) {
+	if _, err := s.AddCube(ctx, Cube{UUID: fresh.UUID, Serial: "KEQ0000001"}, 0); !errors.Is(err, ErrExists) {
 		t.Fatalf("a restore beside a live row: %v", err)
 	}
 }

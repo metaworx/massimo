@@ -1,4 +1,4 @@
-# AP DocLeftovers v1.0: Documents say what's so
+# AP DocLeftovers v1.1: Documents say what's so
 
 ## TL;DR
 
@@ -7,11 +7,11 @@ incomplete or cite a decision without its plan.
 This plan corrects them; no behaviour changes.
 
 - released documents: budget field, `proxy_virtual`, protocol findings,
-  store copies, release notes → on `maint/0.19`, merged up
-- roadmap, after #915: what it leaves, and new items 28 to 30
-- CI rule for upward merges, known gaps, schema names
+  store copies, known gaps, release notes → on `maint/0.19`, merged up
+- roadmap: what is still to do, and new items 28 to 30
+- CI rule for upward merges, schema names
 - listed toast, repair, clock and store decisions → cited with their plan
-- open for the owner: the `f:` read (D9), a CHANGELOG bullet (D6)
+- every decision is taken
 
 ### Blocks
 
@@ -29,8 +29,13 @@ This plan corrects them; no behaviour changes.
   the owner gave this plan the edit (the owner, 2026-12-25).
   The edits are those in Block 2, all of them.
 - **D2-A. Lines.**
-  Block 1 on `maint/0.19` and upward, Blocks 2 and 3 on `main`
-  (the owner, 2026-12-25).
+  A fix lands on the lowest of `maint/0.19`, `maint/0.20` and `main`
+  that has the fault, and is merged upward
+  (the owner, 2026-12-25, PLAN++).
+  So Block 1 is on `maint/0.19`, merged up through `maint/0.20` to `main`;
+  the known gaps of `docs/ui.md` are in it, since 0.19's document has them.
+  Blocks 2 and 3 are on `main`: the roadmap, `GUIDELINES/project/CI.md`,
+  a note of future work and the comment sweep mend no fault of a release.
 - **D3-A. One sweep on `main`** for the bare decisions and labels,
   at the listed sites, not "at each file's next change"
   (the owner, 2026-12-25): the listed sites only grow otherwise.
@@ -38,12 +43,22 @@ This plan corrects them; no behaviour changes.
   Sites that name the plan already, such as "AP UiCleanup, D85-A", stay.
 - **D4-A. The new roadmap items are 28, 29 and 30,** a decision of this plan.
   The owner's "25 upward" (2026-12-25) meant the next free numbers,
-  and 25 is not one: `origin/feat/0.21` and `origin/feat/apartments`
-  already hold items 25 to 27.
+  and 25 is not one: `feat/0.21` holds items 25 to 27.
   An item is never renumbered, so the next free ones are 28 to 30.
+  They are checked again, against `origin/main` and every `origin/feat/*`
+  branch, at the time of the commit.
 - **D5-A. The store's copies: say what each holds, set no age, remove nothing.**
   The documents state what deleting a copy gives up, which the code settles.
   A prune, or a rule by age, would be a new behaviour and needs the owner.
+- **D6-A. The comment sweep carries one CHANGELOG bullet,** as narrow as
+  the change
+  (Block 3; the owner, 2026-12-25, PLAN++).
+  `GUIDELINES/shared/COMMIT.md` §5.1 asks a bullet of every commit
+  that touches a shipped path, and `internal/**` is one;
+  its one exemption is a `style:` commit, formatting and layout only (§4.1),
+  which a reworded comment is not.
+  - Not taken: **B**, no bullet, said in "Key changes";
+    it would leave §5.1 unmet, as two earlier comment-only commits did.
 - **D7-A. The release notes name "the newest release of the channel"**
   for apt and Homebrew, not this release:
   the tap keeps a newer formula where an older line releases,
@@ -51,29 +66,12 @@ This plan corrects them; no behaviour changes.
   So the sentence is true on every line, and no step moves.
 - **D8-A. `docs/proxy.md` describes the check itself,**
   since the plan and block it names are retired.
-
-### Open, for the owner
-
-- **D6. A CHANGELOG bullet for the comment sweep** (Block 3, commit 3b).
-  `GUIDELINES/shared/COMMIT.md` §5.1 asks a bullet of every commit
-  that touches a shipped path, and `internal/**` is one;
-  its one exemption is a `style:` commit, formatting and layout only (§4.1),
-  which a reworded comment is not.
-  `changelog.sh check --staged` would only warn here.
-  - **A (recommended).** One bullet, as narrow as the change:
-    "Source comments name the plan of the toast, repair and clock decisions
-    they cite."
-  - **B.** No bullet, said in "Key changes", as
-    "docs(ui/software): The Software card's comment says that update and reboot
-    include restart" and "fix(ui): The API's types follow the OpenAPI file's
-    words on an unknown name" did for a comment no user sees.
-- **D9. The bare `f:` read's recorded form** (Block 1, step 6).
-  `docs/cube-protocol.md` has no line for what `f:` alone answers,
-  and none may be invented.
-  - **A (recommended).** One `f:` read from the test Cube when Block 1 runs:
-    a LAN read, no radio, no duty cycle.
-    It closes the gap with a captured line.
-  - **B.** Leave the step out, and the gap stays until a capture turns up.
+- **D9-A. One `f:` read from the test Cube** (Block 1, step 6;
+  the owner, 2026-12-25, PLAN++, the go for this one read).
+  A LAN read: no radio, no duty cycle.
+  The builder asks the coordinating session before it sends it.
+  - Not taken: **B**, leave the step out;
+    the gap would stay until a capture turns up.
 
 ### Not in this plan
 
@@ -81,7 +79,9 @@ This plan corrects them; no behaviour changes.
 - A prune of the store's copies (D5-A).
 - The run of the original software with `proxy_virtual` on:
   it is the owner's hardware check.
-- The roadmap removals that #915 makes.
+- The roadmap removals that #915 has made and #936 makes.
+- The stale threshold: #916 corrected it on `maint/0.17`, and it is merged up.
+- Roadmap items 18 and 19: AP NewRoom and AP BrowserCheck prune their own.
 - Bare decision numbers that are not on the list of sites in Block 3:
   about 1,800 other lines on `main` carry one,
   of open and retired plans alike.
@@ -92,28 +92,30 @@ This plan corrects them; no behaviour changes.
 
 ## Analysis
 
-Line numbers are of `origin/maint/0.19`
-(tip "merge: maint/0.18 into maint/0.19, with the whole-write check passing
-over lines that name no field") and of `origin/main`, read on 2026-12-25.
+Read on 2026-12-25, without a fetch:
+`origin/maint/0.19`
+(tip "test(ui/boxes): Seven tests read the boxes they compare in one look"),
+`origin/maint/0.20` and `origin/main`, which builds 0.21 (`packaging/line`).
+Line numbers are of `maint/0.19` unless another line is named.
 Nothing was run, built or tried.
 
 ### Open plans that touch the same files
 
+- Merged since v1.0: #907, #915 and #916, and AP NewRoom's and
+  AP BrowserCheck's blocks on `main`.
+- #934 (open, `feat/0.21` into `main`) changes `docs/api-v1.md`,
+  `docs/store.md`, `docs/roadmap.md`, the OpenAPI file, `api.d.ts`,
+  and `confirm.go`, `confirm_config.go`, `queue.go` and `server.go`:
+  lines of Block 3 move.
+- #936 (open, into `main`) removes three clauses of roadmap item 12.
 - AP HeatSource, AP Apartments and AP HouseSettings add roadmap items
   in blocks not yet built; they take numbers of their own when they do.
 - AP HouseSettings (its Block 3) changes `repair_api.go`
   for the configuration lock, not the comment at its `slots` field.
 - AP OlderLine changes `release.yml`'s comments and notice,
-  and #907 its signing and publishing steps, neither the install sentence.
-- #915 (open) rewrites `docs/roadmap.md`: it removes items 2 and 9
-  and rewords 3, 7, 8 and 12 among others. Block 2 starts from its text.
-- #916 (open, into `maint/0.17`) corrects the stale threshold in
-  `docs/api-v1.md` and `docs/ui.md`, and two faults of roadmap item 12.
-- `origin/feat/0.21` and `origin/feat/apartments` change `docs/roadmap.md`:
-  see "For Block 2".
-- #907 and AP TestLeftovers change `GUIDELINES/project/CI.md` too:
-  #907 raises its version five times, TestLeftovers changes its section 2.
-  The later one takes the next number.
+  not the install sentence.
+- AP TestLeftovers changes section 2 of `GUIDELINES/project/CI.md`:
+  whichever of the two is committed later takes the next version.
 - AP TestLeftovers adds `TestLogQueryParametersDocumented` to
   `internal/server/openapi_test.go`, the file of Block 1's test.
   Block 1 adds the spec-reading helper; whichever merges later resolves
@@ -121,41 +123,38 @@ Nothing was run, built or tried.
 
 ### For Block 1
 
+Each fault below stands on `maint/0.19`, `maint/0.20` and `main` alike,
+so the lowest of them takes the fix.
+
 - **The budget's schema.**
-  `internal/cubelan/budget.go:27` sends `max_memory_slots` (both lines).
-  `Budget` in `docs/api-v1-openapi.yaml:8343` names three properties only,
+  `internal/cubelan/budget.go:27` sends `max_memory_slots`.
+  `Budget` in `docs/api-v1-openapi.yaml:8343` (8356 on the higher lines)
+  names three properties only,
   so `internal/server/ui/src/api.d.ts`, generated from it by `tools/apitypes`
   (`make api-types`), lacks the field;
   `docs/api-v1.md` does not name it either.
   `TestGeneratedFileCurrent` of `tools/apitypes` fails
   while the file is not current.
   No test compares the schema with the Go struct.
-- **The stale threshold.**
-  `docs/api-v1.md:5830` (main 5807) says 24 hours for RTs and WTs;
-  the same file at 5295 and 5856 gives 50 hours for an RT, 24 for a WT,
-  as `internal/view/view.go` does.
-  `docs/ui.md:1989` (main 1962) has the same wrong sentence;
-  `docs/ui.md:1691` is right.
-  #916 corrects both on `maint/0.17`, to be merged up.
 - **`proxy_virtual`.**
-  `docs/api-v1.md:5216` (main 5215) and the field comment at
+  `docs/api-v1.md:5216` and the field comment at
   `internal/server/cubes_api.go:47` say it is kept apart from the Cube's row;
   it is a column of that row (`internal/server/proxy_virtual.go`).
 - **Two protocol findings.**
   Byte 5's 0x04 stands only in the comment on `Flag04`
-  (`internal/protocol/cube/devicelist.go:21`).
-  `docs/api-v1.md:4937` (main 4936) cites `docs/cube-protocol.md` for the
+  (`internal/protocol/cube/devicelist.go`).
+  `docs/api-v1.md:4937` cites `docs/cube-protocol.md` for the
   no-lease fallback, which that file does not state:
   it has only what a `c` reply reports.
   The fallback is one sighting, in the original software's logs of 2026-02-12.
   0x04 was seen with 0x08 alone, in those logs and in seven backups.
 - **The window contact's bits.**
-  `devicelist.go:101` reads `f2&0x02`;
+  `devicelist.go` reads `f2&0x02`;
   the original software 1.4.6 counts bits 0-1 at 1 or 2 as open.
   They differ at 1 and 3, and "Open questions" says nothing of it.
 - **The store's copies.**
-  `internal/store/migrate.go:441` makes `massimo.db.before-<version>`,
-  `downgrade.go:240` `massimo.db.before-downgrade-<version>` (`-2`, `-3`).
+  `internal/store/migrate.go` makes `massimo.db.before-<version>`,
+  `downgrade.go` `massimo.db.before-downgrade-<version>` (`-2`, `-3`).
   Nothing removes either; `copyBefore` only replaces one left by an attempt
   that did not commit.
   `massimo update`'s rollback takes the file back by `store downgrade`,
@@ -169,11 +168,16 @@ Nothing was run, built or tried.
   where neither the binary nor the file has a down part;
   a `before-downgrade-<version>` copy holds what the downgrade dropped.
   `docs/store.md` and `packaging/README.md` name both, never when they may go.
+- **Known gaps.**
+  `docs/ui.md:6196` and after (main 6405) still lists `apiUntil` of `rooms.js`
+  beside `time.ts`; there is one `apiUntil`, in `ui/src/model/room.ts`.
+  It still says a later modal takes its shell out of `FormsDialog`;
+  `shared/dialog.tsx` has `Modal` and `PageModal`.
 - **The proxy's option.**
-  `docs/proxy.md:219` waits for a block of a retired plan (both lines).
+  `docs/proxy.md:219` waits for a block of a retired plan.
 - **The release notes' install line.**
-  `.github/workflows/release.yml:190` (both lines) names `massimo update`
-  and the `.deb` file only.
+  `.github/workflows/release.yml:190` (192 on the higher lines) names
+  `massimo update` and the `.deb` file only.
   `packaging/README.md` has `sudo apt install massimo`
   ("The apt repository") and `brew install metaworx/massimo/massimo-alpha`
   ("Homebrew"), the formula `massimo` for `stable`.
@@ -184,26 +188,25 @@ Nothing was run, built or tried.
 ### For Block 2
 
 - **The roadmap.**
-  #915 removes item 2 (the tap holds `massimo-alpha.rb`), item 9,
-  item 7's local CA and DNS hooks, and item 8's server error texts,
-  and writes item 3's conditions.
-  Left for this plan: a few words of item 3, the restore plan's notes,
+  #915 has removed items 2 and 9, item 7's local CA and DNS hooks
+  and item 8's server error texts, and has written item 3's conditions.
+  #936 removes item 12's stale threshold and the two faults #916 fixed.
+  Left for this plan: a few words of item 3, the restore plan's notes
+  (still English strings, `internal/backup/plan.go`),
   the Debian CI job (item 9, where it would have gone, is removed),
-  items 19, 20 and 28 to 30, and in item 12 the stale threshold
-  (answered: 50 hours and 24, two settings) with the two faults
-  that #916 fixes, which #915 leaves for that pull request.
+  item 20 and items 28 to 30.
+  Item 19's check of the browser is built,
+  and `browser-check.js` names what the pages need:
+  the list that v1.0 added to item 19 is dropped.
 - **A conflict to expect.**
-  Items 28 to 30, and the items 25 to 27 of `feat/0.21` and
-  `feat/apartments`, are all added after item 24,
-  so the merge of `main` into either branch conflicts there:
-  keep all six, in order of number.
-- **The upward-merge rule** stands in no tracked document:
-  `GUIDELINES/project/CI.md` section 6, `AGENTS.md` and `docs/testing.md`
-  say nothing of main's tree guards on a merged tree.
-- **Known gaps.** `docs/ui.md` still lists `apiUntil` of `rooms.js`
-  beside `time.ts`; there is one `apiUntil`, in `ui/src/model/room.ts`.
-  It still says a later modal takes its shell out of `FormsDialog`;
-  `shared/dialog.tsx` has `Modal` and `PageModal`.
+  Items 28 to 30 follow item 24 on `main`, as `feat/0.21`'s 25 to 27 do:
+  where #934 is not yet merged, its merge conflicts there,
+  as does a later merge of `main` into a feature branch:
+  keep all of them, in order of number.
+- **The upward-merge rule** for `main`'s tree guards stands in no tracked
+  document:
+  `GUIDELINES/project/CI.md` section 6 (v1.120.0 on `main`),
+  `AGENTS.md` and `docs/testing.md` say nothing of it.
 - **Schema names.** `docs/store.md` section 11 names none of those put off.
 
 ### For Block 3
@@ -218,7 +221,8 @@ Nothing was run, built or tried.
   retired plans are on its list too, found by the plan that each line's
   commit cites.
 - Left: `cubes/Actions.tsx` 19 (D126 is a number of AP UiParts),
-  `style.css` 2522 (D171-A, AP GlobalMenu),
+  `style.css` 2560 (D171-A, AP GlobalMenu),
+  `server/repair_api.go` 796 (D3-A, of AP SetpointModes' review),
   and `server/config_api_test.go` 442, 445, 735 and 1054,
   a file the block does not otherwise edit.
 
@@ -226,26 +230,25 @@ Nothing was run, built or tried.
 
 ### How the plan runs
 
-- Block 1 is built on a branch of its own cut from `origin/maint/0.19`
-  (never a branch named `maint/*`), in a pull request into `maint/0.19`.
-  The coordinating session merges a pull request of this plan once it is open
-  and green
-  (the owner, 2026-12-25: "you as coordinator merge open and green PRs and tell
-  the subagents to continue"),
-  then merges `maint/0.19` upward into `main` with a `merge:` commit.
-  It starts once #916 is merged and merged up to `maint/0.19`, or closed.
-- Blocks 2 and 3 are pull requests into `main`, merged the same way.
-  Block 2 starts once #915 is merged.
-  Block 3 starts after Block 1 has reached `main`.
+- The coordinating session runs the plan with one building sub-agent,
+  one pull request per block from a branch of its own into the block's line
+  (never a branch named `maint/*`).
+  It merges a pull request once it is green and merges upward
+  (the owner, 2026-12-25).
+- Block 1 goes into `maint/0.19`, then `maint/0.19` into `maint/0.20`
+  and `maint/0.20` into `main`, each with a `merge:` commit.
+  Blocks 2 and 3 go into `main`.
+  Block 2 starts once #936 is merged or closed;
+  Block 3 once Block 1 has reached `main` and #934 is merged or closed.
+- Focused tests run locally at `nice -n 10`, the suites on CI.
+- This revision's commit rides with Block 1's pull request.
 - The coordinating session decides the line of each fix,
   and asks the session "RELEASES" where it is unsure.
 - `maint/0.17` and `maint/0.18` were checked and are left (D2-A, and
   "Not in this plan"); each pull request says which lines were checked.
-- Builders are Sonnet sub-agents, reviewers Opus sub-agents;
-  the session coordinates and verifies.
-- Every commit cites `AP DocLeftovers v1.0, Block <n>`, is signed, and ends
+- Every commit cites `AP DocLeftovers v1.1, Block <n>`, is signed, and ends
   with `Assisted-by: claude-code:<model-id>` and no `Co-Authored-By`.
-- Nothing is sent to a real Cube without the owner's go (D9 is the one read);
+- Nothing is sent to a real Cube but D9-A's one read;
   tests use the fake Cube.
 - Prose breaks at clause boundaries within 80 characters;
   a changed paragraph is rewrapped.
@@ -265,23 +268,16 @@ and the pull request says so.
 **Commit 1a, documents only** (`docs/**`, `packaging/README.md`:
 no shipped path, no CHANGELOG bullet, said in "Key changes").
 
-1. **Stale threshold,** only where #916 is closed without a merge;
-   where it has been merged up, this step is left out.
-   - `docs/api-v1.md:5830`. Today:
-     "for radiator and wall thermostats,
-     `stale: true` once that is more than 24 hours ago;".
-     Becomes:
-     "for radiator and wall thermostats,
-     `stale: true` once that is longer ago than `stale_after` for a radiator
-     thermostat (50 hours by default) or `stale_after_wall` for a wall
-     thermostat (24 hours);".
-   - `docs/ui.md:1989`. Today:
-     "A device that has not been heard from for more than 24 hours has a
-     "Not seen for …" badge."
-     Becomes:
-     "An RT not heard from for more than 50 hours, or a WT for more than
-     24 hours, has a "Not seen for …" badge
-     (the defaults, Maintenance → **Limits**)."
+1. **Known gaps,** `docs/ui.md`, the paragraph "Known gaps, for the blocks
+   that meet them" (line 6196).
+   - Remove "the stepped setpoint's end, `apiUntil` of `rooms.js`,
+     which stays with its users beside `time.ts`; ".
+   - Remove "; the page's modal dialog:
+     `FormsDialog` is the list of forms with a title,
+     and a later modal takes its shell out of it (its opening by a property,
+     the focus, its closing)".
+     "the error is in the message line;" then runs on to
+     "a sign-in through a provider …".
 2. **`proxy_virtual`.** `docs/api-v1.md:5216`. Today:
    "kept apart from the Cube's row and off by default;".
    Becomes: "off by default;".
@@ -343,15 +339,18 @@ no shipped path, no CHANGELOG bullet, said in "Key changes").
    a move of an RT into a room with a virtual wall thermostat,
    a rename and a metadata write,
    and nothing reaching a device it would not reach without the option."
-6. **The bare `f:` read — only with a captured reply in hand** (D9).
-   Where the owner has given the go and the reply was read,
-   add to `docs/cube-protocol.md`,
+6. **The bare `f:` read** (D9-A).
+   The builder asks the coordinating session, then sends the one line `f:`
+   over the LAN to the test Cube
+   (the one the test server on this host serves), nothing by radio.
+   Add to `docs/cube-protocol.md`,
    "LAN commands verified against the original software":
    what `f:` alone asks (the NTP servers, `cube.CmdGetNTP`)
    and the reply line exactly as captured, with date and firmware,
    placeholders for anything that identifies a Cube.
-   Without the reply the block leaves this step out and says so in the pull
-   request. No reply is made up.
+   Where the Cube cannot be reached or gives no reply,
+   the block leaves this step out and says so in the pull request.
+   No reply is made up.
 
 **Commit 1b, the budget field and the comment** (shipped: `internal/**`).
 
@@ -407,7 +406,7 @@ no shipped path, no CHANGELOG bullet, said in "Key changes").
 **Tests and documents.** The new test is the one for 1b;
 the documents move in 1a and 1b as above.
 
-**Verification:**
+**Verification,** on the block's branch:
 
 - `MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/server/
   -run 'TestBudgetSchemaNamesItsFields|TestOpenAPICoversRoutes' -count=1`
@@ -418,18 +417,21 @@ the documents move in 1a and 1b as above.
 - `GUIDELINES/shared/tools/check`
 - the whole suite is CI's, not a local run
 
+On each merged tree, `maint/0.20`'s and then `main`'s, before its push:
+`make api-types` leaves `api.d.ts` unchanged
+(a conflict in it is settled by writing it again),
+`go test ./tools/apitypes/` passes,
+and on `main`
+`go test ./tools/ui-test/idioms/ ./tools/helpers/`.
+
 ### Block 2: Main's roadmap, CI rule and design notes
 
 Line `main`.
 No shipped path (`docs/**`, `GUIDELINES/**`): no CHANGELOG bullet.
 No behaviour, no test.
 
-0. **First step: the tap.**
-   Read that the public tap holds the formula of the channel,
-   `gh api repos/metaworx/homebrew-massimo/contents/Formula` (no write).
-   Where it does not, item 2 stays; #915 removes it, so the block then
-   says so to the coordinating session and writes item 2 back as it was.
-1. **`docs/roadmap.md`** (D1-A, D4-A), on the text #915 leaves.
+1. **`docs/roadmap.md`** (D1-A, D4-A), on `main` as #936 leaves it
+   (where #936 is closed, its three clauses of item 12 are removed here).
    Numbers are never changed; gaps stay.
    - **Item 3:** its Windows code signing clause becomes:
 
@@ -446,18 +448,9 @@ No behaviour, no test.
    - **Item 8:** after the review of FR, IT, NL and PL, add:
      "; a restore plan's notes said in the page's language
      (they are English strings without codes, `internal/backup/plan.go`)".
-   - **Item 12:** remove "the stale threshold once real data shows what fits;",
-     and, where #916 has been merged, its clauses on `keepAs`
-     and on the warning of a tie by serial.
-     Add the clause "the Debian CI job installing the build job's packages,
+   - **Item 12:** add the clause
+     "the Debian CI job installing the build job's packages,
      where that job runs, instead of building its own".
-   - **Item 19:** after its last line, add:
-
-            What the pages are known to need, with the Chromium version that
-            brought it (the versions were not checked again):
-            `Array.prototype.at` 92, CSS `translate` 104, `inert` 102,
-            `dialog:modal` 105, `:has()` 105.
-
    - **Item 20:** after its last line, add:
 
             The protocol lines still built outside `internal/protocol/cube`
@@ -466,7 +459,8 @@ No behaviour, no test.
             and the `m:00,` line.
 
      Item 20's first lines differ on `feat/0.21`: leave them as they are.
-   - **New items**, after the last one:
+   - **New items**, after the last one, with the next free numbers
+     (checked against `origin/main` and every `origin/feat/*` branch):
 
          28. **Repairs** (no plan yet):
              re-link one device in place;
@@ -495,25 +489,15 @@ No behaviour, no test.
 
    Keep the sentence around it correct ("plan commits alone …" follows).
    It is a versioned document (`GUIDELINES/shared/GOVERNANCE.md` §1.1, §1.2):
-   the title takes the next free version at the time of the commit,
-   after #907 has merged (#907 and AP TestLeftovers change the file too),
+   the title takes the next free version at the time of the commit
+   (v1.120.0 on `main` today; AP TestLeftovers changes the file too),
    and the commit's last paragraph carries,
    beside `Assisted-by`, with no blank line between:
 
        File-revision-v1: GUIDELINES/project/CI.md::v<version>::<date>::6::The tree guards run on the merged tree before an upward merge is pushed
 
    `<version>` is read from the file then, `<date>` with `date`.
-3. **`docs/ui.md`**, the paragraph "Known gaps, for the blocks that meet them"
-   (line 6313).
-   - Remove "the stepped setpoint's end, `apiUntil` of `rooms.js`,
-     which stays with its users beside `time.ts`; ".
-   - Remove "; the page's modal dialog:
-     `FormsDialog` is the list of forms with a title,
-     and a later modal takes its shell out of it (its opening by a property,
-     the focus, its closing)".
-     "the error is in the message line;" then runs on to
-     "a sign-in through a provider …".
-4. **`docs/store.md`**, section 11 "Future improvements", at its end:
+3. **`docs/store.md`**, section 11 "Future improvements", at its end:
 
        **The schema's other names**,
        with the next migration that makes the table again anyway:
@@ -523,23 +507,21 @@ No behaviour, no test.
        They are names alone, so no migration is made for them.
 
 **Commits:** three, one for the roadmap, one for `CI.md`
-(its trailer), one for `docs/ui.md` and `docs/store.md`.
+(its trailer), one for `docs/store.md`.
 
 **Verification:**
 
 - `GUIDELINES/shared/tools/check`
   (versions, headings, line breaks, the commit messages);
-- `git diff --stat origin/main` shows only the four documents;
+- `git diff --stat origin/main` shows only the three documents;
 - no test run: no code or test changes, and the suite is CI's.
 
 ### Block 3: Retired plans' decisions are cited with their plan
 
 Line `main`, after Block 1 is merged up.
 Comments and documents only: no code, no string, no behaviour.
-Line numbers are of `main` today
-("merge(MobileApp/Block-1): The server as a library for the phone apps,
-bound for Android and iOS"); Block 1 moves lines of `docs/api-v1.md` and
-`docs/cube-protocol.md` down by a few: the number on the line identifies it.
+Line numbers are of `origin/main` on 2026-12-25, before #934:
+that merge and Block 1 move some: the number on the line identifies it.
 In a list below, `Name.` is written before each number named.
 A long line made longer is rewrapped within its comment or paragraph
 (a table row stays one line).
@@ -549,59 +531,59 @@ no CHANGELOG bullet, said in "Key changes").
 
 `RadioHealth.`:
 
-- `docs/ui.md`: 2223 (D185), 2227 (D201), 3843 (D200-A), 3849 (D201),
-  6219 (D200-A, D201), 6221 (D185, D200-A)
-- `docs/api-v1.md`: 6459 (D200-A), 7233 (D204-A), 7303 (D163-B),
-  7325 (D185), 7335 (D201)
+- `docs/ui.md`: 2276 (D185), 2280 (D201), 3898 (D200-A), 3904 (D201),
+  6311 (D200-A, D201), 6313 (D185, D200-A)
+- `docs/api-v1.md`: 6523 (D200-A), 7343 (D204-A), 7416 (D163-B),
+  7443 (D185), 7453 (D201)
 - `docs/cube-protocol.md`: 915 (D181), 1445 (D182-A)
 
 `StoreRaise.`, each number on the line:
 
-- `docs/api-v1.md` 5199 (D11-A)
+- `docs/api-v1.md` 5201 (D11-A)
 - `docs/store.md`, in SQL comments: 515 (D11-A), 619 (D5-B), 680 (D8-C),
   703 (D6-B)
 - `docs/store.md`, in prose: 779 (D20-B), 974 (D7), 993 (D10-A, D11-A),
   1204 (D2-A), 1209 (D3-A, D8-C), 1211 (D6-B), 1212 (D7),
   1214 (D10-A, D11-A), 1215 (D9-A), 1230 (D15-C), 1618 (D14-A),
-  3067 (D10-A), 3220 (D3-A, D8-C)
+  3072 (D10-A), 3225 (D3-A, D8-C)
 
 `UiCleanup.`:
 
 - `docs/testing.md` 433 (D107-A)
 - `docs/ui.md`: 916 (D90-A), 999 (D105-C, D104-A), 1060 (D81-A),
   1070 (D86-A), 1095 (D94-A, D90-A), 1251 (D107-A).
-  Not 2750 (D104-A, AP MobileApp's) and not 2903.
+  Not 2803 (D104-A, AP MobileApp's) and not 2956.
 - `tools/ui-test/test_toast_column.py`: 57 (D80-A), 136 (D90-A), 1068 (D81-A)
 - `tools/ui-test/test_toast_help.py`: 276 (D90-A), 301 (D115-A)
 - `tools/ui-test/test_toast_pile.py`: 213 (D105-C)
 - `tools/ui-test/test_toasts.py`: 162 (D115-A)
 - `tools/ui-test/test_update.py`: 257 (D128-A)
 
-`ClockWakeup.`: `docs/api-v1.md` 7361 (D3-A);
+`ClockWakeup.`: `docs/api-v1.md` 7479 (D3-A);
 `tools/ui-test/test_cube_clock.py` 9 (D16-A; write
 "(v1.2, ClockWakeup.D16-A)").
 
 The labels:
 
-- `docs/api-v1.md` 7242: "(T134)" → "(docs/cube-protocol.md, 2026-11-15)"
+- `docs/api-v1.md` 7352: "(T134)" → "(docs/cube-protocol.md, 2026-11-15)"
 
 **Commit 3b, shipped files** (`internal/**`, and its test files with them).
 
 `RadioHealth.`:
 
 - `internal/notify/rules.go` 171 (D202-A), 173 (D180-B), 274 (D202-A)
-- `internal/cubeio/repair.go` 91 (D163-A), 127 (D163-B)
-- `internal/server/repair_api.go` 622 (D163-B), 774 and 884 (D185),
-  885 (D200-A), 891 (D201)
+- `internal/cubeio/repair.go` 91, 225 and 312 (D163-A), 127 (D163-B)
+- `internal/server/repair_api.go` 706 (D163-B), 901 and 1011 (D185),
+  1012 (D200-A), 1018 (D201)
 - `internal/engine/queue.go` 708 (D110-A), 711 (D182-A), 719 (D111-A)
 
 `DeviceUnPairingFix.`: `internal/cubeio/repair.go` 99 (D161-B), 169 (D167);
 `internal/cubeio/rooms.go` 86 (D167);
-`internal/server/repair_api.go` 551 ("in place of D167").
+`internal/server/repair_api.go` 635 ("in place of D167").
 
 `UiCleanup.`, in `internal/server/ui/`:
 
-- `login.js` 984 (D127-A); `style.css` 3038 (D97-A)
+- `login.js` 984 (D127-A); `style.css` 3088 (D97-A)
 - `src/profile/Profile.tsx` 126 (D67-A)
 - `src/shared/toast.ts`: 53 (D85-A), 97 (D81-A)
 - `src/shared/toastcard.tsx`: 27 (D97-A), 74 (D96-A)
@@ -620,7 +602,7 @@ The labels:
 
 - `internal/server/cube_clock.go`: 20 (D2-A), 25, 60, 116 (D19-D), 265 (D16-A);
   31 and 124 name the plan already
-- `internal/server/server.go`: 2214 (D19-D), 2217 (D16-A)
+- `internal/server/server.go`: 2215 (D19-D), 2218 (D16-A)
 - `internal/server/cube_clock_test.go`: 287 (D19-D), 340 (D16-A, D19-D),
   414 (D2-A)
 - `internal/engine/queue.go`: 100, 521 (D16-A)
@@ -636,10 +618,10 @@ The labels:
 - `internal/server/confirm.go`: 9 "(K1, docs/cube-protocol.md)" →
   "(docs/cube-protocol.md)"; 10-11 "(T134, T135)" →
   "(docs/cube-protocol.md, 2026-11-15)";
-  18 "(T131)" → "(docs/cube-protocol.md, 2026-11-15)"
+  21 "(T131)" → "(docs/cube-protocol.md, 2026-11-15)"
 - `internal/server/confirm_config.go` 8: "in T130 a written day was in it" →
   "in a test of 2026-11-15 (docs/cube-protocol.md) a written day was in it"
-- `internal/server/repair_api.go` 116: "(T134);" →
+- `internal/server/repair_api.go` 117: "(T134);" →
   "(docs/cube-protocol.md, 2026-11-15);"
 - `internal/server/structure.go` 9: "(T134, docs/cube-protocol.md)" →
   "(docs/cube-protocol.md, 2026-11-15)"
@@ -649,11 +631,10 @@ The labels:
   temperature (0x40) addressing")" → "(docs/cube-protocol.md, 2026-11-15,
   "Set temperature (0x40) addressing")"
 
-Under D6-A, the fragment
-`CHANGELOG.d/0.20/Changed/claude-doc-decisions-named.md`, on two lines:
+The fragment (D6-A)
+`CHANGELOG.d/0.21/Changed/claude-doc-decisions-named.md`, on two lines:
 "- Source comments name the plan of the toast, repair and clock decisions
 they cite."
-Under D6-B, no fragment, and the pull request's "Key changes" says so.
 
 **Tests and documents.** No test is added: a comment has no behaviour,
 and the documents are the change.
@@ -673,12 +654,12 @@ and the documents are the change.
 
 ## Proposed commit message
 
-The registration, when the plan is committed:
+This revision, which rides with Block 1's pull request:
 
 ```
-chore(aps): +DocLeftovers v1.0
+chore(aps): DocLeftovers v1.1
 
-A plan to correct the documents and comments that retired plans left wrong, incomplete or citing a decision without its plan.
+The open decisions are taken and the blocks fit the lines as they are now.
 
 Assisted-by: claude-code:<model-id>
 ```
@@ -692,12 +673,18 @@ The blocks' summary lines:
 - Block 2:
   - `docs(roadmap): The roadmap lists what is still open`
   - `docs(ci): Main's tree guards run on an upward merge before its push`
-  - `docs(ui): The known gaps and future improvements match the code`
+  - `docs(store): The schema's other names are noted as future work`
 - Block 3:
   - `docs(api): The documents name the plan of the retired decisions listed`
   - `docs(core): Comments on toasts, repairs and clocks name their plans`
 
 ## Change History
 
+- v1.1 (2026-12-25): every open decision taken as recommended
+  (D6-A, D9-A; the owner, PLAN++);
+  lines set by the lowest of `maint/0.19`, `maint/0.20` and `main` with the
+  fault;
+  narrowed for #915, #916 and #936 and the built browser check;
+  the known gaps moved to Block 1; line numbers of Block 3 read again.
 - v1.0 (2026-12-25): first revision,
   from the items that retired plans left open.

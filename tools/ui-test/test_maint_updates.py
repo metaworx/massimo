@@ -418,7 +418,9 @@ def test_the_channels_own_change_event_reads_nothing_behind_its_back(page, case)
     """beta chosen, then stable while beta's release check is held; the
     change event of beta's PUT comes late: it reads nothing while the
     page's own change is under way, so the select never shows beta after
-    stable was chosen."""
+    stable was chosen. Once both changes have ended, the settings are read
+    once more for the event that was missed: three reads for two changes,
+    two where ownChannelEnded drops the read."""
     puts = channel_routes(page)
     checks = []
     safe_route(page, "**/api/v1/update?refresh=1", lambda route: checks.append(route) if route.request.method == "GET" else route.fallback())
@@ -438,7 +440,10 @@ def test_the_channels_own_change_event_reads_nothing_behind_its_back(page, case)
         answered(page, held=checks)
         assert len(reads) == n, f"the late event reads nothing while the page's own change is under way ({len(reads) - n})"
         for c in checks:
-            c.fallback()
+            released(page, c, fallback=True)
+        assert wait_held(page, reads, n=n + 3), f"one read by each change and one for the missed event ({len(reads) - n})"
+        answered(page)
+        assert len(reads) == n + 3, f"one read by each change and one for the missed event ({len(reads) - n})"
         assert wait_until(page, "document.getElementById('update-text').textContent.includes('stable')", 5), "stable's check"
         frames(page)
         seen = page.evaluate("() => { clearInterval(window.__watch); return window.__seen; }")
@@ -1008,8 +1013,11 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
     PUT comes meanwhile: it reads the settings not at all while the
     page's own request is under way, and 1 h stays chosen throughout,
     never Default, 6 h, again.
-    The server's own change event of the reset is waited for before the
-    reads are counted, so that it adds none. (The poll's is read-only:
+    The server's own change event of the reset is waited for, and every
+    read that showing Maintenance starts has answered, before the reads
+    are counted, so that none of them is counted (Software reads the
+    channel once its read of the versions has answered, after
+    Maintenance's own read of the settings). (The poll's is read-only:
     the test server runs with -poll 0.)"""
     m = stream.mark()
     api_call("PUT", "api/v1/settings", {"refresh_interval": None})
@@ -1019,6 +1027,7 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
         show_view(page, "maint")
         sel = page.locator("#interval-refresh")
         assert wait_until(page, "document.querySelector('#interval-refresh').value === 'default'", 5), "the list is read: Default"
+        answered(page)  # every read that showing Maintenance starts, Software's read of the channel after its versions' too
         reads = counted(page, "**/api/v1/settings")
         safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.evaluate("""() => { window.__seen = []; const sel = document.getElementById('interval-refresh');
@@ -1048,8 +1057,11 @@ def test_another_setting_changed_during_the_own_put_is_read_after_it(page, case,
     own PUT's before the page has its answer, so that every one of them
     has come while the PUT runs and the reads are counted after them: an
     event that came later would read once more, as the page does for a
-    change it learns of after its own request. (The poll's interval is
-    read-only: the test server runs with -poll 0.)"""
+    change it learns of after its own request. Every read that showing
+    Maintenance starts has answered before they are counted too:
+    Software's read of the channel starts only once its read of the
+    versions has answered. (The poll's interval is read-only: the test
+    server runs with -poll 0.)"""
     m = stream.mark()
     api_call("PUT", "api/v1/settings", {"refresh_interval": None, "announce": None})
     stream.wait("the reset's change", "change", match=settings_change(refresh_interval=None, announce=None), mark=m, server=True)
@@ -1058,6 +1070,7 @@ def test_another_setting_changed_during_the_own_put_is_read_after_it(page, case,
         show_view(page, "maint")
         assert wait_until(page, "document.querySelector('#announce-text').textContent.endsWith(t('maint.announceNowOff'))", 5), "the settings read"
         assert page.locator("#announce-mode").input_value() == "auto"
+        answered(page)  # every read that showing Maintenance starts, Software's read of the channel after its versions' too
         reads = counted(page, "**/api/v1/settings")
         safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.locator("#interval-refresh").select_option("3600")

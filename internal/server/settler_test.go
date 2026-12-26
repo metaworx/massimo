@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +56,12 @@ func randomLine(rnd *rand.Rand, cube, id int64, now time.Time) store.Event {
 	}
 	if ev.Kind == "locked_out" {
 		ev.Time = now.Add(-30 * time.Minute)
+	}
+	// Half the proxy's lines count more like an earlier one (AP
+	// ProxyLimits): rows of their kind, settled as any other.
+	if strings.HasPrefix(ev.Kind, "proxy_") && rnd.IntN(2) == 0 {
+		ev.Source = "proxy"
+		ev.Summary["more"], ev.Summary["like"] = 1+rnd.IntN(9), max(1, id-1-rnd.Int64N(12))
 	}
 	return storedEvent(cube, ev)
 }
@@ -138,7 +145,7 @@ func TestSettledStateEqualsTheRules(t *testing.T) {
 				st := storekit.Open(t, "")
 				cubes := []int64{0}
 				for _, sn := range []string{"KEQ0000100", "KEQ0000200"} {
-					row, err := st.AddCube(t.Context(), store.Cube{Serial: sn, Configured: true})
+					row, err := st.AddCube(t.Context(), store.Cube{Serial: sn, Configured: true}, 0)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -183,6 +190,63 @@ func TestSettledStateEqualsTheRules(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The proxy's counted lines, written through the log's writer, which
+// gives each its like, are kept settled as the rules say: the ones a
+// connect settles leave with the line they count, and those that show
+// again after it stay (AP ProxyLimits v1.0, Block 1).
+func TestSettledStateOfCountedLines(t *testing.T) {
+	t.Parallel()
+	st := storekit.Open(t, "")
+	if err := st.SetSettler(t.Context(), alertSettler()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	writer := st.StartEvents(ctx)
+	t.Cleanup(func() { stop(); <-writer })
+	clock := testkit.NewClock(time.Now())
+	write := func(ev event) {
+		ev.settle()
+		st.AddEvent(storedEvent(0, ev))
+	}
+	c := newProxyCounter(write, kitAfter(clock))
+	refused := func() {
+		c.add(event{Kind: "proxy_refused", Source: "proxy", Level: "warn", Time: time.Now(), Summary: map[string]any{"remote": "192.0.2.1:1", "why": "cube not connected"}})
+		c.add(event{Kind: "proxy_discarded", Source: "proxy", Level: "warn", Time: time.Now(), Summary: map[string]any{"remote": "192.0.2.1:1", "line": "s"}})
+	}
+	refused()
+	refused()
+	refused()
+	c.before("connected")
+	write(event{Kind: "connected", Source: "system", Level: "info", Time: time.Now()})
+	refused()
+	refused()
+	c.close()
+	testkit.Eventually(t, "the lines written", func() bool { return st.FlushEvents(ctx) == nil })
+	now := time.Now()
+	want, settled := openOfRules(t, st, now)
+	if got := openRows(t, st, now); !slices.Equal(got, want) {
+		t.Fatalf("open: %v\nthe rules: %v", got, want)
+	}
+	// The refusal before the connect and its count are settled; after it
+	// one and its count are open, and the discarded line and its count.
+	if settled != 2 || len(want) != 4 {
+		t.Errorf("%d warnings open and %d settled, want 4 and 2", len(want), settled)
+	}
+	counts := 0
+	for _, row := range storekit.Events(t, st, store.EventQuery{Server: true, Kind: "proxy_refused"}) {
+		ev, err := rowEvent(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Summary["more"] != nil && summaryID(&ev, "like") > 0 {
+			counts++
+		}
+	}
+	if counts != 2 {
+		t.Errorf("%d count lines of proxy_refused name their line, want 2", counts)
 	}
 }
 
@@ -263,7 +327,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "09ea37419743dda6"
+	const version, sum = 1, "e91eae7e3938c2b5"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {

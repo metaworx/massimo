@@ -14,7 +14,7 @@ section: net
 priority: optional
 maintainer: Martin Rüegg <massimo@metaworx.ch>
 vendor: metaworx
-homepage: https://go.metaworx.ch/massimo
+homepage: https://massimo.metaworx.ch/
 license: AGPL-3.0-or-later
 description: |
   Server for eQ-3 MAX! Cube heating systems

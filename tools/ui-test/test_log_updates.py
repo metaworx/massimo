@@ -760,6 +760,36 @@ def test_a_resync_waits_for_older(page, case):
     show_view(page, "tiles")
 
 
+def test_older_keeps_the_place_when_a_read_on_lands_meanwhile(page, case):
+    """The box scrolled down, a read on held on its way, then Older: the
+    read on answers first, its line coming in on top, then Older's page.
+    The line read first stays where it stood. Older put back the scroll
+    position it had read before it asked, and the view jumped by the new
+    line's height."""
+    page.evaluate(SMALL_BOX)
+    try:
+        stub = open_log(page, 400, "#log?range=all")
+        page.evaluate(SCROLL_DOWN, 90)
+        # the read on alone: Older's question (limit=1&after=) goes on
+        read_on = Held(page, "**/api/v1/cubes/*/log?limit=200&after=*")
+        read_on.ask("the read on", lambda: page.evaluate(RESYNC))
+        older = Held(page, "**/api/v1/cubes/*/log?*before=*")
+        older.ask("Older's page", lambda: page.locator("#log-older").click())
+        stub.lines = stub.lines + [ev(30, summary=MISSED)]
+        read_on.let_go()
+        assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(row(FIRST + 30)), 5), "the read on's line, on top"
+        frames(page)
+        was = page.evaluate(READ_LINE)
+        older.let_go("new Promise((r) => { const t = () => (MassimoParts.log.state.loading ? setTimeout(t, 20) : r()); t(); })")
+        assert page.evaluate("MassimoParts.log.state.lines.length") == 401, "the older lines there"
+        now = page.evaluate(READ_LINE)
+        assert now["id"] == was["id"] and abs(now["at"] - was["at"]) <= 1, f"the line read first where it stood ({was} → {now})"
+    finally:
+        page.evaluate(NO_SMALL_BOX)
+    page.evaluate("location.hash = '#log'")
+    show_view(page, "tiles")
+
+
 def test_a_resync_loads_the_log_where_the_servers_log_ends_before_it(page, case, watch):
     """A resync whose read on meets a 409, a log that ends before the
     newest line (a store restored, the server's log started again): the

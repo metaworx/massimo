@@ -15,7 +15,7 @@ import pytest
 from conftest import api_call, case_ended, raw_call
 from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, choose_dots, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
                      reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
-                     sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
+                     sign_out_asked, is_read, Refusal, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
 
 
 @pytest.mark.fresh_session
@@ -459,6 +459,16 @@ SWITCHES_ON = """(sel) => [...document.querySelectorAll(sel + ' .integration-cap
     .filter((l) => l.querySelector('input').checked).map((l) => l.querySelector('.switch-label').textContent).sort()"""
 
 
+def approve_sends(page, sel):
+    """What Approve of the request panel sel sends, once the test's stub has
+    answered and the page has read the answer: the test's unroute after it
+    cannot overtake an answer on its way, which the server would then give
+    (403, the password asked, its backdrop over the next click)."""
+    with taken(page, lambda r: r.request.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as answer:
+        page.locator(f"{sel} .approve-integration").click()
+    return answer.value.request.post_data_json
+
+
 def test_an_attach_keeps_the_maximum(page, case, reads):
     """A request from the installation of an integration whose maximum is
     narrower than the role's (both stubbed, test_parts_guard.py's, so
@@ -487,12 +497,6 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         """The switches' labels of the capabilities caps, in the order SWITCHES_ON gives."""
         return sorted(page.evaluate("(cs) => cs.map((c) => t('cap.' + c))", caps))
 
-    def approve_sends():
-        """What Approve sends."""
-        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
-            page.locator(f"{sel} .approve-integration").click()
-        return asked.value.post_data_json
-
     try:
         show_view(page, "tiles")
         show_view(page, "system")
@@ -506,7 +510,7 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         assert len(page.evaluate(SWITCHES_ON, sel)) == every, "a new integration: every switch on"
         choice.select_option(GUARD_IG)
         assert page.evaluate(SWITCHES_ON, sel) == its, "the integration chosen again: its maximum"
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body == {"attach": GUARD_IG}, f"Approve, the switches untouched, sends no maximum: {body}"
 
         stored["max"] = ["read"]
@@ -516,11 +520,11 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         assert wait_until(page, f"(() => {{ const want = {json.dumps(want)}; const got = ({SWITCHES_ON})({json.dumps(sel)}); "
                                 f"return got.length === want.length && got.every((l, k) => l === want[k]); }})()", 5), \
             f"the switches follow the maximum stored now: {page.evaluate(SWITCHES_ON, sel)}"
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body == {"attach": GUARD_IG}, f"Approve after the maximum changed meanwhile sends none: {body}"
 
         page.locator(sel).get_by_role("checkbox", name=page.evaluate("t('cap.lock')"), exact=True).check(force=True)
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body.get("attach") == GUARD_IG and sorted(body.get("max_caps") or []) == ["lock", "read"], f"one switch changed, Approve sends them: {body}"
     finally:
         page.unroute(approve, approved)
@@ -545,12 +549,6 @@ def test_a_key_only_from_the_request(page, case, reads):
     approved = safe_route(page, approve, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(IG_STUB)))
     sel = f".integration-request[data-uuid='{GUARD_REQ}']"
 
-    def approve_sends():
-        """What Approve sends."""
-        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
-            page.locator(f"{sel} .approve-integration").click()
-        return asked.value.post_data_json
-
     try:
         show_view(page, "tiles")
         show_view(page, "system")
@@ -560,9 +558,9 @@ def test_a_key_only_from_the_request(page, case, reads):
         assert page.locator(sel).get_by_role("checkbox", name=want, exact=True).count() == 1, "the switch names the request's address"
         assert page.locator(f"{sel} .integration-key-from-row .field-hint").inner_text() == page.evaluate("t('integrations.keyFromRequestHint')"), "its line"
         assert not only.is_checked(), "off"
-        assert "key_from_request" not in approve_sends(), "Approve with it off sends none"
+        assert "key_from_request" not in approve_sends(page, sel), "Approve with it off sends none"
         only.check(force=True)
-        body = approve_sends()
+        body = approve_sends(page, sel)
         assert body.get("key_from_request") is True, f"Approve with it on sends key_from_request: {body}"
         assert page.locator(f".integration-request[data-uuid='{unknown['uuid']}'] .integration-key-from-switch").count() == 0, \
             "no switch where the request's address is not known"
@@ -778,3 +776,78 @@ def test_a_sign_out_during_the_reload_reads_no_users(new_context, case, watch, g
     assert reads.answered(10), f"the operator's reads answered: {reads.open}"
     assert users[mark:] == [], f"none after the operator's sign-in: {users[mark:]}"
 
+
+
+def test_a_failed_read_of_whether_integrations_may_ask_is_said(page, case, watch):
+    """System settings → Integrations where the settings cannot be read: the
+    card's line says why, and the switch stays disabled (AP PageLeftovers,
+    Block 6)."""
+    Refusal(page, "**/api/v1/settings", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('maint.cannotAsk', {error: 'disk full'})")
+    assert wait_until(page, f"document.querySelector('#integrations-msg')?.textContent === {json.dumps(want)}", 5), \
+        f"the card's line says why: {page.locator('#integrations-msg').text_content()!r}"
+    assert page.locator("#integration-requests").is_disabled(), "the switch stays disabled until read"
+    show_view(page, "tiles")
+
+
+def test_whether_integrations_may_ask_is_read_where_the_list_cannot_be(page, case, watch):
+    """System settings → Integrations where the list cannot be read: the
+    list's line stands, and the switch is read all the same, as stored and
+    enabled (AP PageLeftovers, Block 6)."""
+    stored = api_call("GET", "api/v1/settings").get("integrations.requests", {}).get("value") != "false"
+    Refusal(page, "**/api/v1/integrations", "GET", armed=1000, status=500, error="disk full", watch=watch)
+    show_view(page, "system")
+    want = page.evaluate("t('integrations.failed', {name: '', error: 'disk full'})")
+    switch = page.locator("#integration-requests")
+    assert wait_until(page, "!document.querySelector('#integration-requests')?.disabled", 5), "the switch is read and enabled"
+    assert switch.is_checked() == stored, "as stored"
+    assert page.locator("#integrations-msg").text_content() == want, "the list's line stands"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_of_an_earlier_showing_says_nothing(page, case, watch):
+    """System settings shown twice, the second showing's read of the settings
+    answered and the first's failing after it: no line on **Integrations**,
+    under a switch that works (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    show_view(page, "system")
+    assert wait_held(page, held, n=2), "the first showing's reads held: the users' card's and the integrations'"
+    show_view(page, "tiles")
+    show_view(page, "system")
+    assert wait_held(page, held, n=4), "the second showing's reads held"
+    for route in held[2:]:
+        released(page, route)
+    assert wait_until(page, "!document.querySelector('#integration-requests')?.disabled", 5), "read by the second showing"
+    for route in held[:2]:
+        released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+    frames(page)
+    assert page.locator("#integrations-msg").text_content() == "", "the first showing's failure says nothing"
+    show_view(page, "tiles")
+
+
+def test_a_late_failed_read_leaves_a_changes_line(page, case, watch):
+    """A change made while the settings are read again, then the read failing:
+    the change's line stays (AP PageLeftovers, Block 6)."""
+    watch.expected.append(("/api/v1/settings", 500))
+    held = []
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "!document.querySelector('#integration-requests')?.disabled", 5), "read at the first showing"
+        show_view(page, "tiles")
+        hold(page, "**/api/v1/settings", "GET", held, [])
+        show_view(page, "system")
+        assert wait_held(page, held, n=2), "the second showing's reads held"
+        page.locator("#integration-requests").uncheck(force=True)
+        want = page.evaluate("t('integrations.requestsOff')")
+        assert wait_until(page, f"document.querySelector('#integrations-msg').textContent === {json.dumps(want)}", 5), "the change said"
+        for route in held:
+            released(page, route, status=500, content_type="application/json", body='{"error": "disk full"}')
+        frames(page)
+        assert page.locator("#integrations-msg").text_content() == want, "the change's line stays"
+    finally:
+        page.unroute("**/api/v1/settings")
+        api_call("PUT", "api/v1/settings", {"integrations.requests": None})
+    show_view(page, "tiles")

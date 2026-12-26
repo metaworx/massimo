@@ -110,7 +110,7 @@ func unsettling(t *testing.T) settling {
 	t.Helper()
 	x := settling{Store: open(t, t.TempDir()), t: t}
 	for i, id := range []*int64{&x.a, &x.b} {
-		c, err := x.AddCube(t.Context(), Cube{Serial: fmt.Sprintf("KEQ000000%d", i), Configured: true})
+		c, err := x.AddCube(t.Context(), Cube{Serial: fmt.Sprintf("KEQ000000%d", i), Configured: true}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -771,16 +771,16 @@ func TestSettlingPlans(t *testing.T) {
 	}
 }
 
-// A file at 300 gets the column, empty, with its rows kept; a binary for
-// 300 is refused the file and told the way back; the down part takes it
-// to 300's schema. Rows that a binary for 300 writes then have no state,
+// A file at 301 gets the column, empty, with its rows kept; a binary for
+// 301 is refused the file and told the way back; the down part takes it
+// to 301's schema. Rows that a binary for 301 writes then have no state,
 // and once up again the backfill reaches them, though it had been through.
 func TestMigrationLogSettled(t *testing.T) {
 	t.Parallel()
 	clock := fixedClock()
-	dir300 := t.TempDir()
-	migrateOnly(t, dir300, migrationsUpTo(t, 300), clock)
-	want := fileSchema(t, rawDB(t, dir300))
+	dir301 := t.TempDir()
+	migrateOnly(t, dir301, migrationsUpTo(t, 301), clock)
+	want := fileSchema(t, rawDB(t, dir301))
 	x := unsettling(t)
 	n := x.logOld()
 	if err := x.SetSettler(t.Context(), testSettler()); err != nil {
@@ -789,10 +789,10 @@ func TestMigrationLogSettled(t *testing.T) {
 	x.backfill()
 	dir := x.Dir()
 	x.Close()
-	if _, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 300), readerVersion: 300}); err == nil || !strings.Contains(err.Error(), "store downgrade") {
-		t.Fatalf("a binary for 300: %v, want a refusal that names massimo store downgrade", err)
+	if _, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 301), readerVersion: 301}); err == nil || !strings.Contains(err.Error(), "store downgrade") {
+		t.Fatalf("a binary for 301: %v, want a refusal that names massimo store downgrade", err)
 	}
-	if _, err := Downgrade(dir, 300, Options{Logger: quiet()}); err != nil {
+	if _, err := Downgrade(dir, 301, Options{Logger: quiet()}); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
@@ -800,7 +800,7 @@ func TestMigrationLogSettled(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := fileSchema(t, db); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("after the down part:\n%v\nwant the schema of 300:\n%v", got, want)
+		t.Errorf("after the down part:\n%v\nwant the schema of 301:\n%v", got, want)
 	}
 	if _, err := db.Exec(`INSERT INTO log (uuid, cube_id, time, kind, source, level, data) VALUES ('older', ?, '2026-12-20T00:00:00.000Z', 'backup', 'system', 0, '{}')`, x.a); err != nil {
 		t.Fatal(err)
@@ -823,7 +823,7 @@ func TestMigrationLogSettled(t *testing.T) {
 
 // A restore of the history moves the ids the log's rows name with the
 // rows, of a backup that has the state, of one whose rows have none yet,
-// and of a file of schema 300, from before the state; the settled line of
+// and of a file of schema 301, from before the state; the settled line of
 // the last two then names the moved row for the backfill; the state of
 // the backfill goes, and AlertsSettled says no until it ran again.
 func TestRestoreSettled(t *testing.T) {
@@ -841,9 +841,9 @@ func TestRestoreSettled(t *testing.T) {
 	}{
 		"a backup with the state":        {true, with},
 		"a backup of rows without state": {false, with},
-		"a backup of schema 300": {false, func(t *testing.T, x settling) (string, int64) {
+		"a backup of schema 301": {false, func(t *testing.T, x settling) (string, int64) {
 			dir := t.TempDir()
-			migrateOnly(t, dir, migrationsUpTo(t, 300), time.Now)
+			migrateOnly(t, dir, migrationsUpTo(t, 301), time.Now)
 			db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 			if err != nil {
 				t.Fatal(err)
@@ -856,7 +856,7 @@ func TestRestoreSettled(t *testing.T) {
 				}
 			}
 			var version, columns int
-			if err := db.QueryRow(`SELECT (SELECT max(version) FROM schema_version), (SELECT count(*) FROM pragma_table_info('log') WHERE name = 'settled_by_id')`).Scan(&version, &columns); err != nil || version != 300 || columns != 0 {
+			if err := db.QueryRow(`SELECT (SELECT max(version) FROM schema_version), (SELECT count(*) FROM pragma_table_info('log') WHERE name = 'settled_by_id')`).Scan(&version, &columns); err != nil || version != 301 || columns != 0 {
 				t.Fatalf("the backup is of schema %d with %d columns of the state (%v)", version, columns, err)
 			}
 			if err := db.Close(); err != nil {

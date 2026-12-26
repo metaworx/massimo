@@ -76,7 +76,7 @@ func newRestoreBox(t *testing.T) restoreBox {
 	b.targetUID = tg.UUID
 	integrationOnly(t, s)
 	for i, sn := range []string{"KEQ0000000", "KEQ0000001"} {
-		c, err := s.AddCube(ctx, Cube{Serial: sn, Configured: true, Name: "cube " + sn})
+		c, err := s.AddCube(ctx, Cube{Serial: sn, Configured: true, Name: "cube " + sn}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +378,7 @@ func TestRestoreSameBox(t *testing.T) {
 	s.Audit(ctx, AuditEntry{EffectiveUserID: dave.ID, Action: "login"})
 	anna, _, _ := s.User(ctx, "anna")
 	annaSession, annaSecret, _ := s.AddToken(ctx, anna.ID, "session", "anna's browser", time.Now().Add(time.Hour))
-	extra, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true})
+	extra, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000002", Configured: true}, 0)
 	if _, err := s.UpdateCube(ctx, "KEQ0000000", func(c *Cube) error { c.Name = "renamed"; return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -475,6 +475,34 @@ func TestRestoreHistoryAbove(t *testing.T) {
 	}
 	if id := maxID(t, s, "log"); id <= logSeen {
 		t.Errorf("a new line has the id %d, at or below %d", id, logSeen)
+	}
+}
+
+// A restored count of a proxy's repeated lines names the line it
+// counts more of by that line's new id.
+func TestRestoreHistoryMovesTheCountsLike(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	s := a.s
+	first := &LogRef{}
+	line := Event{Kind: "proxy_connected", Source: "proxy", Data: []byte(`{"summary":{}}`), Ref: first}
+	if err := s.InsertEvent(ctx, line); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertEvent(ctx, Event{Kind: "proxy_connected", Source: "proxy", Data: []byte(`{"summary":{"more":3}}`), Like: first}); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+	if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeHistory}, Source: from}); err != nil {
+		t.Fatal(err)
+	}
+	var low, like int64
+	if err := s.db.QueryRow(`SELECT min(id), max(json_extract(data, '$.summary.like')) FROM log WHERE source = 'proxy'`).Scan(&low, &like); err != nil {
+		t.Fatal(err)
+	}
+	if low <= first.ID() || like != low {
+		t.Errorf("the first line's id is %d, once %d; its count names %d", low, first.ID(), like)
 	}
 }
 

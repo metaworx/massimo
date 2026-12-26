@@ -30,6 +30,8 @@ import (
 var (
 	eventMessages = map[string]string{
 		"state":                "device state",
+		"config_run":           "settings run",
+		"config_run_room":      "settings run of a room",
 		"battery":              "device battery level",
 		"wall_reset":           "wall thermostat came back on another mode",
 		"error_reset":          "communication error reset at the device's report",
@@ -73,6 +75,16 @@ var (
 // eventMessage is an event's line's message: its kind's own, else the
 // kind's words.
 func eventMessage(ev event) string {
+	if more, ok := ev.Summary["more"].(int); ok && ev.Source == "proxy" {
+		text := fmt.Sprintf("proxy: %d more events", more)
+		if more == 1 {
+			text = "proxy: 1 more event"
+		}
+		if like, ok := ev.Summary["like"].(int64); ok {
+			text += fmt.Sprintf(" like #%d", like)
+		}
+		return text
+	}
 	switch ev.Kind {
 	case "key_file":
 		if ev.Summary["occasion"] == store.OccasionNewKey {
@@ -194,7 +206,12 @@ func eventMessage(ev event) string {
 // eventLine writes a settled event's line to log, a logger without a
 // source of its own, for the Cube of serial ("" for the server's).
 func eventLine(log *slog.Logger, serial string, ev event) {
-	level, _ := store.ParseLevel(ev.Level)
+	// Every live event passes here before it is stored or kept in the
+	// ring, so a level nobody knows is said here, once.
+	level, ok := store.ParseLevel(ev.Level)
+	if !ok && log != nil {
+		log.Error("log: an event of an unknown level, kept as info", "level", ev.Level, "kind", ev.Kind)
+	}
 	ctx := context.Background()
 	if log == nil || !log.Enabled(ctx, slog.Level(level)) {
 		return

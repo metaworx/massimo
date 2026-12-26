@@ -110,11 +110,13 @@ type repairPlan struct {
 	Plan   string       `json:"plan"`
 	Steps  []repairStep `json:"steps"`
 	// Radiograms counts the s: lines; DutyCostPct is about what they
-	// cost of the hourly radio budget, radioCostPct each.
+	// and the wakeups cost of the hourly radio budget, a high estimate
+	// (radioCostEstimate).
 	Radiograms  int     `json:"radiograms"`
 	DutyCostPct float64 `json:"duty_cost_pct"`
 	// Slots is the memory slots the radiograms take: one each, a
-	// radiogram with the room flag one per member of the room (T134);
+	// radiogram with the room flag one per member of the room
+	// (docs/cube-protocol.md, 2026-11-15);
 	// Held, those that stay taken until the members' next wakeup, about
 	// ten minutes: a room radiogram's but the addressee's.
 	Slots int `json:"slots"`
@@ -179,6 +181,13 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 			return err
 		}
 		if run {
+			// The re-send of a configuration writes settings: a settings run
+			// refuses it before it says anything else.
+			if action == repairResend {
+				if err := s.checkUnlocked(r.Context(), rt); err != nil {
+					return err
+				}
+			}
 			return s.runRepair(w, r, rt, build)
 		}
 		a, err := build(r, rt)
@@ -199,6 +208,9 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 		return nil
 	}
 }
+
+// repairResend is the action of the re-send of a configuration.
+const repairResend = "config"
 
 // repairNothing is the preview of a repair with nothing to send now:
 // no plan and no steps, nothing saying why, with why's code and params,
@@ -274,11 +286,8 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 		}
 		if st.cmd.Wakeup {
 			step.Room = st.cmd.RoomID
-			v.Wakeups++
 		}
-		if st.cmd.WakeTarget {
-			v.Wakeups++ // the device's own (engine.Command.WakeTarget)
-		}
+		v.Wakeups += wakeupsOf(st.cmd)
 		fmt.Fprintf(h, "%d %v %v %s\n", st.cmd.RoomID, st.cmd.Wakeup, st.cmd.WakeTarget, strings.Join(step.Lines, " "))
 		v.Steps = append(v.Steps, step)
 	}
@@ -294,7 +303,7 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 		fmt.Fprintf(h, "unconfirmed %s\n", strings.Join(u, " "))
 	}
 	v.Plan = hex.EncodeToString(h.Sum(nil))
-	v.DutyCostPct = float64(v.Radiograms) * radioCostPct
+	v.DutyCostPct = radioCostEstimate(v.Wakeups, v.Radiograms)
 	if err := s.repairRefused(v); err != nil {
 		v.Refused = err.Error()
 		v.Code, v.Params = codeOf(err)
@@ -328,8 +337,12 @@ func (s *Server) repairRefused(v repairPlan) error {
 	if minFree == 0 {
 		minFree = 5
 	}
-	if float64(b.DutyCyclePct)+v.DutyCostPct >= float64(maxDuty) {
-		return refuse(http.StatusConflict, codeRepairDutyCycle, b.DutyCyclePct, v.DutyCostPct, maxDuty)
+	// The refusal counts the radiograms alone, not the preview's
+	// DutyCostPct, which errs high with the wakeups: a repair is not
+	// refused for a figure nobody measured (AP ServerLeftovers, D6-B).
+	cost := float64(v.Radiograms) * radioCostPct
+	if float64(b.DutyCyclePct)+cost >= float64(maxDuty) {
+		return refuse(http.StatusConflict, codeRepairDutyCycle, b.DutyCyclePct, cost, maxDuty)
 	}
 	if b.FreeMemorySlots-v.Held < minFree {
 		return refuse(http.StatusConflict, codeRepairSlots, b.FreeMemorySlots, v.Held, minFree)
@@ -365,8 +378,10 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 			return repairRefusal(w, err)
 		}
 	}
+	// The one repair that writes settings is the re-send of a configuration,
+	// which a settings run locks.
 	if a.config {
-		unlock, err := rt.lockConfig(ctx)
+		unlock, err := s.lockSettings(ctx, rt)
 		if err != nil {
 			return err
 		}
@@ -632,8 +647,8 @@ func resetAction(rt *runtime, name string, devices []cube.RFAddress, key string)
 // buildMaster names a thermostat of the room its master in the metadata,
 // its wall thermostat, else its first radiator thermostat, a dead one
 // passed over (cubeio.MasterCandidate, RoomMajority.D9, in place of
-// D167), where the metadata's master is no thermostat of the room
-// (item 3). An empty room, with no RT or WT by its C lines and the
+// DeviceUnPairingFix.D167), where the metadata's master is no thermostat of the
+// room (item 3). An empty room, with no RT or WT by its C lines and the
 // metadata alike, hidden devices counted (cubeio.RoomEmpty), gets none,
 // 000000, where it names another master (AP FakeGroup v1.2, Block 7),
 // the metadata alone, as a move that empties a room writes it. A room
@@ -703,8 +718,8 @@ func (s *Server) buildRelink(r *http.Request, rt *runtime) (*repairAction, error
 }
 
 // buildUnlinkRelink is "unlink all and re-link" of a room (Block 12,
-// D163-B): every link removed, then built again. It needs structure as
-// well as repair, its preview included.
+// RadioHealth.D163-B): every link removed, then built again.
+// It needs structure as well as repair, its preview included.
 func (s *Server) buildUnlinkRelink(r *http.Request, rt *runtime) (*repairAction, error) {
 	if err := s.require(r, "structure"); err != nil {
 		return nil, err
@@ -898,8 +913,8 @@ func (s *Server) buildPlace(r *http.Request, rt *runtime) (*repairAction, error)
 // buildList lists a device in the room its C line names, metadata only
 // (item 3): its entry moved there, or one made for a device the list
 // does not have, named as the request's name says, else by
-// defaultDeviceName (D185). A room the list does not have is made with
-// room_name, its master the room's wall thermostat, else its first
+// defaultDeviceName (RadioHealth.D185). A room the list does not have is made
+// with room_name, its master the room's wall thermostat, else its first
 // radiator thermostat, a dead one passed over (cubeio.MasterCandidate);
 // without the name the request is refused. A room left whose master
 // was the device, and a room entered at 000000, have their masters
@@ -1008,14 +1023,14 @@ func roomDeviceNames(md *cube.Metadata, room uint8) []string {
 	return out
 }
 
-// defaultDeviceName is the name a device listed into a room (D185), or
-// put into one (D200-A), gets where the request names none: "<room
-// name> <type> <n>", the type in English (deviceTypeWords), n the
+// defaultDeviceName is the name a device listed into a room (RadioHealth.D185),
+// or put into one (RadioHealth.D200-A), gets where the request names none:
+// "<room name> <type> <n>", the type in English (deviceTypeWords), n the
 // lowest number from 1 that no name of the room's (taken) has in that
 // form, which a name matches whatever its case. Where the whole would
 // pass maxNameBytes, the room's name is dropped, "<type> <n>", n the
 // lowest free in that form: nobody is there to shorten it, as the web
-// UI asks its user to (D201).
+// UI asks its user to (RadioHealth.D201).
 func defaultDeviceName(room string, typ cube.DeviceType, taken []string) string {
 	word, ok := deviceTypeWords[typ]
 	if !ok {

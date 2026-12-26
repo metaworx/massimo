@@ -372,6 +372,17 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.auditPruned", { n: s.removed, days: s.keep_days });
     case "log_rotated":
       return t("log.sum.logRotated", { why: logWord("log.rotateWhy.", s.why), kept: num(s.kept) });
+    case "config_run": {
+      const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms),
+        failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
+      if (s.why) return t("log.sum.configRunWhy", { ...run, why: logWord("log.runWhy.", s.why) });
+      return t("log.sum.configRun", run);
+    }
+    case "config_run_room": {
+      const room = { room: logRoomName(s.room, serial), state: logWord("log.runRoomState.", s.state) };
+      if (s.why) return t("log.sum.configRunRoomWhy", { ...room, why: logWord("log.runWhy.", s.why) });
+      return t("log.sum.configRunRoom", room);
+    }
     case "restore_started":
       return t("log.sum.restoreStarted", { steps: num(s.steps) });
     case "open_setup":
@@ -470,6 +481,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_refused":
       return t("log.sum.proxyRefused", { remote: s.remote || "–" });
     case "proxy_discarded":
+      if (s.why === "locked") return t("log.sum.proxyLocked", { remote: s.remote || "–" });
       return t("log.sum.proxyDiscarded", { remote: s.remote || "–", duty: num(s.duty_pct) });
     case "proxy_deleted":
       return t("log.sum.proxyDeleted", { remote: s.remote || "–", devices: (s.devices || []).join(", ") || "–" });
@@ -745,6 +757,7 @@ function logOwnText(line: LogLine): string {
   if (line.changes) return logChangesText(line.changes);
   if (line.configChanges) return logConfigText(line.configChanges);
   if (line.listChanges) return logListText(line.listChanges);
+  if (line.summary && line.summary.more !== undefined && line.kind.startsWith("proxy_")) return logProxyMoreText(line.summary);
   if (line.summary) {
     const s = logSummaryText(line.kind, line.summary, line.cubeSerial);
     if (s) return s;
@@ -760,6 +773,15 @@ function signInWord(prefix: string, name: string | undefined): string {
   const key = prefix + name;
   const s = t(key);
   return s === key ? name : s;
+}
+
+/**
+ * logProxyMoreText is the text of a line that counts a proxy's repeated
+ * lines (AP ProxyLimits, Block 1): how many more, and the id of the line
+ * written that they are like, which a line that came in live may lack.
+ */
+function logProxyMoreText(s: Loose): string {
+  return s.like ? tn("log.sum.proxyMore", s.more, { like: s.like }) : tn("log.sum.proxyMoreUnknown", s.more);
 }
 
 /** logKind is the event kind as shown; the class keeps the API's name. */

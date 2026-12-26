@@ -72,6 +72,7 @@ func refuseSaying(status int, msg string, c *errCode, args ...any) error {
 // The lookups every request to a Cube, a room or a device passes.
 var (
 	codeCubeUnknown         = errorCode("cube_unknown", "no cube %q", "cube")
+	codeCubeNone            = errorCode("cube_none", "this server serves no Cube")
 	codeCubeNotConnectedYet = errorCode("cube_not_connected_yet", "cube not connected yet")
 	codeRoomUnknown         = errorCode("room_unknown", "no room %d", "room")
 	codeDeviceUnknown       = errorCode("device_unknown", "no device %s", "device")

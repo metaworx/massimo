@@ -206,7 +206,7 @@ key signed.
 The fingerprint each server's log names as it makes its certificate
 (for `b` the certificate's file) is checked
 against the one it answers with, and handed to the tests,
-which compare it with the app's fingerprint sheet and pin it to read the audit.
+which compare it with the one the app pinned and pin it to read the audit.
 The directories go at the end of the run.
 
 ## The ports
@@ -505,7 +505,7 @@ In the suite's own run `EnrollTest` passes at once.
 
 | Test | What it checks | Block |
 |---|---|---|
-| `KeepTest.aServerIsAddedAndItsCertificateTrusted` | a server added by its address, the fingerprint sheet showing the server's, trusted | 2 |
+| `KeepTest.aServerIsAddedAndItsCertificateConfirmedByThePassword` | a server added by its address, confirmed by the password: its certificate and its box CA pinned | 2 |
 | `KeepTest.theLoginIsKeptAfterAPasswordSignInWithOnePrompt` | the login kept after a password's sign-in, one prompt, the key made at the server (its audit) | 8, 17 |
 | `TapTest.aTapAsksForTheFingerprintAndItsCancelOpensTheCard` | a tap with no session held asks for the fingerprint and opens the page signed in; cancelled, at its card with the fingerprint button | 15 |
 | `TapTest.aServerAskedAtEachReturnAsksAtEveryTap` | a server asked at each return, opened twice from the list, asks twice | 15 |
@@ -575,6 +575,7 @@ It waits through the suite's kit, never with a loop or a latch of its own:
 | `page.touch(selector)` | taps an element with a finger, as a user does, once it has stood still for 12 frames in a row (a box that opens is placed a frame after it, the page scrolled for it, and a finger put where it was read is lost); `page.click` clicks in the page, with no user activation |
 | `Wait.until(what) { cond }` | checks `cond` every 250 ms until it holds; fails after 30 s, naming `what`: a thing outside the page, such as the activity made anew |
 | `Wait.within { cond }` | the same, failing nothing, and says whether it held, for a caller whose failure says what it saw: the app's tasks gone, the audit's revoke by code (`Host.revokedByCode`) |
+| `Wifi.settled(ms)` and `Wifi.cycle(ms)` | a test that changes the phone's network by Wi-Fi off and on (`RouteTest`): the app hears of the default network alone, so `settled` waits until that is a Wi-Fi network, and a Wi-Fi not yet checked, or not connected, leaves it to the mobile data, where turning Wi-Fi off changes nothing; `cycle` takes it, turns Wi-Fi off, waits until the default network is another or none, turns it on and waits until it is Wi-Fi's again, and turns it on again where a step failed, so that the next test has its network; each wait is `Wait.within` with the length the caller gives, and a failure names the default network, each network's transports and whether it was checked, and the framework's word on Wi-Fi (`Wifi.state`) |
 | `Host.stamp()` and `Host.refusedSince(stamp)` | not a wait but a window: the server's clock before a step, and the rows of refused requests that began after it, judged by their time (`stamp` waits a second so that the setup's refusals are before it, and a row that began before the stamp and ended after it fails the test naming it; a row names only its first request's action); the server writes an address's refused requests as one row when their minute ends, so its id comes after later steps and `since(mark)` would blame a refusal of the setup on the step (AP MobileApp, D126-A); every test that reads refused rows takes it, after a sleep past the minute (`HeldTest`) |
 | `Rig.device.wait(Until…, ms)` | UiAutomator's own, for the system's window: the prompt (`Prompt`), a dialog |
 
@@ -666,7 +667,7 @@ one line for the run and one for each test with how it went:
 
 ```text
 app-emulator: the suite: 14 tests, 0 skipped, 0 failed; 0 of the 14 the sources declare not run
-app-emulator:   passed   KeepTest.aServerIsAddedAndItsCertificateTrusted
+app-emulator:   passed   KeepTest.aServerIsAddedAndItsCertificateConfirmedByThePassword
 ```
 
 The tests it expects are those the sources declare,
@@ -699,8 +700,8 @@ Gradle's own logcat of a test killed before it began holds none of it.
 
 ```text
 app-emulator:   failed   android-test.testRunFailed (the instrumentation ended before the run did: a crash or a kill, the device's lines below)
-app-emulator:            Test instrumentation process crashed. Check ch.metaworx.massimo.KeepTest#aServerIsAddedAndItsCertificateTrusted.txt for details
-app-emulator:   not run  KeepTest.aServerIsAddedAndItsCertificateTrusted
+app-emulator:            Test instrumentation process crashed. Check ch.metaworx.massimo.KeepTest#aServerIsAddedAndItsCertificateConfirmedByThePassword.txt for details
+app-emulator:   not run  KeepTest.aServerIsAddedAndItsCertificateConfirmedByThePassword
 app-emulator:   device: … ActivityTaskManager: Destroy timeout of remove-task, attempt to kill Task{… #15 type=standard A=10196:ch.metaworx.massimo}
 app-emulator:   device: … ActivityManager: Killing 7793:ch.metaworx.massimo/u0a196 (adj -10000): remove task
 ```

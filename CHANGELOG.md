@@ -8,6 +8,78 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.20.0-alpha.2] - 2026-12-26
+
+### Added
+
+- The move form and the put form offer "New room…" with a name, so a
+  Cube with no rooms can take its first device.
+
+### Changed
+
+- The test plans and their reports stay in the repository and are no
+  longer listed in the README or on the site.
+
+### Fixed
+
+- The app no longer offers the server on the phone to be added again,
+  and **Open this phone's server** opens an entry of it saved under its
+  network address before, which it could not.
+
+- A stream, ticket or push refused because the store cannot be read is
+  now logged as an error, as is a log line of an unknown level.
+
+- The room checks report a room again once a setpoint is past its
+  deadline, send nothing to it until that setpoint is shown or replaced,
+  and drop their own command when the API is asked for a newer setpoint.
+
+- On a box that starts before its clock is set, the ids of the log lines
+  kept in memory no longer overlap the stored ones.
+
+- A repair's and a restore's preview count 3 % of the radio budget for
+  each wakeup, beside 1.25 % a radiogram.
+
+- The log says an error came back "at the device's next report" only
+  where it was that report, also with a busy server or after a restart.
+
+- A Cube added or restored is recorded as changed by the user who did
+  it, not by nobody or by whoever removed it.
+
+- The hint on the Cubes found names the settings file of Windows and the
+  Debian package, `install` claims no log rotation any more, and the
+  app's page for a browser says the app is for Android.
+
+- The help of `serve -announce` and the settings template name
+  ☰ → Maintenance, where these settings are.
+
+- `install -no-start` on Windows names `sc.exe`, which PowerShell runs;
+  the settings file Homebrew installs no longer names a user or commands
+  that a Mac with Homebrew does not have.
+
+- `-purge`'s help and the package's hint say which data goes, errors and
+  logs name `identity.key`, and the update units' comments the user
+  `_massimo` and that apt follows the requested channel.
+
+- **Older events** no longer moves the log's view where new lines came in
+  while it was fetching.
+
+- The line that a hiding of the failed sign-ins failed goes once a later
+  one works.
+
+- A proxy certificate's reading from before a sign-out no longer disturbs
+  the next user's **System info**.
+
+- A release's notes name the apt repository and the Homebrew formula.
+
+- The API description names the budget's `max_memory_slots`.
+
+- One thermostat that never takes a change of its settings, week
+  programme or key lock no longer ends the checks that keep its room's
+  thermostats on one setpoint.
+
+- A server started before its network is up announces itself on the LAN
+  once there is one, instead of not until its next start.
+
 ## [0.20.0-alpha.1] - 2026-12-25
 
 ### Added

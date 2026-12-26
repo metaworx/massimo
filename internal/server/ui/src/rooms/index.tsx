@@ -22,7 +22,7 @@
 import { roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
-import { closeHouse, House } from "./House";
+import { closeHouse, dropHouse, House } from "./House";
 import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
 import { useLook } from "../shared/look";
@@ -94,13 +94,15 @@ const rooms = register("rooms", {
   /**
    * result shows how an action went on the room's tile (showTileResult),
    * state marking what is under way and not a result yet ("waiting"), whose
-   * line has no × and no time; false where the room has no tile, which
-   * the page's message line then says.
+   * line has no × and no time; false where the room has no tile, or its
+   * Cube cube is not the one chosen and drawn, which the page's message
+   * line then says.
    */
-  result(id: number, text: string, ok?: boolean, state?: boolean): boolean {
+  result(cube: string, id: number, text: string, ok?: boolean, waiting?: boolean): boolean {
+    if (cube !== state.serial || cube !== state.roomsOf) return false;
     const room = roomOf(id);
     if (!room || !document.querySelector('.room[data-id="' + id + '"]')) return false;
-    roomUI(room).result = text ? { text, ok: !!ok, state } : null;
+    roomUI(room).result = text ? { text, ok: !!ok, state: waiting } : null;
     return true;
   },
   /** ui makes what a room's tile keeps, live (roomUI). */
@@ -111,6 +113,8 @@ const rooms = register("rooms", {
   },
   /** closeHouse closes the House tile's panel (rooms.js closePanels for Escape, login.js forgetSession). */
   closeHouse,
+  /** dropHouse closes it and forgets what was filled in, as another Cube's rooms are drawn (app.js readRooms). */
+  dropHouse,
 });
 
 /** MassimoParts.rooms, as index.ts declares it. */

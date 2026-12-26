@@ -37,7 +37,7 @@ func runInstall(args []string) error {
 	plainHTTP := fs.String("plain-http", "", "the callers answered in plain HTTP beside this computer and the trusted proxies, addresses and CIDRs separated by commas, or all: sets "+env.PlainHTTP+" in the settings, kept by later installs; off takes it out")
 	dryRun := fs.Bool("dry-run", false, "only show what would be done")
 	remove := fs.Bool("remove", false, "stop and remove the service and the binary")
-	purge := fs.Bool("purge", false, "with -remove: also remove the settings and the logs (Linux and macOS: the state and the user too)")
+	purge := fs.Bool("purge", false, "with -remove: also delete the settings, the logs, the store, the key file and the local backups in the data directory; a local backup target elsewhere stays (Linux and macOS: the service user goes too)")
 	root := fs.String("root", "", "Linux and macOS: install below this directory instead of / and run no commands (for images and tests)")
 	fs.Usage = func() {
 		win := install.WindowsPaths("", "")
@@ -70,10 +70,11 @@ proxies of MASSIMO_TRUSTED_PROXIES alone; -plain-http names others.
 - Linux with systemd: the binary as %s, the user _massimo, %s,
   the units massimo.service and the update helper
   massimo-update.path/.service, with -reboot-helper the reboot helper
-  massimo-reboot.path/.service, and the log rotation; a unit edited by
-  hand is kept as .bak. On a box with the Debian package only the
-  settings, the listen address and the package's update and reboot
-  helpers, enabled or disabled. Needs root.
+  massimo-reboot.path/.service; the logrotate file an older install
+  wrote is removed; a unit edited by hand is kept as .bak. On a box
+  with the Debian package only the settings, the listen address and
+  the package's update and reboot helpers, enabled or disabled. Needs
+  root.
 - Windows: the binary as %s, settings and log in %s
   (SYSTEM and Administrators only), the service "massimo" (automatic
   start, restarted on failure) and a firewall rule for private and

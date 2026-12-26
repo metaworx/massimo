@@ -34,6 +34,7 @@
 //	GET  /api/v1/cubes/{sn}/restore                  how the last restore went
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
+//	GET  /api/v1/events, POST /api/v1/events/ticket  one stream of all Cubes, and its ticket
 //	POST /api/v1/cubes/{sn}/pairing                  start pairing (inclusion mode), {"seconds":60}
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
@@ -364,6 +365,9 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
+	// proxyAfter times the windows of the proxy's counted lines
+	// (proxycount.go), for the tests; nil for the real time.
+	proxyAfter afterFunc
 	// ProxyListen opens a proxy listener in place of net.Listen: for a
 	// test that holds the proxy's port (testkit.Ports), so that no
 	// other program takes it before the proxy listens; nil is
@@ -486,6 +490,9 @@ type Options struct {
 	// a role, an integration or a key was judged on and its write. nil in
 	// production.
 	writeJudged func()
+	// run are the settings run's waits and limits, for the tests; the zero
+	// value takes the defaults (runTimes).
+	run runTimes
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -570,6 +577,9 @@ type Server struct {
 	// automatic update (update_auto.go); the update loop's alone.
 	updateNext time.Time
 	auto       autoState
+	// yieldUntil is until when, in Unix nanoseconds, no settings run
+	// begins a room, so that an update gets its turn (config_run_resume.go).
+	yieldUntil atomic.Int64
 	// updateMu holds one update request at a time (startUpdate).
 	updateMu sync.Mutex
 	// historyMu holds the last updates' row while it is read and written
@@ -605,6 +615,13 @@ type Server struct {
 	// keepAlive, docs/testing.md), rather than wait for keep-alives
 	// that a loaded runner spaces out.
 	streamNudge nudge
+	// cubesChanged ends the streams of all Cubes (merged_stream.go) when a
+	// Cube is added or removed, or one's serial is learned.
+	cubesChanged nudge
+	// copyMu guards copies, the number of the newest event every Cube's
+	// runtime got a copy of (publishCopies).
+	copyMu sync.Mutex
+	copies uint64
 
 	// apiAddr is where the API listens (SetAPIAddr), under mu, for GET
 	// /api/v1/system; proxyCheck the proxy's certificate (proxied.go).
@@ -672,6 +689,9 @@ type runtime struct {
 	storeID atomic.Int64
 	// store is the server's store, for the log; nil without one.
 	store *store.Store
+	// proxyLines counts the repeated lines of the proxy's clients
+	// (proxycount.go).
+	proxyLines *proxyCounter
 	// runMu guards cancel and done, which stop the runtime's goroutines
 	// (runtimes.go).
 	runMu      sync.Mutex
@@ -742,6 +762,7 @@ type runtime struct {
 
 	// restore is the Cube's last restore, running or over, see
 	// restore_api.go.
+	runs      configRuns // the settings run (config_run.go)
 	restoreMu sync.Mutex
 	restore   *restoreRun
 
@@ -759,6 +780,20 @@ type runtime struct {
 	// asked is who asked for what of each device, for the source of its
 	// setpoint changes (asked.go).
 	asked askedRecord
+	// known is each RT's and WT's last known mode, setpoint and holiday
+	// end (setby.go), filled from the store once (knownRead, tried last
+	// at knownTried); lost says that the Cube is not watched since
+	// lostAt, and blind when the connection that ended a long such time
+	// was seen. The pump's alone.
+	known      map[cube.RFAddress]*lastKnown
+	knownRead  bool
+	knownTried time.Time
+	lost       bool
+	lostAt     time.Time
+	blind      time.Time
+	// rebooted says that the Cube was told to restart, which ends the
+	// watching with no disconnect: the next greeting begins a gap.
+	rebooted atomic.Bool
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
@@ -891,12 +926,14 @@ type event struct {
 	// for none, and once the command is pruned.
 	Command int64 `json:"command,omitempty"`
 	// SetBy says who or what changed a setpoint, on the event of a setpoint
-	// change that is explained (setby.go): "user", "proxy" or "server";
-	// absent for any other. It names nobody: By does.
+	// change (setby.go): "user", "proxy" or "server" for a request,
+	// "end", "window", "program", "device" or "unseen" for what nobody
+	// sent; absent for any other. It names nobody: By does.
 	SetBy string `json:"set_by,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of
-	// every Cube's log (GET /api/v1/log); absent elsewhere, and for the
-	// server's own events.
+	// every Cube's log (GET /api/v1/log) and on the stream of all Cubes
+	// (GET /api/v1/events); absent elsewhere, for the server's own events
+	// and, on that stream, for notifications.
 	CubeSerial string `json:"cube_serial,omitempty"`
 	// userID is By's row in the store, kept in log.effective_user_id;
 	// realUserID who started it where that is another user, the
@@ -915,6 +952,10 @@ type event struct {
 	room uint8
 	// deletion marks the change line of a room's deletion (ofDeletion).
 	deletion bool
+	// roomUID is the uid of the room a line of the ring is of, as the
+	// runtime knew it when the line was kept (remember), for ?room=; ""
+	// for none. The store's rows have room_id instead.
+	roomUID string
 	// needs are the capabilities a stream's caller must hold to get the
 	// event: for a notification notifications, and the kind's own where
 	// only its holders get it (notifyCaps); none for any other event.
@@ -927,9 +968,17 @@ type event struct {
 	// real wall thermostat in a room: the stream's view (?devices=) says
 	// which of them a subscriber gets (vwt.go).
 	virtual, wallRoom, realWall bool
+	// ref is filled with the line's id once it has one, like is the line
+	// this one counts more of (proxycount.go).
+	ref, like *store.LogRef
 	// seq is the event's number on the Cube's stream, its id there
 	// (resume.go); 0 for an event the stream did not publish.
 	seq uint64
+	// copy is the one number of an event every Cube's runtime publishes a
+	// copy of (publishCopies), 0 for a Cube's own; part names the Cube of
+	// the event as a merged stream is handed it (subscriber.stamp).
+	copy uint64
+	part string
 }
 
 // eventUser names the user an event says started it: By with its names
@@ -984,6 +1033,8 @@ func (rt *runtime) remember(ev event) {
 		rt.store.AddEvent(se)
 		return
 	}
+	room := rt.eventRoom(ev)
+	ev.roomUID = rt.roomUID(room, rt.ofDeletion(ev, room))
 	rt.ring.mu.Lock()
 	defer rt.ring.mu.Unlock()
 	rt.keepLocked(ev)
@@ -994,6 +1045,13 @@ func (rt *runtime) remember(ev event) {
 // the append together (logRing).
 func (rt *runtime) keepLocked(ev event) {
 	ev.ID = rt.ring.take()
+	if ev.ref != nil {
+		ev.ref.Set(ev.ID)
+	}
+	if id := ev.like.ID(); id != 0 {
+		ev.Summary = maps.Clone(ev.Summary)
+		ev.Summary["like"] = id
+	}
 	rt.events = append(rt.events, ev)
 	if len(rt.events) > logSize {
 		rt.events = rt.events[len(rt.events)-logSize:]
@@ -1001,9 +1059,16 @@ func (rt *runtime) keepLocked(ev event) {
 }
 
 // emit sends an event to the Cube's stream subscribers and remembers it
-// for the log, settled.
+// for the log, settled, after the counted proxy lines it settles or is
+// settled by.
 func (rt *runtime) emit(ev event) {
 	ev.settle()
+	rt.proxyLines.before(ev.Kind)
+	rt.write(ev)
+}
+
+// write is emit's writing alone, for a settled event.
+func (rt *runtime) write(ev event) {
 	rt.line(ev)
 	rt.remember(ev)
 	rt.send(ev)
@@ -1041,9 +1106,7 @@ func (s *Server) logServer(ev event) {
 		}
 	}
 	s.ring.mu.Unlock()
-	for _, rt := range rts {
-		rt.send(ev)
-	}
+	s.publishCopies(rts, ev, 0)
 }
 
 // nameUser sets an event's By, EffectiveUser and RealUser from its
@@ -1095,7 +1158,7 @@ func New(opts Options) *Server {
 		s.setAlertSettler(opts.Store)
 	}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
-	s.ring.next = s.started.UnixMicro()
+	s.ring.next = ringSeed(s.started)
 	if s.authLockout <= 0 {
 		s.authLockout = DefaultAuthLockout
 	}
@@ -1240,6 +1303,10 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.Unlock()
 	s.wg.Wait()
+	// The proxy's pending counts, the clients' going at the stop included.
+	for _, rt := range s.runtimes() {
+		rt.proxyLines.close()
+	}
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
 	s.refusals.close()
 	s.codeRefusals.close()
@@ -1345,8 +1412,12 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventHello && e.Greeting || e.Kind == cubelan.EventDisconnected {
 				greeting = true
 			}
+			if e.Kind == cubelan.EventHello && e.Greeting && rt.rebooted.Swap(false) {
+				rt.unwatched(s.now()) // the restart a user asked for (setby.go)
+			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
+					s.cubesChanged.nudge()
 					key := strings.ToLower(h.Serial)
 					s.mu.Lock()
 					other, taken := s.cubes[key]
@@ -1373,11 +1444,20 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					s.seedLearned(ctx, rt)
 				}
 				s.learnStoreID(ctx, rt)
+				s.loadRun(rt)                      // a run a start before this one left live
 				s.seedErrorWatch(ctx, rt, s.now()) // where the greeting's states could not
 			}
 			switch e.Kind {
 			case cubelan.EventConnected, cubelan.EventMetadata, cubelan.EventConfig, cubelan.EventPaired, cubelan.EventForgotten:
 				rt.bk.touch() // the configuration may have changed (backups.go)
+			}
+			switch e.Kind {
+			case cubelan.EventDisconnected:
+				rt.unwatched(s.now()) // what changes until the next state is not seen (setby.go)
+			case cubelan.EventConnected:
+				rt.knownTried = time.Time{} // a failed read is tried again
+				s.readKnown(ctx, rt)
+				rt.watched(s.now())
 			}
 			if e.Kind == cubelan.EventDisconnected && s.searchLost(rt) {
 				s.wakeDiscovery() // it may have taken another address (discovery.go)
@@ -1386,6 +1466,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				s.syncRooms(ctx, rt) // the rooms' uids (vwt.go)
 			}
 			if e.Device != 0 && rt.hidden()[e.Device] {
+				rt.unwatchedDevice(e.Device)
 				continue
 			}
 			ev := event{Kind: e.Kind.String(), Time: s.now()}
@@ -1450,7 +1531,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						rt.last[e.Device] = dv.State
 						ev.Command = rt.sentTo.take(e.Device)
 						s.autoReset(ctx, rt, e.Device, dv, ev.Changes)
-						s.watchErrors(ctx, rt, e.Device, ev.Changes)
+						s.watchErrors(ctx, rt, e.Device, e.Entry)
 					}
 				}
 			}
@@ -1460,6 +1541,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventForgotten {
 				delete(rt.last, e.Device)
 				delete(rt.walls, e.Device)
+				delete(rt.known, e.Device)
 				rt.battery.Forget(e.Device.String())
 				rt.forgetClock(e.Device.String())
 				rt.follow.forget(e.Device)
@@ -1480,11 +1562,14 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			ev.settle()
 			// Who changed the setpoint, around the event's line: its command
 			// goes on the line, the names and the proxy's address stay out of
-			// the server's log.
-			source, explained := s.setpointSource(rt, e, &ev)
+			// the server's log. It makes the changes of a row after a time
+			// without a state those from the last known one, so it comes after
+			// what reads the changes of the report itself (autoReset).
+			source, explained := s.setpointSource(ctx, rt, e, &ev)
 			if explained {
 				ev.Command = source.commandID
 			}
+			rt.proxyLines.before(ev.Kind)
 			rt.line(ev)
 			if explained {
 				s.setBy(ctx, source, &ev)
@@ -1987,6 +2072,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/restore", "read", s.getRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
+	api("GET /api/v1/events", "read", s.allEvents)
+	api("POST /api/v1/events/ticket", "read", s.issueAllTicket)
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
@@ -2265,10 +2352,11 @@ type cubeView struct {
 	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
 	// and its devices' (POST …/clock) is expected to cost of its duty
 	// cycle, in points: 1 per device that answers and 3 per silent one
-	// (D19-D), counted in ClockDevicesAnswering and ClockDevicesSilent
-	// (the devices the Cube holds a valid state for, and the others);
-	// ClockRoomPct the room its duty cycle leaves below the queue's limit,
-	// at which radio commands wait, for the UI to show next to it (D16-A).
+	// (ClockWakeup.D19-D), counted in ClockDevicesAnswering and
+	// ClockDevicesSilent (the devices the Cube holds a valid state for,
+	// and the others); ClockRoomPct the room its duty cycle leaves below the
+	// queue's limit, at which radio commands wait, for the UI to show next to
+	// it (ClockWakeup.D16-A).
 	ClockOff              *clockOff `json:"clock_off,omitempty"`
 	ClockEstimatePct      int       `json:"clock_estimate_pct"`
 	ClockDevicesAnswering int       `json:"clock_devices_answering"`
@@ -2547,6 +2635,11 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 	m := cube.CmdLockControls(cube.Target{RFAddress: rf}, *req.Locked)
 	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
+	unlock, err := s.lockSettings(ctx, rt)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	res := rt.sendWrite(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}})
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err

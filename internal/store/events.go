@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -140,6 +141,47 @@ type Event struct {
 	// id where it ended by its time, 0 where it is open or no alert
 	// (settle.go). The store sets it.
 	SettledByID int64
+	// Ref, where set, is filled with the row's id once it is written.
+	Ref *LogRef
+	// Like, where set, is a row written before: its id is added to the
+	// summary of Data as "like", where the writer has it.
+	Like *LogRef
+}
+
+// LogRef is the id of a row of the log that may not be written yet: the
+// writer gives the id, so that a later row can name the row (AP
+// ProxyLimits, Block 1). A nil LogRef, and one of a row dropped, has
+// none.
+type LogRef struct{ id atomic.Int64 }
+
+// ID is the row's id, 0 where it has none.
+func (r *LogRef) ID() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.id.Load()
+}
+
+// Set gives the row its id.
+func (r *LogRef) Set(id int64) { r.id.Store(id) }
+
+// withLike is data with id as its summary's "like"; data as it is where
+// it cannot be read.
+func withLike(data json.RawMessage, id int64) json.RawMessage {
+	var ev, summary map[string]json.RawMessage
+	if json.Unmarshal(data, &ev) != nil || (ev["summary"] != nil && json.Unmarshal(ev["summary"], &summary) != nil) {
+		return data
+	}
+	if summary == nil {
+		summary = map[string]json.RawMessage{}
+	}
+	summary["like"] = json.RawMessage(strconv.FormatInt(id, 10))
+	ev["summary"], _ = json.Marshal(summary)
+	out, err := json.Marshal(ev)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
@@ -447,6 +489,9 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				return err
 			}
 		}
+		// The ids of the batch's rows that are referred to, given to their
+		// refs once the batch is committed.
+		ids := map[*LogRef]int64{}
 		insert := func(e *Event) error {
 			res, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
 				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID),
@@ -466,6 +511,15 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			if e.RealUserID == 0 {
 				e.RealUserID = e.EffectiveUserID
 			}
+			if e.Like != nil {
+				id, ok := ids[e.Like]
+				if !ok {
+					id = e.Like.ID()
+				}
+				if id != 0 {
+					e.Data = withLike(e.Data, id)
+				}
+			}
 			given := e
 			err := insert(&e)
 			cleared := false
@@ -483,6 +537,9 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				if cleared {
 					kept++
 				}
+				if e.Ref != nil {
+					ids[e.Ref] = e.ID
+				}
 				if by == nil {
 					continue
 				}
@@ -497,7 +554,13 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				return err
 			}
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		for ref, id := range ids {
+			ref.Set(id)
+		}
+		return nil
 	}()
 	if err != nil {
 		s.forgetOpenKinds()
@@ -885,6 +948,66 @@ func mergeWalks(walks [][]Event, limit int, forward bool) []Event {
 		merged, at[next] = append(merged, walks[next][at[next]]), at[next]+1
 	}
 	return merged
+}
+
+// lastStateQuery is the state rows of one device of a Cube, newest first:
+// a walk of log_cube_serial from its end (+kind, so that SQLite does not
+// take log_cube_kind and read every state row of the Cube).
+const lastStateQuery = `SELECT data FROM log WHERE cube_id = ? AND serial = ? AND +kind = 'state' ORDER BY id DESC`
+
+// LastStates returns, per serial number of serials, the data of the
+// Cube's newest state row of that device with a valid state; a serial
+// without one has no entry. One indexed read each, which stops at that
+// row, so that its cost does not grow with the log.
+func (s *Store) LastStates(ctx context.Context, cubeID int64, serials []string) (map[string]json.RawMessage, error) {
+	if err := s.FlushEvents(ctx); err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	for _, serial := range serials {
+		data, err := s.lastState(ctx, cubeID, serial)
+		if err != nil {
+			return nil, fmt.Errorf("store: last states: %w", err)
+		}
+		if data != nil {
+			out[serial] = data
+		}
+	}
+	return out, nil
+}
+
+// lastState is LastStates of one device, nil for none. What the data
+// holds is looked at here and not in the query, which filters on no
+// content (TestNoFilterOnContent).
+func (s *Store) lastState(ctx context.Context, cubeID int64, serial string) (json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, lastStateQuery, cubeID, serial)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if holdsState(data) {
+			return json.RawMessage(data), nil
+		}
+	}
+	return nil, rows.Err()
+}
+
+// holdsState reports whether a state row's data holds a valid state: one
+// with a mode. Data that is no JSON holds none.
+func holdsState(data string) bool {
+	var row struct {
+		State struct {
+			State struct {
+				Mode *string `json:"mode"`
+			} `json:"state"`
+		} `json:"state"`
+	}
+	return json.Unmarshal([]byte(data), &row) == nil && row.State.State.Mode != nil
 }
 
 // eventsWalk reads one walk of a page: the rows of cube, the server's
