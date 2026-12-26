@@ -827,7 +827,8 @@ or what it may do:
   also because the provider itself was removed;
 - your e-mail address is changed or removed (to the old address too);
 - your account is disabled or enabled again;
-- your role is changed, or what your role may do, also when the role is switched off or on;
+- your role is changed, or what your role may do,
+  also when the role is switched off or on;
 - the second factor after a provider sign-in is turned on or off for you;
 - an API key of yours is changed so that it can do more:
   usable from more addresses, allowed to manage users, or ending later;
