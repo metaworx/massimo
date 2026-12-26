@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/model/event.ts
  *
  * A server's event of the stream as the parts that follow the server
- * read it (docs/api-v1.md, "Events"): its kind, its time, its level and
+ * read it (docs/api-v1.md, "GET /api/v1/events"): its kind, its time, its level and
  * its summary; and which settings a change event says were set.
  */
 

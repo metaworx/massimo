@@ -123,7 +123,7 @@ function closePassword(): void {
  * with the change (D70-A; Set a password has it too, for a session taken
  * over of a user with no password). A
  * change taken closes the section, its fields empty, with the focus on its
- * title and a toast (send.ts; D67-A).
+ * title and a toast (send.ts; UiCleanup.D67-A).
  */
 function PasswordForm({ who }: { who: User }) {
   useLang();

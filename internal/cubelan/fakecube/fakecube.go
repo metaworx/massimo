@@ -106,6 +106,7 @@ type Server struct {
 	restarts  int           // Restart calls
 
 	free  *int             // free memory slots set with SetFreeSlots
+	duty  *int             // duty cycle set with SetDuty, for the H line
 	clock func() time.Time // the H line's clock, set with SetClock
 
 	// recvMu orders the lines received and their hooks (OnReceive): it
@@ -123,6 +124,14 @@ func (s *Server) SetFreeSlots(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.free = &n
+}
+
+// SetDuty makes the fake report pct per cent of the radio budget used, in
+// its S replies (Duty) and in the H line of its next greetings.
+func (s *Server) SetDuty(pct int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Duty, s.duty = pct, &pct
 }
 
 // SetClock makes the H line of the fake's greeting say now's date and

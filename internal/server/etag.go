@@ -18,15 +18,15 @@ import (
 	"go.metaworx.ch/massimo/internal/roomorder"
 )
 
-// The week programme's tag (docs/api-v1.md, "Week programmes and their
-// tag"): an editor that read a programme sends its tag back with its
-// write, and a programme changed since, in another client or at a
-// device, is refused with 412 instead of being overwritten unseen. The
-// tag covers every thermostat of the room, since a room's programme is
-// its members' and a write to one of them changes the room. A programme
-// written and not yet in the devices' configurations, which the server
-// re-reads a few minutes after a write, counts as written: the room
-// shows it, marked pending, under its own tag.
+// The week programme's tag (docs/api-v1.md, "The programme's tag"): an
+// editor that read a programme sends its tag back with its write, and a
+// programme changed since, in another client or at a device, is refused
+// with 412 instead of being overwritten unseen. The tag covers every
+// thermostat of the room, since a room's programme is its members' and a
+// write to one of them changes the room. A programme written and not yet in
+// the devices' configurations, which the server re-reads a few minutes
+// after a write, counts as written: the room shows it, marked pending,
+// under its own tag.
 
 // pendingTimeout is how long a written programme counts as written
 // without the devices' configurations showing it; then the server shows
@@ -122,6 +122,11 @@ type roomProgram struct {
 	etag       string
 	pending    bool
 	consistent bool
+	// next is when prog's temperature next changes, "YYYY-MM-DD HH:MM"
+	// of the Cube's clock, and cubeNow that clock as the answer is made,
+	// "YYYY-MM-DD HH:MM:SS"; a room's answer alone sets them
+	// (writeRoomProgram), "" where unknown.
+	next, cubeNow string
 	// differing are the days on which the thermostats the Cube holds a
 	// valid state for have different programmes, a written one counted as
 	// written; nil but for a room's (programOfRoom).
@@ -238,8 +243,9 @@ func (rt *runtime) programOfDevice(rf cube.RFAddress, c *cube.DeviceConfig) (roo
 }
 
 // writeProgram answers a GET of a programme: its days, the source, the
-// tag in the body and in the ETag header, pending, program_consistent and,
-// for a room's, differing_days.
+// tag in the body and in the ETag header, pending, program_consistent,
+// for a room's, differing_days and, where rp has them, next_switch and
+// cube_now.
 func writeProgram(w http.ResponseWriter, rp roomProgram) error {
 	days, err := json.Marshal(rp.prog)
 	if err != nil {
@@ -251,6 +257,12 @@ func writeProgram(w http.ResponseWriter, rp roomProgram) error {
 	out["etag"] = rp.etag
 	out["pending"] = rp.pending
 	out["program_consistent"] = rp.consistent
+	if rp.next != "" {
+		out["next_switch"] = rp.next
+	}
+	if rp.cubeNow != "" {
+		out["cube_now"] = rp.cubeNow
+	}
 	if rp.differing != nil {
 		out["differing_days"] = rp.differing
 	}

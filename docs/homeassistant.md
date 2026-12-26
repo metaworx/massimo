@@ -47,7 +47,7 @@ maxcube:
 
 A repository of its own,
 `metaworx/massimo-homeassistant` (the integration and its card, Apache-2.0),
-not published yet.
+public, with no release yet.
 It talks to Massimo's HTTP API, signed in with an API key:
 
 - a `climate` entity per room, as the web UI's tiles are,
@@ -60,9 +60,19 @@ It talks to Massimo's HTTP API, signed in with an API key:
 
 What Massimo provides for it, and for every other integration:
 
-- **An API key under the role `integration`**, which reads, sets,
-  locks and configures ([store.md](store.md) section 6; [api-v1.md](api-v1.md),
-  "Authentication").
+- **An API key under the role `integration`**
+  ([store.md](store.md) section 6; [api-v1.md](api-v1.md), "Authentication").
+  An owner's approval of a new integration gives it,
+  unless the owner takes some out,
+  every capability of that role:
+  `read`, `preferences`, `notifications`, `setpoint`, `lock`, `configure`,
+  `rename`, `structure`, `pair`, `discover`, `backup`, `restore`, `repair`,
+  `guests`, `cubes`, `cubes.reboot`, `settings`, `update`, `restart`,
+  `reboot` and `audit`.
+  So it can pair devices, restore a Cube from a backup,
+  change the system settings, update the server and reboot the computer.
+  It never manages users and passwords (`guests` covers its own guests alone),
+  roles, sign-in, integrations or the server's backups.
   The owner does not create that user or its key by hand:
   the API refuses a user of this role made directly
   (`403 role_integration_only`).

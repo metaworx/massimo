@@ -138,7 +138,7 @@ func TestSettledStateEqualsTheRules(t *testing.T) {
 				st := storekit.Open(t, "")
 				cubes := []int64{0}
 				for _, sn := range []string{"KEQ0000100", "KEQ0000200"} {
-					row, err := st.AddCube(t.Context(), store.Cube{Serial: sn, Configured: true})
+					row, err := st.AddCube(t.Context(), store.Cube{Serial: sn, Configured: true}, 0)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -263,7 +263,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "09ea37419743dda6"
+	const version, sum = 1, "e91eae7e3938c2b5"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {

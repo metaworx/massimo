@@ -65,8 +65,8 @@ function openRole(key: string): void {
  * capChoices are the capabilities as a choice of switches, each named by
  * its key in its tooltip, one disabled for every role marked, one that a
  * capability of chosen includes held on with why (restart with update or
- * reboot) and never added to chosen; lock keeps every one as it is (the
- * owner's set).
+ * reboot, discover with cubes) and never added to chosen; lock keeps every
+ * one as it is (the owner's set).
  */
 function capChoices(chosen: string[], lock = false): Choice[] {
   return roles.caps.map((c) => [c.key, capLabel(c.key), false, {
@@ -85,8 +85,9 @@ function capChoices(chosen: string[], lock = false): Choice[] {
 /**
  * capCount is how many switches of the grid show on for chosen: the
  * capabilities chosen and those a chosen one includes (restart with update
- * or reboot, capChoices' held), so that the fold's summary counts what the
- * grid shows, following the draft (AP Dropdowns v1.3, Block 9).
+ * or reboot, discover with cubes; capChoices' held), so that the fold's
+ * summary counts what the grid shows, following the draft (AP Dropdowns
+ * v1.3, Block 9).
  */
 function capCount(chosen: string[]): number {
   return roles.caps.filter((c) => chosen.includes(c.key) || includedHint(c.key, chosen)).length;

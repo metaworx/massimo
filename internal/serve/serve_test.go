@@ -323,7 +323,7 @@ func TestOpenPollNever(t *testing.T) {
 	ctx := context.Background()
 	data := t.TempDir()
 	st := storekit.Open(t, data)
-	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: cubeAddr, Source: store.SourceUI}); err != nil {
+	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: cubeAddr, Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -680,7 +680,7 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 	ctx := context.Background()
 	data := t.TempDir()
 	st := storekit.Open(t, data)
-	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: cubewatch.Address(t), Source: store.SourceUI}); err != nil {
+	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: cubewatch.Address(t), Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()

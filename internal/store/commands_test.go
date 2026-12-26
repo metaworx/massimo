@@ -26,7 +26,7 @@ func TestCommands(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	anna, _ := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, "pw", 0)
-	cube, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	cube, _ := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	p, err := s.AddCommand(ctx, Command{CubeID: cube.ID, UserID: anna.ID, Key: "k1", Action: "device.update", Target: "device:0a010d", Request: json.RawMessage(`{"method":"PUT"}`)})
 	if err != nil || p.State != StateQueued || p.UUID == "" || p.Key != "k1" || p.CubeID != cube.ID || len(p.Steps) != 0 {
 		t.Fatalf("parent %+v %v", p, err)

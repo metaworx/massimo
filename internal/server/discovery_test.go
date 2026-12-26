@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -970,5 +971,43 @@ func TestAnUnknownAnswerIsNotFollowed(t *testing.T) {
 	}
 	if n := logs.Count(0, testkit.Msg("cube address from discovery")); n != 1 || proxyTCP.Connections() != 0 || cubeTCP.Connections() != 1 {
 		t.Errorf("%d address changes, %d connections to the proxy, %d to the Cube", n, proxyTCP.Connections(), cubeTCP.Connections())
+	}
+}
+
+// A search that was asked for dials a served Cube that is not connected
+// at once: a Cube that is back does not wait for the rest of the client's
+// backoff, an hour here (AP HomePage v1.0, Block 4).
+func TestSearchDialsALostCubeAtOnce(t *testing.T) {
+	t.Parallel()
+	nothing, _ := requestCounter(t)
+	r := startServer(t, quiet(), discovering(Options{DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{nothing},
+		cubeOptions: func(o *cubelan.Options) { o.Backoff = time.Hour }}))
+	client := r.s.runtimes()[0].client
+	r.fc.Pause()
+	testkit.Eventually(t, "the loss of the Cube", client.Lost)
+	if err := r.fc.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	if client.Connected() {
+		t.Fatal("connected again before the search")
+	}
+	if code, out := postDiscovery(t, r.ts); code != 200 {
+		t.Fatalf("discover %d %v", code, out)
+	}
+	waitConnected(t, r.ts, "KEQ0000100")
+}
+
+// A role with cubes and without discover of its own searches: the one
+// includes the other (AP HomePage v1.0, D11-F).
+func TestCubesSearchesToo(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t, passwordNotAsked)
+	r.role(t, "cubers", "read", "cubes")
+	token := userToken(t, r.st, "carl", "cubers")
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/cubes/discover", token, ""); code != 200 {
+		t.Fatalf("discover %d %s", code, text)
+	}
+	if caps := r.me(t, token).Capabilities; !slices.Contains(caps, "discover") {
+		t.Errorf("/me lists %v, without discover", caps)
 	}
 }

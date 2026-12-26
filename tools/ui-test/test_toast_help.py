@@ -273,7 +273,8 @@ def counted_by_the_moving_mouse(page, steps=6, at=(300, 300)):
 
 def test_every_time_stands_while_the_help_is_open(column):
     """The cards' times run while the help is closed, stand while it is open (the store does not count, the card's elapsed time does not grow, the
-    front card does not turn), and run on once it is closed (D90-A), by a press outside, with the mouse moving after it and nothing blurred."""
+    front card does not turn), and run on once it is closed (UiCleanup.D90-A),
+    by a press outside, with the mouse moving after it and nothing blurred."""
     page = column
     with_bar(page)
     run = lambda ms: page.clock.run_for(ms)
@@ -298,8 +299,10 @@ def test_every_time_stands_while_the_help_is_open(column):
 
 def test_a_press_outside_leaves_no_focus_on_the_column_and_the_front_card_counts_on(column):
     """The help opened by the mouse and taken back by a press on the page: the focus is on none (not on the "?", which sits in the front card's cell,
-    and a focus there holds that card for as long as the pointer or a finger moves, D115-A), no card is held, and the front card counts on while the
-    mouse is moved about. The "?" keeps the focus only where the keyboard gave it (Escape)."""
+    and a focus there holds that card for as long as the pointer or a finger
+    moves, UiCleanup.D115-A), no card is held, and the front card counts on
+    while the mouse is moved about. The "?" keeps the focus only where the
+    keyboard gave it (Escape)."""
     page = column
     with_bar(page)
     opened(page)

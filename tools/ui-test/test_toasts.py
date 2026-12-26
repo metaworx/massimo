@@ -15,7 +15,7 @@ cancel(), is test_connect.py's; a sign-out taking away the owner's message
 is test_first_owner.py's too."""
 import pytest
 
-from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card, toast_look,
+from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, slide_choice, toast_calm, toast_card, toast_look,
                      toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
@@ -118,7 +118,7 @@ def test_my_settings_keep_messages_and_set_the_reading_speed(page):
     stay = page.locator("label.switch:has(#toast-stay-toggle) .slider")
     speed = page.locator("#reading-speed-select")
     stay.click()
-    speed.select_option("slow")
+    slide_choice(speed, "slow")
     assert page.evaluate("[state.settings.toastStay, state.settings.readingSpeed]") == [True, "slow"]
     assert page.evaluate("[localStorage.getItem('massimo.toastStay'), localStorage.getItem('massimo.readingSpeed')]") == ["1", "slow"]
     pause_clock(page)
@@ -133,7 +133,7 @@ def test_my_settings_keep_messages_and_set_the_reading_speed(page):
     assert card(page, "h" * 80).count() == 1, "read slowly, 10 s"
     page.clock.run_for(600)
     assert card(page, "h" * 80).count() == 0
-    speed.select_option("medium")
+    slide_choice(speed, "medium")
     assert page.evaluate("[localStorage.getItem('massimo.toastStay'), localStorage.getItem('massimo.readingSpeed')]") == [None, None]
 
 
@@ -159,7 +159,7 @@ def test_two_messages_stand_one_above_the_other_each_with_its_own_time(page):
 def test_the_pointer_and_the_focus_hold_a_messages_time(page):
     """A card's time stands while the pointer is on it or the focus in it, at
     most 30 s since either last moved, a movement holding it anew, and runs on
-    with what was left once one rested so long or is gone (D115-A)."""
+    with what was left once one rested so long or is gone (UiCleanup.D115-A)."""
     page.mouse.move(0, 0)
     pause_clock(page)
     for by in ("pointer", "focus"):
@@ -252,7 +252,7 @@ def test_a_repeated_key_updates_its_card_and_starts_its_time_anew(page):
 @pytest.mark.clock
 def test_a_handle_says_why_its_message_went(page):
     """createToast's handle: cancel() takes the message away, replace() is
-    not built and says so, done resolves with why it went; hideToast()
+    not built and says so, done resolves with why it went; toast.clear()
     takes only the messages that have a time."""
     pause_clock(page)
     said = page.evaluate("""() => {
@@ -281,10 +281,10 @@ def test_a_handle_says_why_its_message_went(page):
     card(page, "Closed.").locator(".toast-close").evaluate("(b) => b.click()")
     assert toast_calm(page), "the card that came into its place is shielded for a moment"
     card(page, "Answered.").locator(".toast-action").evaluate("(b) => b.click()")
-    page.evaluate("hideToast()")
+    page.evaluate("MassimoParts.toast.clear()")
     assert wait_until(page, "Object.keys(window.__done).length === 5", 3), page.evaluate("window.__done")
     assert page.evaluate("window.__done") == {k: k for k in ("cancelled", "timedOut", "closed", "answered", "cleared")}
-    assert page.locator(TOAST).count() == 1 and card(page, "Stays.").count() == 1, "what stays is kept by hideToast()"
+    assert page.locator(TOAST).count() == 1 and card(page, "Stays.").count() == 1, "what stays is kept by toast.clear()"
 
 
 def test_a_new_card_has_its_words_before_it_has_rendered_text(page):
@@ -341,20 +341,21 @@ def test_a_card_held_back_has_its_words_and_is_drawn_when_it_comes(page):
 
 
 def test_a_message_raised_before_the_parts_is_kept(page):
-    """showToast, hideToast and cancel() before the parts have run are kept,
+    """showToast, clearToasts and cancel() before the parts have run are kept,
     in their order, and made once they are there."""
     page.evaluate("""() => {
       const parts = window.MassimoParts, part = parts.toast;
       parts.toast = undefined;
       showToast("Early.", { kind: "error" });
       showToast("Brief.", { kind: "success" });
-      hideToast();
+      clearToasts();
+      showToast("Late.", { kind: "error" });
       showToast("Taken back.", { kind: "error" }).cancel();
       parts.toast = part;
       toastsReady();
     }""")
     assert wait_until(page, f"document.querySelectorAll({TOAST!r}).length === 1", 3), "one message"
-    assert card(page, "Early.").count() == 1, "the error alone: the other cleared and cancelled in their turn"
+    assert card(page, "Late.").count() == 1, "the one after the clear alone: the others cleared and cancelled in their turn"
 
 
 def test_each_kinds_edge_has_its_colour(page):

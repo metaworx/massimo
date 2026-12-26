@@ -46,6 +46,10 @@ type vwtState struct {
 	// room the Cube's list has lost, for the lines of its deletion, which
 	// may come after. Written under mu, by syncRooms and refreshRooms.
 	roomIDs, goneRooms map[uint8]int64
+	// goneUIDs is goneRooms for a Cube without rows, whose uids are in
+	// info alone: the uid of each room the Cube's list has lost, for the
+	// ring's lines of its deletion. Written under mu.
+	goneUIDs map[uint8]string
 	// sync is held over a whole syncRooms, and over refreshRooms' clear
 	// and read, so that rows read before a restore are not written after
 	// it. Taken before mu; no caller holds another lock of the runtime's
@@ -136,7 +140,43 @@ func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) {
 		}
 		info[id] = ri
 	}
+	if rt.vwt.goneUIDs == nil {
+		rt.vwt.goneUIDs = map[uint8]string{}
+	}
+	for n, ri := range rt.vwt.info {
+		if _, ok := info[n]; !ok {
+			rt.vwt.goneUIDs[n] = ri.UID
+		}
+	}
+	for n := range info {
+		delete(rt.vwt.goneUIDs, n)
+	}
 	rt.vwt.info = info // the rows known stay, for the log
+}
+
+// roomListed reports whether the Cube's list holds a room; true without a
+// list, there being nothing to go by.
+func (rt *runtime) roomListed(room uint8) bool {
+	md := rt.client.Snapshot().Metadata()
+	return md == nil || slices.ContainsFunc(md.Rooms, func(r cube.RoomMeta) bool { return r.ID == room })
+}
+
+// roomUID is roomRowID for a line of the ring: the room's uid, by the same
+// rules; "" for none.
+func (rt *runtime) roomUID(room uint8, deletion bool) string {
+	listed := rt.roomListed(room)
+	rt.vwt.mu.Lock()
+	defer rt.vwt.mu.Unlock()
+	ri, known := rt.vwt.info[room]
+	switch {
+	case listed:
+		return ri.UID
+	case !deletion:
+		return ""
+	case known: // the list read, the rooms not yet synced
+		return ri.UID
+	}
+	return rt.vwt.goneUIDs[room]
 }
 
 // roomRowID is a room's row in the store (rooms.id), by the Cube's room
@@ -145,10 +185,7 @@ func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) {
 // for). A room the Cube's list does not hold has none but for a line of
 // its deletion (deletion, ofDeletion).
 func (rt *runtime) roomRowID(room uint8, deletion bool) int64 {
-	listed := true // without a list there is nothing to go by
-	if md := rt.client.Snapshot().Metadata(); md != nil {
-		listed = slices.ContainsFunc(md.Rooms, func(r cube.RoomMeta) bool { return r.ID == room })
-	}
+	listed := rt.roomListed(room)
 	rt.vwt.mu.Lock()
 	defer rt.vwt.mu.Unlock()
 	row, known := rt.vwt.roomIDs[room]

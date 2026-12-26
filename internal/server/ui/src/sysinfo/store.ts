@@ -133,12 +133,17 @@ const CERT_MAX = 15;
 /** The readings of a proxy's certificate: how many, their timer, the last answer; and the clock's timer. */
 const cert = { tries: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, reading: false, last: null as SystemInfo | null };
 
-/** certRead is a reading of the certificate's, its timer's: under way until it has answered. */
+/**
+ * certRead is a reading of the certificate's, its timer's: under way
+ * until it has answered. The reading is its session's: one that answers
+ * after a sign-out leaves the next user's alone.
+ */
 function certRead(): void {
   cert.timer = 0;
   cert.reading = true;
+  const n = session();
   loadSystemInfo().finally(() => {
-    cert.reading = false;
+    if (stillSession(n)) cert.reading = false;
   });
 }
 let clockTimer: ReturnType<typeof setInterval> | 0 = 0;
