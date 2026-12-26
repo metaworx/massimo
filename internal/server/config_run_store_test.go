@@ -551,7 +551,7 @@ func TestJudgeRestart(t *testing.T) {
 func TestConfigRunQueuedCommandYields(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), runTimesFor(nil))
-	r.fc.SetSilent(true)
+	speak := r.muteAt('s')
 	first := r.lines.Mark()
 	r.rt.queue.Enqueue(engine.Command{Priority: engine.PriorityHigh, Lines: []cube.Message{cube.CmdLockControls(cube.Target{RFAddress: 0x0a0203}, true)}})
 	r.lines.Await(t, first, "the command in front", cubewatch.Type('s'))
@@ -559,7 +559,7 @@ func TestConfigRunQueuedCommandYields(t *testing.T) {
 	r.startRun(changes([3]string{"1", "0a0202", `{"eco_temp":17}`}))
 	testkit.Eventually(t, "the run's command queued", func() bool { return r.rt.queue.Pending(func(c engine.Command) bool { return c.Wakeup }) })
 	r.s.yieldUntil.Store(time.Now().Add(time.Hour).UnixNano())
-	r.fc.SetSilent(false)
+	speak()
 	r.awaitRun(runWaiting, whyUpdate, unitWaiting)
 	r.lines.HasNot(t, from, "the refused command's wakeup", cubewatch.Type('z'))
 	r.s.yieldUntil.Store(0)
