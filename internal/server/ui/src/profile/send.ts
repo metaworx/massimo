@@ -22,8 +22,9 @@
  */
 
 import { effect, signal, type Signal } from "@preact/signals";
-import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
+import type { EmailMail, PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
 import { type Run, accountPath } from "../shared/account";
+import { emailResent, emailSaid } from "../shared/email";
 import { actionRunner, type Outcome } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
@@ -168,6 +169,30 @@ export function saveName(name: string, display: string): Promise<boolean> {
 }
 
 /**
+ * saveEmail sets the own e-mail address (PUT), "" removing it, in a
+ * request of its own with the current password proved as for a change of
+ * the password (AP Mail v1.0, Block 6, D19-A): the server takes no
+ * session's mark for it. The address waits until its link is redeemed;
+ * what is said tells whether the mail went out (shared/email.tsx).
+ */
+export function saveEmail(u: User, address: string, current: string, drop = false): Promise<boolean> {
+  let got: User | null = null;
+  return run(u.name, async () => {
+    const body: Record<string, unknown> = await currentPassword(u, current);
+    body[drop ? "drop_pending" : "email"] = address;
+    got = await api<User>("PUT", accountPath(u.name), body);
+  }, () => emailSaid(drop ? u.email || "" : address, got));
+}
+
+/** resendEmail mails the link of the own address that waits again (POST …/email/verify). */
+export function resendEmail(u: User): Promise<boolean> {
+  let got: EmailMail | null = null;
+  return run(u.name, async () => {
+    got = await api<EmailMail>("POST", accountPath(u.name, "/email/verify"));
+  }, () => emailResent(u.email_pending || "", got));
+}
+
+/**
  * changePassword sets the own password (PUT): the current one proved
  * first, where the user has one, by a sign-in by OPAQUE that sends it
  * nowhere, and the new one registered by OPAQUE in the browser; neither
@@ -209,8 +234,9 @@ export async function startLink(name: string, key: string): Promise<void> {
 }
 
 /** confirmLink stores the link shown (POST); taken, it goes, and My profile is read again. */
-export function confirmLink(name: string, c: { code: string; p: PendingLink }): Promise<boolean> {
-  return run(name, () => api("POST", pendingPath(name, c.code)), t("profile.linkDone", { name: c.p.provider_name || "" })).then((ok) => {
+export function confirmLink(name: string, c: { code: string; p: PendingLink }, address?: boolean): Promise<boolean> {
+  const choice = address === undefined ? "" : "?remove_address=" + address;
+  return run(name, () => api("POST", pendingPath(name, c.code) + choice), t("profile.linkDone", { name: c.p.provider_name || "" })).then((ok) => {
     if (ok && profile.confirm === c) profile.confirm = null;
     return ok;
   });

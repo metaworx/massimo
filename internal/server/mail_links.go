@@ -65,6 +65,9 @@ type linkKind struct {
 	// session says that the link is redeemed only with the user's own
 	// session (the address's verification).
 	session bool
+	// factor says that the session of a user with a second factor has given
+	// it, whatever their role needs.
+	factor bool
 	// register says that the register route serves the kind (a new
 	// password).
 	register bool
@@ -72,14 +75,18 @@ type linkKind struct {
 	// (store.RedeemMailLink: tx alone). Nil where the redeem route does not
 	// serve the kind, or the block that does is not built yet.
 	act func(s *Server, ctx context.Context, tx *sql.Tx, l store.MailLink) error
+	// done, where not nil, is run once act's transaction is committed.
+	done func(s *Server, l store.MailLink)
 }
 
-// linkKinds are the kinds of link and their longest lives. Blocks 6, 9 and
-// 10 give each its act.
+// linkKinds are the kinds of link and their longest lives. A verification
+// link's act is Block 6's (verifyLink); Blocks 9 and 10 give the others
+// theirs.
 var linkKinds = map[string]linkKind{
-	store.LinkVerify: {life: 24 * time.Hour, session: true},
-	store.LinkReset:  {life: 30 * time.Minute, register: true},
-	store.LinkInvite: {life: 7 * 24 * time.Hour},
+	store.LinkVerify:  {life: verifyLife, session: true, factor: true, act: verifyLink, done: verifiedByLink},
+	store.LinkReset:   {life: 30 * time.Minute, register: true},
+	store.LinkRelease: {life: releaseLife, session: true, factor: true, act: releaseLink, done: releasedByLink},
+	store.LinkInvite:  {life: 7 * 24 * time.Hour},
 }
 
 // linkKindOf is the kind of link name, one of the tests' first.
@@ -108,30 +115,40 @@ func linkGone() error { return refuse(http.StatusNotFound, codeMailLinkGone) }
 // the same kind and user. It is refused (codeMailNoPublicAddress) while the
 // server has no https public address.
 func (s *Server) newMailLink(ctx context.Context, kind string, userID int64, address string, life time.Duration) (string, error) {
+	link, hash, err := s.mintMailLink(kind, life)
+	if err != nil {
+		return "", err
+	}
+	now := s.mailClock().Now()
+	if err := s.opts.Store.NewMailLink(ctx, hash, kind, userID, address, now.Add(life), now); err != nil {
+		return "", err
+	}
+	return link, nil
+}
+
+// mintMailLink is newMailLink but for the store: a link of kind and the
+// hash of its token, for a caller that stores it with its mail.
+func (s *Server) mintMailLink(kind string, life time.Duration) (link, hash string, err error) {
 	k, ok := s.linkKindOf(kind)
 	if !ok {
-		return "", fmt.Errorf("mail link: unknown kind %q", kind)
+		return "", "", fmt.Errorf("mail link: unknown kind %q", kind)
 	}
 	if life <= 0 || life > k.life {
-		return "", fmt.Errorf("mail link %s: a life of %s, at most %s", kind, life, k.life)
+		return "", "", fmt.Errorf("mail link %s: a life of %s, at most %s", kind, life, k.life)
 	}
 	public := s.mailPublicURL()
 	if public == "" {
-		return "", refuse(http.StatusConflict, codeMailNoPublicAddress)
+		return "", "", refuse(http.StatusConflict, codeMailNoPublicAddress)
 	}
 	if s.opts.Store == nil {
-		return "", errors.New("mail link: no store")
+		return "", "", errors.New("mail link: no store")
 	}
 	raw := make([]byte, linkBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("mail link: %w", err)
+		return "", "", fmt.Errorf("mail link: %w", err)
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	now := s.mailClock().Now()
-	if err := s.opts.Store.NewMailLink(ctx, store.LinkHash(token), kind, userID, address, now.Add(life), now); err != nil {
-		return "", err
-	}
-	return public + "#mail=" + token, nil
+	return public + "#mail=" + token, store.LinkHash(token), nil
 }
 
 // redeemMailLink consumes the token of a link of kind and returns its user
@@ -143,7 +160,8 @@ func (s *Server) newMailLink(ctx context.Context, kind string, userID int64, add
 //   - use tx alone in act: the store has one connection, and another query
 //     waits for it for ever;
 //   - check in act that the user's address is still the link's
-//     (l.Address): a change of the address drops no link;
+//     (l.Address), as verifyLink does for the one that waits: a link is
+//     bound to the address it was mailed to;
 //   - for a reset, check the user's eligibility in register and again in
 //     act: a change of a role's capabilities, and a factor the user
 //     switches off, drop no link.
@@ -186,6 +204,9 @@ type linkView struct {
 	Name string `json:"name"`
 	// SignIn says that the link needs the user's own session.
 	SignIn bool `json:"sign_in"`
+	// Address is the one a verification link confirms, or the old one a
+	// release link drops; absent for the other kinds.
+	Address string `json:"address,omitempty"`
 }
 
 // linkCaller is one caller of the link routes, as a failure is counted.
@@ -287,7 +308,12 @@ func (s *Server) postLinkOpen(w http.ResponseWriter, r *http.Request) error {
 	if strings.TrimSpace(name) == "" {
 		name = l.UserName
 	}
-	writeJSON(w, http.StatusOK, linkView{Purpose: l.Kind, User: l.UserName, Name: name, SignIn: k.session})
+	v := linkView{Purpose: l.Kind, User: l.UserName, Name: name, SignIn: k.session}
+	if l.Kind == store.LinkVerify || l.Kind == store.LinkRelease {
+		// the token was mailed to this address: it says nothing new
+		v.Address = l.Address
+	}
+	writeJSON(w, http.StatusOK, v)
 	return nil
 }
 
@@ -371,7 +397,7 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 		return s.refuseLink(ctx, c)
 	}
 	if k.session {
-		if err := s.ownSession(r, l.UserID); err != nil {
+		if err := s.ownSession(r, l.UserID, k.factor); err != nil {
 			return err
 		}
 	}
@@ -389,6 +415,9 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 		}
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	if k.done != nil {
+		k.done(s, l)
+	}
 	auditTarget(r, "user:"+l.UserName)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -396,19 +425,29 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 
 // ownSession refuses a request that carries no full session of the user's:
 // a limited session, which has given no second factor, is refused as the
-// other routes refuse it.
-func (s *Server) ownSession(r *http.Request, userID int64) error {
+// other routes refuse it. With factor, a user who has a second factor is
+// refused a session that has not given it, too.
+func (s *Server) ownSession(r *http.Request, userID int64, factor bool) error {
 	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return refuse(http.StatusForbidden, codeMailLinkSignIn)
 	}
 	proof, _ := readKeyProof(r)
 	p, err := s.resolve(r.Context(), modeUsers, secret, s.fromOf(r), proof)
-	if err != nil || p == nil || p.userID() != userID || p.token.Kind != store.TokenSession {
+	if err != nil || p == nil || p.userID() != userID || p.token.Kind != store.TokenSession || p.token.ParentID != 0 {
 		return refuse(http.StatusForbidden, codeMailLinkSignIn)
 	}
 	if p.limited {
 		return refuse(http.StatusForbidden, code2FAFullSession)
+	}
+	if factor && !p.token.Factor {
+		_, has, err := s.opts.Store.Factor(r.Context(), userID)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		if has {
+			return refuse(http.StatusForbidden, code2FAFullSession)
+		}
 	}
 	return nil
 }

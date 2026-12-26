@@ -47,8 +47,8 @@ export const keyIdleDays = signal<number | null>(null);
 /** Keeping the server open turned off in this showing of System settings, whose row stays in sight, off, until it is shown again (AP FirstOwner, D32). */
 export const keptOff = live({ showing: false });
 
-/** Per user's login name, its panel open, its fold New API key open (AP Dropdowns v1.3, Block 9) and its box Reset password… (v1.4, Block 17). */
-export const userUI = liveMap(() => ({ open: false, keyOpen: false, resetting: false }));
+/** Per user's login name, its panel open, its fold New API key open (AP Dropdowns v1.3, Block 9), its box Reset password… (v1.4, Block 17) and its fold E-mail address open (AP Mail v1.0, Block 6). */
+export const userUI = liveMap(() => ({ open: false, keyOpen: false, resetting: false, emailOpen: false }));
 /** Per identity's form key (identityFormKey), its form that changes the e-mail or the user id shown. */
 export const identityUI = liveMap(() => ({ changing: false }));
 /** Per role's key, its panel open, and its fold Capabilities open (AP Dropdowns v1.3, Block 9). */
@@ -73,6 +73,11 @@ export function userFormKey(name: string): string {
 /** passwordFormKey is the key of the form that resets a user's password, under the user's. */
 export function passwordFormKey(name: string): string {
   return userFormKey(name) + ":password";
+}
+
+/** emailFormKey is the key of the form of a user's e-mail address, under the user's. */
+export function emailFormKey(name: string): string {
+  return userFormKey(name) + ":email";
 }
 
 /** identityFormKey is the key of the form that changes a user's identity, under the user's. */

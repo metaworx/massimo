@@ -93,6 +93,48 @@ the provider sent no e-mail,
 or it did not mark the e-mail verified.
 The log has a warning with the provider, the account and that reason.
 
+At each sign-in, an e-mail the provider says is verified
+also becomes the user's confirmed e-mail address where the user has none,
+and confirms the same address where it waits (AP Mail v1.0, Block 6);
+it never replaces an address the user has.
+An address that was removed, by the user or by a manager, stays removed:
+the provider fills in nothing until one is set again in Massimo,
+and then confirms that one where it is the same.
+An address confirmed by a provider stands on the linked account it came through.
+An action after which that account vouches no more asks whether the address goes:
+
+- **Removing the linked account**, or linking another in its place:
+  a switch in the question, on by default.
+- **Changing the provider** (switching the switch below off,
+  another issuer or client id) **or removing it**:
+  a switch for all the addresses it confirmed, off by default.
+
+An address that goes is removed as any: it receives the security mails for 7 days,
+and the account has none.
+An earlier address that still receives the security mails
+keeps its 7 days whatever is switched.
+Linking an account that could give you your first address,
+at a provider whose word on addresses counts,
+takes your password itself, however recently you entered it.
+An address that stays counts as the user's own from then on.
+It is the user's own already where the user has since confirmed it by a mailed link
+or set it again with the password; nothing is asked then.
+The provider's switch **Its confirmed e-mail address counts as the user's**
+(`email_counts`) turns that off, for a provider whose word on addresses is not trusted.
+It is on for a new provider and, at the upgrade that brings it,
+for every provider set up before.
+A provider that marks an address verified without having checked it
+(one a person typed into a profile there, say)
+thus gives that address to the user who signs in with it:
+whoever reads it then receives what the server mails that user.
+Turn the switch off for such a provider before its users sign in again.
+The address is taken once the sign-in's session is made.
+A user who has a second factor gets it only
+where the sign-in through the provider asks for the factor's code.
+A user whose role needs a factor and whose session is limited gets none,
+and unlocking the session later does not fetch it:
+such a user gives the address in My profile.
+
 Massimo reads the claims from the `id_token`,
 and from the provider's userinfo endpoint where its discovery document names one,
 for what the `id_token` lacks.

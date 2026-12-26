@@ -58,6 +58,7 @@ interface Drafts {
   claim: Draft<string>;
   enabled: Draft<boolean>;
   auto: Draft<boolean>;
+  counts: Draft<boolean>;
   role: Draft<string>;
   domains: Draft<string>;
 }
@@ -73,6 +74,7 @@ function useDrafts(p: Provider | null, place?: <T>(field: string) => Place<T>): 
     claim: useDraft(p?.groups_claim || "", trim, place?.("groups_claim")),
     enabled: useDraft(p ? p.enabled : true, undefined, place?.("enabled")),
     auto: useDraft(!!p?.auto_create, undefined, place?.("auto_create")),
+    counts: useDraft(p ? p.email_counts : true, undefined, place?.("email_counts")),
     role: useDraft(p ? p.auto_role : "viewer", undefined, place?.("auto_role")),
     domains: useDraft((p?.auto_domains || []).join(", "), asList, place?.("auto_domains")),
   };
@@ -87,6 +89,7 @@ function bodyOf(d: Drafts, secret: string, isNew: boolean): Record<string, unkno
     scopes: d.scopes.value.trim(),
     enabled: d.enabled.value,
     auto_create: d.auto.value,
+    email_counts: d.counts.value,
     auto_role: d.role.value,
     auto_domains: listOf(d.domains.value),
     allowed_groups: listOf(d.allowed.value),
@@ -112,12 +115,19 @@ function Fields({ id, p, d, secret, setSecret }: { id: string; p: Provider | nul
         draft={d.allowed} />
       <TextField label={t("providers.groupsClaim")} id={f("groups_claim")} name="groups_claim" maxLength={64} placeholder="groups" draft={d.claim} />
       <Switch name="enabled" label={t("providers.enabled")} draft={d.enabled} />
+      <Switch name="email_counts" label={t("providers.emailCounts")} draft={d.counts} />
       <Switch name="auto_create" label={t("providers.autoCreate")} draft={d.auto} />
       <Select label={t("providers.autoRole")} id={f("auto_role")} name="auto_role" wide cls={auto} options={autoRoleOptions(p?.auto_role)} draft={d.role} />
       <TextField label={t("providers.autoDomains")} id={f("auto_domains")} name="auto_domains" cls={auto} placeholder="example.com, example.org"
         hint={t("providers.domainsHint")} draft={d.domains} />
     </>
   );
+}
+
+/** AddressSwitch is, in a question of an action after which p vouches no more, whether the addresses it confirmed go too. */
+function AddressSwitch({ p, on, set }: { p: Provider; on: boolean; set: (on: boolean) => void }) {
+  if (!p.confirmed_addresses) return null;
+  return <Switch name="remove_addresses" label={tn("providers.removeAddresses", p.confirmed_addresses)} checked={on} onChange={set} />;
 }
 
 /**
@@ -135,9 +145,19 @@ function ProviderForm({ p, held }: { p: Provider; held: boolean }) {
   const drafts = Object.values(d) as Draft<unknown>[];
   const changed = drafts.some((x) => x.changed) || secret !== "";
   form.track(changed, [...drafts, { take: () => setSecret("") }]);
+  const ask = useAsk<HTMLButtonElement>();
+  const [addresses, setAddresses] = useState(false);
+  // after such a change the provider no longer vouches for the addresses it confirmed
+  const unvouches = !!p.confirmed_addresses && (p.email_counts && !d.counts.value || d.issuer.value.trim() !== p.issuer || d.clientId.value.trim() !== p.client_id);
+  const save = (remove: boolean) => form.save(() => saveProvider(p, { ...bodyOf(d, secret, false), ...(remove ? { remove_addresses: true } : {}) }));
   const submit = (ev: Event) => {
     ev.preventDefault();
-    form.save(() => saveProvider(p, bodyOf(d, secret, false)));
+    if (!unvouches) {
+      save(false);
+      return;
+    }
+    setAddresses(false);
+    ask.ask();
   };
   return (
     <form {...form.props} class="provider-form" onSubmit={submit}>
@@ -145,7 +165,15 @@ function ProviderForm({ p, held }: { p: Provider; held: boolean }) {
         setSecret(v);
         form.place("client_secret").changed();
       }} />
-      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={held} />
+      <FormFooter submit={t("action.save")} submitRef={ask.ref} look={form.look} reset={form.reset} off={!changed} held={held} />
+      {ask.asking && (
+        <Question ask={ask} kind="warning" text={t("providers.saveAsk", { name: p.name || p.key })} yes={t("action.save")} onYes={async () => {
+          ask.done();
+          save(addresses);
+        }}>
+          <AddressSwitch p={p} on={addresses} set={setAddresses} />
+        </Question>
+      )}
     </form>
   );
 }
@@ -184,13 +212,14 @@ function NewProvider() {
  * its question's text sits in the panel's body, the question floating from
  * ⋯. Off while the request is sent, ⋯ turning.
  */
-function ProviderMenu({ p, ask }: { p: Provider; ask: Asked }) {
+function ProviderMenu({ p, ask, onAsk }: { p: Provider; ask: Asked; onAsk: () => void }) {
   useLook();
   const ui = providerUI.of(p.key);
   return (
     <Dots cls="provider-menu" summaryCls="provider-menu-sum" summaryRef={ask.ref} busy={ask.sending.busy} onClick={keepFold}
       label={t("providers.menuLabel", { name: p.name || p.key })}>
       <MenuItem cls="remove-provider" label={t("providers.remove")} disabled={ask.sending.busy} onClick={() => {
+        onAsk();
         ui.open = true;
         ask.ask();
       }} />
@@ -210,17 +239,20 @@ function ProviderPanel({ p }: { p: Provider }) {
   useLook();
   const ui = providerUI.of(p.key);
   const ask = useAsk<HTMLElement>();
+  const [addresses, setAddresses] = useState(false);
   const badges = [];
   if (!p.enabled) badges.push(<Badge key="off" kind="bad" text={t("providers.off")} />);
   if (p.auto_create) badges.push(<Badge key="auto" kind="warn" text={t("providers.createsUsers")} />);
   return (
     <Fold cls="panel provider-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: p.key }} leaveTo={() => [cardMenuButton("sys-providers"), document.querySelector<HTMLElement>("#sys-providers-h .section-fold")]}
-      summary={<FoldHead name={p.name || p.key} mono={p.key} badges={badges} menu={<ProviderMenu p={p} ask={ask} />} />}>
+      summary={<FoldHead name={p.name || p.key} mono={p.key} badges={badges} menu={<ProviderMenu p={p} ask={ask} onAsk={() => setAddresses(false)} />} />}>
       <ProviderForm p={p} held={ask.sending.busy} />
       {ask.asking && (
         <Question ask={ask} kind="warning" text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} onYes={async () => {
-          if (!(await removeProvider(p))) ask.done();
-        }} />
+          if (!(await removeProvider(p, addresses))) ask.done();
+        }}>
+          <AddressSwitch p={p} on={addresses} set={setAddresses} />
+        </Question>
       )}
     </Fold>
   );

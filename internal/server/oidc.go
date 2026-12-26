@@ -114,6 +114,7 @@ type oidcStarted struct {
 type oidcProven struct {
 	userID   int64
 	provider string
+	vouched  *vouchedAddress
 	ip       string
 	expires  time.Time
 }
@@ -828,7 +829,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	if err := s.opts.Store.TouchIdentity(ctx, identity, claims.details(p)); err != nil {
 		s.log.Warn("api: identity not touched", "error", err)
 	}
-	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
+	// the address the provider vouches for is taken once the session is made
+	// (takeVouched), after a second factor where one is asked
+	code := s.oidc.prove(&oidcProven{userID: u.ID, provider: p.Key, vouched: vouchedBy(p, u, identity, claims), ip: ip, expires: time.Now().Add(oidcCodeTTL)}, time.Now())
 	if code == "" {
 		return refuse(oidcFailed, u.Name, store.ErrBusy)
 	}
@@ -922,9 +925,16 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	// the link is the user's own to see (pendingLink)
+	stands, err := s.standingAddresses(r.Context(), st, u, access{self: true})
+	if err != nil {
+		return userFail(err)
+	}
 	for _, i := range list {
 		if i.ProviderID == p.providerID && i.Subject != p.subject {
-			v.Replaces = append(v.Replaces, viewIdentity(i))
+			old := viewIdentity(i)
+			old.Addresses = stands[i.ID]
+			v.Replaces = append(v.Replaces, old)
 		}
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -935,21 +945,48 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 // the link stored, replacing the user's other identities at the provider.
 // A link is a way in: the confirm asks for the password but while the
 // server has never had one (asks.go; AP KeyLife, Block 9, D36-A), and
-// notes the server's first way in.
+// notes the server's first way in. One that could give the account its
+// first address asks for the password itself (asksLink).
 func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) error {
 	// the link looked at, then asked, and taken only then: an ask keeps it
 	// waiting under its code for the request sent again with the proof
-	if _, _, err := s.pendingLink(r, false); err != nil {
-		return err
-	}
-	if err := s.asksWayIn(r, askGive); err != nil {
-		return err
-	}
-	u, p, err := s.pendingLink(r, true)
+	u, p, err := s.pendingLink(r, false)
 	if err != nil {
 		return err
 	}
-	i, err := s.opts.Store.LinkIdentity(r.Context(), u.ID, p.providerID, p.subject, p.details)
+	// where the link replaces the identity an address stands on, it takes
+	// the address, and asks for that in the other's place: the password
+	list, err := s.opts.Store.Identities(r.Context(), u.ID)
+	if err != nil {
+		return providerFail(err)
+	}
+	var replaced []int64
+	for _, i := range list {
+		if i.ProviderID == p.providerID && i.Subject != p.subject {
+			replaced = append(replaced, i.ID)
+		}
+	}
+	drops, err := s.vouchesFor(r.Context(), s.opts.Store, u.ID, replaced...)
+	if err != nil {
+		return userFail(err)
+	}
+	if drops {
+		err = s.asksAddressDrop(w, r, s.opts.Store, u, access{self: true})
+	} else {
+		err = s.asksLink(w, r, s.opts.Store, u, true, func(pr store.AuthProvider) bool { return pr.ID == p.providerID })
+	}
+	if err != nil {
+		return err
+	}
+	fate, err := addressFate(r, "remove_address", store.AddressRemove)
+	if err != nil {
+		return err
+	}
+	u, p, err = s.pendingLink(r, true)
+	if err != nil {
+		return err
+	}
+	i, err := s.opts.Store.LinkIdentity(r.Context(), u.ID, p.providerID, p.subject, p.details, fate)
 	if errors.Is(err, store.ErrIdentityTaken) {
 		return refuse(http.StatusConflict, codeIdentityTaken)
 	}
@@ -957,6 +994,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 		return providerFail(err)
 	}
 	s.noteWayIn(r.Context())
+	s.wakeMail()
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewIdentity(i))
@@ -1047,5 +1085,5 @@ func (s *Server) oidcFinish(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusUnauthorized, codeOidcUserGone)
 	}
 	auditTarget(r, "user:"+u.Name)
-	return s.openSessionFrom(w, r, u, signIn{by: byProvider, label: req.Label, extra: map[string]any{"provider": proven.provider}})
+	return s.openSessionFrom(w, r, u, signIn{by: byProvider, label: req.Label, vouched: proven.vouched, extra: map[string]any{"provider": proven.provider}})
 }

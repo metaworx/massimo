@@ -66,6 +66,13 @@ type userRequest struct {
 	// EndOthers ends the user's other sessions and API keys once the
 	// user's own new password is stored (PUT only; AP ServerTrust, D70-A).
 	EndOthers bool `json:"end_others,omitempty"`
+	// Email sets the user's e-mail address, which then waits for its
+	// verification, or with "" removes it (PUT only, in a request of its
+	// own; users_email.go; AP Mail v1.0, Block 6).
+	Email *string `json:"email"`
+	// DropPending names the address that waits and gives it up, the one in
+	// effect staying (PUT only, in place of email).
+	DropPending *string `json:"drop_pending"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -262,6 +269,68 @@ func clientGone(err error) error {
 		return refuse(http.StatusServiceUnavailable, codeClientGone)
 	}
 	return nil
+}
+
+// ownProved is what proveOwnPassword found: the password proved, whether
+// the proof upgrades it, and the answer where the password is another by
+// the time of the write.
+type ownProved struct {
+	state   store.PasswordState
+	upgrade bool
+	changed error
+}
+
+// proveOwnPassword is the proof a user gives of its own password before it
+// changes what the password guards: proof, of a sign-in by OPAQUE, else
+// current, the password as typed, the second factor's code beside it for a
+// user who has one. A proof of such a user is taken only where it was given
+// after its code, where proofAfterCode asks that. A wrong password counts
+// as a failed sign-in does, for the address and the user, so that a bearer
+// cannot guess it here past the lockout. The session is marked (provedOwn);
+// a refusal is the error.
+func (s *Server) proveOwnPassword(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, proof, current, code string, proofAfterCode bool) (ownProved, error) {
+	ctx := r.Context()
+	if proof != "" {
+		out := ownProved{changed: refuse(http.StatusForbidden, codePasswordProofWrong)}
+		spent, ok, err := s.redeemOwn(r, proof, u.ID, s.askNow())
+		if err != nil {
+			return out, userFail(err)
+		}
+		if !ok {
+			return out, out.changed
+		}
+		if proofAfterCode && u.HasFactor && !spent.factor {
+			return out, refuse(http.StatusForbidden, code2FACodeNeeded)
+		}
+		s.provedOwn(r, spent.entered(), spent.password)
+		out.state, out.upgrade = spent.password, spent.upgrade
+		return out, nil
+	}
+	out := ownProved{changed: refuse(http.StatusForbidden, codePasswordCurrentWrong)}
+	ip := s.clientIP(r)
+	addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
+	if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+		return out, err
+	}
+	state, err := st.CheckPasswordState(ctx, u.Name, current)
+	if err != nil {
+		if errors.Is(err, store.ErrBadPassword) {
+			s.limiter.fail(ctx, userKey)
+			if s.limiter.fail(ctx, addrKey) {
+				s.logLockout(ip, "logins")
+			}
+			return out, out.changed
+		}
+		return out, passwordFail(err)
+	}
+	// The password alone proves nothing of a user with a second factor:
+	// its code beside it (AP SecondFactor, D66-A).
+	if err := s.currentCode(w, r, u, code); err != nil {
+		return out, err
+	}
+	s.provedOwn(r, s.askNow(), state)
+	out.state = state
+	return out, nil
 }
 
 // userStore is the store, or the error of a server without one.
@@ -690,12 +759,16 @@ type userMay struct {
 	// all the same (beyond; AP AccessEnds, D4): what Roles leaves out may
 	// lie within and be one the caller does not outrank.
 	Beyond bool `json:"beyond"`
+	// Email says that the caller sees and sets the user's e-mail address
+	// (mayEmail).
+	Email bool `json:"email"`
 }
 
 // mayOf is what the principal may do with u, self where u is its own
 // user, of the store's roles and u's integration's maximum.
 func (a access) mayOf(u store.User, self bool, roles []store.Role, maxCaps []string) *userMay {
-	return &userMay{Manage: a.mayManage(u), Password: a.maySetPassword(u) || self, Roles: a.assignable(u, roles, maxCaps), Beyond: beyond(u, roles, maxCaps)}
+	return &userMay{Manage: a.mayManage(u), Password: a.maySetPassword(u) || self, Roles: a.assignable(u, roles, maxCaps), Beyond: beyond(u, roles, maxCaps),
+		Email: a.mayEmail(u, self)}
 }
 
 // beyond reports whether u is an integration's user whose stored role
@@ -793,11 +866,20 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	out := []userView{}
 	n := st.Namer()
 	n.Seed(users...)
+	emails, err := st.UserEmails(r.Context())
+	if err != nil {
+		return userFail(err)
+	}
+	mailServer := s.mailBlockedOnce(r.Context())
 	for _, u := range users {
 		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
 			v := s.viewUserOf(r, st, n, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
+			// the address for the user itself and for who may set it alone
+			if a.mayEmail(u, self) {
+				s.showEmail(&v, u, emails[u.ID], mailServer)
+			}
 			if m := marks[u.ID]; m != nil {
 				v.Integration = m
 			}
@@ -822,6 +904,10 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.EndOthers {
 		return fail(http.StatusBadRequest, endOthersAlone)
+	}
+	// a user's address goes with a request of its own, never ignored
+	if req.Email != nil || req.DropPending != nil {
+		return refuse(http.StatusBadRequest, codeEmailAlone)
 	}
 	ctx := r.Context()
 	p := principalOf(r)
@@ -1040,11 +1126,15 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, true, needView)
+	u, a, err := s.targetUser(r, st, true, needView)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.viewUserOf(r, st, nil, u))
+	v := s.viewUserOf(r, st, nil, u)
+	if a.mayEmail(u, a.self) {
+		s.withEmail(r.Context(), st, &v, u)
+	}
+	writeJSON(w, http.StatusOK, v)
 	return nil
 }
 
@@ -1083,6 +1173,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
+	}
+	if req.Email != nil || req.DropPending != nil {
+		// the address, proved and written by itself (users_email.go)
+		return s.putUserEmail(w, r, st, u, a, req)
 	}
 	// end_others goes with one's own new password alone, and is refused
 	// before anything is written, never ignored (AP ServerTrust, D70-A).
@@ -1265,49 +1359,16 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			proof = r.Header.Get(ProofHeader)
 		}
 		switch {
-		case proof != "":
-			spent, ok, err := s.redeemOwn(r, proof, u.ID, s.askNow())
+		case proof != "" || req.CurrentPassword != "" || !a.all && u.HasPassword:
+			proved, err := s.proveOwnPassword(w, r, st, u, proof, req.CurrentPassword, req.Code, false)
+			refused = proved.changed
 			if err != nil {
-				return userFail(err)
+				return err
 			}
-			refused = refuse(http.StatusForbidden, codePasswordProofWrong)
-			if !ok {
-				return refused
-			}
-			state := spent.password
-			s.provedOwn(r, spent.entered(), state)
-			asked, checked = true, &state
+			asked, checked = true, &proved.state
 			// a record alone: a password as typed may be any, an
 			// ordinary change
-			upgrading = spent.upgrade && req.Record != nil
-		case req.CurrentPassword != "" || !a.all && u.HasPassword:
-			// A guess of the current password counts as a failed sign-in
-			// does, for the address and the user, so that a bearer cannot
-			// guess it here past the lockout.
-			ip := s.clientIP(r)
-			addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
-			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
-				return err
-			}
-			state, err := st.CheckPasswordState(ctx, u.Name, req.CurrentPassword)
-			refused = refuse(http.StatusForbidden, codePasswordCurrentWrong)
-			if err != nil {
-				if errors.Is(err, store.ErrBadPassword) {
-					s.limiter.fail(ctx, userKey)
-					if s.limiter.fail(ctx, addrKey) {
-						s.logLockout(ip, "logins")
-					}
-					return refused
-				}
-				return passwordFail(err)
-			}
-			// The password alone proves nothing of a user with a second
-			// factor: its code beside it (AP SecondFactor, D66-A).
-			if err := s.currentCode(w, r, u, req.Code); err != nil {
-				return err
-			}
-			s.provedOwn(r, s.askNow(), state)
-			asked, checked = true, &state
+			upgrading = proved.upgrade && req.Record != nil
 		case !a.all:
 			// A first password: there is none to give, and the write
 			// expects none still.
@@ -1552,6 +1613,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
+	if a.mayEmail(u, a.self) {
+		s.withEmail(ctx, st, &v, u)
+	}
 	if ending != nil {
 		writeJSON(w, http.StatusOK, withOwnCode(endedWith(v, ending), own))
 		return nil

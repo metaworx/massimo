@@ -471,8 +471,14 @@ func (u *userCmd) list(args []string) error {
 		return err
 	}
 	w := tabwriter.NewWriter(stdout, 0, 8, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSHOWN AS\tROLE\tSTATE\tPASSWORD\tSECOND FACTOR\tTOKENS\tLAST LOGIN")
+	fmt.Fprintln(w, "NAME\tSHOWN AS\tROLE\tSTATE\tPASSWORD\tSECOND FACTOR\tTOKENS\tLAST LOGIN\tE-MAIL")
 	now := time.Now()
+	// E-MAIL is the user's verified address, and the one that waits to be
+	// verified, marked (AP Mail v1.0, Block 6)
+	emails, err := u.st.UserEmails(u.ctx)
+	if err != nil {
+		return err
+	}
 	// SHOWN AS is the page's name for the user: an integration's user
 	// by its chain, "<the integration's name> › <its display name>".
 	namer := u.st.Namer()
@@ -502,9 +508,28 @@ func (u *userCmd) list(args []string) error {
 		} else if ok && !us.HasFactor && c.Good(now) {
 			second = "code"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", us.Name, terminalText(namer.Current(u.ctx, us)), us.Role, state, yesNo[us.HasPassword], second, len(tokens), last)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", us.Name, terminalText(namer.Current(u.ctx, us)), us.Role, state, yesNo[us.HasPassword], second, len(tokens), last, emailColumn(emails[us.ID], now))
 	}
 	return w.Flush()
+}
+
+// emailColumn is user list's E-MAIL column: the verified address, or the one
+// removed that is mailed security notices still, with until when, then the
+// one that waits with "(not confirmed)", "-" for none.
+func emailColumn(e store.UserEmail, now time.Time) string {
+	var out []string
+	if v := e.Verified(); v != "" {
+		out = append(out, terminalText(v))
+	} else if kept := e.OldAt(now); kept != "" {
+		out = append(out, terminalText(kept)+" (removed, mails until "+e.OldUntil.Local().Format("2006-01-02 15:04")+")")
+	}
+	if e.Pending != "" {
+		out = append(out, terminalText(e.Pending)+" (not confirmed)")
+	}
+	if len(out) == 0 {
+		return "-"
+	}
+	return strings.Join(out, ", ")
 }
 
 func (u *userCmd) passwd(args []string) error {

@@ -277,8 +277,22 @@ export interface UserChange {
    * server's name
    */
   password?: string;
-  /** Required when a user sets its own password, unless proof is given */
+  /**
+   * Required when a user sets its own password or e-mail address, unless proof
+   * is given
+   */
   current_password?: string;
+  /**
+   * In place of email: the address that waits, given up while the confirmed one
+   * stays; 409 email_pending_changed where it is no longer the one that waits
+   */
+  drop_pending?: string;
+  /**
+   * The user's e-mail address, one plain ASCII address; "" removes it. It goes
+   * in a request of its own, beside current_password, code and proof alone (400
+   * email_alone). It is stored as email_pending and mailed a link
+   */
+  email?: string;
   /**
    * With current_password, for a user with a second factor: the code of the
    * authenticator app
@@ -695,8 +709,18 @@ export interface MailSettings {
   public_url: string;
 }
 
+export interface EmailMail {
+  /**
+   * What became of the mail with the link: handed to the outbox, or held back
+   * by the recipient's limit, which is not told (sent); the e-mail is off; no
+   * public https address; the user is disabled or ended; it could not be queued
+   * (failed)
+   */
+  email_mail: "sent" | "off" | "no_public_address" | "user_off" | "failed";
+}
+
 export interface MailLink {
-  /** What the link does: verify, reset or invite */
+  /** What the link does: verify, reset, invite or release */
   purpose: string;
   /** The login name */
   user: string;
@@ -704,6 +728,11 @@ export interface MailLink {
   name: string;
   /** It needs the user's own session */
   sign_in: boolean;
+  /**
+   * For verify: the e-mail address the link confirms, the one it was mailed to;
+   * for release: the old address it drops
+   */
+  address?: string;
 }
 
 export interface MailWrite {
@@ -770,6 +799,18 @@ export interface Provider {
    */
   allowed_groups?: string[];
   enabled: boolean;
+  /**
+   * A verified e-mail address of the provider's counts as the user's verified
+   * address: at a sign-in it fills an empty one and verifies the same one, and
+   * replaces none. True by default
+   */
+  email_counts: boolean;
+  /**
+   * In the list: how many users' addresses stand on an identity at the provider
+   * (an earlier one that only receives security notices is not counted); absent
+   * for none
+   */
+  confirmed_addresses?: number;
   /** The redirect URI's path under the page's address */
   callback: string;
   /** @format date-time */
@@ -798,6 +839,14 @@ export interface ProviderWrite {
   groups_claim?: string;
   allowed_groups?: string[];
   enabled?: boolean;
+  /**
+   * In a change after which the provider no longer vouches for addresses
+   * (email_counts off, another issuer or client id): true removes them, false,
+   * the default, keeps them as the users' own
+   */
+  remove_addresses?: boolean;
+  /** true where absent in POST */
+  email_counts?: boolean;
 }
 
 export interface ApartmentWrite {
@@ -958,6 +1007,12 @@ export interface Identity {
   bound_at?: string;
   /** @format date-time */
   last_used_at?: string;
+  /**
+   * The user's e-mail address where it stands on this identity, in the list and
+   * in a pending link's replaces, to the user and to who may set them; its
+   * removal asks whether they go
+   */
+  addresses?: string[];
 }
 
 export interface PendingLink {
@@ -1127,6 +1182,41 @@ export interface User {
   /** False for a user with keys only */
   has_password: boolean;
   /**
+   * The user's verified e-mail address, the one in effect. Only for the user
+   * itself and for a caller that may set it (may.email); absent for none
+   */
+  email?: string;
+  /** With email: true */
+  email_verified?: boolean;
+  /**
+   * An earlier address, removed or replaced, that still receives the account's
+   * security notices, for its 7 days, also where a new one is confirmed. Not
+   * the account's address. Shown as email is
+   */
+  email_kept?: string;
+  /**
+   * With email_kept: until when it receives the notices
+   * @format date-time
+   */
+  email_kept_until?: string;
+  /**
+   * An address set and not yet verified: it becomes email once the user redeems
+   * the link mailed to it, with a session of its own. Shown as email is
+   */
+  email_pending?: string;
+  /**
+   * In the answer of a PUT that set an address: what became of the mail with
+   * the link, as EmailMail says; limited: the account's mails of the hour or
+   * the day are used up. The address is stored either way
+   */
+  email_mail?: "sent" | "off" | "no_public_address" | "limited" | "user_off" | "failed";
+  /**
+   * With email_pending: why no mail with a link can go to it as things stand
+   * (the e-mail is off, the server has no public https address, the user is
+   * disabled or ended); absent where one can
+   */
+  email_blocked?: "off" | "no_public_address" | "user_off";
+  /**
    * Guests: disabled from then on
    * @format date-time
    */
@@ -1189,6 +1279,12 @@ export interface User {
   may?: {
     manage: boolean;
     password: boolean;
+    /**
+     * The caller may set the user's e-mail address and is shown it: the user
+     * itself, and an unscoped caller that may set its password; never for an
+     * integration's user
+     */
+    email: boolean;
     /**
      * An integration's user's role, as stored, lies beyond the role integration
      * and its integration's maximum, within which it acts all the same; false

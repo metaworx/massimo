@@ -59,13 +59,17 @@ type AuthProvider struct {
 	// account in none of them is refused; none admits any.
 	AllowedGroups []string
 	Enabled       bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Version       int64
+	// EmailNotCounted switches off that an address the provider vouches for
+	// counts as the user's verified one (ProviderEmail; AP Mail v1.0, Block
+	// 6; the column email_counts, on unless switched off).
+	EmailNotCounted bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Version         int64
 }
 
 const providerColumns = `p.id, p.uuid, p.key, p.name, p.issuer, p.client_id, p.client_secret, p.scopes, p.auto_create,
-	coalesce(r.key, ''), p.auto_domains, p.groups_claim, p.allowed_groups, p.enabled, p.created_at, p.updated_at, p.version`
+	coalesce(r.key, ''), p.auto_domains, p.groups_claim, p.allowed_groups, p.enabled, p.created_at, p.updated_at, p.version, p.email_counts`
 
 const providerFrom = ` FROM auth_providers p LEFT JOIN roles r ON r.id = p.auto_role_id `
 
@@ -73,11 +77,13 @@ func scanProvider(row scanner) (AuthProvider, error) {
 	var p AuthProvider
 	var domains, allowed string
 	var created, updated sql.NullString
+	var counts bool
 	if err := row.Scan(&p.ID, &p.UUID, &p.Key, &p.Name, &p.Issuer, &p.ClientID, &p.ClientSecret, &p.Scopes, &p.AutoCreate,
-		&p.AutoRole, &domains, &p.GroupsClaim, &allowed, &p.Enabled, &created, &updated, &p.Version); err != nil {
+		&p.AutoRole, &domains, &p.GroupsClaim, &allowed, &p.Enabled, &created, &updated, &p.Version, &counts); err != nil {
 		return AuthProvider{}, err
 	}
 	p.kept = p.ClientSecret
+	p.EmailNotCounted = !counts
 	p.AutoDomains, p.AllowedGroups = providerLists(domains, allowed)
 	p.CreatedAt, p.UpdatedAt = parseTime(created), parseTime(updated)
 	return p, nil
@@ -286,10 +292,10 @@ func (s *Store) AddProvider(ctx context.Context, p AuthProvider, by int64) (Auth
 		return AuthProvider{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO auth_providers (uuid, key, name, issuer, client_id, client_secret, scopes, auto_create, auto_role_id, auto_domains,
-		groups_claim, allowed_groups, enabled, created_at, updated_at, updated_by, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		groups_claim, allowed_groups, enabled, email_counts, created_at, updated_at, updated_by, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		uuid, p.Key, p.Name, p.Issuer, p.ClientID, sealed, p.Scopes, p.AutoCreate, role, groupsText(p.AutoDomains),
-		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, now, now, nullID(by), s.nodeID); err != nil {
+		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, !p.EmailNotCounted, now, now, nullID(by), s.nodeID); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: add provider %s: %w", p.Key, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -300,8 +306,9 @@ func (s *Store) AddProvider(ctx context.Context, p AuthProvider, by int64) (Auth
 }
 
 // UpdateProvider changes a provider with change, in one transaction; its
-// key stays.
-func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*AuthProvider) error, by int64) (AuthProvider, error) {
+// key stays. addresses says what becomes of the addresses its identities no
+// longer vouch for after the change, AddressKeep where not given.
+func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*AuthProvider) error, by int64, addresses ...AddressFate) (AuthProvider, error) {
 	if err := s.writable(); err != nil {
 		return AuthProvider{}, err
 	}
@@ -318,6 +325,7 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 		return AuthProvider{}, fmt.Errorf("%w: %s", ErrNoProvider, key)
 	}
 	k := p.Key
+	issuer, client := p.Issuer, p.ClientID
 	if err := change(&p); err != nil {
 		return AuthProvider{}, err
 	}
@@ -338,10 +346,23 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE auth_providers SET name = ?, issuer = ?, client_id = ?, client_secret = ?, scopes = ?, auto_create = ?, auto_role_id = ?, auto_domains = ?,
-		groups_claim = ?, allowed_groups = ?, enabled = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		groups_claim = ?, allowed_groups = ?, enabled = ?, email_counts = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		p.Name, p.Issuer, p.ClientID, sealed, p.Scopes, p.AutoCreate, role, groupsText(p.AutoDomains),
-		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, s.nowText(), nullID(by), s.nodeID, p.ID); err != nil {
+		p.GroupsClaim, groupsText(p.AllowedGroups), p.Enabled, !p.EmailNotCounted, s.nowText(), nullID(by), s.nodeID, p.ID); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	// an e-mail that no longer counts unties the addresses it verified, and
+	// so does another issuer or client: what it verified, the one before did
+	var another int64
+	if p.Issuer != issuer || p.ClientID != client {
+		another = p.ID
+	}
+	asked, err := identitiesAt(ctx, tx, p.ID)
+	if err != nil {
+		return AuthProvider{}, err
+	}
+	if err := s.settleDistrusted(ctx, tx, another, asked, askedOf(addresses, AddressKeep), by); err != nil {
+		return AuthProvider{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return AuthProvider{}, fmt.Errorf("store: provider %s: %w", p.Key, err)
@@ -352,8 +373,9 @@ func (s *Store) UpdateProvider(ctx context.Context, key string, change func(*Aut
 
 // DeleteProvider removes a provider: a tombstone, whose key is free
 // again, and every identity at it deleted, so that no user signs in
-// through it any more.
-func (s *Store) DeleteProvider(ctx context.Context, key string, by int64) error {
+// through it any more. addresses says what becomes of the addresses they
+// vouched for, AddressKeep where not given.
+func (s *Store) DeleteProvider(ctx context.Context, key string, by int64, addresses ...AddressFate) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -377,6 +399,13 @@ func (s *Store) DeleteProvider(ctx context.Context, key string, by int64) error 
 	if _, err := tx.ExecContext(ctx, `UPDATE auth_providers SET deleted_at = ?, client_secret = '', updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		now, now, nullID(by), s.nodeID, p.ID); err != nil {
 		return fmt.Errorf("store: provider %s: %w", p.Key, err)
+	}
+	asked, err := identitiesAt(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.settleDistrusted(ctx, tx, 0, asked, askedOf(addresses, AddressKeep), by); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: provider %s: %w", p.Key, err)

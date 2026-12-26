@@ -27,7 +27,7 @@ import { me, profileOf } from "../shared/me";
 import { mounter } from "../shared/region";
 import { ProfileCard } from "./Profile";
 import { loadProfile, profileMsg } from "./send";
-import { askFactor, askPassword, forgetProfile, markKey, pageShown, profile } from "./store";
+import { askEmail, askFactor, askPassword, forgetProfile, markKey, pageShown, profile } from "./store";
 import { onView, readCardAddress } from "../shared/pages";
 
 const mount = mounter("profile-sec", () => <ProfileCard />);
@@ -36,12 +36,13 @@ mount();
 // the key the card's address names, #profile?key=<id>, a whole number of at
 // most 15 digits, marked; another address, or an id that is none, marks none;
 // #profile?password opens Change password, #profile?factor sets a second
-// factor up
+// factor up, #profile?email opens E-mail address
 readCardAddress("profile", (q) => {
   const id = q?.get("key") || "";
   markKey(/^[1-9][0-9]{0,14}$/.test(id) ? Number(id) : null);
   if (q?.has("password")) askPassword();
   if (q?.has("factor")) askFactor();
+  if (q?.has("email")) askEmail();
 });
 
 /** signedOut forgets what My profile kept of the user who was signed in (MassimoParts.signedOut, index.ts). */
@@ -60,6 +61,11 @@ onView("me", () => {
     markKey(null);
     showToast(t("profile.keyRevokedAtSignIn", { id: marked }), { kind: "info" });
   });
+});
+// an address confirmed by its link (signin/MailLink.tsx; AP Mail v1.0, Block 6): the user read again, so that the
+// address shows as confirmed without the page shown anew
+document.addEventListener("emailverified", () => {
+  if (profileOf(me.peek())) loadProfile();
 });
 // a page shown once the keys were drawn with the mark, My profile again among them, marks none
 document.addEventListener("viewshown", pageShown);

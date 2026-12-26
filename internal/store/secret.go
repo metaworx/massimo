@@ -55,6 +55,11 @@ const (
 // the OPAQUE keys it is derived from.
 const sealInfo = "massimo sealed secrets v2"
 
+// markInfo is the HKDF info of the key of the outbox's forgotten
+// recipients (mail.go, recipientMark): an HMAC key of its own, never the
+// AES-GCM key.
+const markInfo = "massimo mail recipient mark v1"
+
 // SecretKeyPath returns the retired key file of the sealed secrets in the
 // data directory dir.
 func SecretKeyPath(dir string) string { return filepath.Join(dir, SecretKeyFileName) }
@@ -66,6 +71,13 @@ func deriveSealKey(opaqueKey []byte) ([]byte, error) {
 		return nil, fmt.Errorf("store: the sealing key: %w", err)
 	}
 	return key, nil
+}
+
+// markKey is the key of recipientMark, derived beside the sealing key.
+func (s *Store) markKey() []byte {
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	return s.mark
 }
 
 // sealKey is the sealing key, derived when opaque.key was read; nil in a

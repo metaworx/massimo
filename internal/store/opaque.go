@@ -16,6 +16,7 @@ package store
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -76,8 +77,12 @@ func (s *Store) setSealKey(opaqueKey []byte) error {
 	if err != nil {
 		return err
 	}
+	mark, err := hkdf.Key(sha256.New, opaqueKey, nil, markInfo, 32)
+	if err != nil {
+		return fmt.Errorf("store: the recipient mark's key: %w", err)
+	}
 	s.secretMu.Lock()
-	s.secret = key
+	s.secret, s.mark = key, mark
 	s.secretMu.Unlock()
 	return nil
 }

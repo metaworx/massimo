@@ -828,6 +828,72 @@ func TestUserListChain(t *testing.T) {
 	}
 }
 
+// user list shows a user's e-mail address: the verified one, the one that
+// waits marked, "-" for none (AP Mail v1.0, Block 6).
+func TestUserListShowsEmail(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	for _, name := range []string{"anna", "bert", "carl"} {
+		if _, err := runUserWith(t, "", "add", name, "-no-password"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	anna, _, _ := st.User(ctx, "anna")
+	bert, _, _ := st.User(ctx, "bert")
+	if _, err := st.AddProvider(ctx, store.AuthProvider{Key: "idp", Issuer: "https://idp.example.org", ClientID: "massimo", ClientSecret: "s3cret"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := st.AddSubjectIdentity(ctx, anna.ID, "idp", "sub-anna", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took, err := st.ProviderEmail(ctx, anna.ID, identity.ID, "anna@example.org", now); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	for id, address := range map[int64]string{anna.ID: "new@example.org", bert.ID: "bert@example.org"} {
+		if _, err := st.SetEmail(ctx, id, address, now, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// carl's address, verified and removed: mailed notices for its seven days
+	carl, _, _ := st.User(ctx, "carl")
+	its, err := st.AddSubjectIdentity(ctx, carl.ID, "idp", "sub-carl", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took, err := st.ProviderEmail(ctx, carl.ID, its.ID, "carl@example.org", now); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	if _, err := st.SetEmail(ctx, carl.ID, "", now, 0); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runUserWith(t, "", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	at := strings.Index(lines[0], "E-MAIL")
+	if at < 0 {
+		t.Fatalf("no column E-MAIL: %s", out)
+	}
+	got := map[string]string{}
+	for _, l := range lines[1:] {
+		got[strings.Fields(l)[0]] = strings.TrimSpace(l[at:])
+	}
+	if got["anna"] != "anna@example.org, new@example.org (not confirmed)" || got["bert"] != "bert@example.org (not confirmed)" ||
+		got["carl"] != "carl@example.org (removed, mails until "+now.Add(7*24*time.Hour).Local().Format("2006-01-02 15:04")+")" {
+		t.Errorf("the column: %v", got)
+	}
+}
+
 // massimo user totp <name> off takes a user's second factor away and ends
 // its sessions, its keys kept; user list shows who has one (AP
 // SecondFactor, Block 4).

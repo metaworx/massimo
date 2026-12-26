@@ -778,6 +778,70 @@ which passes it on and signs it with DKIM.
   else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
 
+### Your e-mail address
+
+Each user gives an address under **☰ → Personal settings → My profile → E-mail address**,
+with the current password.
+Massimo mails a link to it; open the link, signed in as yourself, within 24 hours.
+Until then the address is **not confirmed** and receives nothing else.
+**Send again** mails a new link, at most three an hour and six a day.
+Until an address is confirmed, at most 4 mails a day go to it,
+counted over every account that gave it;
+where none arrives, check the address and the spam folder,
+then try again the next day or ask an administrator.
+
+- A change takes the password again.
+  The old address stays in use until the new one is confirmed,
+  and then gets the account's security mails for seven days more.
+  Change or remove it again within that time
+  and the oldest address keeps its seven days;
+  one that was in use in between is dropped at once.
+  Where you go back to the old address and confirm it,
+  the one you leave gets the security mails for seven days in its place.
+  An old address only receives security mails:
+  it no longer counts as the account's address.
+- While a confirmed address and a new one stand side by side,
+  **Drop the new address** gives up the new one alone.
+  **Remove address** then asks first, naming both.
+- **Remove address** takes the password too;
+  the account then has no address.
+  The removed one still receives the account's security mails for seven days.
+  The fold names an old address, removed or replaced, and until when.
+- After a change or a removal the old address gets a mail with a link
+  that drops it at once, in place of after seven days.
+  Open it only if you made the change yourself, signed in to your account.
+  If you did not, leave the link alone, change your password
+  and tell an administrator.
+- While an address is not confirmed, its line says where no mail can go:
+  e-mail is off, the server has no public `https` address,
+  or the user is disabled or has ended.
+- The page a mailed link opens names the address it confirms.
+- After a restore from a backup the addresses, the old addresses
+  and the time of the last change are those of the backup.
+- An owner, or whoever may set a user's password, can enter the address
+  for that user under **System settings → Users**.
+  Only the user confirms it.
+- Where a user signs in through a provider such as Nextcloud,
+  the address the provider has verified is taken as confirmed,
+  unless the provider's switch for it is off.
+  It never replaces an address the user gave.
+  Linking such an account while you have no address yet
+  takes your password itself, if you have one,
+  since your next sign-in through it gives you the address.
+  When you remove that linked account, or link another in its place,
+  the question asks whether the address goes too, and it does unless you switch that off.
+  It also asks for your password, as removing the address does;
+  without a password it is refused: set one first.
+  An administrator who removes the provider, switches that trust off
+  or changes its issuer or client id is asked the same for all its addresses;
+  they stay unless the switch is turned on.
+  An address you removed stays removed, also when a manager removed it:
+  the provider fills none in until an address is set again here.
+  With a second factor, this happens only
+  where the sign-in through the provider asks for its code;
+  a user whose role needs a factor and whose session is limited gets none,
+  also after unlocking it, and gives the address here.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

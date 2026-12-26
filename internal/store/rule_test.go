@@ -26,8 +26,9 @@ import (
 // hidden, settings.value, preferences.value, log.data, audit.detail,
 // backup_data.data (the backups' files) and note.
 var contentColumns = map[string][]string{
-	"cubes":       {"name", "address", "proxy_address", "discovered_address", "mac", "hidden"},
-	"users":       {"display_name"},
+	"cubes": {"name", "address", "proxy_address", "discovered_address", "mac", "hidden"},
+	// a user's addresses (migration 0309): in effect, waiting and before
+	"users":       {"display_name", "email", "email_pending", "email_old"},
 	"roles":       {"name"},
 	"tokens":      {"label", "last_used_from", "allowed_from"},
 	"settings":    {"value"},

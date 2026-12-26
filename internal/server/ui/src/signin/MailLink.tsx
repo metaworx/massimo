@@ -10,7 +10,8 @@
  * consumes nothing), and only the button does it (.../redeem). The token is
  * taken from the address before this is called (boot.js), is kept here alone,
  * never stored, and dropped once redeemed or closed. A link that confirms an address needs the user's own session: a
- * page that is not signed in says so and offers no button.
+ * page that is not signed in says so and offers no button; so does one that
+ * drops the old address, where Cancel is the default.
  */
 
 import { signal } from "@preact/signals";
@@ -57,13 +58,17 @@ function Content({ o }: { o: Opened }) {
       // used: the token is dropped (a link opened meanwhile stays)
       if (opened.peek()?.id === o.id) opened.value = { ...o, token: "" };
       setDone(true);
+      // an address confirmed: My profile, where it is shown, reads its user again (profile/index.tsx)
+      if (link.purpose === "verify" || link.purpose === "release") document.dispatchEvent(new Event("emailverified"));
     } catch (e) {
       setSaid((e as Error).message);
     } finally {
       busy.value = false;
     }
   };
-  const values = { name: link?.name ?? "", user: link?.user ?? "" };
+  // dropping an address is not undone: Cancel is the default there
+  const keeps = link?.purpose === "release";
+  const values = { name: link?.name ?? "", user: link?.user ?? "", address: link?.address ?? "" };
   return (
     <div class="mail-link-form">
       {link && !done && <p class="mail-link-text">{needsSignIn ? t("mailLink.signIn", values) : t("mailLink." + link.purpose, values)}</p>}
@@ -72,8 +77,8 @@ function Content({ o }: { o: Opened }) {
       <div class="actions">
         {!link || done || needsSignIn ? <button type="button" class="mail-link-close primary" onClick={close}>{t("action.close")}</button> : (
           <>
-            <button type="button" class="mail-link-cancel" disabled={busy.value} onClick={close}>{t("action.cancel")}</button>
-            <button type="button" {...busyProps("primary mail-link-go", busy.value)} onClick={go}>{t("mailLink." + link.purpose + "Act")}</button>
+            <button type="button" class={"mail-link-cancel" + (keeps ? " primary" : "")} autofocus={keeps} disabled={busy.value} onClick={close}>{t("action.cancel")}</button>
+            <button type="button" {...busyProps((keeps ? "" : "primary ") + "mail-link-go", busy.value)} onClick={go}>{t("mailLink." + link.purpose + "Act")}</button>
           </>
         )}
       </div>

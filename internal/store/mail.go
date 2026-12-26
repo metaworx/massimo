@@ -5,12 +5,14 @@ package store
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -267,6 +269,10 @@ type OutboxMail struct {
 	NextTry   time.Time
 	SentAt    time.Time
 	Created   time.Time
+	// Reset says that the recipient was confirmed since the mail was
+	// queued: it counts no more into the unverified share of the address
+	// (NewMail's admit).
+	Reset bool
 }
 
 const outboxColumns = `id, uuid, message_id, kind, class, recipient, user_id, body, state, tries, reply_code, expires_at, give_up_at, held_since, next_try, sent_at, created_at`
@@ -337,22 +343,37 @@ func (s *Store) NewMail(ctx context.Context, m OutboxMail, body string, since ti
 		return fail(err)
 	}
 	defer tx.Rollback()
-	recent, err := s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
+	recent, err := s.recentMail(ctx, tx, since)
 	if err != nil {
 		return "", err
 	}
 	if err := admit(recent); err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, body, state, expires_at, give_up_at, next_try, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid, m.MessageID, m.Kind, m.Class, m.Recipient, nullID(m.UserID), sealed, MailQueued,
-		nullTime(m.Expires), formatTime(m.GiveUp), formatTime(m.NextTry), formatTime(m.Created), formatTime(m.Created)); err != nil {
+	if err := insertMail(ctx, tx, uuid, sealed, m); err != nil {
 		return fail(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fail(err)
 	}
 	return uuid, nil
+}
+
+// insertMail adds the queued row of m, its body sealed already.
+func insertMail(ctx context.Context, tx *sql.Tx, uuid, sealed string, m OutboxMail) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox (uuid, message_id, kind, class, recipient, user_id, body, state, expires_at, give_up_at, next_try, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid, m.MessageID, m.Kind, m.Class, m.Recipient, nullID(m.UserID), sealed, MailQueued,
+		nullTime(m.Expires), formatTime(m.GiveUp), formatTime(m.NextTry), formatTime(m.Created), formatTime(m.Created))
+	return err
+}
+
+// recentMail are the rows NewMail's admit is given.
+func (s *Store) recentMail(ctx context.Context, tx *sql.Tx, since time.Time) ([]OutboxMail, error) {
+	mails, err := s.outbox(ctx, tx, `(created_at > ? AND state != ?) OR state IN (?, ?)`, formatTime(since), MailCancelled, MailQueued, MailSending)
+	if err != nil {
+		return nil, err
+	}
+	return mails, s.markReset(ctx, tx, mails)
 }
 
 // SentMail records a mail that was sent outside the outbox, the test mail,
@@ -419,6 +440,97 @@ func (s *Store) MailUserGone(ctx context.Context, userID int64) (bool, error) {
 	return gone, nil
 }
 
+// forgottenPrefix marks a recipient that forgetRecipients replaced.
+const forgottenPrefix = "forgotten:"
+
+// recipientMark is what stands for address in a row whose recipient is
+// forgotten: a hash under a key of its own, derived from the key file, which
+// nobody without that file can guess the address from, and by which the
+// address's limits still count the row (SentTo). "" where the store has no
+// key: only a read-only one has none, which writes no row and compares none.
+func (s *Store) recipientMark(address string) string {
+	key := s.markKey()
+	if key == nil {
+		return ""
+	}
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("mail recipient\n" + strings.ToLower(address)))
+	return forgottenPrefix + hex.EncodeToString(h.Sum(nil))
+}
+
+// SentTo reports whether the row m is a mail to address, its recipient
+// kept or forgotten.
+func (s *Store) SentTo(m OutboxMail, address string) bool {
+	if strings.EqualFold(m.Recipient, address) {
+		return true
+	}
+	mark := s.recipientMark(address)
+	return mark != "" && m.Recipient == mark
+}
+
+// endMail runs a write that ends the row id and, in the same transaction,
+// forgets its recipient where that is no address of its user any more: one
+// removed or replaced while the mail was on its way.
+func (s *Store) endMail(ctx context.Context, id int64, query string, args ...any) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	failed := func(err error) error { return fmt.Errorf("store: mail outbox: %w", err) }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return failed(err)
+	}
+	var user sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT user_id FROM mail_outbox WHERE id = ?`, id).Scan(&user)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return failed(err)
+	}
+	if user.Valid {
+		if err := s.forgetGone(ctx, tx, user.Int64); err != nil {
+			return failed(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return nil
+}
+
+// forgetGone is forgetRecipients keeping the addresses the user's row holds
+// in tx: none for a removed user, or one that is not there.
+func (s *Store) forgetGone(ctx context.Context, tx *sql.Tx, userID int64) error {
+	e, err := scanEmail(tx.QueryRowContext(ctx, `SELECT `+emailColumns+` FROM users WHERE id = ? AND deleted_at IS NULL`, userID))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("mail recipients of user %d: %w", userID, err)
+	}
+	return s.forgetRecipients(ctx, tx, userID, e.mailed()...)
+}
+
+// forgetRecipients replaces, in the rows of a user that no longer wait,
+// every recipient but those of keep by its mark, in tx: an address that is
+// removed, or its user's with the user, stays in no row. A row that waits
+// is cancelled first by whoever means it to go.
+func (s *Store) forgetRecipients(ctx context.Context, tx *sql.Tx, userID int64, keep ...string) error {
+	rows, err := s.outbox(ctx, tx, `user_id = ? AND state NOT IN (?, ?)`, userID, MailQueued, MailSending)
+	if err != nil {
+		return err
+	}
+	for _, m := range rows {
+		if m.Recipient == "" || strings.HasPrefix(m.Recipient, forgottenPrefix) ||
+			slices.ContainsFunc(keep, func(a string) bool { return strings.EqualFold(a, m.Recipient) }) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET recipient = ? WHERE id = ?`, s.recipientMark(m.Recipient), m.ID); err != nil {
+			return fmt.Errorf("mail recipients of user %d: %w", userID, err)
+		}
+	}
+	return nil
+}
+
 // execMail runs a write of the outbox.
 func (s *Store) execMail(ctx context.Context, query string, args ...any) (int64, error) {
 	if err := s.writable(); err != nil {
@@ -451,8 +563,7 @@ func (s *Store) RequeueSending(ctx context.Context, at time.Time) (int64, error)
 // MailDelivered marks a mail as sent and erases its body.
 func (s *Store) MailDelivered(ctx context.Context, id int64, at time.Time) error {
 	now := formatTime(at)
-	_, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, body = '', reply_code = 250, held_since = NULL, sent_at = ?, updated_at = ? WHERE id = ?`, MailSent, now, now, id)
-	return err
+	return s.endMail(ctx, id, `UPDATE mail_outbox SET state = ?, body = '', reply_code = 250, held_since = NULL, sent_at = ?, updated_at = ? WHERE id = ?`, MailSent, now, now, id)
 }
 
 // MailRetry puts a claimed mail back into the queue: with its tries, the
@@ -466,9 +577,8 @@ func (s *Store) MailRetry(ctx context.Context, id int64, tries, code int, next, 
 // EndMail ends a mail that waits or is being sent, as MailFailed or
 // MailCancelled, and erases its body.
 func (s *Store) EndMail(ctx context.Context, id int64, state string, tries, code int, at time.Time) error {
-	_, err := s.execMail(ctx, `UPDATE mail_outbox SET state = ?, body = '', tries = ?, reply_code = ?, held_since = NULL, updated_at = ? WHERE id = ? AND state IN (?, ?)`,
+	return s.endMail(ctx, id, `UPDATE mail_outbox SET state = ?, body = '', tries = ?, reply_code = ?, held_since = NULL, updated_at = ? WHERE id = ? AND state IN (?, ?)`,
 		state, tries, code, formatTime(at), id, MailQueued, MailSending)
-	return err
 }
 
 // HoldMail marks a queued mail, or with id 0 every one, as waiting for a

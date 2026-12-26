@@ -1517,6 +1517,22 @@ paths:
         -common-passwords=off takes them, and contains neither the user's
         names nor the server's, nor massimo or maxcube, or it is 400 and
         nothing of the request is written; a record is not checked.
+
+        email sets the user's e-mail address, in a request of its own
+        (400 email_alone with any other field): one's own with
+        current_password or a proof, and the app's code for a user with a
+        second factor, never on a session's mark and never from a session
+        that has not given the factor it needs (403 2fa_full_session); a
+        user without a password sets none (403 email_needs_password).
+        Another user's is set by an unscoped caller that may set its
+        password, asked for its own as any change that gives. The address
+        waits as email_pending and is mailed a link, good for 24 hours,
+        which only the user's own session redeems (POST
+        /api/v1/mail-links/redeem); until then email stays what it was. The
+        links and the queued mail of an address before it go in the same
+        write. "" removes the address: nothing waits, and a verified one
+        stays in effect for 7 days. email_mail says whether the mail went
+        out. An integration's user has none (403 email_integration_user).
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
@@ -1606,6 +1622,43 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/email/verify:
+    post:
+      summary: Mail the link that verifies the user's address again
+      x-capability: users
+      x-mode: maker
+      description: |
+        For the address that waits (email_pending): a new link, good for 24
+        hours, in place of the one before, mailed to it. The user itself,
+        and an unscoped caller that may set its password. An address set
+        and a mail sent again count together: 3 an hour and 6 a day for one
+        account (429 email_verify_limit). It asks for no password: it
+        mails the stored address alone, and a limited session is refused
+        (403 2fa_full_session). The link before stays where no mail is
+        queued. While the e-mail is off, the server has no public https
+        address, or the user is disabled or ended, it answers 200 with
+        email_mail saying so.
+      parameters: [{$ref: "#/components/parameters/name"}]
+      responses:
+        "200":
+          description: What became of the mail
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailMail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: No address waits (email_none_pending)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or the account's mails of the hour or the day are used up (email_verify_limit, with Retry-After)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/users/{name}/second-factor:
     get:
@@ -2277,6 +2330,7 @@ paths:
         identities at the provider; the code is spent.
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -2377,7 +2431,11 @@ paths:
         A user removes its own too, but not the last way it signs in: a
         bound identity where the user has no password and no other bound
         one (409). A manager removes any.
+        Where a verified address goes with the identity, the removal asks what a
+        removal of the address asks (403 password_needed, email_needs_password).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
@@ -2462,6 +2520,36 @@ paths:
               schema: {$ref: "#/components/schemas/Affects"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+  /api/v1/me/profile/email/verify:
+    post:
+      summary: Mail the link that verifies the caller's address again
+      x-capability: any
+      x-mode: self
+      description: |
+        As POST /api/v1/users/{name}/email/verify, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: What became of the mail
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailMail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: No address waits (email_none_pending)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address is locked out, or the account's mails of the hour or the day are used up (email_verify_limit, with Retry-After)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/me/profile/register:
     post:
       summary: Start a registration by OPAQUE
@@ -3046,6 +3134,7 @@ paths:
         v1.5, Block 10, part 10b).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -3151,7 +3240,11 @@ paths:
         or a call through an integration, is refused as that route refuses it.
         Its answers, its asks and its audit row are that route's (AP Apartments
         v1.5, Block 10, part 10b).
+        Where a verified address goes with the identity, the removal asks what a
+        removal of the address asks (403 password_needed, email_needs_password).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/removeAddress"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
       responses:
@@ -3554,6 +3647,7 @@ paths:
       x-capability: auth
       description: The provider and every identity at it; no user signs in through it any more.
       parameters:
+        - {name: remove_addresses, in: query, required: false, description: "true removes the users' addresses that stand on identities at the provider (Provider confirmed_addresses); false, the default, keeps them as the users' own", schema: {type: boolean, default: false}}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, schema: {type: string}}
       responses:
@@ -3743,8 +3837,9 @@ paths:
       x-capability: none
       x-mode: public
       description: |
-        Without a sign-in, but a link that confirms an address needs the
-        user's own session (403 mail_link_sign_in). Consumes the link in
+        Without a sign-in, but a link that confirms or releases an address
+        needs the user's own session, not one made from an API key (403
+        mail_link_sign_in; 403 2fa_full_session). Consumes the link in
         one transaction with what it does, and signs nobody in.
       security: []
       requestBody:
@@ -8869,6 +8964,12 @@ components:
       name: token
       description: The event stream only, deprecated; the API token itself.
   parameters:
+    removeAddress:
+      name: remove_address
+      in: query
+      required: false
+      description: "Where an address of the user's stands on an identity that goes (Identity addresses): true, the default, removes it, so that the account's receives security notices alone for 7 days; false keeps it as the user's own, with no new wait"
+      schema: {type: boolean, default: true}
     secondFactorConfirmed:
       name: second_factor
       in: query
@@ -9443,7 +9544,9 @@ components:
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
         password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
-        current_password: {type: string, description: "Required when a user sets its own password, unless proof is given"}
+        current_password: {type: string, description: "Required when a user sets its own password or e-mail address, unless proof is given"}
+        drop_pending: {type: string, maxLength: 254, description: "In place of email: the address that waits, given up while the confirmed one stays; 409 email_pending_changed where it is no longer the one that waits"}
+        email: {type: string, maxLength: 254, description: "The user's e-mail address, one plain ASCII address; \"\" removes it. It goes in a request of its own, beside current_password, code and proof alone (400 email_alone). It is stored as email_pending and mailed a link"}
         code: {type: string, description: "With current_password, for a user with a second factor: the code of the authenticator app"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
@@ -9703,14 +9806,20 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, enum: [none, set, lost], description: "Whether a password is stored; it is never answered. lost: it does not open, or was sealed for another server"}
         public_url: {type: string, description: "The https address mailed links go to; empty where there is none, and no link is mailed"}
+    EmailMail:
+      type: object
+      required: [email_mail]
+      properties:
+        email_mail: {type: string, enum: [sent, "off", no_public_address, user_off, failed], description: "What became of the mail with the link: handed to the outbox, or held back by the recipient's limit, which is not told (sent); the e-mail is off; no public https address; the user is disabled or ended; it could not be queued (failed)"}
     MailLink:
       type: object
       required: [purpose, user, name, sign_in]
       properties:
-        purpose: {type: string, description: "What the link does: verify, reset or invite"}
+        purpose: {type: string, description: "What the link does: verify, reset, invite or release"}
         user: {type: string, description: "The login name"}
         name: {type: string, description: "The display name, the login name where there is none"}
         sign_in: {type: boolean, description: "It needs the user's own session"}
+        address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to; for release: the old address it drops"}
     MailWrite:
       type: object
       properties:
@@ -9736,7 +9845,7 @@ components:
         line: {type: string, description: "The reply's first line, addresses masked"}
     Provider:
       type: object
-      required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, callback, created_at, updated_at]
+      required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, email_counts, callback, created_at, updated_at]
       properties:
         key: {type: string}
         name: {type: string, description: On the sign-in button; the key shows where empty}
@@ -9751,6 +9860,8 @@ components:
         groups_claim: {type: string, description: "The claim of the account's groups, groups by default"}
         allowed_groups: {type: array, items: {type: string}, description: "The groups it admits: an account in none of them neither signs in nor links; none for any"}
         enabled: {type: boolean}
+        email_counts: {type: boolean, description: "A verified e-mail address of the provider's counts as the user's verified address: at a sign-in it fills an empty one and verifies the same one, and replaces none. True by default"}
+        confirmed_addresses: {type: integer, description: "In the list: how many users' addresses stand on an identity at the provider (an earlier one that only receives security notices is not counted); absent for none"}
         callback: {type: string, description: "The redirect URI's path under the page's address", example: api/v1/login/oidc/callback}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -9770,6 +9881,8 @@ components:
         groups_claim: {type: string, maxLength: 64, description: "groups where empty"}
         allowed_groups: {type: array, maxItems: 100, items: {type: string}}
         enabled: {type: boolean}
+        remove_addresses: {type: boolean, description: "In a change after which the provider no longer vouches for addresses (email_counts off, another issuer or client id): true removes them, false, the default, keeps them as the users' own"}
+        email_counts: {type: boolean, description: "true where absent in POST"}
     ApartmentWrite:
       type: object
       additionalProperties: false
@@ -9852,6 +9965,7 @@ components:
         created_at: {type: string, format: date-time}
         bound_at: {type: string, format: date-time}
         last_used_at: {type: string, format: date-time}
+        addresses: {type: array, items: {type: string}, description: "The user's e-mail address where it stands on this identity, in the list and in a pending link's replaces, to the user and to who may set them; its removal asks whether they go"}
     PendingLink:
       type: object
       required: [provider, provider_name, subject, email, name, username, expires_at]
@@ -9973,6 +10087,13 @@ components:
         role: {type: string, description: The role's key}
         disabled: {type: boolean}
         has_password: {type: boolean, description: False for a user with keys only}
+        email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email); absent for none"}
+        email_verified: {type: boolean, description: "With email: true"}
+        email_kept: {type: string, description: "An earlier address, removed or replaced, that still receives the account's security notices, for its 7 days, also where a new one is confirmed. Not the account's address. Shown as email is"}
+        email_kept_until: {type: string, format: date-time, description: "With email_kept: until when it receives the notices"}
+        email_pending: {type: string, description: "An address set and not yet verified: it becomes email once the user redeems the link mailed to it, with a session of its own. Shown as email is"}
+        email_mail: {type: string, enum: [sent, "off", no_public_address, limited, user_off, failed], description: "In the answer of a PUT that set an address: what became of the mail with the link, as EmailMail says; limited: the account's mails of the hour or the day are used up. The address is stored either way"}
+        email_blocked: {type: string, enum: ["off", no_public_address, user_off], description: "With email_pending: why no mail with a link can go to it as things stand (the e-mail is off, the server has no public https address, the user is disabled or ended); absent where one can"}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
@@ -9991,10 +10112,11 @@ components:
         may:
           type: object
           description: "In the users routes' answers: what the caller may do with the user, change it beyond its own name and password (manage) or set its password (password), the roles it may give it (roles), and whether its role as stored lies beyond its integration's maximum (beyond); absent elsewhere"
-          required: [manage, password, roles, beyond]
+          required: [manage, password, email, roles, beyond]
           properties:
             manage: {type: boolean}
             password: {type: boolean}
+            email: {type: boolean, description: "The caller may set the user's e-mail address and is shown it: the user itself, and an unscoped caller that may set its password; never for an integration's user"}
             beyond:
               type: boolean
               description: "An integration's user's role, as stored, lies beyond the role integration and its integration's maximum, within which it acts all the same; false for every other user. A role that roles leaves out may lie within them and be one the caller does not outrank"

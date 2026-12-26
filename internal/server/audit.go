@@ -130,6 +130,7 @@ var actions = map[string]string{
 	"DELETE /api/v1/users/{name}":                                "user.remove",
 	"POST /api/v1/users/{name}/tokens":                           "token.add",
 	"POST /api/v1/users/{name}/register":                         "", // nothing is kept
+	"POST /api/v1/users/{name}/email/verify":                     "user.email.verify",
 	"POST /api/v1/users/{name}/second-factor":                    "second_factor.start",
 	"PUT /api/v1/users/{name}/second-factor":                     "second_factor.on",
 	"DELETE /api/v1/users/{name}/second-factor":                  "second_factor.off",
@@ -147,6 +148,7 @@ var actions = map[string]string{
 	"POST /api/v1/users/{name}/identities/link/pending/{code}":   "identity.link",
 	"DELETE /api/v1/users/{name}/identities/link/pending/{code}": "identity.link.cancel",
 	"PUT /api/v1/me/profile":                                     "user.update",
+	"POST /api/v1/me/profile/email/verify":                       "user.email.verify",
 	"POST /api/v1/me/profile/tokens":                             "token.add",
 	"POST /api/v1/me/profile/register":                           "", // nothing is kept
 	"POST /api/v1/me/profile/second-factor":                      "second_factor.start",
@@ -265,7 +267,9 @@ var changeLines = map[string]string{
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
 	"repair.config": "change", "repair.place": "change", "repair.list": "change", "room.wakeup": "change", "device.wakeup": "change",
-	"user.add": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
+	// the verification mail sent again changes nothing: the outbox's own lines say what became of it
+	"user.email.verify": "",
+	"user.add":          "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"apartment.add": "change", "apartment.update": "change", "apartment.remove": "change", "apartment.room_add": "change", "apartment.room_remove": "change",
 	"apartment.stay_add": "change", "apartment.stay_update": "change", "apartment.stay_end": "change",
@@ -329,7 +333,42 @@ var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", 
 	// is not kept as sent, which may be a pasted private key: the row has
 	// the stored certificates' fingerprint
 	"PUT /api/v1/mail":       {"ca"},
-	"POST /api/v1/mail/test": {"to"}}
+	"POST /api/v1/mail/test": {"to"},
+	// a user's address is in no row (AP Mail v1.0, Block 6): the change
+	// line says only whether one waits and whether one is in effect
+	"POST /api/v1/users":       {"email"},
+	"PUT /api/v1/users/{name}": {"email"},
+	"PUT /api/v1/me/profile":   {"email"}}
+
+// answerSecrets are the fields of one route's answer that its command row
+// never keeps, beside secretFields: a user's address (AP Mail v1.0, Block
+// 6), which a replay of the request then answers without.
+var answerSecrets = map[string][]string{
+	"PUT /api/v1/users/{name}": {"email", "email_pending"},
+	"PUT /api/v1/me/profile":   {"email", "email_pending"}}
+
+// addressWrite reports whether a request sets or removes a user's address,
+// which leaves no command row: the row keeps an unsalted hash of the body,
+// from which the address can be guessed, as mail's routes keep none
+// (noCommand).
+func addressWrite(a *auditInfo) bool {
+	if a.pattern != "PUT /api/v1/users/{name}" && a.pattern != "PUT /api/v1/me/profile" {
+		return false
+	}
+	var body map[string]any
+	// the first value alone, as the handler reads it: what follows it keeps
+	// no request from setting the address
+	if json.NewDecoder(bytes.NewReader(a.body)).Decode(&body) != nil {
+		return false
+	}
+	for k := range body {
+		// in any case of its letters, as encoding/json takes it
+		if strings.EqualFold(k, "email") {
+			return true
+		}
+	}
+	return false
+}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {

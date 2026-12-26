@@ -15,6 +15,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -23,7 +24,9 @@ import (
 const (
 	LinkVerify = "verify" // confirms an address (Block 6)
 	LinkReset  = "reset"  // sets a new password (Block 10)
-	LinkInvite = "invite" // accepts an invitation (Block 9)
+	// LinkRelease drops the address before at once (Block 6).
+	LinkRelease = "release"
+	LinkInvite  = "invite" // accepts an invitation (Block 9)
 )
 
 // MailLink is a row of mail_links.
@@ -59,20 +62,31 @@ func (s *Store) NewMailLink(ctx context.Context, hash, kind string, userID int64
 		return failed(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE expires_at <= ? OR user_id = ? AND kind = ?`, formatTime(now), userID, kind); err != nil {
+	if err := replaceMailLink(ctx, tx, hash, kind, userID, address, expires, now); err != nil {
+		if errors.Is(err, ErrNoUser) {
+			return err
+		}
 		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return nil
+}
+
+// replaceMailLink is NewMailLink within tx.
+func replaceMailLink(ctx context.Context, tx *sql.Tx, hash, kind string, userID int64, address string, expires, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE expires_at <= ? OR user_id = ? AND kind = ?`, formatTime(now), userID, kind); err != nil {
+		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO mail_links (kind, user_id, address, hash, expires_at, password_changed_at, created_at)
 		SELECT ?, id, ?, ?, ?, coalesce(password_changed_at, ''), ? FROM users WHERE id = ? AND deleted_at IS NULL AND disabled = 0`,
 		kind, address, hash, formatTime(expires), formatTime(now), userID)
 	if err != nil {
-		return failed(err)
+		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return fmt.Errorf("%w: user %d", ErrNoUser, userID)
-	}
-	if err := tx.Commit(); err != nil {
-		return failed(err)
 	}
 	return nil
 }

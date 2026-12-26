@@ -27,6 +27,7 @@ import { FormFooter, Switch, TextField, useDraft } from "../shared/field";
 import { Foldable } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { useHelp } from "../shared/help";
+import { Email } from "../shared/email";
 import { Identities } from "../shared/identities";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
@@ -35,8 +36,8 @@ import { BusyButton } from "../shared/question";
 import { fmtDate, fmtWhen } from "../shared/time";
 import { Tokens } from "../shared/tokens";
 import { Factor } from "./Factor";
-import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, run, saveName, startLink } from "./send";
-import { type Confirm, firstDrawn, KEY_FORMS, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
+import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, resendEmail, run, saveEmail, saveName, startLink } from "./send";
+import { type Confirm, EMAIL_FORM, firstDrawn, KEY_FORMS, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
 import { keepInView, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 
@@ -45,6 +46,7 @@ function openForm(key: string): void {
   if (!isShown("me")) showView("me");
   showCard("profile"); // a folded card unfolded, its form in sight
   if (key === PASSWORD_FORM) profile.passwordOpen = true;
+  if (key === EMAIL_FORM) profile.emailOpen = true;
   focusForm(key);
 }
 
@@ -223,6 +225,8 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
     ["profile.confirm.subject", p.subject], ["profile.confirm.groups", (p.groups || []).join(", ")],
   ];
   const replaces = (p.replaces || []).map((i) => i.email || i.username || i.subject).join(", ");
+  const addresses = [...new Set((p.replaces || []).flatMap((i) => i.addresses || []))].join(", ");
+  const [address, setAddress] = useState(true);
   return (
     <div class="link-confirm notice" role="group">
       <p ref={title} class="link-confirm-title" tabIndex={-1}>{t("profile.confirm.title", { name: p.provider_name || "" })}</p>
@@ -230,10 +234,11 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
         {rows.filter(([, v]) => v).map(([k, v]) => [<dt key={k + ":t"}>{t(k)}</dt>, <dd key={k + ":d"}>{v}</dd>])}
       </dl>
       <p class={"link-confirm-replaces small" + hid(!replaces)}>{replaces ? t("profile.confirm.replaces", { accounts: replaces }) : ""}</p>
+      {addresses && <Switch name="remove_address" label={t("users.identityRemoveAddress", { address: addresses })} checked={address} onChange={setAddress} />}
       <div class="actions">
         <span class="actions-right">
           <BusyButton cls="cancel-link" label={t("action.cancel")} run={() => cancelLink(u.name, c)} />
-          <BusyButton cls="primary confirm-link" label={t("profile.confirm.link")} run={() => confirmLink(u.name, c)} />
+          <BusyButton cls="primary confirm-link" label={t("profile.confirm.link")} run={() => confirmLink(u.name, c, addresses ? address : undefined)} />
         </span>
       </div>
     </div>
@@ -287,7 +292,8 @@ function FactorResetLine() {
 
 /**
  * Mine is My profile of the user signed in, who: the display name once
- * read, the password, the second factor where the user has a password or
+ * read, the password, the e-mail address (shared/email.tsx; AP Mail v1.0,
+ * Block 6), the second factor where the user has a password or
  * a factor, the sessions and keys with the one marked, the linked
  * accounts. An integration's user, in with a key it holds from
  * before it could have none, gets a line in place of the password, its
@@ -302,6 +308,10 @@ function Mine({ who }: { who: User }) {
     <>
       <div id="profile-name">{u && <NameForm u={u} />}</div>
       {ofIntegration ? <p id="me-no-sign-in" class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p> : <PasswordForm who={who} />}
+      {u && !ofIntegration && (
+        <Email u={u} id="me-email" own open={profile.emailOpen} onToggle={(o) => { profile.emailOpen = o; }} formKey={EMAIL_FORM} formName={{ key: "email.title" }}
+          show={() => openForm(EMAIL_FORM)} save={(address, current, drop) => saveEmail(u, address, current, drop)} resend={() => resendEmail(u)} say={profileMsg} />
+      )}
       {u && !ofIntegration && factorMissing(u) && (
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
       )}
