@@ -48,11 +48,15 @@ function MailForm({ m }: { m: MailSettings }) {
   const fromName = useDraft(m.from_name, trim, form.place("from_name"));
   const from = useDraft(m.from, trim, form.place("from"));
   const replyTo = useDraft(m.reply_to, trim, form.place("reply_to"));
+  const reset = useDraft(m.reset, undefined, form.place("reset"));
+  // the roles left out as one string, which a draft compares
+  const excluded = useDraft(m.reset_excluded.join(","), undefined, form.place("reset_excluded"));
+  const out = excluded.value ? excluded.value.split(",") : [];
   const perHour = useDraft(String(m.per_hour), numberNorm, form.place("per_hour"));
   const perDay = useDraft(String(m.per_day), numberNorm, form.place("per_day"));
   // written only: the part's own state, not the forms' store
   const [password, setPassword] = useState("");
-  const drafts = [on, notices, host, port, mode, user, ca, fromName, from, replyTo, perHour, perDay];
+  const drafts = [on, notices, reset, excluded, host, port, mode, user, ca, fromName, from, replyTo, perHour, perDay];
   const changed = drafts.some((d) => d.changed) || password !== "";
   form.track(changed, [...drafts, { take: () => setPassword("") }]);
   const server = host.changed || port.changed || mode.changed || user.changed || ca.changed;
@@ -60,6 +64,8 @@ function MailForm({ m }: { m: MailSettings }) {
     const b: Record<string, unknown> = {};
     if (on.changed) b.on = on.value;
     if (notices.changed) b.security_notices = notices.value;
+    if (reset.changed) b.reset = reset.value;
+    if (excluded.changed) b.reset_excluded = out;
     if (host.changed) b.host = host.value.trim();
     if (port.changed) b.port = Number(port.value);
     if (mode.changed) b.mode = mode.value;
@@ -92,6 +98,22 @@ function MailForm({ m }: { m: MailSettings }) {
         <Switch id="mail-on" name="on" label={t("mail.on")} draft={on} />
         <Switch id="mail-security-notices" name="security_notices" label={t("mail.securityNotices")} draft={notices} />
         {!m.security_notices && <p class="small bad wide mail-notices-off">{t("mail.noticesOffWarning")}</p>}
+        <Switch id="mail-reset" name="reset" label={t("mail.reset")} draft={reset} />
+        {reset.value && (
+          <fieldset class="wide mail-reset-roles">
+            <legend>{t("mail.resetExcluded")}</legend>
+            <p class="small bad mail-reset-warning">{t("mail.resetWarning")}</p>
+            {m.reset_roles.map((role) => (
+              <label key={role.key} class="check">
+                <input type="checkbox" name="reset_excluded" value={role.key} checked={role.always || out.includes(role.key)} disabled={role.always}
+                  onChange={(ev) => {
+                    const next = ev.currentTarget.checked ? [...out, role.key].sort() : out.filter((k) => k !== role.key);
+                    excluded.set(next.join(","));
+                  }} /> {roleLabel(role.key, role.name)}{role.always ? " (" + t("mail.resetAlways") + ")" : ""}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <TextField label={t("mail.host")} id="mail-host" name="host" inputMode="url" autocapitalize="none" maxLength={255} placeholder="mail.example.org" draft={host} />
         <NumberField label={t("mail.port")} id="mail-port" name="port" min={1} max={65535} step={1} inputMode="numeric" draft={port} />
         <Select label={t("mail.mode")} id="mail-mode" name="mode" wide options={modes} draft={mode} />

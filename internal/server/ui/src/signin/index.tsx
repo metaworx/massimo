@@ -75,6 +75,15 @@ const signIn = register("signIn", {
   /** open takes askLogin's opening: the way chosen, or "owner" for the first owner's form, a provider's refusal to say ("" for none) and the sign-in it answers. */
   open(on: Way | "owner", said: string, ask: SignInAsk): void {
     open(on, said, ask);
+    card.resetOffered = false;
+    if (on !== "owner") {
+      apiRequest("GET", "api/v1/password-reset", undefined, { auth: false }).then(
+        (answer) => {
+          card.resetOffered = !!(answer as { offered?: boolean } | undefined)?.offered;
+        },
+        () => {}, // the one-time code's way stays
+      );
+    }
   },
   /** providerStep takes the step a provider's sign-in came back with, which the card just opened asks (login.js askLogin). */
   providerStep(step: Step): void {

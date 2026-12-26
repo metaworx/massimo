@@ -1398,6 +1398,15 @@ Notes on the tables:
   deletes the stored one;
   a restore of the settings brings the pair together.
   `GET /api/v1/settings` shows neither.
+  The `mail` object also holds `reset`, the password reset by mail switched on,
+  and `reset_excluded`, the role keys never mailed one
+  (both left out while unset; AP Mail, Block 10).
+  Switching it off, or leaving a role out,
+  deletes the `reset` rows of `mail_links` of the users concerned and marks
+  their queued reset mails (`mail_outbox`, kind `password_reset`) cancelled,
+  as every change that voids a reset link does.
+  A restore of the settings keeps it on only where it was on before
+  and in the backup, and keeps the roles left out of both.
 - A user's e-mail address (migration 0309; AP Mail, Block 6; docs/api-v1.md,
   "The e-mail address") is kept on the user's row in two states:
   `email_pending` waits, `email` with `email_verified_at` is verified.

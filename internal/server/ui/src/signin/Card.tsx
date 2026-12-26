@@ -77,6 +77,7 @@
  * while it creates (AP AccessEnds, D1).
  */
 
+import { ResetMail } from "./ResetMail";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { outcomeOf } from "../shared/action";
 import { app, appOld, readApp, toServers } from "../shared/app";
@@ -188,6 +189,12 @@ export function Card() {
     if (matchMedia("(pointer: coarse)").matches) return;
     (card.way === "key" ? keyRef : card.way === "code" ? nameRef : userRef).current?.focus();
   }
+  // "Forgot password?" as it is without a reset by mail: the one-time code's way, the name taken along
+  const toCode = () => {
+    card.said = null;
+    if (nameRef.current) nameRef.current.value = userRef.current?.value || "";
+    chooseWay("code");
+  };
   const fail = (text: string) => {
     card.said = { text, ok: false };
   };
@@ -373,11 +380,8 @@ export function Card() {
             <p id="login-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{tParts("header.selfSigned", {}, { command: <TlsCommand /> })}</p>
           </>}
           cancel={<button type="button" id="login-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>}
-          after={<p class="second-other"><button type="button" id="login-forgot" disabled={card.working} onClick={() => {
-            card.said = null;
-            if (nameRef.current) nameRef.current.value = userRef.current?.value || "";
-            chooseWay("code");
-          }}>{t("login.forgot")}</button></p>}>
+          after={card.resetOffered ? <ResetMail key={opened} userRef={userRef} off={card.working} useCode={toCode} />
+            : <p class="second-other"><button type="button" id="login-forgot" disabled={card.working} onClick={toCode}>{t("login.forgot")}</button></p>}>
           <p id="login-rebind" class={"notice small" + hid(!rebind)} role="note">{t("login.rebind")}</p>
           <label id="login-keep-row" class={"switch login-keep" + hid(!offered)}>
             <input type="checkbox" id="login-keep" checked={keep && offered} onChange={(ev) => setKeep(ev.currentTarget.checked)} />

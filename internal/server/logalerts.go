@@ -165,6 +165,9 @@ var settleRules = map[string]settleRule{
 	// audit (factorResetSettles; AP SecondFactor v1.20, Block 32); the
 	// user's setting a factor up settles nothing
 	"second_factor_reset": {},
+	// a password set by a mailed link: an owner's settle (AP Mail v1.0,
+	// Block 10, D26-A)
+	"password_reset": {},
 	// the server's own: an update failed or rolled back, the log's file
 	// not rotated, an address locked out, a restart, a reboot or an
 	// update not started; a settings file read again whose
@@ -547,6 +550,8 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 			out[i].Settle = factorResetSettles(p, out[i].line, byOther, s.makerReaches(ctx, st, p, out[i].line))
 		case out[i].Kind == "login_failed":
 			out[i].Settle = rights.may(out[i].line)
+		case out[i].Kind == "password_reset":
+			out[i].Settle = isOwner(p)
 		case out[i].Kind == "mail" && summaryText(out[i].line, "state") == mailStateRestored:
 			out[i].Settle = isOwner(p) && p.has(capMail) // to settle it is to dismiss it
 		case out[i].Kind == "mail" && summaryText(out[i].line, "state") == mailStateUntold:
@@ -1125,7 +1130,7 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	restored := a.Kind == "mail" && a.line != nil && summaryText(a.line, "state") == mailStateRestored
 	switch {
 	case a.Settle:
-	case restored, a.Kind == "mail" && a.line != nil && summaryText(a.line, "state") == mailStateUntold, ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments,
+	case restored, a.Kind == "mail" && a.line != nil && summaryText(a.line, "state") == mailStateUntold, ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments, a.Kind == "password_reset",
 		p.scoped() && a.Flag == "" && bySettle(a.Kind): // a house alert listed to a guest (D66-A)
 		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
 	default:

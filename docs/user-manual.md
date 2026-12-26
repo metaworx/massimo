@@ -796,6 +796,27 @@ which passes it on and signs it with DKIM.
   The log warns where that mail could not go, also after `massimo mail off`,
   and while security notices wait with mail off.
 
+### Resetting a forgotten password by mail
+
+It is off until the owner switches on **Reset a forgotten password by mail**
+under **System settings → E-mail**.
+
+**An account without a second factor is then as strong as its mailbox:**
+whoever reads the mail can set the password and sign in.
+
+It needs a server reachable over `https` and working mail.
+The sign-in card's **Forgot password?** then asks for a login name or address
+and always answers the same, so it tells nobody who has an account.
+A link is mailed, valid for 30 minutes and once, only to an account that
+has a password and an address confirmed for at least 24 hours.
+Owners, managers and everyone else whose role can manage the system are never
+reset this way, and you can leave further roles out.
+The new password ends every session and API key of the account;
+a second factor stays and its code is asked for.
+You are then told by mail, with the linked sign-in accounts, which stay
+linked, and owners see a warning in the log.
+Without a link the one-time code from your administrator works as before.
+
 ### Your e-mail address
 
 Each user gives an address under **☰ → Personal settings → My profile → E-mail address**,

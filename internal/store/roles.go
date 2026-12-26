@@ -303,6 +303,10 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 	if err := writeCaps(ctx, tx, r.ID, caps); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
+	// who the role may be reset for changed with it
+	if err := s.voidResets(ctx, tx, `r.id = ?`, r.ID); err != nil {
+		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
+	}
 	if err := s.giveOwnCode(ctx, tx, own); err != nil {
 		return Role{}, err
 	}
@@ -351,6 +355,9 @@ func (s *Store) SetRoleDisabledIf(ctx context.Context, key string, disabled bool
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return fmt.Errorf("%w: %s", ErrNoRole, key)
+		}
+		if err := s.voidResets(ctx, tx, `r.key = ?`, key); err != nil {
+			return fmt.Errorf("store: role %s: %w", key, err)
 		}
 		return nil
 	})

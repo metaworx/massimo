@@ -71,6 +71,9 @@ type linkKind struct {
 	// register says that the register route serves the kind (a new
 	// password).
 	register bool
+	// password says that the redeem sets a password, the link of a reset
+	// (mail_reset.go), in place of act.
+	password bool
 	// act does what the link permits, in the transaction that consumes it
 	// (store.RedeemMailLink: tx alone). Nil where the redeem route does not
 	// serve the kind, or the block that does is not built yet.
@@ -84,7 +87,7 @@ type linkKind struct {
 // theirs.
 var linkKinds = map[string]linkKind{
 	store.LinkVerify:  {life: verifyLife, session: true, factor: true, act: verifyLink, done: verifiedByLink},
-	store.LinkReset:   {life: 30 * time.Minute, register: true},
+	store.LinkReset:   {life: resetLife, register: true, password: true},
 	store.LinkRelease: {life: releaseLife, session: true, factor: true, act: releaseLink, done: releasedByLink},
 	store.LinkInvite:  {life: 7 * 24 * time.Hour},
 }
@@ -193,6 +196,12 @@ type linkRegisterRequest struct {
 type linkRedeemRequest struct {
 	Token   string `json:"token"`
 	Purpose string `json:"purpose"`
+	// Record with KSF, or Password, is a reset's new password, and Code the
+	// code of the user's second factor; no other kind takes them.
+	Record   string `json:"record,omitempty"`
+	KSF      string `json:"ksf,omitempty"`
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
 }
 
 // linkView is what a link does, for its page.
@@ -207,6 +216,8 @@ type linkView struct {
 	// Address is the one a verification link confirms, or the old one a
 	// release link drops; absent for the other kinds.
 	Address string `json:"address,omitempty"`
+	// Code says that a reset asks the code of the user's second factor.
+	Code bool `json:"code,omitempty"`
 }
 
 // linkCaller is one caller of the link routes, as a failure is counted.
@@ -309,6 +320,16 @@ func (s *Server) postLinkOpen(w http.ResponseWriter, r *http.Request) error {
 		name = l.UserName
 	}
 	v := linkView{Purpose: l.Kind, User: l.UserName, Name: name, SignIn: k.session}
+	if k.password {
+		f, ok, err := s.opts.Store.ResetFacts(r.Context(), l.UserID)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		if !ok || !resetMay(f, s.mailClock().Now()) || !f.Email.Owns(l.Address) {
+			return s.refuseLink(r.Context(), c)
+		}
+		v.Code = f.User.HasFactor
+	}
 	if l.Kind == store.LinkVerify || l.Kind == store.LinkRelease {
 		// the token was mailed to this address: it says nothing new
 		v.Address = l.Address
@@ -338,6 +359,15 @@ func (s *Server) postLinkRegister(w http.ResponseWriter, r *http.Request) error 
 	}
 	if !k.register {
 		return s.refuseLink(r.Context(), c)
+	}
+	if k.password {
+		f, ok, err := s.opts.Store.ResetFacts(r.Context(), l.UserID)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		if !ok || !resetMay(f, s.mailClock().Now()) || !f.Email.Owns(l.Address) {
+			return s.refuseLink(r.Context(), c)
+		}
 	}
 	// Each registration counts against the address, in a count of its own:
 	// a right one is no failed sign-in, so the lockout's stays.
@@ -392,6 +422,12 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) error {
 	l, k, err := s.usableLink(ctx, c, req.Token, purpose)
 	if err != nil {
 		return err
+	}
+	if k.password {
+		return s.redeemReset(w, r, c, req, l)
+	}
+	if req.Record != "" || req.KSF != "" || req.Password != "" || req.Code != "" {
+		return fail(http.StatusBadRequest, "record, ksf, password and code go with a reset link alone")
 	}
 	if k.act == nil {
 		return s.refuseLink(ctx, c)

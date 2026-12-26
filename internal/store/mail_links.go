@@ -214,19 +214,20 @@ func (s *Store) PruneMailLinks(ctx context.Context, now time.Time) error {
 	return err
 }
 
-// dropMailLinks removes every link of a user, removed or disabled.
-func dropMailLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+// dropMailLinks removes every link of a user, removed or disabled or of
+// another address, and cancels the reset mails that wait.
+func (s *Store) dropMailLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ?`, userID); err != nil {
 		return fmt.Errorf("mail links of user %d: %w", userID, err)
 	}
-	return nil
+	return s.dropResetLinks(ctx, tx, userID)
 }
 
 // dropResetLinks removes the reset links of a user whose password, factor or
-// role changed.
-func dropResetLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, userID, LinkReset); err != nil {
-		return fmt.Errorf("mail links of user %d: %w", userID, err)
+// role changed, and cancels its reset mails that wait.
+func (s *Store) dropResetLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if err := s.voidResets(ctx, tx, `u.id = ?`, userID); err != nil {
+		return fmt.Errorf("user %d: %w", userID, err)
 	}
 	return nil
 }

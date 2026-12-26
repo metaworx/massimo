@@ -416,6 +416,12 @@ The server may ask other steps in the same place (docs/api-v1.md,
   have one? Ask your administrator."
   **Forgot password?**, under the password's **Sign in**, opens it with the
   name typed.
+  Where the server offers the reset by mail (`GET /api/v1/password-reset`),
+  **Forgot password?** opens a field for the login name or address and
+  **Send the link**, which answers one line whatever was typed;
+  the way by one-time code stays beside it.
+  The mailed link's dialog asks the new password twice,
+  and the factor's code where the user has one (`signin/MailLink.tsx`).
   After the code (and the factor's code, where the user has one) the card asks
   a new password, twice, or **Use one-time codes instead**.
 - **The setup** of a factor, for a user who needs one and has none:

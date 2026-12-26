@@ -5579,6 +5579,7 @@ as PEM text, empty for the system's), `from_name`, `from`, `reply_to`,
 `per_hour` (30), `per_day` (200, the server's own limits on mail),
 `public_url` (the address mailed links go to, "Mailed links")
 `security_notices`, `off_by_restore` and `waiting` (below),
+`reset`, `reset_excluded` and `reset_roles` ("Password reset by mail"),
 and `password`, `none`, `set` or `lost` (stored, and not opened by `opaque.key`
 or not sealed for the server now stored).
 The password is never answered.
@@ -5803,12 +5804,71 @@ is the one refusal `404 mail_link_gone`.
 A refused token, and what the act refuses,
 counts toward the lockout of the client's address,
 an IPv6 client's by its /64; a registration that is answered does not.
+A `reset` link is opened, registered and redeemed only while its user may
+still be mailed one and the address is still the account's
+("Password reset by mail"), else it is `404 mail_link_gone`.
+Where the user has a second factor, `open` answers `code` true.
+Its redeem takes, beside `token` and `purpose`,
+exactly one of `record` with `ksf` (the second half of the registration)
+and `password` (where the server takes a typed password),
+and `code`, the factor's code or a recovery code,
+where the user has one (`403 2fa_code_needed`, `403 2fa_code_wrong`,
+counted as at a sign-in).
+
 The routes take 30 requests of an address in 10 minutes,
 and 600 refused tokens of all addresses together,
 past which a refused token is answered `429 mail_link_limit`
 and a usable link works as before.
 Refused redeems are audited as one row per address and minute.
 A server without a store answers `503 user_no_store`.
+
+#### Password reset by mail
+
+Off until the owner switches it on (`reset` of `PUT /api/v1/mail`,
+which asks for the password; AP Mail, Block 10).
+`reset_excluded` adds roles that are never mailed a reset link.
+The owner, integrations and every role that holds a capability
+an integration may not hold, the manager among them,
+are left out whatever it says;
+`reset_roles` of `GET /api/v1/mail` lists the roles as `{key, name, always}`.
+
+- `GET /api/v1/password-reset`, public, answers `{"offered"}`:
+  true where the reset is on, mail is on and set up
+  with a password that opens, and the server has an `https` public address.
+- `POST /api/v1/password-reset`, public, `{"name"}`,
+  a login name or an address, answers `202 {"ok": true}`
+  whatever the name and whether or not anything is mailed,
+  and looks it up only after the answer.
+  A malformed request is `400`, a locked-out address `429`.
+  An address makes 3 requests an hour (an IPv6 one by its /64);
+  past that the answer is the same and nothing is looked up.
+
+The link goes to the confirmed address of the account of that login name,
+and of every account whose address it is, each mail naming its login name.
+An account is mailed only while it is enabled and not ended,
+has a password, has no role left out, has a second factor where its role
+needs one, and its address was confirmed at least 24 hours before,
+the first one and one a provider confirmed too.
+An account is mailed 3 times an hour, a recipient 3 reset mails a day,
+and nothing more while a link is less than 10 minutes old.
+The link lasts 30 minutes and is used once.
+
+Redeeming it sets the password, ends every session and every API key
+of the user (the settings file's excepted), signs nobody in
+and leaves the second factor as it is.
+It mails a notice (`notice_password_reset`, unless security notices are off)
+that names the linked sign-in accounts, which stay linked.
+A queued or open link is cancelled when its address changes or is removed,
+the password is set or removed, a one-time code is given,
+the factor is reset, the user is disabled, renamed or removed,
+its role or the role's rights change, the role is left out,
+the reset is switched off or the users are restored.
+A restore of the settings never switches the reset on.
+
+The audit holds `password_reset.request` (no target, no name),
+`password_reset.mail` and `password_reset.redeem` (the user),
+and the log a warning of kind `password_reset` for each reset,
+which an owner settles.
 
 ### Preferences: /api/v1/me/preferences
 

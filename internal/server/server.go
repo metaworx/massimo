@@ -61,6 +61,7 @@
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
 //	POST /api/v1/login/second/ask                    ask who may reset the factor, by mail (second_ask.go)
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
+//	GET|POST /api/v1/password-reset                  the password reset by mail (mail_reset.go)
 //	POST /api/v1/mail-links/open|register|redeem     a mailed link (mail_links.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/login/handover                      at the home address, a session for a handover token, ending its own (handover_api.go)
@@ -488,7 +489,10 @@ type Options struct {
 	// askQueuing runs in the goroutine of a request to a manager, after the
 	// day's one is taken and before anything is queued (a test's).
 	askQueuing func(ctx context.Context)
-	mailCrash  func() bool
+	// resetLooking runs in the goroutine of a password reset's request,
+	// before anybody is looked up (a test's).
+	resetLooking func(ctx context.Context)
+	mailCrash    func() bool
 	// mailKinds are further kinds of mail, for the tests (mailKinds).
 	mailKinds map[string]mailKind
 	// linkKinds are kinds of link in place of linkKinds' own, for the tests.
@@ -595,6 +599,11 @@ type Server struct {
 	linkByAddress requestLimit
 	linkRegisters requestLimit
 	linkAll       requestLimit
+	// resetByAddress and resetByAccount bound the requests for a password
+	// reset, and resetSlots those looked up at once (mail_reset.go).
+	resetByAddress requestLimit
+	resetByAccount requestLimit
+	resetSlots     chan struct{}
 	// verifyHour and verifyDay bound the verification mails of one account,
 	// an address set and a mail sent again together (users_email.go).
 	verifyHour requestLimit
@@ -1201,12 +1210,15 @@ func New(opts Options) *Server {
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery},
 		mailDeadline: mailTestDeadline, mailSendContext: context.WithTimeout, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
-		outbox:        mailState{wake: make(chan struct{}, 1)},
-		linkByAddress: requestLimit{burst: linkPerAddress, window: linkWindow},
-		linkRegisters: requestLimit{burst: linkRegisterPerAddress, window: linkWindow},
-		linkAll:       requestLimit{burst: linkOverall, window: linkWindow},
-		verifyHour:    requestLimit{burst: verifyPerHour, window: time.Hour},
-		verifyDay:     requestLimit{burst: verifyPerDay, window: 24 * time.Hour}}
+		outbox:         mailState{wake: make(chan struct{}, 1)},
+		linkByAddress:  requestLimit{burst: linkPerAddress, window: linkWindow},
+		linkRegisters:  requestLimit{burst: linkRegisterPerAddress, window: linkWindow},
+		linkAll:        requestLimit{burst: linkOverall, window: linkWindow},
+		resetByAddress: requestLimit{burst: resetsPerHour, window: time.Hour},
+		resetByAccount: requestLimit{burst: resetsPerHour, window: time.Hour},
+		resetSlots:     make(chan struct{}, resetJobs),
+		verifyHour:     requestLimit{burst: verifyPerHour, window: time.Hour},
+		verifyDay:      requestLimit{burst: verifyPerDay, window: 24 * time.Hour}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -2229,6 +2241,8 @@ func (s *Server) routes() {
 	api("POST /api/v1/mail-links/open", "none", s.postLinkOpen)
 	api("POST /api/v1/mail-links/register", "none", s.postLinkRegister)
 	api("POST /api/v1/mail-links/redeem", "none", s.postLinkRedeem)
+	api("GET /api/v1/password-reset", "none", s.getPasswordReset)
+	api("POST /api/v1/password-reset", "none", s.postPasswordReset)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)

@@ -135,7 +135,7 @@ func (s *Store) ReleaseOldAddress(ctx context.Context, tx *sql.Tx, l MailLink, n
 	if err := s.forgetRecipients(ctx, tx, l.UserID, e.mailed()...); err != nil {
 		return failed(err)
 	}
-	if err := dropResetLinks(ctx, tx, l.UserID); err != nil {
+	if err := s.dropResetLinks(ctx, tx, l.UserID); err != nil {
 		return failed(err)
 	}
 	return nil
