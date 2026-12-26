@@ -33,6 +33,18 @@ func plantRelease(t *testing.T, s *Store, userID int64, address string) {
 	}
 }
 
+// openClock is a store whose clock stands still but where the test moves it.
+func openClock(t *testing.T) (*Store, *time.Time) {
+	t.Helper()
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s, err := Open(t.TempDir(), Options{Logger: quiet(), Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, &at
+}
+
 // The change time never moves back, a change at an earlier clock included.
 func TestMailChangeTimeNeverMovesBack(t *testing.T) {
 	t.Parallel()
@@ -71,7 +83,7 @@ func TestMailChangeBackVoidsTheReleaseLink(t *testing.T) {
 // before, then in effect.
 func TestMailUnlinkIsAChange(t *testing.T) {
 	t.Parallel()
-	s := open(t, t.TempDir())
+	s, at := openClock(t)
 	ann := annUser(t, s)
 	verifyBy(t, s, ann.ID, "a@example.org", s.Now())
 	setTo(t, s, ann.ID, "x@example.org")
@@ -79,13 +91,12 @@ func TestMailUnlinkIsAChange(t *testing.T) {
 		t.Fatal("not taken")
 	}
 	identity := mailIdentityOf(t, s, ann.ID)
-	// the take's time: a day ago by its clock, but never before a@'s
 	before := addressNow(t, s, ann.ID).ChangedSince()
 	if err := s.ReleaseHandled(t.Context(), ann.ID, before); err != nil {
 		t.Fatal(err)
 	}
 	plantRelease(t, s, ann.ID, "a@example.org")
-	time.Sleep(5 * time.Millisecond)
+	*at = at.Add(time.Minute)
 	if err := s.DeleteIdentity(t.Context(), ann.ID, identity); err != nil {
 		t.Fatal(err)
 	}
@@ -122,12 +133,12 @@ func TestMailReplacedLinkTakesItsAddress(t *testing.T) {
 // address before.
 func TestMailReleaseDueEnds(t *testing.T) {
 	t.Parallel()
-	s := open(t, t.TempDir())
+	s, at := openClock(t)
 	ann := annUser(t, s)
 	verifyBy(t, s, ann.ID, "a@example.org", s.Now())
 	verifyBy(t, s, ann.ID, "b@example.org", s.Now())
 	first := addressNow(t, s, ann.ID).ChangedSince()
-	time.Sleep(5 * time.Millisecond)
+	*at = at.Add(time.Minute)
 	verifyBy(t, s, ann.ID, "c@example.org", s.Now())
 	if err := s.ReleaseHandled(t.Context(), ann.ID, first); err != nil {
 		t.Fatal(err)
@@ -186,15 +197,10 @@ func TestMailReleaseChecksTheOldAddressAgain(t *testing.T) {
 // A mail queued in the very instant of a confirmation counts still.
 func TestMailOfTheConfirmationsInstantCounts(t *testing.T) {
 	t.Parallel()
-	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	s, err := Open(t.TempDir(), Options{Logger: quiet(), Now: func() time.Time { return at }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s, at := openClock(t)
 	ann, ben := emailUser(t, s, "ann"), emailUser(t, s, "ben")
 	sentTo(t, s, ann.ID, "x@example.org")
-	verifyBy(t, s, ben.ID, "x@example.org", at)
+	verifyBy(t, s, ben.ID, "x@example.org", *at)
 	if got := recentResets(t, s); len(got) != 1 || got[0] {
 		t.Errorf("reset: %v", got)
 	}
