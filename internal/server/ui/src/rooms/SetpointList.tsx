@@ -21,6 +21,7 @@ import { Icon } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { MenuItem } from "../shared/menu";
 import { setAddress, showAddress } from "../shared/pages";
+import { cubePath } from "../shared/path";
 import { completeEntries, FOLD_WINDOW_MS, foldSetpoints, readSetpoints, type SetpointEntry, type SetpointEvent, type SetpointPages } from "../shared/setpoints";
 import { deviceSeen, SetpointLine } from "../shared/setpointline";
 
@@ -36,11 +37,11 @@ function complete(p: SetpointPages): SetpointEntry[] {
 
 /**
  * readList reads the list's entries, the newest change first: query names
- * the room or device; stale says that nobody waits any more (null then).
+ * the room or device of the Cube cube; stale says that nobody waits any more (null then).
  */
-async function readList(query: string, stale: () => boolean): Promise<SetpointEntry[] | null> {
+async function readList(cube: string, query: string, stale: () => boolean): Promise<SetpointEntry[] | null> {
   const since = Date.now() - HOUR;
-  const url = base() + "/log?setpoints=all&limit=" + PAGE + "&" + query;
+  const url = cubePath(cube) + "/log?setpoints=all&limit=" + PAGE + "&" + query;
   const pages = await readSetpoints({ rows: [], before: undefined, ended: false },
     async (before) => (await api<SetpointEvent[]>("GET", url + (before ? "&before=" + before : ""))) || [], PAGE,
     // three, and every row of the last hour: an entry that began in it is complete once a row older by the fold window is read
@@ -49,13 +50,14 @@ async function readList(query: string, stale: () => boolean): Promise<SetpointEn
   return complete(pages).filter((e, i) => i < LAST || e.first.time >= since).sort((a, b) => b.first.time - a.first.time);
 }
 
-/** found is the header Cube's device of the radio address, as the page knows it. */
-function found(rf: string) {
+/** found is the Cube cube's device of the radio address, as the page knows it while it shows that Cube's rooms. */
+function found(cube: string, rf: string) {
+  if (state.roomsOf !== cube) return undefined;
   return state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf) || state.unlisted.find((d) => d.rf_address === rf);
 }
 
 /** List is the box's content, drawn anew at each opening: it reads as it is drawn, and again at Try again. */
-function List({ query, grew }: { query: string; grew: () => void }) {
+function List({ cube, query, grew }: { cube: string; query: string; grew: () => void }) {
   useLook();
   const [read, setRead] = useState<{ entries?: SetpointEntry[]; error?: string }>({});
   const [tries, setTries] = useState(0);
@@ -63,7 +65,7 @@ function List({ query, grew }: { query: string; grew: () => void }) {
   useLayoutEffect(() => {
     let gone = false; // the box closed, at a sign-out too: no further page is read
     setRead({});
-    readList(query, () => gone).then((entries) => {
+    readList(cube, query, () => gone).then((entries) => {
       if (!entries || gone) return;
       setRead({ entries });
       grew();
@@ -75,7 +77,7 @@ function List({ query, grew }: { query: string; grew: () => void }) {
     return () => {
       gone = true;
     };
-  }, [query, tries]);
+  }, [cube, query, tries]);
   const { entries, error } = read;
   return (
     <div class="sp-list" aria-live="polite" aria-busy={entries || error !== undefined ? "false" : "true"} onClick={(ev) => showHelp(ev, grew)}>
@@ -91,7 +93,7 @@ function List({ query, grew }: { query: string; grew: () => void }) {
         </>
       )}
       {entries && !entries.length && <p class="sp-none muted">{t("setpoints.none")}</p>}
-      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(e.first.rf))} menu />)}
+      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, e.first.rf))} menu />)}
     </div>
   );
 }
@@ -120,7 +122,8 @@ function showHelp(ev: Event, grew: () => void) {
 }
 
 /** openView opens the log's view of the room or device, the focus on its title, as a link of the page would. */
-function openView(query: string) {
+function openView(cube: string, query: string) {
+  if (state.serial !== cube) selectCube(cube); // the view is the header's Cube's
   setAddress("#log?setpoints=all&" + query);
   showAddress();
   window.MassimoParts.log.focusHead(); // another region's title, through its part
@@ -131,7 +134,7 @@ function openView(query: string) {
  * room with the uid room, else of the device with the S/N or radio address
  * device; name is what the box is named after.
  */
-export function SetpointsItem({ room, device, name }: { room?: string; device?: string; name: string }) {
+export function SetpointsItem({ cube, room, device, name }: { cube: string; room?: string; device?: string; name: string }) {
   const [open, setOpen] = useState(false);
   const [reads, setReads] = useState(0); // raised as the box's content has grown
   const button = useRef<HTMLButtonElement>(null);
@@ -152,8 +155,8 @@ export function SetpointsItem({ room, device, name }: { room?: string; device?: 
         after={<Icon symbol="icon-chevron-down" cls="ni preset-caret" />} onClick={() => setOpen(!open)} />
       <div onKeyDown={boxArrows}>
         <Float button={button} id={id} cls="sp-box" align="left" open={open} onClose={() => setOpen(false)} focus=".sp-more" leave scrolls grown={reads}
-          label={t("setpoints.titleOf", { name })} foot={<MenuItem cls="sp-more" label={t("setpoints.more")} onClick={() => openView(query)} />}>
-          <List query={query} grew={() => setReads((n) => n + 1)} />
+          label={t("setpoints.titleOf", { name })} foot={<MenuItem cls="sp-more" label={t("setpoints.more")} onClick={() => openView(cube, query)} />}>
+          <List cube={cube} query={query} grew={() => setReads((n) => n + 1)} />
         </Float>
       </div>
     </>

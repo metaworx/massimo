@@ -210,7 +210,7 @@ def test_empty_room_card(page, case, reads):
     tip.wait_for(state="hidden")
     assert tile.locator(".menu-delete").is_visible(), "the ⋯ menu offers the deletion"
     page.keyboard.press("Escape")
-    assert page.evaluate("(id) => (state.ui[id] || {}).pending ?? null", room["id"]) is None, "no stepped value waits"
+    assert page.evaluate("(id) => roomUI(state.rooms.find((r) => r.id === id)).pending", room["id"]) is None, "no stepped value waits"
     assert tile.locator(".pending-row").is_hidden(), "no Save and Cancel"
     assert sent() == [], f"nothing sent: {sent()}"
     chevron = tile.locator(".set-open")
@@ -542,33 +542,3 @@ def test_a_room_with_a_thermostat_is_as_before(page, case, reads):
         assert greyed_tabs(page, room) == [], f"{what}: every tab available"
         assert page.locator(tab_tip(room)).count() == 0, f"{what}: no tip on the tabs"
         page.locator(in_tile(room, ".config-tabs .close")).click()
-
-
-@pytest.mark.parametrize("role", ["viewer", "guest"])
-def test_a_role_without_the_menu_dots_keeps_more_and_the_pill(page, reads, role):
-    """A role that may not lock, restructure or repair sees a room's problems
-    pill, which the line's Show opens; a guest, who may set temperatures, has
-    MORE with Eco, Comfort and Holiday; a viewer has no button that writes."""
-    rid = page.evaluate("state.rooms.find((r) => r.devices.some(isThermostat)).id")
-
-    def not_ready(rooms):
-        next(r for r in rooms if r["id"] == rid)["ready"] = False
-        return rooms
-
-    reads.change(ROOMS, not_ready)
-    page.evaluate("loadRooms()")
-    stub_me(page, ["read", "preferences", "notifications"] + (["setpoint", "configure"] if role == "guest" else []))
-    tile = page.locator('.room[data-id="%s"]' % rid)
-    assert tile.locator(".room-problems details.problems > summary").is_visible(), "the pill"
-    tile.locator(".tile-notices-show").click()
-    assert wait_until(page, "!!document.querySelector('.room-problems details.problems[open]')", 5), "Show opens it"
-    assert tile.locator(".room-problems .problem-entry").first.is_visible()
-    page.keyboard.press("Escape")
-    if role == "guest":
-        tile.locator(".more-sum").click()
-        for item in (".menu-eco", ".menu-comfort", ".menu-holiday"):
-            assert tile.locator(".more-menu " + item).is_visible(), item
-    else:
-        assert not tile.locator(".more-sum").is_visible() and not tile.locator(".problems-list button").count()
-        writes = tile.locator(".menu-items button:not(.menu-setpoints):not(.sp-more):visible")
-        assert not writes.count(), writes.all_inner_texts()

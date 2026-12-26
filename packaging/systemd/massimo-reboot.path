@@ -8,7 +8,7 @@
 
 [Unit]
 Description=Reboot requests from the Massimo server
-Documentation=https://go.metaworx.ch/massimo
+Documentation=https://massimo.metaworx.ch/
 
 [Path]
 PathExists=/var/lib/massimo/reboot-request

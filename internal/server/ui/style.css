@@ -2712,8 +2712,9 @@ massimo-week-program { display: contents; }
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
-/* for such a role (a viewer, a guest) a room's or device's ⋯ is shown where it
-   holds "Setpoint changes"; a guest has Boost there too */
+/* the room's or device's ⋯ alone: More and the problems pill are menus too.
+   For such a role (a viewer, a guest) it is shown where it holds "Setpoint
+   changes"; a guest has Boost there too */
 .no-lock.no-structure.no-repair .room .menu.dots:not(:has(.menu-setpoints)) { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */

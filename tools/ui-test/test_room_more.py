@@ -27,8 +27,8 @@ import json
 
 import pytest
 
-from helpers import ROOMS, StubLog, answer_all, click_aside, has_focus, hold, log_event, open_by_key, open_problem_list, pause_clock
-from helpers import scroll_width, settled, show_view, toast_look, unhold, wait_held, wait_toast, wait_until
+from helpers import (ROOMS, StubLog, answer_all, change_room, click_aside, has_focus, hold, log_event, open_by_key, open_problem_list,
+                     pause_clock, scroll_width, settled, show_view, stub_me, toast_look, unhold, wait_held, wait_toast, wait_until)
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -831,3 +831,36 @@ def test_the_rooms_menu_lists_its_setpoint_changes(page, case):
     assert has_focus(page, "#logview h2", 5), "the focus on the view's title"
     log.off()
     show_view(page, "tiles")
+
+
+@pytest.mark.parametrize("role", ["viewer", "guest"])
+def test_a_role_without_the_menus_writes_keeps_more_and_the_pill(page, reads, role):
+    """A role that may not lock, restructure or repair has a room's ⋯ for
+    its Setpoint changes alone (test_setpoints.py), and its problems pill,
+    which the not ready line's Show opens; a guest, who may set
+    temperatures, has More with Eco, Comfort and Holiday…; a viewer has
+    neither More nor a button in the pill."""
+    rid = page.evaluate(ROOM)
+    reads.room(rid)  # the server's own events of its thermostats say it is ready
+
+    reads.change(ROOMS, change_room(rid, lambda r: r.update(ready=False)))
+    tile, sel = tile_of(page, rid)
+    dots = tile.locator(".tile-head > details.menu")
+    assert dots.is_visible(), "the owner has the ⋯"
+    stub_me(page, ["read", "preferences"] + (["setpoint", "configure"] if role == "guest" else []))
+    page.evaluate("() => { loadRooms(); }")
+    tile.locator(".tile-notices-show").wait_for(state="visible")
+    assert dots.is_visible(), "the ⋯ stays for Setpoint changes"
+    assert tile.locator(".room-problems .problems-sum").is_visible(), "the problems pill"
+    tile.locator(".tile-notices-show").click()
+    not_ready_text = page.evaluate("t('room.notReady')")
+    open_problem_list(tile, "(d) => d.querySelector('.problems-list').innerText.includes(%s)" % json.dumps(not_ready_text), "Show opens the pill")
+    assert not tile.locator(".problems-list button:visible").count(), "nothing to press in it"
+    page.keyboard.press("Escape")
+    more = tile.locator(".more-sum")
+    if role == "viewer":
+        assert not more.is_visible(), "a viewer has no More"
+        return
+    more.click()
+    for item in (".menu-eco", ".menu-comfort", ".menu-holiday"):
+        assert tile.locator(".more-menu " + item).is_visible(), f"a guest's {item}"

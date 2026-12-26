@@ -173,7 +173,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
-        {thermostats > 0 && room.room_uid && <SetpointsItem room={room.room_uid} name={room.name} />}
+        {thermostats > 0 && room.room_uid && <SetpointsItem cube={room.cubeSerial} room={room.room_uid} name={room.name} />}
         <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
           closeMenu(tile());
           remove.ask();
@@ -217,7 +217,7 @@ function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: Roo
   const [open, setOpen] = useState(false);
   const [box, setBox] = useState<PresetName | null>(null); // the entry whose box is open
   const end = holidayEnd(room);
-  const [seen, reread] = useNextSwitch(room.id, open, end);
+  const [seen, reread] = useNextSwitch(room.cubeSerial, room.id, open, end);
   const keepable = end && !come(end, seen) ? end : ""; // the holiday's end, while the holiday counts
   const mixed = modes.length > 1;
   const s = roomState(room);
@@ -364,7 +364,7 @@ export function Tile({ room }: { room: PageRoom }) {
             // picks a temperature with the stepper first, which keeps the
             // room's mode (rooms.js stepperBody).
             leaveEditing(room);
-            if (current === null) showTileResult(room.id, t("room.noSetpoint"), false);
+            if (current === null) showTileResult(tileAt(room), t("room.noSetpoint"), false);
             else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");
           })} aria-pressed={manual.aria}>{t("mode.manu")}</button>
           <More room={room} ui={ui} mode={mode} modes={modes} tile={tile} greyed={greyed} />

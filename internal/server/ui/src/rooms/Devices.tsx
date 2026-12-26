@@ -46,7 +46,7 @@ import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
 
 /**
- * useDetail is a device's detail (deviceDetail of app.js, which keeps it in
+ * useDetail is the detail of a device of the Cube cube (deviceDetail of app.js, which keeps it in
  * state.details), where want says that its row shows some of it (a
  * thermostat's offset, the virtual thermostat's settings): asked for again
  * at every drawing of the row, so that the row follows once a write
@@ -56,18 +56,18 @@ import { fmtShortTime } from "../shared/time";
  * resolves once it is there; where it cannot be had, the detail known
  * takes the settings sent (sent), which the server took.
  */
-function useDetail(d: Device, want: boolean): {
+function useDetail(cube: string, d: Device, want: boolean): {
   detail: DeviceDetail | undefined;
   error: string;
   again: (sent: DeviceDetail["settings"]) => Promise<void>;
 } {
-  const [detail, setDetail] = useState<DeviceDetail | undefined>(state.details[d.rf_address]);
+  const [detail, setDetail] = useState<DeviceDetail | undefined>(state.details[devicePath(cube, d)]);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!want) return;
     let gone = false;
     const n = session(); // an answer after a sign-out is dropped as one for a row gone
-    deviceDetail(d).then((x) => {
+    deviceDetail(cube, d).then((x) => {
       if (gone || !stillSession(n)) return;
       setDetail(x);
       setError("");
@@ -77,10 +77,10 @@ function useDetail(d: Device, want: boolean): {
     return () => {
       gone = true;
     };
-  }, [want, d]); // read where it is wanted, again where the device reported (a write forgets the details), as each report drew the row again before
+  }, [want, cube, d]); // read where it is wanted, again where the device reported (a write forgets the details), as each report drew the row again before
   const again = (sent: DeviceDetail["settings"]) => {
     const n = session();
-    return deviceDetail(d).then((x) => {
+    return deviceDetail(cube, d).then((x) => {
       if (stillSession(n)) setDetail(x);
     }, () => {
       if (stillSession(n)) setDetail((x) => (x ? { ...x, settings: { ...x.settings, ...sent } } : x));
@@ -207,15 +207,22 @@ interface BatteryAnswer {
  * The item and the badge go with the level's battery event, or with the next
  * device list, not with the answer.
  */
-function useNewBatteries(d: Device, say: (res: Outcome | null) => void) {
+function useNewBatteries(cube: string, d: Device, say: (res: Outcome | null) => void) {
   const own = useBusy();
   const send = async () => {
     const n = session();
+    // the row is gone with its Cube: the message line then says it, with the names as at the tap
+    const named = cubeName(cube);
+    const device = deviceName(d);
+    const out = (res: Outcome) => {
+      if (cubeShown(cube)) say(res);
+      else sayElsewhere(t("result.elsewhere", { cube: named, room: device, text: res.text }), res.ok);
+    };
     try {
-      const res = await api<BatteryAnswer>("POST", devicePath(d) + "/battery", { replaced: true });
-      if (stillSession(n)) say({ text: t(res?.changed === false ? "device.newBatteriesOk" : "device.newBatteriesDone"), ok: true });
+      const res = await api<BatteryAnswer>("POST", devicePath(cube, d) + "/battery", { replaced: true });
+      if (stillSession(n)) out({ text: t(res?.changed === false ? "device.newBatteriesOk" : "device.newBatteriesDone"), ok: true });
     } catch (e) {
-      if (stillSession(n)) say({ text: t("device.newBatteriesFailed", { error: (e as Error).message }), ok: false });
+      if (stillSession(n)) out({ text: t("device.newBatteriesFailed", { error: (e as Error).message }), ok: false });
     }
   };
   return { busy: own.busy, send: () => void own.run(send) };
@@ -266,7 +273,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
     const sent = { temp_method: method.value as "median" | "mean", rf_address: rfNorm(addr.value) };
     form.save(() => runner.run(async () => {
       const n = session();
-      await api("PUT", devicePath(v) + "/config", sent);
+      await api("PUT", devicePath(serial, v) + "/config", sent);
       if (!stillSession(n)) return; // an answer after a sign-out: no detail read after it
       forgetDetails();
       await saved(sent); // its detail asked for again, before the drafts take it
@@ -317,15 +324,15 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   children?: ComponentChildren;
 }) {
   useLook();
+  const serial = state.roomsOf || ""; // the Cube the row is of, also while another one's load is on its way
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
-  const batteries = useNewBatteries(d, setBattery);
+  const batteries = useNewBatteries(serial, d, setBattery);
   const lock = useLock(d, ui);
   const virtual = !!d.virtual;
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
-  const { detail, error, again } = useDetail(d, values || virtual);
-  const serial = state.roomsOf || "";
+  const { detail, error, again } = useDetail(serial, d, values || virtual);
   // the virtual thermostat's row is an expert's, but while its settings have changes not saved
   const expert = virtual && !(room && hasChanges(vwtFormKey(serial, room.id)));
   const type = virtual ? t("vwt.type") : typeName(d.type);
@@ -337,7 +344,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const known = new Map((room?.devices || []).map((x) => [x.rf_address, x]));
   const from = virtual ? (d.sources?.actual_temp || []).map((rf) => known.get(rf)?.serial || rf) : [];
   const cfg = detail?.thermostat || detail?.wall_thermostat;
-  const scope = repairScope(state.roomsOf || "", "device", d.rf_address); // the Cube the row's rooms are of, also while another one's load is on its way
+  const scope = repairScope(serial, "device", d.rf_address); // the Cube the row's rooms are of, also while another one's load is on its way
   const row = useRef<HTMLDivElement>(null);
   const repairing = repairOpen(scope);
   const name = deviceName(d);
@@ -379,13 +386,13 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {isThermostat(d) && !virtual && can("lock") && (
             <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
           )}
-          {isThermostat(d) && !virtual && <SetpointsItem device={d.serial || d.rf_address} name={name} />}
+          {isThermostat(d) && !virtual && <SetpointsItem cube={serial} device={d.serial || d.rf_address} name={name} />}
           {!virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's
             // devices leave free.
             <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
-              onClick={() => toggleRepair(scope, "device", devicePath(d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
+              onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
           )}
           {items}
         </>

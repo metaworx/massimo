@@ -1510,10 +1510,10 @@ func TestPasswordChangedAtOnlyWithAPassword(t *testing.T) {
 	dated(false)
 }
 
-// A removed user keeps its history: its row stays, marked and renamed
-// <name>-del-<time>, so that the log and the audit still name it, while
+// A removed user keeps its history: its row stays, marked and under its
+// name, so that the log and the audit still name it, while
 // its keys and its push subscriptions go with it, and a new user under
-// the name starts with none of it (docs/store.md, "users").
+// the name starts with none of it (docs/store.md, "The commands").
 func TestRemovedUserKeepsItsHistory(t *testing.T) {
 	t.Parallel()
 	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))

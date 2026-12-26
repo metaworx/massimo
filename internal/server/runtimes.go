@@ -164,6 +164,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	gw := slotsGateway{Client: rt.client, sent: func(m cube.Message, r *cube.SendResult) { s.slotsSent(rt, m, r) }}
 	rt.queue = engine.NewQueue(gw, qopts)
 	rt.store = opts.Store
+	rt.proxyLines = newProxyCounter(rt.write, opts.proxyAfter)
 	rt.bk.look = make(chan struct{}, 1)
 	if opts.Store != nil {
 		rt.storeID.Store(c.StoreID)
@@ -244,7 +245,12 @@ func (s *Server) trackRuntime() context.Context {
 }
 
 // startRuntime starts a runtime's connection, queue and loops under the
-// Cubes' context; before Run it does nothing, and Run starts it.
+// Cubes' context; before Run it does nothing, and Run starts it. A
+// runtime is started once: addCube starts a Cube added while Run is
+// starting, and Run's loop then meets it among the runtimes, so a second
+// start does nothing, where a second set of loops would run beside the
+// first, two pumps on one runtime among them, and stopRuntime would stop
+// only one set. Nothing restarts a runtime: a removed one is made anew.
 func (s *Server) startRuntime(rt *runtime) {
 	parent := s.trackRuntime()
 	if parent == nil {
@@ -253,6 +259,12 @@ func (s *Server) startRuntime(rt *runtime) {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	rt.runMu.Lock()
+	if rt.done != nil {
+		rt.runMu.Unlock()
+		cancel()
+		s.wg.Done() // trackRuntime's
+		return
+	}
 	rt.cancel, rt.done = cancel, done
 	rt.runMu.Unlock()
 	rt.runs.open(ctx)
@@ -664,6 +676,7 @@ func (s *Server) removeCube(rt *runtime) {
 	s.proxyMu.Unlock()
 	s.stopProxies(rt)
 	s.stopRuntime(rt)
+	rt.proxyLines.close() // while the Cube's lines still have their place
 	s.unregister(rt)
 }
 

@@ -18,15 +18,15 @@ import (
 	"go.metaworx.ch/massimo/internal/roomorder"
 )
 
-// The week programme's tag (docs/api-v1.md, "Week programmes and their
-// tag"): an editor that read a programme sends its tag back with its
-// write, and a programme changed since, in another client or at a
-// device, is refused with 412 instead of being overwritten unseen. The
-// tag covers every thermostat of the room, since a room's programme is
-// its members' and a write to one of them changes the room. A programme
-// written and not yet in the devices' configurations, which the server
-// re-reads a few minutes after a write, counts as written: the room
-// shows it, marked pending, under its own tag.
+// The week programme's tag (docs/api-v1.md, "The programme's tag"): an
+// editor that read a programme sends its tag back with its write, and a
+// programme changed since, in another client or at a device, is refused
+// with 412 instead of being overwritten unseen. The tag covers every
+// thermostat of the room, since a room's programme is its members' and a
+// write to one of them changes the room. A programme written and not yet in
+// the devices' configurations, which the server re-reads a few minutes
+// after a write, counts as written: the room shows it, marked pending,
+// under its own tag.
 
 // pendingTimeout is how long a written programme counts as written
 // without the devices' configurations showing it; then the server shows
@@ -64,8 +64,14 @@ func (p *pendingPrograms) note(rf cube.RFAddress, prog cube.WeekProgram) {
 // pending says which. A configuration that shows the written programme,
 // or a write older than pendingTimeout, ends the pending one; the latter's
 // entry is left to the follow-up, which checks as it drops it
-// (dropLapsed).
+// (dropLapsed). The configuration is read under the lock that ends the
+// entry: one read before it, and kept past another call's ending of the
+// entry on a newer configuration, would show the old programme as no
+// longer pending.
 func (rt *runtime) programOf(rf cube.RFAddress) (prog cube.WeekProgram, pending, ok bool) {
+	p := &rt.programs
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	c := rt.client.Snapshot().Config(rf)
 	switch {
 	case c == nil:
@@ -77,9 +83,6 @@ func (rt *runtime) programOf(rf cube.RFAddress) (prog cube.WeekProgram, pending,
 	default:
 		return prog, false, false
 	}
-	p := &rt.programs
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if w, had := p.set[rf]; had {
 		switch {
 		case samePrograms(w.prog, prog):

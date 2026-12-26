@@ -98,7 +98,7 @@ func agrees(t *testing.T, ts *httptest.Server) {
 		if room["program_etag"] != program["etag"] {
 			t.Errorf("room %d: tag %v, its programme %v", id, room["program_etag"], program["etag"])
 		}
-		for _, k := range []string{"source", "etag", "pending", "program_consistent", "differing_days"} {
+		for _, k := range []string{"source", "etag", "pending", "program_consistent", "differing_days", "next_switch", "cube_now"} {
 			delete(program, k)
 		}
 		if !reflect.DeepEqual(value["program"], program) {

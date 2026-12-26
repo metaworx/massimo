@@ -1639,6 +1639,33 @@ which copies; the rooms the server still has stay under it.
 Without a Cube, it says that none is configured.
 For a role with `cubes` its button opens System settings → Cubes.
 
+**A write goes to the Cube of the tile it was made on**,
+whichever Cube the header has chosen by then:
+a value stepped, a form opened before the choice,
+the House tile's Send and Copy to their last room.
+A room number is one Cube's,
+so what a tile keeps and the House panel's unticked rooms are kept by Cube and room.
+Choosing another Cube closes what is open on the tiles as that Cube's rooms are drawn,
+and keeps a value waiting to be sent, a write under way
+and a wait for the thermostats for the Cube they are of.
+Where a tile's setpoint, mode or lock, **Wake up**, **Delete room**, **New batteries**,
+a device's **Lock**, **Remove** or **Put into a room** without a room,
+**Make them match**, the House tile's Send or Copy
+is answered for a Cube that is not the one shown,
+the page's message line says how it went,
+with the Cube's name and, where there is one, the room's
+(for **New batteries** the device's),
+as they were at the tap.
+The latest five failures stay, a line each,
+until another message takes the line, its × or a sign-out;
+a success goes after its time and takes no failure away.
+Of the House tile's Send it names the rooms that failed,
+or, where none did, every room.
+A failed read of the rooms is said below them and taken back once a read works.
+A form's **Save** is not said there: the header's problem list names it.
+As the rooms of another Cube are drawn, the House tile's panel closes
+and forgets its temperature and end.
+
 Every room has a tile:
 
 - **The setpoint row** under the room's name holds IS, SET and the chevrons:
@@ -2012,12 +2039,14 @@ Every room has a tile:
   as the log's view of them writes them (Log, "Setpoint changes"),
   the week programme's among them.
   They are read from the server's log at each opening,
+  of the Cube that the tile is of,
   so an offline Cube's stored ones show,
   and the box does not follow new ones while it is open.
   It says **Loading…**, **No setpoint changes**,
   or that the log cannot be loaded, with **Try again**.
   **More …** opens the log's view of the room or the device,
-  the focus on its title.
+  the focus on its title;
+  where the header has another Cube chosen meanwhile, the tile's is chosen again.
   The focus is on **More …** as the box opens,
   the arrow keys move between the box's buttons,
   and Escape closes the box alone.
@@ -2508,6 +2537,10 @@ until the rooms are loaded, by the name a state line kept,
 else its type or serial number.
 The serial number is the name's tooltip and, with the radio address after it,
 shows in expert mode only; the Cube's own configuration reads "Cube KEQ0000000".
+Expert mode shows each line's id too, such as "#4711",
+once the line was read from the log: a line that just came in has none.
+A line that counts a proxy client's repeated ones reads
+"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
 A removed device reads "Removed radiator thermostat MEQ0000101 (Window)",
 with its name as it was.
 A device's state line says what changed ("window opened", "set 18.0 → 21.0",
@@ -4705,7 +4738,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   A sign-out ends the reading while the helper works and takes the question back;
   the next user who opens Maintenance reads it again.
   While Maintenance is shown,
-  the section follows the server's events (`docs/api-v1.md`, "Events"),
+  the section follows the server's events (`docs/api-v1.md`, "GET /api/v1/events"),
   each read drawn in place:
 
   | Event | When the server sends it | What Software update reads |
@@ -5877,7 +5910,9 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 | `state.me` | `loadMe` and a sign-out's `forgetSession` (login.js) | the signal `me` of `shared/me.ts` itself |
 | `themeState.custom`, `.draft`, `.base` | `themeState.custom` by theme.js (the schemes taken, saved, imported, forgotten, taken back at a refused push) and the scheme editor's Delete; `.draft` and `.base` by the scheme editor (`prefs/scheme.ts`) | signals |
 
-What stays plain, and why: `state.details` (a cache of a device's detail,
+What stays plain, and why: `state.details` (a cache of a device's detail
+by its path in the API, which names its Cube,
+as two Cubes can give one radio address;
 no part draws from it;
 `deviceDetail` fills it, taking the read of a device under way,
 and a write that changes one calls `forgetDetails`,
@@ -6126,7 +6161,8 @@ are states in the colours of their own classes: `plain`, a sixth parameter of
 A text says an error or a success by `ok`, and `state` marks a state or a hint,
 which has neither × nor end: "cannot load" on the message line is one,
 which a read that works takes back (`takeBackState`),
-and so does a write that was not sent, which waited for the sign-in the read follows.
+and so does a write that was not sent, which waited for the sign-in the read follows,
+except one kept for a Cube not shown.
 Any other result stays until its time or its × takes it away,
 or until the page's script takes it back by name,
 as a runner's empty text does, a field's next valid entry,
@@ -6143,7 +6179,7 @@ A user who is gone takes back every line the plain scripts wrote
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
 a Cube chosen (`selectCube`) takes back the message line alone,
-since it is about the Cube left;
+since it is about the Cube left, but for the outcomes that name their Cube;
 a read that works and a reconnect of the stream leave it.
 A server's settings let go of their line as they close (`dropResult`,
 `MassimoParts.resultOut`).
@@ -6562,7 +6598,7 @@ caption inside takes the caption's look.
 | `SetpointLine`, `deviceSeen` | `setpointline.tsx` | one setpoint change as a line (time, from → to, mode, who or what, the help of "At the device"), as the log's view of setpoint changes and the list in a menu ⋯ show it; `deviceSeen` names the device seen first, RT or WT | `entry` (of `setpoints.ts`), `device`, `name` (the line's device, where the list is of no one), `menu` |
 | `fmtSetpoint`, `TEMP_OFF` | `setpoint.tsx` | a setpoint as the devices' displays show it, OFF for 4.5 °C without a unit, else as `fmtTemp` gives it, no ON for 30.5 °C, in every text that shows one (a tile's SET, a device row, More, a write's result, the log's "OFF (4.5 °C)"); the number fields keep 4.5; `fmtSetpoint` of `app.js` is the plain scripts' | `v`, `unit` |
 | `presetOf`, `presetMarkLabel`, `PresetMark` | `setpoint.tsx` | a setpoint at a thermostat's presets (a device's `eco_temp` and `comfort_temp`): eco, comfort, or both where the two are the same, null otherwise; its name, in the configuration's words; its mark, the moon, the sun or the two (`icon-eco`, `icon-comfort`, `icon-eco-comfort`), an image named by its label and with it as its tooltip (a tile's SET and its members' line, a device row's Set) | `setpoint`, `eco`, `comfort`; `preset`; `preset`, `cls` (its icon's class: `ti`, `di`) |
-| `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
+| `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; the plain code's writes go by `roomPath` and `devicePath` of `app.js`, which name the Cube of the room or the device; `base()` there is the chosen Cube's, for what is of that one, such as the log | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (RadioHealth.D200-A) and marked where it is too long for the Cube (RadioHealth.D201), the room or a new one by its name (`RoomChoice`), offered at once where there is no room and, while the rooms are not read, a line saying so, for a thermostat put into a room that is there the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room, the new room's name and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
 | `RepairBox`, `toggleRepair`, `repairOpen`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the box of a scope while it is open, opened and closed by `toggleRepair` from an item of a menu ⋯ (a Cube's, a room tile's, a device row's: Repair…, marked current by `repairOpen(scope)`), each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from an item of ⋯ (a tile's, a Cube's, a device row's, whose item reads `repairOpen(scope)` to mark itself current); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`; `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `{ skip (the repairs it leaves out), names(room) (the names of a room's devices, for the name a listing offers) }`; `scope` (whether its box is open); `serial`, `kind`, `id`; – |
