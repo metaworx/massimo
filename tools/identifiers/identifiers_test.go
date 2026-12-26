@@ -52,14 +52,24 @@ var rfContexts = []*regexp.Regexp{
 var goRF = regexp.MustCompile(`\b0x([0-9a-fA-F]{6})\b`)
 
 // proseRF is one more context, in prose: the digits after the words that
-// name a device or its radio address, "radio address", "RF address",
-// "thermostat", "RT", "WT", "contact" or "device", over a line break and
-// in backticks, quotes or parentheses too, and each further one of a list
-// (proseMore). Six letters without a digit are read as a word, and after
-// the device words six digits without a letter as a number.
+// name a device or its radio address, "radio address", "RF address", "rf",
+// "thermostat", "RT", "WT", "contact" or "device", with a colon or not,
+// over a line break, in a comment too, and in backticks, quotes,
+// parentheses, bold or <code>; and each further one of a list (proseMore).
+// Six letters without a digit are read as a word, and after the device
+// words six digits without a letter as a number. The bytes of a radiogram
+// are not read.
+const (
+	// proseGap is a space, or a line break and the next line's comment mark.
+	proseGap  = `(?:[ \t]|\r?\n[ \t]*(?:(?://+|#+|--|\*|;)[ \t]+)?)`
+	proseOpen = "(?:<code>|[(`\"'“*])*(?:0x)?([0-9a-fA-F]{6})\\b"
+)
+
 var (
-	proseRF   = regexp.MustCompile("\\b((?i:(?:radio|RF)[ \t\r\n-]+address(?:es)?)|(?i:thermostats?|contacts?|devices?)|RTs?|WTs?),?\\s+(?:(?:is|was|of|as|at)\\s+)?[(`\"'“]*(?:0x)?([0-9a-fA-F]{6})\\b")
-	proseMore = regexp.MustCompile("^[)`\"'”]*(?:\\s*,\\s*|\\s+(?:and|or)\\s+)[(`\"'“]*(?:0x)?([0-9a-fA-F]{6})\\b")
+	proseRF = regexp.MustCompile(`\b((?i:(?:radio|RF)(?:-|` + proseGap + `)+address(?:es)?)|(?i:rf|thermostats?|contacts?|devices?)|RTs?|WTs?)` +
+		`[,:]?` + proseGap + `+(?:(?:is|was|of|as|at)` + proseGap + `+)?` + proseOpen)
+	proseMore = regexp.MustCompile("^(?:</code>|[)`\"'”*])*(?:" + proseGap + "*,(?:" + proseGap + "*(?:and|or)\\b)?|" +
+		proseGap + "+(?:and|or)\\b)" + proseGap + "*" + proseOpen)
 )
 
 // fixtures are the recorded protocol lines, checked as decoded.
@@ -363,10 +373,15 @@ func TestScanText(t *testing.T) {
 	for _, f := range scanProse("x.md", "the radio address 1a2b3c, RF address (`2b3c4d`)\n"+
 		"radio addresses `0a0101`, `3c4d5e` and `4d5e6f`, a radio\naddress of\n0x5e6f70; "+
 		"the radio address facade, radio address 0a0102\n"+
-		"(room 1, thermostat 6f7081), RT `7a8192`, a device 100000 times, WT 0a0103") {
+		"(room 1, thermostat 6f7081), RT `7a8192`, a device 100000 times, WT 0a0103\n"+
+		"radio address: 8b9ca1, thermostat: **9cadb2**, rf <code>adbec3</code>\n"+
+		"// the radio address\n// bec4d5\n# device\n# cfd5e6\n"+
+		"RT 1a2b3c, 2b3c4d, and 3c4d5e") {
 		got = append(got, f.where+" "+f.value)
 	}
-	want = []string{"x.md:1 1a2b3c", "x.md:1 2b3c4d", "x.md:2 3c4d5e", "x.md:2 4d5e6f", "x.md:4 5e6f70", "x.md:5 6f7081", "x.md:5 7a8192"}
+	want = []string{"x.md:1 1a2b3c", "x.md:1 2b3c4d", "x.md:2 3c4d5e", "x.md:2 4d5e6f", "x.md:4 5e6f70", "x.md:5 6f7081", "x.md:5 7a8192",
+		"x.md:6 8b9ca1", "x.md:6 9cadb2", "x.md:6 adbec3", "x.md:8 bec4d5", "x.md:10 cfd5e6",
+		"x.md:11 1a2b3c", "x.md:11 2b3c4d", "x.md:11 3c4d5e"}
 	if !slices.Equal(got, want) {
 		t.Errorf("in prose: found %q, want %q", got, want)
 	}
