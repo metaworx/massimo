@@ -3,7 +3,6 @@
 
 package ch.metaworx.massimo
 
-import android.net.ConnectivityManager
 import android.webkit.WebView
 import androidx.test.uiautomator.By
 import org.junit.After
@@ -73,18 +72,14 @@ class RouteTest : EmulatorTest() {
             stays(away, "on the public way")
 
             // home again: the network changes, Wi-Fi off and on, and the page moves back; an emulator may have no mobile
-            // data to take over meanwhile
+            // data to take over meanwhile. The app hears of the default network alone, so Wi-Fi is taken only once it is
+            // that, and a wait that fails names the device's networks.
             home.open()
             val before = home.count()
-            val networks = Rig.app.getSystemService(ConnectivityManager::class.java)
-            val wifi = networks.activeNetwork
-            try {
-                Rig.device.executeShellCommand("svc wifi disable")
-                Wait.until("Wi-Fi gone", MOVE_MS) { networks.activeNetwork != wifi }
-            } finally {
-                Rig.device.executeShellCommand("svc wifi enable")
+            Wifi.cycle(MOVE_MS)
+            if (!Wait.within(MOVE_MS) { route.base(id) == home.url }) {
+                fail("never true within ${MOVE_MS / 1000} s: the way at home again, the page being at ${route.base(id)}: ${Wifi.state()}")
             }
-            Wait.until("the way at home again", MOVE_MS) { route.base(id) == home.url }
             stays(away, "on the way at home again")
             Wait.until("through the way at home", MOVE_MS) { home.count() > before }
 

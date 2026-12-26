@@ -276,7 +276,7 @@ def test_the_same_words_again_are_said_again(page, case):
     into the line's status, of which a screen reader is told what is added;
     the page drawn again leaves the text as it is."""
     sel, line = a_tile(page)
-    say = "(room) => { MassimoParts.rooms.result(room, 'auto: ok', true); }"
+    say = "(room) => { MassimoParts.rooms.result(state.serial, room, 'auto: ok', true); }"
     room = int(sel.split('"')[1])
     node = "document.querySelector(%s)?.firstChild" % json.dumps(line + " > .result-text")
     page.evaluate(say, room)
