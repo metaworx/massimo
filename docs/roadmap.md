@@ -82,12 +82,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     so that a `.tmp` it cannot remove shows as "file exists";
     the server's warning of a tie by serial (`plainServedAlready`) giving
     the plain address alone, not the stored Cube's.
-13. **Housekeeping**:
-    the `.env` copies and the release key in the Linux test box's session scratchpad,
-    its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
-    `/etc/sudoers.d/massimo-test` on the Mac; on the Pi `~/massimo-alpha12.*`,
-    `/usr/local/bin/massimo.alpha9.bak` and, once the M7 setup is settled,
-    `/etc/massimo/env.before-m7` (keep `massimo.prev`).
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
     and with it the `edge` mode (design.md);

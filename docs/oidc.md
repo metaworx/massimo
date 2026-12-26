@@ -38,7 +38,7 @@ System settings → Sign-in providers → the card's menu ⋯ → **Add a provid
 a key (`nextcloud`), the name on the button (`Nextcloud`), the issuer,
 the client ID and the client secret.
 The secret is written only; the page never shows it again.
-Massimo keeps it sealed with a key derived from `opaque.key` beside the store,
+Massimo keeps it sealed with a key derived from `identity.key` beside the store,
 so that a copy of `massimo.db` alone does not hold it;
 where that key is lost, the provider says so and the secret is entered again.
 The provider's button then shows on the sign-in card.
@@ -156,7 +156,7 @@ assign the user's Nextcloud login name as the user ID instead.
 - **Sign out at the provider**:
   Sign out ends Massimo's session only.
 - **The app**:
-  the Android and iOS apps show no provider button yet,
+  the Android app shows no provider button yet,
   since the providers refuse a sign-in inside an app's page.
 - **Check the `id_token`'s signature**:
   Massimo receives it straight from the provider's token endpoint over TLS,
