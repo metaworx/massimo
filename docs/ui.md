@@ -699,10 +699,49 @@ nor as the change made it was changed meanwhile, on another device,
 and is superseded: the newer value stays;
 one the server holds already is passed over; the others are sent.
 Of the notification rules only those changed go over the server's.
+The settings and the colour schemes are saved one after the other,
+the settings first, also where the scheme editor's **Save**, **Import**
+or **Delete** changed a scheme first;
+between the two saves another device may read a chosen scheme
+that is not there yet, and shows the default colours until its next read.
+Each is taken only just before its own save:
+a colour scheme whose save waits behind that of the settings is still waiting,
+so that where the settings' save meets the 401 the card holds the scheme,
+which is neither said not saved nor taken back
+(AP PageLeftovers v1.4, Block 9);
+its choice, a setting, goes back with the refused save.
+Where the page knows nobody any more
+(the read of who is in failed, its card dismissed),
+the card holds no waiting save:
+the scheme goes at once and is said not saved.
+What still waits is sent only for the user who changed it:
+another user's sign-in drops it.
+Only where the page knew nobody before that sign-in
+can a save that comes due before the page has read who signed in
+go under it.
+A change still waiting when the page forgets who was signed in,
+at a sign-out or where the read of who is in fails,
+is dropped with the browser's settings and said not saved:
+it is never sent later,
+which would send what the browser holds by then.
+The line saying a save failed goes once another user is known to be signed in,
+so that they do not read of another's change;
+the same user signing in again still sees it.
+A save sent as the page was hidden that fails,
+on a page that lives on and still knows the same user,
+is sent again, and a failure of that is said;
+while the sign-in card is open, the card holds it.
+One that fails while the page knows nobody is not tried again,
+and nothing is said.
+Where the app has no proof to send a save with as the page is hidden,
+that save stays waiting.
 A change made while the settings are being read is kept:
 the page sends nothing meanwhile,
 lays the changed setting or colour scheme over what it read,
 and sends it after.
+A colour scheme waiting behind the settings' save waits like any other:
+a read of the settings begun then keeps it,
+and a page left or hidden, or a sign-out, sends it at once.
 One that the sign-in card takes while they are read
 stays in this browser,
 and is judged at the sign-in as above;

@@ -1,0 +1,1 @@
+- The virtual WT's address field stays in its row.
