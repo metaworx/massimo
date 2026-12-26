@@ -41,6 +41,7 @@ import { session, stillSession } from "../shared/session";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
+import { SetpointsItem } from "./SetpointList";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
 
@@ -378,6 +379,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {isThermostat(d) && !virtual && can("lock") && (
             <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
           )}
+          {isThermostat(d) && !virtual && <SetpointsItem device={d.serial || d.rf_address} name={name} />}
           {!virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's

@@ -1945,6 +1945,9 @@
   "log.cfg.end_others": "andere Sitzungen und Schlüssel beendet",
 
   "setpoints.title": "Solltemperatur-Änderungen",
+  "setpoints.loading": "Wird geladen…",
+  "setpoints.retry": "Erneut versuchen",
+  "setpoints.more": "Mehr …",
   "setpoints.titleOf": "Solltemperatur-Änderungen: {name}",
   "setpoints.program": "Wochenprogramm",
   "setpoints.wholeLog": "Ganzes Protokoll",

@@ -27,7 +27,8 @@ import json
 
 import pytest
 
-from helpers import ROOMS, click_aside, hold, pause_clock, open_by_key, settled, toast_look, unhold, wait_held, wait_toast, wait_until, answer_all, open_problem_list
+from helpers import ROOMS, StubLog, answer_all, click_aside, has_focus, hold, log_event, open_by_key, open_problem_list, pause_clock
+from helpers import scroll_width, settled, show_view, toast_look, unhold, wait_held, wait_toast, wait_until
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -805,3 +806,28 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
         assert all(abs(r["edge"] - r["end"]) <= 2 for r in geo["rows"]), f"the values end at the row's edge: {geo['rows']}"
     finally:
         tile.locator(".tile-info").click()
+
+
+def test_the_rooms_menu_lists_its_setpoint_changes(page, case):
+    """The tile's ⋯ has Setpoint changes, which lists the room's last changes
+    in a box under it, the menu kept open; More … opens the room's view, the
+    focus on its title."""
+    rid = page.evaluate(SET_MODE, ["auto", None, False])
+    tile, sel = tile_of(page, rid)
+    uid, device = page.evaluate("""(rid) => { const r = state.rooms.find((x) => x.id === rid);
+      const d = r.devices.find(isThermostat); return [r.room_uid, [d.rf_address, d.serial]]; }""", rid)
+    lines = [log_event(n, "state", time="2026-01-0%dT10:00:00Z" % n, device=device[0], serial=device[1], set_by="user",
+                       changes={"setpoint": {"from": 16.0 + n, "to": 17.0 + n}}) for n in range(1, 6)]
+    log = StubLog(page, lines)
+    tile.locator(".tile-head > details.dots > summary").click()
+    tile.locator(".tile-head .menu-setpoints").click()
+    assert wait_until(page, "!!document.querySelector('.sp-box:not(.hidden) .sp-list[aria-busy=false]')", 5), "the list"
+    assert tile.locator(".tile-head .sp-entry").count() == 3, "the last three"
+    assert "room=" + uid in log.asked[0], log.asked
+    assert tile.locator(".tile-head > details.dots").get_attribute("open") is not None, "the menu stays open"
+    assert scroll_width(page) <= case.width, "nothing wider than the window"
+    tile.locator(".sp-box .sp-more").click()
+    assert wait_until(page, "location.hash === '#log?setpoints=all&room=%s'" % uid, 5), page.evaluate("location.hash")
+    assert has_focus(page, "#logview h2", 5), "the focus on the view's title"
+    log.off()
+    show_view(page, "tiles")

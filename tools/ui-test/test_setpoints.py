@@ -4,8 +4,11 @@
 its rows folded into entries, by its address the room's changes, twenty
 entries over more rows, Older, the week programme's switch, reload and
 back, live lines, a room without a change and a load that fails; and one
-room command of the server's as one entry. The view's reads of the log
-are answered by the test (SetpointLog) but in that last one."""
+room command of the server's as one entry. Then the list in a device's
+menu ⋯ (Block 7): the last three changes and the last hour's, More …,
+the keyboard, no change and a load that fails, a viewer, and no item on a
+window contact or a virtual wall thermostat. The reads of the log are
+answered by the test (SetpointLog) but in the room command's."""
 import json
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
@@ -13,8 +16,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from conftest import api_call
-from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_cube, frames, has_focus, isolate_log, log_event, page_text, reads_of
-from helpers import scroll_width, settled, show_view, undo, wait_log_live, wait_until
+from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_cube, choose_dots, dots_button, frames, has_focus, isolate_log, log_event
+from helpers import page_text, reads_of, scroll_width, settled, show_view, stub_me, undo, wait_log_live, wait_until
 
 # Noon two days back: the rows are in the past and every one within "all".
 BASE = datetime.now(timezone.utc).replace(hour=10, minute=0, second=0, microsecond=0) - timedelta(days=2)
@@ -495,3 +498,196 @@ def test_a_room_command_is_one_entry(page, case):
     assert wait_until(page, "%s.length === 1" % mine, 10), page.locator("#sp-lines").inner_text()
     assert other["name"] in page.locator("#logview h2").inner_text(), "the device in the title"
     show_view(page, "tiles")
+
+
+LIST = ".sp-box:not(.hidden)"
+
+
+def device_row(page, rid, rf):
+    """The device's row in its room's list, the list opened."""
+    tile = page.locator('.room[data-id="%s"]' % rid)
+    if not tile.locator(".devices:not(.hidden)").count():
+        tile.locator(".tile-info").click()
+    return tile.locator('.device[data-rf="%s"]' % rf)
+
+
+def listed(page, n):
+    """The list's changes, n of them once it is loaded: each as its setpoint."""
+    loaded = "!!document.querySelector('.sp-box:not(.hidden) .sp-list[aria-busy=false]')"
+    assert wait_until(page, loaded, 5), "the list, loaded"
+    got = page.locator(LIST + " .sp-entry .sp-change").all_inner_texts()
+    assert len(got) == n, got
+    return [int(x.split("→")[-1].replace("°C", "").strip().split(",")[0].split(".")[0]) for x in got]
+
+
+def inside_window(page, sel):
+    """Whether the element of sel, and the page, are no wider than the window."""
+    return page.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(), w = document.documentElement;"
+                         " return r.left >= 0 && r.right <= w.clientWidth && w.scrollWidth <= w.clientWidth; }", sel)
+
+
+def test_the_list_shows_three_changes_over_more_rows(page, case):
+    """A device's menu ⋯ lists the last three changes: five changes of sixty
+    rows each are read on with before= until three are complete, the half
+    read one neither shown nor counted; the box stays in the window; More …
+    opens the device's view, the menu closed and the focus on its title; each
+    opening reads anew."""
+    d = page.evaluate(RADIATORS)[0]
+    device = {"rf": d["rf"], "serial": d["serial"], "name": d["name"], "type": "radiator_thermostat"}
+    rows = [row(c * 60 + i, device, c * 600 + i, 17.0 + c, "user", frm=16.0 + c, by={"name": "a-rather-long-name-of-somebody-" * 2})
+            for c in range(5) for i in range(60)]
+    log = SetpointLog(page, rows)
+    line = device_row(page, d["id"], d["rf"])
+    choose_dots(line, ".menu-setpoints")
+    assert listed(page, 3) == [21, 20, 19], "the newest first"
+    assert len(log.asked) == 2, log.asked
+    assert "setpoints=all" in log.asked[0] and "device=" + d["serial"] in log.asked[0] and "before=%d" % rows[-100]["id"] in log.asked[1], log.asked
+    assert line.locator("details.dots").get_attribute("open") is not None, "it opens in place"
+    assert inside_window(page, LIST), "within the window"
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert wait_until(page, "document.documentElement.clientWidth <= 320", 5)
+    frames(page)
+    assert inside_window(page, LIST), "within a window of 320 px"
+    page.set_viewport_size({"width": case.width, "height": 900})
+    frames(page)
+
+    log.asked.clear()
+    dots_button(line).click()
+    assert wait_until(page, "!document.querySelector('.device details.dots[open]')", 5), "closed"
+    dots_button(line).click()
+    assert not page.locator(LIST).count(), "the box went with its menu"
+    line.locator(".menu-setpoints").click()
+    listed(page, 3)
+    assert log.asked, "read again"
+
+    page.locator(LIST + " .sp-more").click()
+    assert wait_until(page, "location.hash === '#log?setpoints=all&device=%s'" % d["serial"], 5), page.evaluate("location.hash")
+    assert has_focus(page, "#logview h2", 5), "the focus on the view's title"
+    assert not page.locator("details.dots[open]").count() and not page.locator(LIST).count(), "the menu closed"
+    entries(page, 5)
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_the_list_holds_the_last_hour(page):
+    """More than three where the last hour holds more: six changes of the hour
+    and two older ones, the six listed; read after the box was placed, they
+    are all in view, the page scrolled for them again."""
+    d = page.evaluate(RADIATORS)[0]
+    device = {"rf": d["rf"], "serial": d["serial"], "name": d["name"], "type": "radiator_thermostat"}
+    now = since_base()
+    old = [row(n, device, now - 90000 + n * 600, 10.0 + n, "user") for n in range(2)]
+    new = [row(10 + n, device, now - 3000 + n * 500, 20.0 + n, "user") for n in range(6)]
+    log = SetpointLog(page, old + new)
+    log.holding = True
+    choose_dots(device_row(page, d["id"], d["rf"]), ".menu-setpoints")
+    assert wait_until(page, "!!document.querySelector('.sp-box .sp-list[aria-busy=true]')", 5), "loading"
+    log.answer(log.held.pop())
+    assert listed(page, 6) == [25, 24, 23, 22, 21, 20]
+    hidden = "(() => { const b = document.querySelector('.sp-box:not(.hidden) .float-body'); return b.scrollHeight - b.clientHeight; })()"
+    assert wait_until(page, hidden + " <= 1", 5), "no change out of view: %s px" % page.evaluate(hidden)
+    log.off()
+
+
+def test_the_list_by_keyboard(page):
+    """Enter opens the list from its item, the focus on More …, the arrows
+    moving between the box's buttons alone; Escape closes the box alone, the focus on the item,
+    then the menu, the focus on ⋯; the help of "At the device" opens in the
+    box, which stays; Enter on More … opens the view."""
+    d = page.evaluate(RADIATORS)[0]
+    device = {"rf": d["rf"], "serial": d["serial"], "name": d["name"], "type": "radiator_thermostat"}
+    log = SetpointLog(page, [row(1, device, 0, 21.0, "device")])
+    line = device_row(page, d["id"], d["rf"])
+    dots_button(line).focus()
+    page.keyboard.press("Enter")
+    for _ in range(6):
+        if "menu-setpoints" in page.evaluate("document.activeElement.className"):
+            break
+        page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    listed(page, 1)
+    assert has_focus(page, LIST + " .sp-more", 5), "the focus on More …"
+    for key, want in (("ArrowDown", ".sp-help"), ("ArrowDown", ".sp-more"), ("ArrowUp", ".sp-help"), ("ArrowUp", ".sp-more")):
+        page.keyboard.press(key)
+        assert has_focus(page, LIST + " " + want), key + " moves in the box, round"
+    assert page.locator(LIST).get_attribute("aria-label") == page_text(page, "setpoints.titleOf", name=d["name"]), "the box named"
+
+    page.locator(LIST + " .sp-help").click()
+    assert wait_until(page, "!!document.querySelector('.sp-box .tip-text:not(.hidden)')", 5), "the help"
+    assert page.locator(LIST).count() == 1 and line.locator("details.dots").get_attribute("open") is not None, "list and menu stay"
+    page.keyboard.press("Escape")  # the help
+    assert wait_until(page, "!document.querySelector('.sp-box .tip-text:not(.hidden)')", 5) and page.locator(LIST).count() == 1
+    page.keyboard.press("Escape")
+    assert wait_until(page, "!document.querySelector('.sp-box:not(.hidden)')", 5), "Escape closes the box"
+    assert has_focus(page, ".device .menu-setpoints"), "the focus on the item"
+    assert line.locator("details.dots").get_attribute("open") is not None, "the menu still open"
+    page.keyboard.press("Escape")
+    assert line.locator("details.dots").get_attribute("open") is None and has_focus(page, ".device details.dots > summary"), "then the menu"
+
+    page.keyboard.press("Enter")
+    line.locator(".menu-setpoints").focus()
+    page.keyboard.press("Enter")
+    listed(page, 1)
+    page.keyboard.press("Enter")
+    assert has_focus(page, "#logview h2", 5), "More … by the keyboard"
+    assert "setpoints=all&device=" in page.evaluate("location.hash")
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_the_list_without_a_change_and_one_that_fails(page, watch):
+    """While it loads the list says so; a device without a change says that;
+    a load that fails says so with Try again, which reads again."""
+    d = page.evaluate(RADIATORS)[0]
+    device = {"rf": d["rf"], "serial": d["serial"], "name": d["name"], "type": "radiator_thermostat"}
+    log = SetpointLog(page, [])
+    log.holding = True
+    line = device_row(page, d["id"], d["rf"])
+    choose_dots(line, ".menu-setpoints")
+    assert wait_until(page, "!!document.querySelector('.sp-box .sp-list[aria-busy=true]')", 5), "loading"
+    assert page.locator(LIST + " .sp-list").inner_text().strip() == page_text(page, "setpoints.loading")
+    log.answer(log.held.pop())
+    listed(page, 0)
+    assert page.locator(LIST + " .sp-none").inner_text() == page_text(page, "setpoints.none")
+    dots_button(line).click()
+
+    log.fail = True
+    watch.expected.append(("device=" + d["serial"], 503))  # the load that fails
+    choose_dots(line, ".menu-setpoints")
+    listed(page, 0)
+    assert "the server is starting" in page.locator(LIST + " .sp-failed").inner_text()
+    assert not page.locator(LIST + " .sp-none").count(), "a failure is not \"no change\""
+    log.fail, log.lines = False, [row(1, device, 0, 21.0, "user")]
+    log.all = log.lines
+    page.locator(LIST + " .sp-retry").click()
+    assert wait_until(page, "!!document.querySelector('.sp-box .sp-entry')", 5), "read again"
+    assert listed(page, 1) == [21]
+    assert has_focus(page, LIST + " .sp-more"), "the focus kept in the box"
+    log.off()
+
+
+def test_the_list_for_a_viewer_and_which_rows_have_it(page):
+    """A viewer, who may only read, has the item in the ⋯ of an RT's row and
+    sees the list; a window contact's row and a virtual WT's have none."""
+    d = page.evaluate(RADIATORS)[0]
+    log = SetpointLog(page, [])
+    routed = stub_me(page, ["read", "preferences", "notifications"])
+    line = device_row(page, d["id"], d["rf"])
+    choose_dots(line, ".menu-setpoints")
+    listed(page, 0)
+    assert line.locator(".menu-items > button:visible").count() == 1, "alone for a viewer"
+    dots_button(line).click()
+    tile = page.locator('.room[data-id="%s"]' % d["id"])
+    choose_dots(tile.locator(".tile-head"), ".menu-setpoints")
+    listed(page, 0)
+    assert tile.locator(".tile-head .menu-items > button:visible").count() == 1, "alone in the room's too"
+    none = """() => { const all = state.rooms.flatMap((r) => r.devices.concat(r.vwt ? [r.vwt] : []));
+      const rfs = (f) => [...document.querySelectorAll('.room .device')].filter((e) => all.some((d) => d.rf_address === e.dataset.rf && f(d)));
+      return [rfs((d) => d.virtual), rfs((d) => d.type === 'shutter_contact')].map((es) => [es.length, es.filter((e) => e.querySelector('.menu-setpoints')).length]); }"""
+    page.evaluate("state.rooms.forEach((r) => { const t = document.querySelector('.room[data-id=\"' + r.id + '\"]');"
+                  " if (t.querySelector('.devices.hidden')) t.querySelector('.tile-info').click(); })")
+    (virtual, contacts) = page.evaluate(none)
+    assert virtual[0] and contacts[0], "rows of both kinds"
+    assert virtual[1] == 0 and contacts[1] == 0, "no item on them"
+    page.unroute("**/api/v1/me", routed)
+    log.off()

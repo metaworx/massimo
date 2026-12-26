@@ -46,6 +46,7 @@ import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
+import { SetpointsItem } from "./SetpointList";
 import { SetValue } from "./SetValue";
 
 /** The tile's writes that set the room's setpoint (tileWrite's keys), beside those that lock. */
@@ -172,6 +173,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
+        {thermostats > 0 && room.room_uid && <SetpointsItem room={room.room_uid} name={room.name} />}
         <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
           closeMenu(tile());
           remove.ask();
