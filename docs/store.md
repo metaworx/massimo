@@ -1433,7 +1433,7 @@ Notes on the tables:
   Every change of the address in effect that leaves `email_old` sets
   `email_release_due` and voids the user's `release` link and waiting mail;
   the mail worker mails the old address a new link
-  and clears the mark, and a restore clears it unsent.
+  and clears the mark once the mail is queued or never goes, and a restore clears it unsent.
   An older binary that removes a user does not know the columns
   and leaves the addresses on the removed row.
   They are restored with the user; a restored `email_pending` has no link.

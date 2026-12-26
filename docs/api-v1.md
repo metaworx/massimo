@@ -3636,8 +3636,10 @@ an address that waits receives the mail with its link and nothing else.
 - **Dropping the old address at once.**
   After each change or removal that leaves an old address,
   made by whatever way, the old address is mailed a `release` link,
-  where mail is on, the server has a public `https` address and the user is enabled;
-  at most 2 a day.
+  where the user is enabled, at most 2 a day.
+  While mail is off, the server has no public `https` address
+  or a limit holds the mail back, it stays due
+  and goes once it can, until the old address's end.
   It lives until the old address's end, a later change replaces it,
   and it is redeemed by the user signed in.
   Redeemed, the old address receives nothing more and counts no more

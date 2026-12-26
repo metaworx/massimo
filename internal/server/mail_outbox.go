@@ -176,6 +176,9 @@ type mailState struct {
 	resume  atomic.Bool  // the settings changed: a pause ends
 	changes atomic.Int64 // of the settings, so that an older send pauses nothing
 	armed   atomic.Int64 // the worker's waits begun, for the tests
+	// releases are the release mails a limit held back, by the user; the
+	// worker's alone
+	releases map[int64]releaseWait
 }
 
 // mailWorker is the worker's own state.

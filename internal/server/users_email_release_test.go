@@ -209,12 +209,69 @@ func TestEmailReleaseTwoADay(t *testing.T) {
 		}
 		a.clock.Add(time.Minute)
 		a.s.wakeMail()
-		testkit.Eventually(t, "the due ended", func() bool {
+		// past the day's two, the mail stays due
+		testkit.Eventually(t, "the release mail handled", func() bool {
 			due, err := a.st.ReleaseDue(t.Context())
-			return err == nil && len(due) == 0 && len(a.fake.Messages()) == released()
+			return err == nil && (len(due) == 0) == (i < releasePerDay) && len(a.fake.Messages()) == released()
 		})
 		if got, want := released(), min(i+1, releasePerDay); got != want {
 			t.Errorf("change %d: %d release mails, want %d", i+1, got, want)
 		}
+	}
+	// once the day has room, the old address gets its link
+	a.clock.Add(25 * time.Hour)
+	a.s.wakeMail()
+	testkit.Eventually(t, "the release mail that was held back", func() bool {
+		due, err := a.st.ReleaseDue(t.Context())
+		return err == nil && len(due) == 0 && released() == releasePerDay+1
+	})
+}
+
+// With mail off or no public address the release mail stays due, and goes
+// once both are there.
+func TestEmailReleaseWaitsForMail(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		public string
+		off    bool
+	}{"mail off": {linkPublic, true}, "no public address": {"", false}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t, func(o *Options) { o.PublicURL = c.public })
+			mailOn := func(on bool) {
+				t.Helper()
+				if _, _, err := a.st.SetMail(t.Context(), func(m *store.Mail) error { m.On = on; return nil }, nil, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mailOn(!c.off)
+			identity := mailIdentityOf(t, a.st, a.ann.ID)
+			for _, address := range []string{"v@example.org", ""} {
+				var err error
+				if address != "" {
+					_, err = a.st.ProviderEmail(t.Context(), a.ann.ID, identity, address, a.clock.Now())
+				} else {
+					_, err = a.st.SetEmail(t.Context(), a.ann.ID, "", a.clock.Now(), a.ann.ID)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			// two passes: one may have begun before the writes
+			a.step(t, "a pass", a.s.wakeMail)
+			a.step(t, "a second pass", a.s.wakeMail)
+			if due, err := a.st.ReleaseDue(t.Context()); err != nil || len(due) != 1 {
+				t.Fatalf("due: %v %v", due, err)
+			}
+			if !c.off {
+				return
+			}
+			mailOn(true)
+			a.s.mailChanged()
+			testkit.Eventually(t, "the release mail", func() bool {
+				due, err := a.st.ReleaseDue(t.Context())
+				return err == nil && len(due) == 0 && len(a.fake.Messages()) == 1
+			})
+		})
 	}
 }

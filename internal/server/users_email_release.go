@@ -23,14 +23,32 @@ const (
 	// before lasts.
 	releaseLife = 7 * 24 * time.Hour
 	// releasePerDay is the most release mails one address of a user gets.
-	releasePerDay      = 2
+	releasePerDay = 2
+	// releaseRetry is when a release mail that a limit held back is tried
+	// again: each window of a limit frees within it of its end.
+	releaseRetry       = time.Hour
 	kindReleaseMail    = store.LinkRelease
 	kindReleaseRemoved = "release_removed"
 )
 
+// errReleaseOff and errReleaseHeld say that a release mail cannot go as
+// things stand, and may later: mail off or no public address, or a limit.
+var (
+	errReleaseOff  = errors.New("release mail: mail is off or has no public address")
+	errReleaseHeld = errors.New("release mail: held back by a limit")
+)
+
+// releaseWait is a release mail that a limit held back: of the change at
+// changed, tried again from next on.
+type releaseWait struct {
+	changed, next time.Time
+}
+
 // sendReleases queues the release mails that are due. One that cannot go as
-// things stand (mail off, no public address, a limit, the user disabled) is
-// given up; one the store failed to queue stays due.
+// things stand stays due: with mail off or no public address until they are
+// there, with a limit until it has room. It is given up where its user is
+// disabled, or the address before is over, and where no mail ever goes to
+// that address.
 func (s *Server) sendReleases(ctx context.Context) {
 	st := s.opts.Store
 	if st == nil || st.ReadOnly() {
@@ -44,7 +62,22 @@ func (s *Server) sendReleases(ctx context.Context) {
 		return
 	}
 	for id, e := range due {
+		now := s.mailClock().Now()
+		if w, ok := s.outbox.releases[id]; ok && w.changed.Equal(e.ChangedAt) && now.Before(w.next) {
+			continue
+		}
+		delete(s.outbox.releases, id)
 		err := s.sendRelease(ctx, id, e)
+		switch {
+		case errors.Is(err, errReleaseOff):
+			continue // the next pass looks again
+		case errors.Is(err, errReleaseHeld):
+			if s.outbox.releases == nil {
+				s.outbox.releases = map[int64]releaseWait{}
+			}
+			s.outbox.releases[id] = releaseWait{changed: e.ChangedAt, next: now.Add(releaseRetry)}
+			continue
+		}
 		if err == nil || errors.Is(err, store.ErrEmailChanged) {
 			err = st.ReleaseHandled(ctx, id, e.ChangedAt)
 		}
@@ -60,8 +93,11 @@ func (s *Server) sendRelease(ctx context.Context, userID int64, e store.UserEmai
 	now := s.mailClock().Now()
 	old := e.OldAt(now)
 	u, ok, err := s.opts.Store.UserByID(ctx, userID)
-	if err != nil || !ok || old == "" || u.Disabled || u.Expired(now) || s.mailPublicURL() == "" {
+	if err != nil || !ok || old == "" || u.Disabled || u.Expired(now) {
 		return err
+	}
+	if s.mailPublicURL() == "" {
+		return errReleaseOff
 	}
 	link, hash, err := s.mintMailLink(store.LinkRelease, e.OldUntil.Sub(now))
 	if err != nil {
@@ -77,11 +113,19 @@ func (s *Server) sendRelease(ctx context.Context, userID int64, e store.UserEmai
 	if err != nil {
 		return err
 	}
-	_, err = s.queueMail(ctx, outgoingMail{Kind: kindReleaseMail, To: old, UserID: userID, Subject: subject, Body: body, Expires: e.OldUntil, perKind: releasePerDay,
+	queued, err := s.queueMail(ctx, outgoingMail{Kind: kindReleaseMail, To: old, UserID: userID, Subject: subject, Body: body, Expires: e.OldUntil, perKind: releasePerDay,
 		add: func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error) {
 			return s.opts.Store.QueueRelease(ctx, hash, e.OldUntil, row, body, since, admit)
 		}})
-	return err
+	switch {
+	case err != nil:
+		return err
+	case queued == mailOff || queued == mailNoAddress:
+		return errReleaseOff
+	case queued == mailLimited || queued == mailFull:
+		return errReleaseHeld
+	}
+	return nil
 }
 
 // releaseLink is what a release link permits, in the transaction that
