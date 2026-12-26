@@ -31,7 +31,7 @@ import { Email } from "../shared/email";
 import { Identities } from "../shared/identities";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
-import { can, factorMissing, me, needsCurrent, profileOf } from "../shared/me";
+import { can, factorMissing, limitedOf, me, needsCurrent, profileOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
 import { fmtDate, fmtWhen } from "../shared/time";
 import { Tokens } from "../shared/tokens";
@@ -308,7 +308,7 @@ function Mine({ who }: { who: User }) {
     <>
       <div id="profile-name">{u && <NameForm u={u} />}</div>
       {ofIntegration ? <p id="me-no-sign-in" class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p> : <PasswordForm who={who} />}
-      {u && !ofIntegration && (
+      {u && !ofIntegration && !limitedOf() && (
         <Email u={u} id="me-email" own open={profile.emailOpen} onToggle={(o) => { profile.emailOpen = o; }} formKey={EMAIL_FORM} formName={{ key: "email.title" }}
           show={() => openForm(EMAIL_FORM)} save={(address, current, drop) => saveEmail(u, address, current, drop)} resend={() => resendEmail(u)} say={profileMsg} />
       )}

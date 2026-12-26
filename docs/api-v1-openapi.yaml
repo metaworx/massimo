@@ -10256,7 +10256,7 @@ components:
         role: {type: string, description: The role's key}
         disabled: {type: boolean}
         has_password: {type: boolean, description: False for a user with keys only}
-        email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email); absent for none"}
+        email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email), and for no limited session; absent for none"}
         email_verified: {type: boolean, description: "With email: true"}
         email_kept: {type: string, description: "An earlier address, removed or replaced, that still receives the account's security notices, for its 7 days, also where a new one is confirmed. Not the account's address. Shown as email is"}
         email_kept_until: {type: string, format: date-time, description: "With email_kept: until when it receives the notices"}
@@ -10285,7 +10285,7 @@ components:
           properties:
             manage: {type: boolean}
             password: {type: boolean}
-            email: {type: boolean, description: "The caller may set the user's e-mail address and is shown it: the user itself, and an unscoped caller that may set its password; never for an integration's user"}
+            email: {type: boolean, description: "The caller may set the user's e-mail address and is shown it: the user itself, and an unscoped caller that may set its password; never for an integration's user, nor for a limited session"}
             beyond:
               type: boolean
               description: "An integration's user's role, as stored, lies beyond the role integration and its integration's maximum, within which it acts all the same; false for every other user. A role that roles leaves out may lie within them and be one the caller does not outrank"

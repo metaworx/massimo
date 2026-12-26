@@ -3722,7 +3722,8 @@ an address that waits receives the mail with its link and nothing else.
 - **Who is shown it.**
   The user itself, and a caller that may set it: `may.email` says so.
   For anyone else the three fields are absent;
-  a scoped user is shown its own alone.
+  a scoped user is shown its own alone,
+  and a session that has given no second factor none, its own among them.
   The audit row of a change says that an address waits, was confirmed or was removed,
   never the address; the log shows it masked (`a***@example.org`),
   a linked account's too.

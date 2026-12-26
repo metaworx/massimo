@@ -2847,7 +2847,8 @@ and a change taken after it takes the message away with the line's failure:
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
 - **E-mail address** (AP Mail v1.0, Block 6; `Email`, `shared/email.tsx`),
-  a fold of the same kind, closed at first, opened by a click or by `#profile?email`.
+  a fold of the same kind, closed at first, opened by a click or by `#profile?email`;
+  none for a session limited for want of a second factor, which reads no address.
   Its summary says how the address stands, in a badge beside the title:
   "confirmed" in green, "not confirmed" in the warning colour while an address waits,
   none where the user has no address.

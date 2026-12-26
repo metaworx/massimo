@@ -1227,7 +1227,8 @@ export interface User {
   has_password: boolean;
   /**
    * The user's verified e-mail address, the one in effect. Only for the user
-   * itself and for a caller that may set it (may.email); absent for none
+   * itself and for a caller that may set it (may.email), and for no limited
+   * session; absent for none
    */
   email?: string;
   /** With email: true */
@@ -1326,7 +1327,7 @@ export interface User {
     /**
      * The caller may set the user's e-mail address and is shown it: the user
      * itself, and an unscoped caller that may set its password; never for an
-     * integration's user
+     * integration's user, nor for a limited session
      */
     email: boolean;
     /**
