@@ -175,11 +175,12 @@ function halfTyped(input: HTMLInputElement | null): boolean {
  * (halfTyped, the browser's check off), and Save then sends nothing, says
  * so through say and puts the focus back in the field.
  */
-function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
+function KeyChange({ u, tk, run, done, stored, keeps, ends, manages, id, say }: {
   u: User;
   tk: Token;
   run: Run;
   done: () => void;
+  stored: (now: Token) => void;
   keeps: boolean;
   ends: boolean;
   manages: boolean;
@@ -213,7 +214,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
     if (ends && end.changed) life.expires_at = isoOf(end.value);
     if (ends && from.changed) life.allowed_from = addressList(from.value);
     if (ends && manage.changed) life.manages_users = manage.value;
-    busy.run(() => setTokenLife(run, u.name, tk, life)).then((ok) => {
+    busy.run(() => setTokenLife(run, u.name, tk, life, stored)).then((ok) => {
       if (ok) done();
     });
   };
@@ -276,12 +277,13 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
  * idBase is the start of the ids of its fields; say is the caller's
  * message line, for what Change… refuses itself.
  */
-function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, manages, rekeys, rekeyed, idBase, say }: {
+function TokenRow({ u, tk, labels, heirs, run, stored, marked, deviceKey, keeps, ends, manages, rekeys, rekeyed, idBase, say }: {
   u: User;
   tk: Token;
   labels: Map<number, string>;
   heirs: number;
   run: Run;
+  stored: (now: Token) => void;
   marked: boolean;
   deviceKey: number;
   keeps: boolean;
@@ -361,7 +363,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
             ask.done();
           }} />
       )}
-      {changeable && changing && <KeyChange u={u} tk={tk} run={run} keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} done={closed} />}
+      {changeable && changing && <KeyChange u={u} tk={tk} run={run} stored={stored} keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} done={closed} />}
     </li>
   );
 }
@@ -469,6 +471,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
     made.current = key ? { key, id } : null;
     if (now && made.current) setShown(made.current);
   };
+  // a key as a change of its life answered it, put into the list before the read that follows; who gave its new secret is the list's alone to say
+  const stored = (now: Token) => setList((l) => l && l.map((x) => (x.id === now.id ? { ...now, secret_by: x.secret_by, secret_from: x.secret_from } : x)));
   const make = async () => {
     const l = label.trim();
     if (!l) {
@@ -502,7 +506,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}
         {(list || []).map((tk) => (
-          <TokenRow key={tk.id} u={u} tk={tk} labels={labels} heirs={heirs.get(tk.id) || 0} run={run} marked={tk.kind === "api" && tk.id === marked} deviceKey={deviceKey} keeps={keeps && !listOnly}
+          <TokenRow key={tk.id} u={u} tk={tk} labels={labels} heirs={heirs.get(tk.id) || 0} run={run} stored={stored} marked={tk.kind === "api" && tk.id === marked} deviceKey={deviceKey} keeps={keeps && !listOnly}
             ends={ends} manages={manages} rekeys={rekeys} rekeyed={rekeyed} idBase={labelId} say={say} />
         ))}
       </ul>

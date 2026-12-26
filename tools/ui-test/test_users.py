@@ -13,7 +13,7 @@ from conftest import URL, address_failures, api_call, case_ended, keys_only_page
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, assert_saved_but_not_read, capability_switch, close_fold,
                      copies, frames, grant_clipboard, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of,
                      refuse_the_read, safe_route, scroll_width, show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until,
-                     sign_in, remove_user, revoke_keys, INTEGRATION_USERS, INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page)
+                     sign_in, remove_user, revoke_keys, INTEGRATION_USERS, INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, page_text)
 
 
 def test_users_and_roles(page, case):
@@ -1404,6 +1404,82 @@ def test_new_secret(page, case):
         assert me["token"]["id"] == key["id"], f"the new secret is the same key's: {me['token']}"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_new_secret_is_shown_though_the_users_read_fails(page, case, watch):
+    """New secret and the read of the users that follows refused (503): the
+    new secret is shown all the same, being kept nowhere else, and the line
+    says made and why the list cannot be loaded. The page holds a session of
+    the owner's, its password just entered (fresh_session)."""
+    prefix = f"ui-test-rekeyunread-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    key = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "phone"})
+    words = "the users are not to be read now"
+    path = "**/api/v1/users"
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
+        row.locator(".new-secret").click()
+        refused = refuse_the_read(page, watch, path, "/api/v1/users", words)
+        row.locator(".confirm-box .confirm-yes").click()
+        assert wait_held(page, refused), "the users are read again after the new secret"
+        assert_saved_but_not_read(page, "users-msg", NEW_SECRET_MADE[case.lang].format(id=key["id"]), words)
+        what = NEW_SECRET_SHOWN[case.lang].format(id=key["id"])
+        assert wait_until(page, "(document.querySelector(%r) || {}).textContent === %r" % (".user-panel[data-name='operator'] .user-key-what", what), 5), \
+            f"shown under its words: {panel.locator('.user-key-what').text_content()!r}"
+        secret = panel.locator(".user-key").inner_text().strip()
+        assert panel.locator(".user-key-box").is_visible() and secret and secret != key["token"], "the new secret shown"
+        assert api_call("GET", "api/v1/me", token=secret)["token"]["id"] == key["id"], "the key's new one"
+    finally:
+        page.unroute(path)
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_an_address_removed_stays_removed_though_the_read_after_it_fails(page, case, watch):
+    """An address taken off a key's Only from and the read of the users that
+    follows refused (503): the row and Change\u2026 show the list as saved,
+    and the next change, adding an address, does not bring the removed one
+    back. The page holds a session of the owner's, its password just entered
+    (fresh_session)."""
+    prefix = f"ui-test-fromunread-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    key = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "a", "allowed_from": ["192.0.2.1", "192.0.2.2"]})
+    stored = lambda: next(tk for tk in api_call("GET", "api/v1/users/operator/tokens") if tk["id"] == key["id"])["allowed_from"]
+    words = "the users are not to be read now"
+    path = "**/api/v1/users"
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
+        row.locator(".change-key").click()
+        field = row.locator("input[name=allowed_from]")
+        save = row.locator("form.token-change button[type=submit]")
+        field.fill("192.0.2.1")
+        refused = refuse_the_read(page, watch, path, "/api/v1/users", words)
+        save.click()
+        assert wait_held(page, refused), "the users are read again after the change"
+        assert_saved_but_not_read(page, "users-msg", page.evaluate("(i) => t('users.keyChanged', {id: i})", key["id"]), words)
+        row.locator("form.token-change").wait_for(state="detached")
+        assert row.locator(".token-from-line").inner_text() == page_text(page, "users.keyOnlyFrom", list="192.0.2.1/32"), "the row as saved"
+        page.unroute(path)
+        row.locator(".change-key").click()
+        assert field.input_value() == "192.0.2.1/32", "Change\u2026 shows the list as saved"
+        field.fill(field.input_value() + ", 192.0.2.3")
+        save.click()
+        row.locator("form.token-change").wait_for(state="detached")
+        assert stored() == ["192.0.2.1/32", "192.0.2.3/32"], "the removed address stays removed"
+    finally:
+        page.unroute(path)
         revoke_keys(prefix)
     show_view(page, "tiles")
 

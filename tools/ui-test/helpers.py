@@ -857,10 +857,12 @@ def refuse_the_read(page, watch, path, url, words, times=None):
 
 def assert_saved_but_not_read(page, line_id, saved, words):
     """The line says the change's ok text, then that the list cannot be
-    loaded and why, as a success."""
-    line = page.locator("#" + line_id)
+    loaded and why, as a success. line_id is the line's id, or, for a line
+    that has none, its selector, which starts with "."."""
+    selector = line_id if line_id.startswith(".") else "#" + line_id
+    line = page.locator(selector)
     want = page.evaluate("([s, e]) => s + ' ' + t('msg.cannotLoad', {error: e})", [saved, words])
-    assert wait_until(page, f"document.getElementById('{line_id}').textContent === {json.dumps(want)}", 5), \
+    assert wait_until(page, f"document.querySelector({json.dumps(selector)})?.textContent === {json.dumps(want)}", 5), \
         f"the line says the change and why the list is old: {line.text_content()!r}"
     classes = line.get_attribute("class").split()
     assert "ok" in classes and "bad" not in classes, f"as a success: {classes}"

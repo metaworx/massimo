@@ -7,7 +7,10 @@ an SFTP target's key line, which copies itself, and the host's key its
 test stops at, trusted with a button where none is and shown beside the
 one trusted, with no button, where it changed (the test's answer
 stubbed: no SSH server runs here), and gone once the target names
-another host, kept in the form after Trust; a WebDAV target's password asked for
+another host, kept in the form after Trust; an add, a save, a Trust and a
+removal whose read of the targets fails after them, the panel as the
+server has the target and the line saying why the list cannot be loaded;
+a WebDAV target's password asked for
 again when its URL names another server, and plain http warned of; a backup whose
 copy is missing deleted, after a question, and a failed one's Delete
 refused with the question kept. As test_server_backups.py,
@@ -16,8 +19,9 @@ import json
 import os
 
 from conftest import api_call, backup_ids, backup_key_made, backups_cleaned
-from helpers import (answered, named_buttons, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP,
-                     BACKUP_TARGETS_API, data_path, maintenance_shown, page_text)
+from helpers import (answered, assert_saved_but_not_read, frames, hold, named_buttons, refuse_the_read, safe_route, scaled_ms, show_view, unhold,
+                     wait_held, wait_until,
+                     BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_TARGETS_API, data_path, maintenance_shown, page_text)
 
 # The fingerprints a stubbed test answers: the host's key, and another one trusted before.
 HOST_KEY = "SHA256:" + "A" * 43
@@ -40,6 +44,263 @@ def target_now(uuid):
 def msg_is(page, uuid, want):
     """Whether the line of the target uuid's form says want, within 10 s."""
     return wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{uuid}'] .sb-target-msg\")?.textContent === {want!r}", 10)
+
+
+# The reads of the targets and of the list of backups, and what a refused one answers.
+TARGETS_READ, TARGETS_URL = "**/api/v1/server-backup-targets", "/api/v1/server-backup-targets"
+LIST_READ, LIST_URL = "**/api/v1/server-backups", "/api/v1/server-backups"
+UNREAD = "the targets are not to be read now"
+
+
+def line_of(uuid):
+    """The selector of the line of the target uuid's form."""
+    return f".sb-target[data-uuid='{uuid}'] .sb-target-msg"
+
+
+def opened(page, uuid):
+    """The panel of the target uuid, Maintenance shown, unfolded."""
+    show_view(page, "maint")
+    panel = page.locator(f".sb-target[data-uuid='{uuid}']")
+    panel.wait_for(timeout=scaled_ms(10))
+    panel.locator(":scope > summary").click()
+    return panel
+
+
+def test_a_target_saved_is_not_undone_by_the_next_save(page, case, watch):
+    """A target's retention saved and the read of the targets that follows
+    refused (503): the line says saved and why the list cannot be loaded,
+    the field keeps what was saved, and the next save, of its name, keeps
+    the retention rather than sending the one from before."""
+    backups_cleaned()
+    where = data_path(f"sb-unread-{case.width}-{case.lang}")
+    target = api_call("POST", BACKUP_TARGETS_API, {"name": "Unread", "kind": "local", "config": {"path": where}, "retention": {"last": 3}})["target"]
+    uuid = target["uuid"]
+    try:
+        panel = opened(page, uuid)
+        last = panel.locator(f"#sb-target-{uuid}-keep-last")
+        save = panel.locator("form.sb-target-form button[type=submit]")
+        last.fill("30")
+        refused = refuse_the_read(page, watch, TARGETS_READ, TARGETS_URL, UNREAD)
+        save.click()
+        assert wait_held(page, refused), "the targets are read again after the save"
+        assert_saved_but_not_read(page, line_of(uuid), page_text(page, "serverbackup.target.saved", name="Unread"), UNREAD)
+        assert last.input_value() == "30" and save.is_disabled(), "the field as saved, Save off"
+        page.unroute(TARGETS_READ)
+        panel.locator("input[name=name]").fill("Renamed")
+        save.click()
+        assert msg_is(page, uuid, page_text(page, "serverbackup.target.saved", name="Renamed"))
+        now = target_now(uuid)
+        assert now["name"] == "Renamed" and now["retention"] == {"last": 30}, f"the retention stays as saved: {now['retention']}"
+    finally:
+        page.unroute(TARGETS_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_host_saved_keeps_its_key_to_itself(page, case, watch):
+    """An SFTP target's host changed after its test stopped at a key, and
+    the read of the targets that follows the save refused (503): the form
+    keeps the new host, a Trust of the key its test stops at pins it to
+    that host, not to the one before, and the next save keeps both. The
+    test's answer is stubbed: no SSH server runs here."""
+    backups_cleaned()
+    uuid = sftp_target("Moved")["uuid"]
+    test_route = safe_route(page, f"{TARGETS_READ}/{uuid}/test", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"ok": False, "error": "not confirmed", "host_key": HOST_KEY})))
+    try:
+        panel = opened(page, uuid)
+        host_field = panel.locator(f"#sb-target-{uuid}-field-host")
+        save = panel.locator("form.sb-target-form button[type=submit]")
+        met = panel.locator(f"#sb-target-{uuid}-host")
+        panel.locator(".sb-target-test").click()
+        met.wait_for(timeout=scaled_ms(10))
+        host_field.fill("127.0.0.2")
+        refused = refuse_the_read(page, watch, TARGETS_READ, TARGETS_URL, UNREAD)
+        save.click()
+        assert wait_held(page, refused), "the targets are read again after the save"
+        assert_saved_but_not_read(page, line_of(uuid), page_text(page, "serverbackup.target.saved", name="Moved"), UNREAD)
+        assert host_field.input_value() == "127.0.0.2", "the host as saved"
+        assert met.count() == 0, "the old host's key gone with the host"
+
+        del refused[:]
+        panel.locator(".sb-target-test").click()
+        met.wait_for(timeout=scaled_ms(10))
+        met.locator(".sb-host-key-trust").click()
+        assert wait_held(page, refused), "the targets are read again after Trust"
+        assert_saved_but_not_read(page, line_of(uuid), page_text(page, "serverbackup.target.hostKeyTrusted", name="Moved"), UNREAD)
+        config = target_now(uuid)["config"]
+        assert config["host"] == "127.0.0.2" and config["host_key"] == HOST_KEY, f"the key pinned to the new host: {config}"
+        page.unroute(TARGETS_READ)
+
+        panel.locator("input[name=name]").fill("Moved on")
+        save.click()
+        assert msg_is(page, uuid, page_text(page, "serverbackup.target.saved", name="Moved on"))
+        assert target_now(uuid)["config"] == config, "the next save keeps the host and its key"
+    finally:
+        page.unroute(f"{TARGETS_READ}/{uuid}/test", test_route)
+        page.unroute(TARGETS_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_target_added_has_its_panel_though_the_read_after_it_fails(page, case, watch):
+    """A target added and the read of the targets that follows refused
+    (503): its panel is there all the same, open, and the line says added
+    and why the list cannot be loaded."""
+    backups_cleaned()
+    try:
+        show_view(page, "maint")
+        page.locator(BACKUPS_CARD).scroll_into_view_if_needed()
+        page.locator("#sb-target-add").click()
+        assert wait_until(page, "[...document.querySelectorAll('#sb-target-new-kind option')].some((o) => o.value === 'local')", 5), "the server offers local"
+        page.select_option("#sb-target-new-kind", "local")
+        page.fill("#sb-target-new-name", "Added")
+        page.fill("#sb-target-new-field-path", data_path(f"sb-added-{case.width}-{case.lang}"))
+        refused = refuse_the_read(page, watch, TARGETS_READ, TARGETS_URL, UNREAD)
+        page.locator("#sb-target-new button[type=submit]").click()
+        assert wait_held(page, refused), "the targets are read again after the add"
+        assert_saved_but_not_read(page, "sb-targets-msg", page_text(page, "serverbackup.target.added", name="Added"), UNREAD)
+        uuid = api_call("GET", BACKUP_TARGETS_API)[0]["uuid"]
+        panel = page.locator(f".sb-target[data-uuid='{uuid}']")
+        assert panel.count() == 1 and panel.get_attribute("open") is not None, "its panel, open"
+        assert panel.locator("input[name=name]").input_value() == "Added"
+    finally:
+        page.unroute(TARGETS_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def two_saved_with_their_reads_held(page, held):
+    """Two local targets, A and B, A saved and then B, each save's read of
+    the targets held in held. B's uuid, its retention's field, A's uuid,
+    and the list as A's read was sent, before B's save."""
+    uuids = [api_call("POST", BACKUP_TARGETS_API, {"name": n, "kind": "local", "config": {"path": data_path("sb-late-" + n)},
+                                                  "retention": {"last": 3}})["target"]["uuid"] for n in "AB"]
+    show_view(page, "maint")
+    panels = [page.locator(f".sb-target[data-uuid='{u}']") for u in uuids]
+    for panel in panels:
+        panel.wait_for(timeout=scaled_ms(10))
+        panel.locator(":scope > summary").click()
+    hold(page, TARGETS_READ, "GET", held, [])
+    before = None
+    for i, panel in enumerate(panels):
+        panel.locator(f"#sb-target-{uuids[i]}-keep-last").fill("30")
+        panel.locator("form.sb-target-form button[type=submit]").click()
+        assert wait_held(page, held, n=i + 1), "the targets are read again after the save"
+        before = before or api_call("GET", BACKUP_TARGETS_API)
+    return uuids, panels[1].locator(f"#sb-target-{uuids[1]}-keep-last"), before
+
+
+def test_an_older_read_does_not_undo_a_later_save(page, case, watch):
+    """A target saved, its read held, then another saved: the first read's
+    answer, from before the second save, is dropped, and the second field
+    keeps what was saved; the second save's own read, refused (503), still
+    counts and is said."""
+    backups_cleaned()
+    held = []
+    try:
+        (a, b), last, before = two_saved_with_their_reads_held(page, held)
+        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(TARGETS_URL)):
+            held[0].fulfill(status=200, content_type="application/json", body=json.dumps(before))
+        assert msg_is(page, a, page_text(page, "serverbackup.target.saved", name="A")), "the first save says saved"
+        frames(page)
+        assert last.input_value() == "30", "the later save stands"
+        watch.expected.append((TARGETS_URL, 503))
+        held[1].fulfill(status=503, content_type="application/json", body=json.dumps({"error": UNREAD}))
+        assert_saved_but_not_read(page, line_of(b), page_text(page, "serverbackup.target.saved", name="B"), UNREAD)
+        assert last.input_value() == "30", "as saved"
+    finally:
+        unhold(page, TARGETS_READ, held)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_an_overtaken_read_that_fails_says_nothing(page, case, watch):
+    """A target saved, its read held, then another saved: the first read,
+    refused (503) after the second was asked for, is not said, neither in
+    the first save's line nor under the targets."""
+    backups_cleaned()
+    held = []
+    try:
+        (a, _), _, _ = two_saved_with_their_reads_held(page, held)
+        watch.expected.append((TARGETS_URL, 503))
+        held[0].fulfill(status=503, content_type="application/json", body=json.dumps({"error": UNREAD}))
+        assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{a}'] .sb-target-msg\")?.textContent !== ''", 10)
+        assert page.locator(line_of(a)).text_content() == page_text(page, "serverbackup.target.saved", name="A"), "saved, and no more"
+        assert page.locator(BACKUPS_CARD).inner_text().count(UNREAD) == 0, "nowhere on the card"
+        held[1].continue_()
+    finally:
+        unhold(page, TARGETS_READ, held)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_target_removal_says_that_the_list_is_old(page, case, watch):
+    """A target removed and the read of the targets that follows refused
+    (503): the panel stays with the list not read again, its question
+    closed and the focus back on Remove, and the line under the targets
+    says removed and why the list cannot be loaded."""
+    backups_cleaned()
+    where = data_path(f"sb-removed-{case.width}-{case.lang}")
+    uuid = api_call("POST", BACKUP_TARGETS_API, {"name": "Gone", "kind": "local", "config": {"path": where}, "retention": BACKUPS_KEEP})["target"]["uuid"]
+    try:
+        panel = opened(page, uuid)
+        panel.locator(".sb-target-remove").click()
+        box = panel.locator(".confirm-box")
+        box.wait_for()
+        refused = refuse_the_read(page, watch, TARGETS_READ, TARGETS_URL, UNREAD)
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, refused), "the targets are read again after the removal"
+        assert_saved_but_not_read(page, "sb-targets-msg", page_text(page, "serverbackup.target.removed", name="Gone"), UNREAD)
+        assert wait_until(page, f"!document.querySelector(\".sb-target[data-uuid='{uuid}'] .confirm-box\")", 5), "the question is closed"
+        assert wait_until(page, "document.activeElement?.classList.contains('sb-target-remove')", 5), "the focus back on Remove"
+        assert api_call("GET", BACKUP_TARGETS_API) == [], "the server removed the target"
+    finally:
+        page.unroute(TARGETS_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_failed_scan_keeps_its_words_when_the_lists_cannot_be_read(page, case, watch):
+    """An SFTP target added whose scan fails, and the reads of the targets
+    and of the backups that follow refused (503): the line keeps the scan's
+    failure, in red, and says why the lists cannot be loaded once, the
+    card's top not saying it again. A read that follows no write, as
+    Maintenance is shown, is said as ever: under the targets and at the
+    card's top."""
+    backups_cleaned()
+    try:
+        show_view(page, "maint")
+        page.locator(BACKUPS_CARD).scroll_into_view_if_needed()
+        page.locator("#sb-target-add").click()
+        assert wait_until(page, "[...document.querySelectorAll('#sb-target-new-kind option')].some((o) => o.value === 'sftp')", 5), "the server offers sftp"
+        page.select_option("#sb-target-new-kind", "sftp")
+        page.fill("#sb-target-new-name", "Unscanned")
+        for field, value in (("host", "127.0.0.1"), ("port", "1"), ("user", "backup"), ("path", "massimo")):
+            page.fill(f"#sb-target-new-field-{field}", value)
+        refused = [refuse_the_read(page, watch, path, url, UNREAD) for path, url in ((TARGETS_READ, TARGETS_URL), (LIST_READ, LIST_URL))]
+        page.locator("#sb-target-new button[type=submit]").click()
+        assert all(wait_held(page, r) for r in refused), "both lists are read again after the add"
+        why = page_text(page, "msg.cannotLoad", error=UNREAD)
+        assert wait_until(page, f"document.getElementById('sb-targets-msg').textContent.endsWith({json.dumps(' ' + why)})", 10), \
+            page.locator("#sb-targets-msg").text_content()
+        line = page.locator("#sb-targets-msg")
+        head = page_text(page, "serverbackup.target.scanFailed", name="Unscanned", error="\n").split("\n")[0]
+        assert line.text_content().startswith(head), f"the scan's failure first: {line.text_content()!r}"
+        assert "bad" in line.get_attribute("class").split(), "in red"
+        assert page.locator(BACKUPS_CARD).inner_text().count(UNREAD) == 1, "the reason said once"
+
+        maintenance_shown(page)
+        unread = page_text(page, "serverbackup.readFailed", error=UNREAD)
+        assert wait_until(page, f"document.getElementById('sb-targets-msg').textContent === {json.dumps(unread)}", 10), \
+            page.locator("#sb-targets-msg").text_content()
+        top = f"[...document.querySelectorAll('.sb-status .cubes-msg.bad')].some((e) => e.textContent === {json.dumps(unread)} && e.offsetParent)"
+        assert wait_until(page, top, 10), "and at the card's top"
+    finally:
+        page.unroute(TARGETS_READ)
+        page.unroute(LIST_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
 
 
 def test_sftp_key_and_host_key(page, case):

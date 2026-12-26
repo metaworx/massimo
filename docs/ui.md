@@ -1972,7 +1972,9 @@ the line keeps it once the toast has gone:
   every change of a key asks for the password where the server asks (AP KeyLife v1.3,
   Block 9):
   the dialog **Confirm with your password** ("The password asked again", below),
-  the page's own key included; a key with an end date (AP KeyLife,
+  the page's own key included;
+  the key's line and its Change… show a change the server took
+  also where the read that follows fails; a key with an end date (AP KeyLife,
   Block 4) says **ends …** on its line,
   and one past it **Ended** and **ended …**, listed to be revoked;
   **Create key** has the field **Ends**, a date and time, empty for no end date,
@@ -3413,6 +3415,17 @@ The server's sign, when it says an update is out, opens it at Software update.
   The errors of a backup, a copy, a job's steps, a target's test and scan,
   and a restore are said in the page's language by their codes (`refusalText`;
   AP ErrorCauses, D3-A), one without a code in the server's words.
+  Where the server took an action and the read that follows it fails,
+  the action's line says how it went, then why the list cannot be loaded,
+  and that once; a target or a key added,
+  a target or a key's label saved and a key confirmed stand all the same,
+  put into the list as the server answered them,
+  so that the next save does not send what was,
+  and a key made has its row, where its secret part shows.
+  A read that follows no action says why under the targets or the keys,
+  the list of backups' at the card's top.
+  A read of the targets or of the keys that a newer one,
+  or a change's answer, overtook is dropped.
   - **Backups**:
     a fold per backup, newest first, its head when it was made, its size,
     its SHA-256 shortened, which a click copies whole without unfolding,
