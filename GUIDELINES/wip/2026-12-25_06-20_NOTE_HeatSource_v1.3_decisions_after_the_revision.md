@@ -68,4 +68,41 @@ The owner's decisions of 2026-12-25, taken after v1.3 of
     for the log's keep time, outside the cap of 32.
     Block 5 must bound that:
     bound the kept deleted rows per integration, or write no line for the put.
-- The next free decision number is D23.
+- **The units stream as built (Block 4),** where it differs from the Design:
+  - `unit` and `unit_state` both carry the whole unit,
+    as a read answers it, not the values alone,
+    so that every name is in the subscriber's language.
+  - A replay shows each unit as it is now,
+    collapsed to one event per unit,
+    so that nothing a caller has since lost is sent again
+    and a reconnect does not repeat one unit for every change.
+    Not every replayed event carries an id.
+  - An id is resumed only from a key's first stream on,
+    and `unit_gone` goes only for a unit sent to that key,
+    so that a made-up id gives away no unit's uuid.
+    A replay also sends `unit_gone` for a unit made and deleted since the id
+    where the key was sent it,
+    since a client may have read it and been cut off.
+  - `resync` carries an empty `id:`,
+    so that a client cut off within what follows starts over.
+- **D23-A**, taken by the owner on 2026-12-26:
+  a unit that becomes unavailable is sent on the units' stream
+  as `unit_state`, or as `unit` where its description changed too,
+  whole, with `available` false.
+  `unit_gone` is only for a unit that was removed
+  or that the caller sees no more, and carries no reason.
+  This supersedes the Design's "`unit_gone`: unavailable".
+- **D24-B**, taken by the owner on 2026-12-26:
+  a caller that gains or loses `units.control` while its stream is open
+  is sent its visible units again, as `unit` with no id,
+  at the keep-alive that notices it,
+  and before the replay of a resume
+  from an id no newer than one at which the key was sent the other marks.
+- **A condition for Block 9:**
+  event ids count the changes of hidden units too,
+  so their gaps tell how much those change.
+  A scoped caller must get ids as the apartment stream's `scopedIDs` gives them,
+  a count of its own.
+- The next free decision number is D29:
+  D25-A, D26-A and D27-A are Block 7's, recorded on its branch,
+  and D28 is open.

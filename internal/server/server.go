@@ -15,6 +15,8 @@
 //	GET  /api/v1/units, /api/v1/units/{id}           the heating units the caller sees (units_api.go)
 //	PUT  /api/v1/units/{source_key}                  a unit's description, by its source integration's own key
 //	PATCH /api/v1/units/{source_key}/state           its state, by the same key
+//	GET  /api/v1/units/events                        the units' stream (unit_events.go)
+//	POST /api/v1/units/events/ticket                 a single-use ticket that opens it
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -642,6 +644,9 @@ type Server struct {
 	// keepAlive, docs/testing.md), rather than wait for keep-alives
 	// that a loaded runner spaces out.
 	streamNudge nudge
+	// unitStream is the heating units' stream, of the whole server
+	// (unit_events.go).
+	unitStream unitStream
 
 	// apiAddr is where the API listens (SetAPIAddr), under mu, for GET
 	// /api/v1/system; proxyCheck the proxy's certificate (proxied.go).
@@ -780,11 +785,9 @@ type runtime struct {
 
 	subs   map[chan event]*subscriber // the stream subscribers (resume.go)
 	subsMu sync.Mutex
-	// epoch, seq and replay number the stream's events and keep the last
-	// of them for a reconnecting client, under subsMu (resume.go).
-	epoch  string
-	seq    uint64
-	replay []published
+	// eventRing numbers the stream's events and keeps the last of them
+	// for a reconnecting client, under subsMu (resume.go).
+	eventRing[published]
 	// ring is the server's (Server.ring), under whose lock events is
 	// changed and read; events is the last logSize events, for GET …/log
 	// of a Cube without a row in the store, each with its id.
@@ -2231,6 +2234,7 @@ func (s *Server) routes() {
 	s.configRoutes(api)
 	s.repairRoutes(api)
 	s.unitRoutes(api)
+	s.unitStreamRoutes(api)
 	s.serverBackupRoutes(api)
 	s.newBoxRoutes(api)
 	s.uiRoutes(mux)

@@ -344,7 +344,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
-| `units.read` | see the heating units an integration bridges ("Units", below) | `GET /api/v1/units`, `GET /api/v1/units/{id}` |
+| `units.read` | see the heating units an integration bridges ("Units", below) | `GET /api/v1/units`, `GET /api/v1/units/{id}`, `GET /api/v1/units/events`, `POST /api/v1/units/events/ticket` |
 | `units.control` | control the heating units; no route yet, each unit's answer says what the caller may control | none yet |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
@@ -6138,6 +6138,11 @@ They are for display alone: values and keys stay the source's.
   an error's `item` repeats the path's segment percent-decoded,
   cut after at most 64 bytes with `…`.
 
+A `PUT` or `DELETE` that changes a label sends `unit`
+on the units' stream ("GET /api/v1/units/events", below)
+to each subscriber who sees the unit, named in its language;
+one that changes nothing sends nothing.
+
 All need `rename` and a unit the caller sees ("Who sees a unit"), not `units.control`;
 any other unit, a deleted one among them, is `404` `unit_unknown`.
 The bodies, answers and languages are those of the other labels ("Labels", below);
@@ -6160,6 +6165,90 @@ The row's `path` names an item without an option's value
 (`option:<field>:`, of a field's key that holds `:` its part before it),
 and holds `…` for a text that is no item's form.
 An item of `.` or `..` is no route: `404`, with no redirect.
+
+### GET /api/v1/units/events
+
+The units' stream, a `text/event-stream` of the whole server,
+beside the Cubes' and the apartments' own (`units.read`).
+It takes a token in a header,
+or `?ticket=` of `POST /api/v1/units/events/ticket`
+(`{"ticket": "…", "expires_at": "…"}`, single-use and good for a minute),
+which opens this stream and no other;
+`?lang=` names the language as on a Cube's stream.
+A scoped user reaches neither route (`404`), as no unit route.
+
+On connect, one `unit` event per unit the caller sees,
+then an event for each change:
+
+```
+id: u1abc-7
+event: unit_state
+data: {"id":"<uuid>","label":"Pelletsheizung","available":true,…}
+
+event: unit_gone
+data: {"id":"<uuid>"}
+```
+
+| Event | Data | When |
+|-------|------|------|
+| `unit` | the unit, as `GET /api/v1/units/{id}` answers it | on connect; its description or labels changed; the caller sees it from now on |
+| `unit_state` | the unit, likewise | its values or availability changed |
+| `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
+
+A unit that becomes unavailable
+(its integration was disabled or revoked, or its source says so)
+is not gone:
+it comes as `unit_state`, or as `unit` where its description changed too,
+with `available` false.
+
+A unit is filtered for each subscriber by the rules above, "Who sees a unit",
+and named in that caller's language:
+the source's own key and an integration from which the units are hidden
+get no event of them.
+Turning `units_to_integrations` on shows the units to other integrations
+(`unit`), turning it off takes them away (`unit_gone`).
+An integration enabled again changes nothing,
+since its units stay unavailable until their source says otherwise.
+
+Ids are `u<epoch>-<number>`;
+of the events on connect only the last carries one, the newest.
+A client that reconnects with the last id it read,
+in `Last-Event-ID` or `last_event_id`, gets one event for each unit
+that changed since, with the unit as it is now;
+not every one of these carries an id;
+an id the server no longer holds gets a `resync` event,
+then the units it sees, and the client drops any other.
+So does an id from before the first stream that the same key,
+for the same user it acts for, opened:
+a new key starts over.
+The `resync` event carries an empty `id:`,
+so that an `EventSource` forgets its last id;
+a client that passes `last_event_id` itself drops it on `resync`,
+and every unit it shows.
+Cut off before the next id, it then starts over.
+Where the server has forgotten the key,
+the newest id itself may get `resync` once more.
+A `unit_gone` comes only for a unit that the stream sent that key.
+A replay may name one that the client does not show,
+made and deleted again since its id; the client ignores it.
+Another installation id accepted for an integration,
+and a restore of a server backup, end every units stream,
+and its client gets `resync`.
+A comment line every 30 seconds keeps the stream alive,
+and at each the caller is asked again whether it is let in,
+for `units.read`, not `read`.
+A caller that has gained or lost `units.control` since the line before
+is sent the units it sees again there, as `unit`,
+so that their `control` marks are right;
+these events carry no id.
+A client that reconnects gets the same, before its replay,
+where the key was sent events with the other marks
+at the id it sends or later:
+it may then get a unit it already shows as it is.
+The server remembers this and the units it sent for 4096 keys;
+past that it forgets those with no stream open, which get `resync`.
+A client that falls behind is sent what is queued, then the stream ends;
+it is sent none of what the server no longer holds.
 
 ### GET /api/v1/cubes
 

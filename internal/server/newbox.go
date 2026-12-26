@@ -684,6 +684,7 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.log.Info("a new box started from a backup", "scopes", strings.Join(res.Selection.Scopes, ","), "files", len(res.Files), "remote", s.clientIP(r))
+	s.unitStreamReset() // the units and integrations are the backup's now
 	ans := serverRestoreAnswer{At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes), Serials: orEmpty(res.Selection.Serials), Report: res.Report,
 		Files: orEmpty(res.Files), Cubes: orEmpty(res.Report.Cubes)}
 	// Once the server changed it restarts, an error of a file after the
