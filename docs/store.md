@@ -1644,6 +1644,7 @@ A binary for 202 or later reads the file and writes its log rows without them.
 Its down part, `0300_log_setpoints.down.sql`, drops the indexes and the columns,
 taking the file back to 204;
 it loses the room and the setpoint source of every log row, and only that.
+
 `0301_config_runs.sql` (AP HouseSettings v1.5, Block 3)
 adds the tables `config_runs` and `config_run_values`
 with the indexes `config_runs_cube` and `config_runs_command`,
@@ -1652,6 +1653,7 @@ A binary for 202 or later reads the file, neither resumes nor locks,
 and leaves the rows.
 Its down part, `0301_config_runs.down.sql`, drops both tables,
 taking the file back to 300; only the settings runs are lost.
+
 `0302_log_settled.sql`, after 0301 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
 adds `log.settled_by_id`, the line that settled a warning or an error,
 and the index of the open rows, `log_open`
@@ -4544,7 +4546,7 @@ and one whose settling line was pruned stays settled.
   settles nothing.
   The server's has it from its start, also where it cannot read
   how far the backfill is: the alerts are then pending until the backfill has looked.
-- The rows that end by their time, a hold and a lockout,
+- The rows that end by their time, a hold, a lockout and a settings run,
   are marked by the writer's daily pass and its pass at the start,
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
