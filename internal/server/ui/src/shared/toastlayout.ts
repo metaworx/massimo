@@ -11,14 +11,17 @@
  * and how far a text is shrunk for it (cuts). Everything is in px along the
  * column's own axis, y the distance from its foot; the direction the column
  * grows is one parameter of the drawing (toward), and only the foot is built
- * (D88-A). The store (toaststore.ts) asks for these with what it knows of
- * the page in an Env, so that nothing here reads the page.
+ * (UiCleanup.D88-A). The store (toaststore.ts) asks for these with what it
+ * knows of the page in an Env, so that nothing here reads the page.
  */
 
 import { EDGES, GAP, LEAST_TEXT, NEAR, STEP } from "./toastconst";
 import type { ToastEntry } from "./toaststore";
 
-/** The way a column grows from its anchor: up from the window's foot; the top-right column D88-A leaves for a later need is not built. */
+/**
+ * The way a column grows from its anchor: up from the window's foot;
+ * the top-right column UiCleanup.D88-A leaves for a later need is not built.
+ */
 export type Direction = "up";
 
 /** toward is a distance along the column's axis as a signed offset on the page's vertical axis. */

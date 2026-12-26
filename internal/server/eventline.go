@@ -196,7 +196,12 @@ func eventMessage(ev event) string {
 // eventLine writes a settled event's line to log, a logger without a
 // source of its own, for the Cube of serial ("" for the server's).
 func eventLine(log *slog.Logger, serial string, ev event) {
-	level, _ := store.ParseLevel(ev.Level)
+	// Every live event passes here before it is stored or kept in the
+	// ring, so a level nobody knows is said here, once.
+	level, ok := store.ParseLevel(ev.Level)
+	if !ok && log != nil {
+		log.Error("log: an event of an unknown level, kept as info", "level", ev.Level, "kind", ev.Kind)
+	}
 	ctx := context.Background()
 	if log == nil || !log.Enabled(ctx, slog.Level(level)) {
 		return

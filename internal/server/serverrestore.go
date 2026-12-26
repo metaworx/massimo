@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/serverbackup"
@@ -305,6 +306,9 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		if err != nil {
 			return restoreFail(err)
 		}
+	}
+	if slices.Contains(res.Selection.Scopes, store.ScopeUsers) || slices.Contains(res.Selection.Scopes, store.ScopeIntegrations) {
+		s.endRuns()
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),

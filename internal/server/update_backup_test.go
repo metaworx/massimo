@@ -116,9 +116,19 @@ func (b backupBox) settle() { b.s.updates.start.runs.Wait() }
 // beforeUpdate are st's backups before an update.
 func beforeUpdate(t *testing.T, st *store.Store) []store.ServerBackup {
 	t.Helper()
-	bs, err := st.ServerBackups(t.Context())
+	out, err := backupsBefore(t.Context(), st)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return out
+}
+
+// backupsBefore is beforeUpdate for a goroutine other than the test's, such
+// as the fake helper's start, which the server runs: it returns the error.
+func backupsBefore(ctx context.Context, st *store.Store) ([]store.ServerBackup, error) {
+	bs, err := st.ServerBackups(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var out []store.ServerBackup
 	for _, b := range bs {
@@ -126,7 +136,7 @@ func beforeUpdate(t *testing.T, st *store.Store) []store.ServerBackup {
 			out = append(out, b)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // updateLines are the server's update lines, newest first.
@@ -144,8 +154,9 @@ func TestUpdateTakesABackupFirst(t *testing.T) {
 	st := storekit.Open(t, "")
 	addBackupKey(t, st)
 	var seen []store.ServerBackup
+	var seenErr error
 	var b backupBox
-	b = newBackupBox(t, st, func() { seen = beforeUpdate(t, st) })
+	b = newBackupBox(t, st, func() { seen, seenErr = backupsBefore(t.Context(), st) })
 	if v, _ := b.state(t); v == nil || v.State != backupReady {
 		t.Fatalf("before: %+v", v)
 	}
@@ -154,6 +165,9 @@ func TestUpdateTakesABackupFirst(t *testing.T) {
 		t.Fatalf("POST: %d %s", code, body)
 	}
 	b.settle()
+	if seenErr != nil {
+		t.Fatal(seenErr)
+	}
 	if b.starts.Load() != 1 || len(seen) != 1 {
 		t.Fatalf("%d starts, %d backups before an update at the start", b.starts.Load(), len(seen))
 	}

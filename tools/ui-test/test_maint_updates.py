@@ -418,7 +418,9 @@ def test_the_channels_own_change_event_reads_nothing_behind_its_back(page, case)
     """beta chosen, then stable while beta's release check is held; the
     change event of beta's PUT comes late: it reads nothing while the
     page's own change is under way, so the select never shows beta after
-    stable was chosen."""
+    stable was chosen. Once both changes have ended, the settings are read
+    once more for the event that was missed: three reads for two changes,
+    two where ownChannelEnded drops the read."""
     puts = channel_routes(page)
     checks = []
     safe_route(page, "**/api/v1/update?refresh=1", lambda route: checks.append(route) if route.request.method == "GET" else route.fallback())
@@ -438,7 +440,10 @@ def test_the_channels_own_change_event_reads_nothing_behind_its_back(page, case)
         answered(page, held=checks)
         assert len(reads) == n, f"the late event reads nothing while the page's own change is under way ({len(reads) - n})"
         for c in checks:
-            c.fallback()
+            released(page, c, fallback=True)
+        assert wait_held(page, reads, n=n + 3), f"one read by each change and one for the missed event ({len(reads) - n})"
+        answered(page)
+        assert len(reads) == n + 3, f"one read by each change and one for the missed event ({len(reads) - n})"
         assert wait_until(page, "document.getElementById('update-text').textContent.includes('stable')", 5), "stable's check"
         frames(page)
         seen = page.evaluate("() => { clearInterval(window.__watch); return window.__seen; }")

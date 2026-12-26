@@ -3251,23 +3251,33 @@ def wrong_totp(secret):
     return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
 
 
+def confirm_factor(name, token, secret):
+    """The first code of a secret that name's session token asked for sent
+    (PUT api/v1/users/<name>/second-factor), as the step before now's, so
+    that the test has now's and the next left (totp_code, offsets 0 and 1);
+    the answer's JSON, with the recovery codes. That code is good only to
+    the end of now's step (the server takes the step before, now's and the
+    next), so where a step passed between its making and the server's check
+    (a 403) it is sent once more, made anew."""
+    from conftest import api_call  # conftest imports this file
+    path = f"api/v1/users/{name}/second-factor"
+    try:
+        return api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        return api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
+
+
 def enrol_factor(name, token, password=None, proof=None):
     """The second factor of user name turned on through its session token,
     as the user itself does it, by the API: the secret asked for (the
     change takes password, or proof, a proof of it, in its header), its
-    first code the step before now's, so that the test has now's and the
-    next left (totp_code, offsets 0 and 1), retried once where a step passed
-    meanwhile; (its secret, its recovery codes)."""
+    first code sent by confirm_factor (the step before now's, with the step
+    retry); (its secret, its recovery codes)."""
     from conftest import api_call  # conftest imports this file
-    path = f"api/v1/users/{name}/second-factor"
-    secret = api_call("POST", path, token=token, password=password, proof=proof)["secret"]
-    try:
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
-    except urllib.error.HTTPError as e:
-        if e.code != 403:
-            raise
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
-    return secret, done["recovery_codes"]
+    secret = api_call("POST", f"api/v1/users/{name}/second-factor", token=token, password=password, proof=proof)["secret"]
+    return secret, confirm_factor(name, token, secret)["recovery_codes"]
 
 
 def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
@@ -4463,7 +4473,12 @@ def saved_line(page, value):
 
 
 def row_top(page, sel):
-    """The top of the row of a list, from the page's top, in px."""
+    """The top of the row of a list, from the page's top, in px. A test
+    that compares it with a later one measures the first after
+    answered(page): Maintenance's Software update card, above the rows,
+    draws its channel and automatic rows only once its reads have
+    answered, the versions and then the settings, and they push every row
+    below them down by their height (test_limits.py)."""
     return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
 
 
