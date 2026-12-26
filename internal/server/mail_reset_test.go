@@ -814,9 +814,11 @@ func TestResetNeedsAPassword(t *testing.T) {
 		}
 	}
 	put(`{"per_day":50}`, 200, "") // the mark is live
-	put(`{"reset":true}`, 403, "reset_needs_password")
+	put(`{"reset":true}`, 403, "mail_needs_password")
+	put(`{"host":"mail.example.org"}`, 403, "mail_needs_password")
+	put(`{"on":false}`, 403, "mail_needs_password")
 	a.put(t, `{"reset":true,"reset_excluded":["viewer"]}`)
-	put(`{"reset_excluded":[]}`, 403, "reset_needs_password")
+	put(`{"reset_excluded":[]}`, 403, "mail_needs_password")
 	put(`{"reset_excluded":["viewer","manager"]}`, 200, "")
 	put(`{"reset":false}`, 200, "")
 }

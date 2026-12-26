@@ -3742,7 +3742,12 @@ paths:
       description: |
         The fields given; a field left out stays, the password too, and ""
         removes it. A change of host, port, mode, user or ca removes the
-        stored password unless the request sends one.
+        stored password unless the request sends one. A change of host,
+        port, mode, user, ca, password, from, from_name or reply_to,
+        switching mail or the security notices off, lifting a restore's hold
+        and the reset turned on or widened ask the password itself or a proof
+        of it, never a session's mark (403 password_needed, or
+        mail_needs_password for a user without one).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -3767,12 +3772,14 @@ paths:
       summary: Dismiss that a restore switched mail off
       x-capability: mail
       description: |
-        After a restore of the users mail is off and no waiting mail ages
-        (off_by_restore). This ends that with mail switched off as any
-        other; PUT /api/v1/mail with on true ends it by switching on.
-        Asks for the password.
-        Nothing to dismiss changes nothing.
+        After a restore of the users, or of another mail server, mail is off
+        and no waiting mail ages (off_by_restore). This ends that with mail
+        switched off as any other; PUT /api/v1/mail with on true ends it by
+        switching on. Asks the password itself or a proof of it, never a
+        session's mark (403 password_needed, or mail_needs_password for a
+        user without one). Nothing to dismiss changes nothing.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -9949,7 +9956,7 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, enum: [none, set, lost], description: "Whether a password is stored; it is never answered. lost: it does not open, or was sealed for another server"}
         security_notices: {type: boolean, description: "Security notices are queued"}
-        off_by_restore: {type: boolean, description: "A restore of the users switched mail off and nobody has answered it: on is then false, and nothing is sent"}
+        off_by_restore: {type: boolean, description: "A restore (of the users, or of another mail server) switched mail off and nobody has answered it: on is then false, and nothing is sent"}
         waiting: {type: integer, description: "The mails that wait while off_by_restore, 0 otherwise"}
         public_url: {type: string, description: "The https address mailed links go to; empty where there is none, and no link is mailed"}
         reset: {type: boolean, description: "Password reset by mail is switched on"}
@@ -9995,7 +10002,7 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, description: "Stored sealed; \"\" removes it"}
         security_notices: {type: boolean, description: "Switch the security notices; the owners are mailed of either change"}
-        reset: {type: boolean, description: "Switch the password reset by mail; turning it on asks the password or a proof of it, never a session's mark (403 reset_needs_password for a user without one), and the owners are mailed of a change"}
+        reset: {type: boolean, description: "Switch the password reset by mail; turning it on asks the password or a proof of it, never a session's mark (403 mail_needs_password for a user without one), and the owners are mailed of a change"}
         reset_excluded: {type: array, items: {type: string}, description: "The whole list of role keys left out of the reset; taking one out asks as turning the reset on. An unknown key is refused, that of a removed role dropped"}
     MailTest:
       type: object

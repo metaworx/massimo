@@ -133,7 +133,10 @@ func TestMailOffByRestoreThenOn(t *testing.T) {
 	if v.OffByRestore || !v.On {
 		t.Errorf("switched on: %+v", v)
 	}
-	testkit.Eventually(t, "what waited", func() bool { return len(n.fake.Messages()) == before+1 })
+	// and the owner's notice of the lift
+	testkit.Eventually(t, "what waited and the lift's notice", func() bool {
+		return len(n.fake.Messages()) == before+2 && changedNotices(t, n.fake, "olga@example.org") == 1
+	})
 	wantAlerts(t, n)
 }
 

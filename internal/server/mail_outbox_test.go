@@ -118,6 +118,13 @@ func (r *outboxRig) put(t *testing.T, body string) {
 			if err != nil || !ok {
 				t.Fatal(ok, err)
 			}
+			// where mail goes is changed with a password alone, which the
+			// bootstrap user gets here where a test gave it none
+			if !owner.HasPassword {
+				if err := r.st.SetPassword(t.Context(), store.BootstrapUser, "the rig's password 1", 0); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if code, why := askedWith(t, r.ts, "PUT", mailRoute, "secret", body, proofFor(t, r.s, owner.ID)); code != 200 {
 				t.Fatalf("put: %d %s", code, why)
 			}

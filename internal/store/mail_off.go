@@ -3,10 +3,11 @@
 
 package store
 
-// A restore of the users switches mail off (AP Mail v1.0, Block 7;
-// docs/store.md, "Mail off by a restore"): the restored accounts and
-// addresses are those of the backup's time, so that a person looks before
-// anything is mailed to them. The mail settings' switch goes off, and the
+// A restore switches mail off (AP Mail v1.0, Block 7; docs/store.md, "Mail
+// off by a restore") where it brings users, whose accounts and addresses are
+// those of the backup's time, or where the settings it brings send mail to
+// another server or switch the security notices: a person looks before
+// anything is mailed. The mail settings' switch goes off, and the
 // box's own setting MailRestoreKey, which no restore replaces, says that a
 // restore did it: until a holder of mail switches mail on again or dismisses
 // the warning, nothing is sent, whatever a later restore of the settings
@@ -112,18 +113,31 @@ func (s *Store) putMailRestore(ctx context.Context, tx *sql.Tx, m MailRestore, b
 	return s.writeSettingIn(ctx, tx, MailRestoreKey, string(raw), by)
 }
 
-// mailOff switches mail off after a restore of the users and marks the hold,
-// also where mail is not set up: a later restore of the settings, or a
-// set-up, meets it. The mails that wait with a link are cancelled: the
-// restore removed their links.
-func (r *restorer) mailOff(ctx context.Context) error {
-	if !r.scopes[ScopeUsers] {
+// mailOff switches mail off after a restore and marks the hold, also where
+// mail is not set up: a later restore of the settings, or a set-up, meets it.
+// before is the mail settings as the box had them (resetSwitch): a restore of
+// the settings alone holds mail only where the server's identity (serverMark)
+// or the notices' switch is another now. After a restore of the users the
+// mails that wait with a link are cancelled: it removed their links.
+func (r *restorer) mailOff(ctx context.Context, before Mail) error {
+	users := r.scopes[ScopeUsers]
+	if !users && !r.scopes[ScopeSettings] {
 		return nil
 	}
 	failed := func(err error) error { return fmt.Errorf("store: restore: mail off: %w", err) }
 	m := DefaultMail()
 	if err := readSettingIn(ctx, r.tx, MailKey, &m); err != nil {
 		return failed(err)
+	}
+	if !users {
+		// a hold that stands already holds these settings besides
+		var held MailRestore
+		if err := readSettingIn(ctx, r.tx, MailRestoreKey, &held); err != nil {
+			return failed(err)
+		}
+		if held.Off || before.sameServer(m) && before.NoticesOff == m.NoticesOff {
+			return nil
+		}
 	}
 	switched := m.On && m.Ready()
 	if switched {
@@ -139,9 +153,11 @@ func (r *restorer) mailOff(ctx context.Context) error {
 	if err := r.s.putMailRestore(ctx, r.tx, MailRestore{Off: true, Since: r.s.now().UTC()}, 0); err != nil {
 		return failed(err)
 	}
-	if _, err := r.tx.ExecContext(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
-		WHERE state IN (?, ?) AND expires_at IS NOT NULL`, MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
-		return failed(err)
+	if users {
+		if _, err := r.tx.ExecContext(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+			WHERE state IN (?, ?) AND expires_at IS NOT NULL`, MailCancelled, r.s.nowText(), MailQueued, MailSending); err != nil {
+			return failed(err)
+		}
 	}
 	if switched {
 		var off RestoreMailOff

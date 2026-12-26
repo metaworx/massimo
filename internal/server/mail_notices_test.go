@@ -1198,18 +1198,30 @@ func TestMailNoticeShareOfADay(t *testing.T) {
 	}
 }
 
-// The line a restore asks of a notice is the one every language writes.
+// The line a restore asks of a notice is the one every language writes, and
+// the one before it still counts.
 func TestMailNoticeClosings(t *testing.T) {
 	t.Parallel()
 	var want []string
 	for _, lang := range store.LabelLanguages {
 		want = append(want, mailTables(t)[lang]["mail.notice.never"])
 	}
+	// today's lead, one of each language; those of before stay after them
 	got := store.NoticeClosings()
-	slices.Sort(got)
+	if len(got) < 2*len(want) {
+		t.Fatalf("%q: the closings of before are gone", got)
+	}
+	current := slices.Clone(got[:len(want)])
+	slices.Sort(current)
 	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("%q, the texts %q", got, want)
+	if !slices.Equal(current, want) {
+		t.Errorf("%q, the texts %q", current, want)
+	}
+	// a mail that asks for a link to be opened is true to none of them
+	for _, line := range got[:len(want)] {
+		if slices.Contains(got[len(want):], line) {
+			t.Errorf("%q is a closing of before", line)
+		}
 	}
 }
 

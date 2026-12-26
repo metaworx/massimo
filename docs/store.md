@@ -4732,7 +4732,9 @@ none is brought over either, and the line counts them as left.
 
 ##### Mail off by a restore
 
-A restore of `users` (`internal/store/mail_off.go`) writes in its own
+A restore of `users`, and one of `settings` that brings another mail server
+(host, port, mode, user or CA certificate) or another switch of the security
+notices (`internal/store/mail_off.go`), writes in its own
 transaction, whether or not mail is set up:
 
 - the switch of `mail` off, where it is set up;
@@ -4742,7 +4744,8 @@ transaction, whether or not mail is set up:
   with mail on neither switch it on nor lift it,
   and it survives restarts, a key taken by the restore included
   (the outbox is then held until the restart, and off by the restore after it);
-- the waiting mails that carry a link cancelled: the restore removed the links.
+- after a restore of `users`, the waiting mails that carry a link cancelled:
+  the restore removed the links.
 
 The restore also cancels every waiting mail to an address at which its
 restored user gets no security notices.

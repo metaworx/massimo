@@ -768,6 +768,10 @@ which passes it on and signs it with DKIM.
 - The password is stored sealed and never shown again.
   Changing the smarthost, port, connection, user name or CA certificate
   forgets it, so enter it again with the change.
+- A change of the smarthost, port, connection, user name, password,
+  CA certificate, sender or reply-to address, and switching mail
+  or the security notices off, asks for your password every time:
+  an owner without one sets one first.
 - For a smarthost with its own **CA certificate**: whoever holds that authority
   and can answer for the server's name reads the password and every link.
 - **Send test mail** sends one message by the saved settings,
@@ -777,8 +781,9 @@ which passes it on and signs it with DKIM.
   the one chosen under **My settings**,
   else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
-- **After a restore of the users** mail is off, so that you can look
-  at the restored accounts before anything is mailed to them.
+- **After a restore of the users**, or of settings with another mail server
+  or another **Security notices** switch, mail is off, so that you can look
+  before anything is mailed.
   The card says so and how many mails wait, and the log holds a warning.
   Switch **Send mail** on and save to send them,
   or press **Dismiss** to leave mail off; both ask for your password.
@@ -792,7 +797,9 @@ which passes it on and signs it with DKIM.
   Every owner is mailed when it is switched off and on again,
   and the card and the log say so while it is off.
   Switching **Send mail** off, or changing any other setting of the card,
-  mails every owner too, by the settings of before, at most 6 a day.
+  mails every owner too, by the settings of before,
+  also while the switch is off.
+  Changes that asked no password, such as the limits, mail at most 6 a day.
   The log warns where that mail could not go, also after `massimo mail off`,
   and while security notices wait with mail off.
 

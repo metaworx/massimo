@@ -143,6 +143,8 @@ func (s *Server) takeAsk(w http.ResponseWriter, r *http.Request, id string) erro
 			a.skip = false
 		}
 		auditTarget(r, "user:"+p.login.name)
+		// the mail that says more asked points here
+		s.log.Info("a reset of a second factor asked", "user", u.Name, "remote", ip)
 		s.askManagers(u, f.UUID, ip)
 	}
 	return nil

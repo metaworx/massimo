@@ -20,7 +20,7 @@ var (
 	codeMailLinkLimit        = errorCode("mail_link_limit", "too many link requests; try again later")
 	codeEmailAlone           = errorCode("email_alone", "the e-mail address is changed in a request of its own")
 	codeEmailNeedsPassword   = errorCode("email_needs_password", "set a password first: your e-mail address is changed with your password alone")
-	codeResetNeedsPassword   = errorCode("reset_needs_password", "set a password first: the password reset by mail is turned on, or widened, with your password alone")
+	codeMailNeedsPassword    = errorCode("mail_needs_password", "set a password first: where e-mail goes, switching it or its notices off, the password reset by mail and the warning after a restore are changed with your password alone")
 	codeEmailIntegrationUser = errorCode("email_integration_user", "%s is an integration's user, which has no e-mail address", "user")
 	codeEmailNonePending     = errorCode("email_none_pending", "no e-mail address waits to be confirmed")
 	codeEmailPendingChanged  = errorCode("email_pending_changed", "another e-mail address waits by now, or none; nothing was dropped")

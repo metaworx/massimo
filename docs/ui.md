@@ -4489,10 +4489,14 @@ connection, user name, password, CA certificate (PEM text),
 sender name and address, reply-to address and the two limits, and **Save**,
 which sends the changed fields and, as every change that gives access,
 may ask for the password.
+A change of where mail goes or in whose name, and switching **Send mail**
+or **Security notices** off, asks for it every time,
+and a user without a password is told to set one first
+(`mail_needs_password`).
 The switch **Password reset by mail** shows, while on, its warning
 and the roles left out of it; turning it on, or taking a role back in,
 by a user without a password is refused,
-and the form's line says to set one first (`reset_needs_password`).
+and the form's line says to set one first (`mail_needs_password`).
 The password's field is always empty: the line under it says none is stored,
 one is set, or the stored one can no longer be read,
 and, while the server's fields differ, that saving forgets it.
@@ -4502,7 +4506,7 @@ with its reply where it gave one;
 it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
-After a restore of the users, a block above the form says that mail is off
+After a restore of the users, or of another mail server, a block above the form says that mail is off
 for that reason and how many mails wait, with **Dismiss**
 (mail stays off; it asks for the password);
 the switch **Send mail** reads off, and switching it on

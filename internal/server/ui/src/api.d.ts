@@ -713,8 +713,8 @@ export interface MailSettings {
   /** Security notices are queued */
   security_notices: boolean;
   /**
-   * A restore of the users switched mail off and nobody has answered it: on is
-   * then false, and nothing is sent
+   * A restore (of the users, or of another mail server) switched mail off and
+   * nobody has answered it: on is then false, and nothing is sent
    */
   off_by_restore: boolean;
   /** The mails that wait while off_by_restore, 0 otherwise */
@@ -792,7 +792,7 @@ export interface MailWrite {
   security_notices?: boolean;
   /**
    * Switch the password reset by mail; turning it on asks the password or a
-   * proof of it, never a session's mark (403 reset_needs_password for a user
+   * proof of it, never a session's mark (403 mail_needs_password for a user
    * without one), and the owners are mailed of a change
    */
   reset?: boolean;

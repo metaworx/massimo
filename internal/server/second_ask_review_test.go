@@ -271,6 +271,16 @@ func TestAskManagerAuditRows(t *testing.T) {
 	if n := count(); n != 1 {
 		t.Errorf("%d rows of one step's requests", n)
 	}
+	// the log names who asked, as the mail that says more asked promises
+	named := 0
+	for _, rec := range a.log.Since(0, func(testkit.Record) bool { return true }) {
+		if strings.Contains(rec.Line, "a reset of a second factor asked") && strings.Contains(rec.Line, "user=ann") {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Errorf("%d lines of the request", named)
+	}
 }
 
 // One ask is mailed to factorAsksPerAsk managers at most: the lowest rank

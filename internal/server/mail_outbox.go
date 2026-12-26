@@ -108,6 +108,9 @@ type outgoingMail struct {
 	// former says that the account's change that the mail tells took To
 	// from it: it is admitted, for a security notice alone (queueTo)
 	former bool
+	// always says that the recipient's bounds do not hold this mail back: a
+	// notice of a change that cost the password itself (toldBy.always)
+	always bool
 }
 
 // mailKind is what a kind of mail is: its class, and the placeholders its
@@ -299,7 +302,7 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	if !on && !(class == store.MailNotice && m.Ready()) || s.opts.Store.ReadOnly() {
 		return mailOff, nil
 	}
-	if class == store.MailNotice && m.NoticesOff {
+	if class == store.MailNotice && m.NoticesOff && !noticeOfTheSwitch(q.Kind) {
 		return mailOff, nil
 	}
 	if k.link && s.mailPublicURL() == "" {
@@ -343,10 +346,10 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	_, err = add(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
 		// a reserved notice is bound by its kind's limit, and the one for
 		// what was dropped by its own
-		if q.Kind != store.NoticeMore && !store.NoticeReserved(q.Kind) && queueFull(rows, class, m.PerDay) {
+		if !q.always && q.Kind != store.NoticeMore && !store.NoticeReserved(q.Kind) && queueFull(rows, class, m.PerDay) {
 			return errMailFull
 		}
-		if overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q) {
+		if !q.always && (overRecipient(s.opts.Store, rows, since, q, class, verified) || overKind(s.opts.Store, rows, since, q)) {
 			return errMailLimit
 		}
 		return nil

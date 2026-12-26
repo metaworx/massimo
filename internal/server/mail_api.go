@@ -210,8 +210,8 @@ func (s *Server) postMailDismiss(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// it ends the hold, which a session alone does not
-	if err := s.asks(r, askGive); err != nil {
+	// it ends the hold, which asks the password itself
+	if err := s.asksItself(w, r, st); err != nil {
 		return err
 	}
 	s.settleMu.Lock()
@@ -244,9 +244,40 @@ func (s *Server) dismissRestore(r *http.Request) error {
 		return err
 	}
 	s.logMail(mailStateDismissed, "info")
+	// the owners are told at the lift: the notice waits for mail to be on
+	by := s.requestBy(r)
+	by.always, by.outcome = true, outcomeOff
+	s.tellOwnersBy(r, noticeMailChanged, by)
 	s.mailChanged()
 	s.log.Info("mail stays off: the restore's warning dismissed", "remote", s.clientIP(r))
 	return nil
+}
+
+// asksItself is asks for a change that the password itself, or a proof of
+// it, has to make: a session's mark is not enough, and a user without a
+// password makes none.
+func (s *Server) asksItself(w http.ResponseWriter, r *http.Request, st *store.Store) error {
+	if s.unasked(r) {
+		return nil
+	}
+	p := principalOf(r)
+	if !p.user.HasPassword {
+		return refuse(http.StatusForbidden, codeMailNeedsPassword)
+	}
+	_, err := s.provesOwn(w, r, st, p.user, userRequest{})
+	return err
+}
+
+// errMailChangedUnder is a write of the mail settings refused because they
+// changed since the request was asked for no password.
+var errMailChangedUnder = errors.New("the mail settings changed under the request")
+
+// mailRedirected reports whether m sends mail elsewhere or in another name
+// than old does: the server, the account, the certificate's authorities, or
+// the sender and where replies go.
+func mailRedirected(old, m store.Mail) bool {
+	return m.Host != old.Host || m.Port != old.Port || m.Mode != old.Mode || m.User != old.User || m.CA != old.CA ||
+		m.From != old.From || m.FromName != old.FromName || m.ReplyTo != old.ReplyTo
 }
 
 // apply puts the request's fields into m, each checked, a refusal naming
@@ -386,64 +417,83 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	}
 	m.ResetExcluded = slices.DeleteFunc(slices.Clone(m.ResetExcluded), gone)
 	left := slices.DeleteFunc(slices.Clone(old.ResetExcluded), gone)
-	// the reset turned on, or a role taken back into it, asks the password
-	// itself or a proof of it, never a session's mark, so that a user
-	// without a password does neither
+	restored, err := st.MailRestore(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	// what asks the password itself or a proof of it, never a session's
+	// mark, so that a user without a password does none of it: whoever sets
+	// where mail goes reads every link mailed, and whoever silences it is
+	// not seen. So does the reset turned on, or a role taken back into it
 	widens := m.Reset && !old.Reset || slices.ContainsFunc(left, func(key string) bool { return !slices.Contains(m.ResetExcluded, key) })
-	if p := principalOf(r); widens && !s.unasked(r) {
-		if !p.user.HasPassword {
-			return refuse(http.StatusForbidden, codeResetNeedsPassword)
-		}
-		if _, err := s.provesOwn(w, r, st, p.user, userRequest{}); err != nil {
+	redirects := mailRedirected(old, m) || req.Password != nil && (*req.Password != before.Password || before.Lost)
+	silenced := old.On && !m.On
+	muted := !was && m.NoticesOff
+	// switching mail on answers a restore's hold
+	lifts := restored.Off && req.On != nil && *req.On
+	own := redirects || silenced || muted || lifts || widens
+	if own {
+		if err := s.asksItself(w, r, st); err != nil {
 			return err
 		}
 	} else if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	restored, err := st.MailRestore(r.Context())
-	if err != nil {
-		return fail(http.StatusInternalServerError, "%v", err)
-	}
 	// every change of how mail goes or whom it names, and switching it off,
-	// is told the owners by the settings of before, and so is the notices' own
-	// switch with it; else the owners' last notice is queued before that
-	// switch takes effect
+	// is told the owners by the settings of before, whatever the switch of
+	// the notices says; else their last notice is queued before that switch
+	// takes effect
 	same := m
 	same.On, same.NoticesOff = old.On, old.NoticesOff
 	// the reset's own settings change nothing of how mail goes
 	same.Reset, same.ResetExcluded = old.Reset, old.ResetExcluded
-	changed := !reflect.DeepEqual(same, old) || req.Password != nil && *req.Password != before.Password
-	silenced := old.On && !m.On
+	changed := !reflect.DeepEqual(same, old) || redirects
 	// the reset switched, or the roles it leaves out, has a notice of its own
 	resetChanged := m.Reset != old.Reset || !slices.Equal(m.ResetExcluded, left)
-	if old.Ready() && !restored.Off && !was && (silenced || changed || resetChanged) {
+	// what the password was proved for is told however many notices the
+	// day has had
+	by := s.requestBy(r)
+	by.always = own
+	if old.Ready() && (silenced || changed || resetChanged || lifts) {
 		var told []ownerNotice
-		if silenced || changed {
-			by := s.requestBy(r)
+		if silenced || changed || lifts {
+			n := by
 			if silenced {
-				by.outcome = outcomeOff
+				n.outcome = outcomeOff
 			}
-			told = append(told, ownerNotice{noticeMailChanged, by})
+			told = append(told, ownerNotice{noticeMailChanged, n})
 		}
 		if resetChanged {
-			by := s.requestBy(r)
-			by.outcome = outcomeReset
-			told = append(told, ownerNotice{noticeMailChanged, by})
+			n := by
+			n.outcome = outcomeReset
+			told = append(told, ownerNotice{noticeMailChanged, n})
 		}
-		if m.NoticesOff {
-			told = append(told, ownerNotice{noticeNoticesOff, s.requestBy(r)})
+		if muted {
+			told = append(told, ownerNotice{noticeNoticesOff, by})
 		}
-		s.tellOwnersOfMail(r, told, old, before, old.On)
-	} else if !was && m.NoticesOff {
-		s.tellOwners(r, noticeNoticesOff)
+		// a restore's hold sends nothing until it is lifted
+		s.tellOwnersOfMail(r, told, old, before, lifts || old.On && !restored.Off)
+	} else if muted {
+		s.tellOwnersBy(r, noticeNoticesOff, by)
 	}
 	m, secret, err := st.SetMail(r.Context(), func(m *store.Mail) error {
+		cur := *m
 		if err := req.apply(m); err != nil {
 			return err
+		}
+		// the settings changed since they were read, and the request now
+		// changes what it was not asked the password for
+		if !own && !s.unasked(r) && (mailRedirected(cur, *m) || cur.On && !m.On || !cur.NoticesOff && m.NoticesOff) {
+			return errMailChangedUnder
 		}
 		m.ResetExcluded = slices.DeleteFunc(m.ResetExcluded, gone)
 		return nil
 	}, req.Password, byOf(r))
+	// asked here, not within the write: the ask reads the store, whose one
+	// connection the write holds
+	if errors.Is(err, errMailChangedUnder) {
+		return s.passwordNeeded(r.Context(), principalOf(r).user)
+	}
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
@@ -465,7 +515,7 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 		password = "cleared"
 	}
 	if was && !m.NoticesOff {
-		s.tellOwners(r, noticeNoticesOn)
+		s.tellOwnersBy(r, noticeNoticesOn, by)
 	}
 	// switching mail on answers a restore's hold
 	if req.On != nil && *req.On {
@@ -477,6 +527,10 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 		s.settleMu.Unlock()
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		// a hold of mail that was not set up is told once it is
+		if lifted && !old.Ready() {
+			s.tellOwnersBy(r, noticeMailChanged, by)
 		}
 	}
 	s.mailChanged() // a paused outbox tries at once
