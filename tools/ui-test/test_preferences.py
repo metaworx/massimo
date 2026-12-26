@@ -436,3 +436,132 @@ def test_a_scheme_made_while_the_settings_are_read_is_kept(page, case):
     names = lambda: [c["name"] for c in ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []]
     ok, got = settled(page, names, lambda got: got == [name])
     assert ok, f"the scheme on the server: {got}"
+
+
+# --- a colour scheme that waits behind the settings' save (AP PageLeftovers, Block 9)
+
+SCHEME_STORED = """([n, bg]) => { const d = schemeDoc(schemeById('massimo'));
+  putCustomScheme(n, bg ? { ...d.light, bg } : d.light, d.dark); }"""
+
+
+def server_scheme_colours():
+    """The user's colour schemes as the server holds them, each (name, light background)."""
+    schemes = ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []
+    return [(s["name"], s["light"]["bg"].lower()) for s in schemes]
+
+
+def settings_save_held(reads, name):
+    """The poll typed and a colour scheme stored, and the settings' save held
+    on its way to the server, the scheme's waiting behind it: the held routes
+    and the page's saves of the schemes, a list that grows."""
+    page = reads.page
+    held, sent = [], []
+    hold(page, "**/api/v1/me/preferences/ui", "PUT", held, sent)
+    schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+    commit_field(page.locator("#poll-input"), "31")
+    page.evaluate(SCHEME_STORED, [name, None])
+    page.clock.run_for(2000)
+    assert wait_held(page, held), "the settings' save is out"
+    assert not schemes, "the scheme's waits behind it"
+    return held, schemes
+
+
+@pytest.mark.clock
+def test_a_scheme_waiting_behind_the_settings_save_survives_a_read(page, case):
+    """A read of the settings begun while the settings' save is out, the
+    scheme's waiting behind it, and answered with the preferences as they
+    were: the scheme is in the page and then on the server."""
+    reads = ReadsHeld(page)
+    name = f"Behind {case.width}-{case.lang}"
+    saves, schemes = settings_save_held(reads, name)
+    reads.read()
+    reads.answer(0, schemes=[])
+    assert page.evaluate("themeState.custom.map((c) => c.name)") == [name], "the scheme in the page"
+    released(page, saves[0])
+    page.clock.run_for(2000)
+    ok, got = settled(page, server_scheme_colours, lambda got: [n for n, _ in got] == [name])
+    assert ok, f"the scheme on the server: {got}"
+
+
+@pytest.mark.clock
+def test_a_scheme_changed_while_the_settings_save_is_out_goes_once(page, case):
+    """A colour scheme changed again while the settings' save is out, past
+    the change's own second: the server gets its newest colours, once."""
+    reads = ReadsHeld(page)
+    name = f"Once {case.width}-{case.lang}"
+    saves, schemes = settings_save_held(reads, name)
+    page.evaluate(SCHEME_STORED, [name, "#445566"])
+    page.clock.run_for(2000)
+    assert wait_held(page, schemes), "the changed scheme sent"
+    released(page, saves[0])
+    page.clock.run_for(2000)
+    answered(page, held=reads.held)
+    assert [[s["light"]["bg"] for s in p.post_data_json["schemes"]] for p in schemes] == [["#445566"]], "the newest colours, once"
+    ok, got = settled(page, server_scheme_colours, lambda got: got == [(name, "#445566")])
+    assert ok, f"the scheme on the server: {got}"
+
+
+@pytest.mark.clock
+def test_a_page_hidden_while_the_settings_save_is_out_sends_the_scheme(page, case):
+    """The page hidden while the settings' save is out: the scheme that waits
+    behind it goes at once, without waiting for that save."""
+    reads = ReadsHeld(page)
+    name = f"Hidden {case.width}-{case.lang}"
+    saves, schemes = settings_save_held(reads, name)
+    page.evaluate("""() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange')); }""")
+    assert wait_held(page, schemes), "the scheme sent as the page is hidden"
+    ok, got = settled(page, server_scheme_colours, lambda got: [n for n, _ in got] == [name])
+    assert ok, f"the scheme on the server, the settings' save still out: {got}"
+    released(page, saves[0])
+    page.clock.run_for(2000)
+    answered(page, held=reads.held)
+    assert len(schemes) == 1, f"and not sent again: {len(schemes)}"
+
+
+@pytest.mark.clock
+def test_a_scheme_whose_send_fails_as_the_page_is_hidden_is_sent_again(page, case, watch):
+    """The scheme that waits behind the settings' save goes as the page is
+    hidden, and the server does not take it; the page lives on: the scheme
+    is sent again and reaches the server."""
+    reads = ReadsHeld(page)
+    name = f"Again {case.width}-{case.lang}"
+    saves, schemes = settings_save_held(reads, name)
+    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PUT", status=500, error="disk full", watch=watch)
+    page.evaluate("""() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange')); }""")
+    assert wait_held(page, refusal.sent), "the scheme sent as the page is hidden, and refused"
+    answered(page, held=reads.held + saves)
+    page.evaluate("() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); }")
+    page.clock.run_for(2000)
+    ok, got = settled(page, server_scheme_colours, lambda got: [n for n, _ in got] == [name])
+    assert ok, f"the scheme sent again, on the server: {got}"
+    assert len(schemes) == 2, f"sent once more: {len(schemes)}"
+    released(page, saves[0])
+    page.clock.run_for(2000)
+    answered(page, held=reads.held)
+    assert len(schemes) == 2, f"and no more: {len(schemes)}"
+
+
+@pytest.mark.clock
+def test_a_scheme_stays_waiting_where_a_hidden_app_cannot_send_it(new_context, case, watch, guard):
+    """In the app with no key proof kept, the page hidden while the
+    settings' save is out sends nothing, and the scheme that waits behind it
+    stays waiting: it goes after that save."""
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}},
+                    more={"proofs": [{"w": "now", "s": "c2lnbmF0dXJl", "off": 0}]}, fresh_preferences=True)
+    page.reload()
+    wait_rooms(page)
+    reads = ReadsHeld(page)
+    name = f"Kept {case.width}-{case.lang}"
+    saves, schemes = settings_save_held(reads, name)
+    page.evaluate("""() => { keyProof = null; // no proof kept: a request as the page hides cannot wait for the app's
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange')); }""")
+    assert page.evaluate("keyProofBound() && !keyProofHide()"), "the app has no proof to send with"
+    assert page.evaluate("[...prefsSync.keys].join()") == "schemes", "the scheme stays waiting"
+    released(page, saves[0])
+    page.clock.run_for(2000)
+    ok, got = settled(page, server_scheme_colours, lambda got: [n for n, _ in got] == [name])
+    assert ok, f"the scheme on the server: {got}"
+    page.context.close()

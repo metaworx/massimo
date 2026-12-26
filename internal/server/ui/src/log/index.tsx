@@ -26,6 +26,8 @@ import { LOG_KINDS } from "./kinds";
 import type { LogEvent, LogLine } from "./lines";
 import { Log } from "./Log";
 import { logState } from "./state";
+import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
+import { leaveSetpoints } from "./setpointsStore";
 import {
   appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
   logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
@@ -65,6 +67,7 @@ ownAddress("log", {
   },
   shown: (on) => {
     logState.open = on;
+    if (!on) leaveSetpoints(); // the log opens plain again
     logPollSet();
   },
   opened: () => {
@@ -73,7 +76,7 @@ ownAddress("log", {
   },
 });
 
-/** The functions the plain code calls, MassimoParts.log; the UI tests read state, alerts, matches, ofChoices, rangeStart and upperFirst. */
+/** The functions the plain code calls, MassimoParts.log; the UI tests read state, alerts, matches, ofChoices, rangeStart, upperFirst and setpoints. */
 const log = register("log", {
   /** state is what the log keeps (log/state.ts). */
   state: logState,
@@ -105,6 +108,8 @@ const log = register("log", {
   ofChoices: (line: LogLine) => logOfChoices(line),
   rangeStart: logRangeStart,
   upperFirst,
+  /** The setpoint changes' rows, entries and words (shared/setpoints.ts; the UI tests). */
+  setpoints: { row: setpointRow, fold: foldSetpoints, complete: completeEntries, text: setpointText, source: setpointSource, until: setpointUntil, read: readSetpoints },
 });
 
 /** MassimoParts.log, as index.ts declares it. */

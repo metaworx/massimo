@@ -699,10 +699,49 @@ nor as the change made it was changed meanwhile, on another device,
 and is superseded: the newer value stays;
 one the server holds already is passed over; the others are sent.
 Of the notification rules only those changed go over the server's.
+The settings and the colour schemes are saved one after the other,
+the settings first, also where the scheme editor's **Save**, **Import**
+or **Delete** changed a scheme first;
+between the two saves another device may read a chosen scheme
+that is not there yet, and shows the default colours until its next read.
+Each is taken only just before its own save:
+a colour scheme whose save waits behind that of the settings is still waiting,
+so that where the settings' save meets the 401 the card holds the scheme,
+which is neither said not saved nor taken back
+(AP PageLeftovers v1.4, Block 9);
+its choice, a setting, goes back with the refused save.
+Where the page knows nobody any more
+(the read of who is in failed, its card dismissed),
+the card holds no waiting save:
+the scheme goes at once and is said not saved.
+What still waits is sent only for the user who changed it:
+another user's sign-in drops it.
+Only where the page knew nobody before that sign-in
+can a save that comes due before the page has read who signed in
+go under it.
+A change still waiting when the page forgets who was signed in,
+at a sign-out or where the read of who is in fails,
+is dropped with the browser's settings and said not saved:
+it is never sent later,
+which would send what the browser holds by then.
+The line saying a save failed goes once another user is known to be signed in,
+so that they do not read of another's change;
+the same user signing in again still sees it.
+A save sent as the page was hidden that fails,
+on a page that lives on and still knows the same user,
+is sent again, and a failure of that is said;
+while the sign-in card is open, the card holds it.
+One that fails while the page knows nobody is not tried again,
+and nothing is said.
+Where the app has no proof to send a save with as the page is hidden,
+that save stays waiting.
 A change made while the settings are being read is kept:
 the page sends nothing meanwhile,
 lays the changed setting or colour scheme over what it read,
 and sends it after.
+A colour scheme waiting behind the settings' save waits like any other:
+a read of the settings begun then keeps it,
+and a page left or hidden, or a sign-out, sends it at once.
 One that the sign-in card takes while they are read
 stays in this browser,
 and is judged at the sign-in as above;
@@ -2611,6 +2650,68 @@ A choice changes the address in place, so back still leaves the log.
 A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
+
+### Setpoint changes
+
+The log has a second view, of the setpoint changes of one room
+or one device, the header's Cube's,
+shown in the log's place at its own address:
+`#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
+`setpoints=no_program` without the week programme's changes,
+and `range=` as the log's, so that a reload and back show the same view.
+The title names the room or the device.
+An entry is one line, newest first:
+the time, from → to (the setpoint alone where it did not change),
+the mode where it changed, and who or what changed it:
+
+| Source | Reads |
+|--------|-------|
+| a request of a user | their name; **By Massimo** where it names nobody, as in a house without users |
+| a client of the LAN proxy | **Proxy** and its address |
+| the room check | **Room check** |
+| a boost or holiday that ran out | **Boost or holiday ended** |
+| a window contact | **Window** |
+| the week programme | **Week programme** |
+| nothing above | **At the device** with the device seen first, "(RT Window)", or WT, and a help tip: found by elimination, and often it cannot be told whether it was the RT or the WT |
+| a change nobody watched | **Changed while the server was not watching** |
+
+Where the request went another way than a setpoint, it follows in brackets:
+restore, placed in the room, linked device, week programme edit, preset edit.
+
+Rows are folded into one entry
+where they are of one room, one source, one asker and one new setpoint
+and lie at most five minutes before the newest of them,
+where none of their devices changed to another setpoint in between.
+A second change of a device's mode or holiday's end,
+or another one than the entry's, starts an entry of its own,
+and a boost, which asks for no setpoint, is never one with a setpoint change.
+An accepted limit: a setpoint,
+then **Auto** at the same setpoint by the same person within five minutes,
+is one entry.
+So it is one entry for
+a command to a room, a switch of the week programme,
+devices that follow a turn at one of them,
+and a device's mode that arrives after its setpoint.
+The head has how far back, as the log's, and the switch **Week programme**,
+on by default; kind, source, level, who, Cubes and the text filter
+are not offered.
+**Last 20 events** shows 20 entries, not rows:
+the page asks on, a page of 200 rows at a time,
+until 20 are complete or the log ends;
+an entry that an older row could still join is neither shown nor counted.
+A time range and all events have **Older events**.
+New changes come in on top as they happen.
+A holiday's end set says **holiday until** and the time.
+A live line folds with the room its device was in as it came.
+A room or device without a change says **No setpoint changes**,
+one that is not on the header's Cube, or is no uid or serial number at all,
+says that it is not there; a deleted room's lines still show.
+A load that fails says so as the log does, live lines still coming in,
+and at the stream's resync the view reads on from its newest line,
+as the log does, what Older fetched kept.
+**Whole log** goes back to the log with its own choices,
+as does opening the log from another page;
+another Cube in the header ends the view too.
 
 ### A reset of one's second factor
 
