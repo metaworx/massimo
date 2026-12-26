@@ -312,7 +312,8 @@ func (s *Server) factorResetters(ctx context.Context, u store.User, at, now time
 }
 
 // askMoot reports whether the request of row is for nothing by now: its
-// factor is gone, or its recipient may not reset it any more or holds the
+// factor is gone, who asked is disabled or has ended (a new password
+// cancels it at the write), or its recipient may not reset it any more or holds the
 // address no longer.
 func (s *Server) askMoot(ctx context.Context, row store.OutboxMail) (bool, error) {
 	st := s.opts.Store
@@ -333,7 +334,7 @@ func (s *Server) askMoot(ctx context.Context, row store.OutboxMail) (bool, error
 			m = x
 		}
 	}
-	if u.ID == 0 || m.ID == 0 || !s.mayResetFactorOf(ctx, m, u, s.now()) {
+	if u.ID == 0 || m.ID == 0 || u.Disabled || u.Expired(s.now()) || !s.mayResetFactorOf(ctx, m, u, s.now()) {
 		return true, nil
 	}
 	// the address of today, not one that a removal still tells of changes

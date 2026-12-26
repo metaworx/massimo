@@ -242,3 +242,18 @@ func (s *Store) dropResetLinks(ctx context.Context, tx *sql.Tx, userID int64) er
 	}
 	return nil
 }
+
+// passwordReplaced is dropResetLinks for a write of another password, or of
+// none: what the user asked a manager for with the one before is cancelled
+// besides.
+func (s *Store) passwordReplaced(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if err := s.dropResetLinks(ctx, tx, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+		WHERE asked_factor IN (SELECT uuid FROM user_factors WHERE user_id = ?) AND state IN (?, ?)`,
+		MailCancelled, s.nowText(), userID, MailQueued, MailSending); err != nil {
+		return fmt.Errorf("user %d: requests to a manager: %w", userID, err)
+	}
+	return nil
+}

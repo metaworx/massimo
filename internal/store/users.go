@@ -808,7 +808,7 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 	if err := endHandovers(ctx, tx, id); err != nil {
 		return failed(err)
 	}
-	if err := s.dropResetLinks(ctx, tx, id); err != nil {
+	if err := s.passwordReplaced(ctx, tx, id); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -1117,7 +1117,7 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	if err := endHandovers(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
-	if err := s.dropResetLinks(ctx, tx, u.ID); err != nil {
+	if err := s.passwordReplaced(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := tx.Commit(); err != nil {
