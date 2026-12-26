@@ -1,4 +1,4 @@
-# AP AlertsStored v1.8: Open alerts kept on the row
+# AP AlertsStored v1.9: Open alerts kept on the row
 
 ## TL;DR
 
@@ -20,15 +20,17 @@ and the list reads only the open rows.
   a backfill runs the current rules once, in the background after the start
 - release 0.21; pull requests into `main`, which is 0.21 now;
   merging them is the owner's
-- the migration: 0301, `min_reader` 301, after AP SetpointHistory's 0300
+- the migration: 0302, `min_reader` 302, after `0301_config_runs`
+  (AP HouseSettings), which `main` took first
 - during the backfill the list answers `pending` (D7-A)
 - pruning keeps open alerts a person must settle (D8-A),
   but failed sign-ins and the two proxy kinds age out again (D9-A)
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
 - built locally, D9-A included; nothing pushed
-- open: the Pi 1 pass mark of 0301's statements, measured again before
-  Block 1's pull request
+- open: the Pi 1 pass mark of the migration's statements (30 s) is not
+  clearly met: nine emulated runs took 28.7 to 34.1 s, at a host load of
+  55 to 62
 
 ### Blocks
 
@@ -123,6 +125,30 @@ and **merging it is the owner's**, as the contract says of `main`;
 this replaces v1.5's and v1.6's "into `feat/0.21`, merged once green"
 wherever the text below still names that branch.
 The plan's retirement is not part of the run.
+
+### The number and `main` at v1.9
+
+`main` holds `0301_config_runs.sql` (AP HouseSettings), so D5-B gives this
+plan **0302**, `min_reader` 302; `nextVersion` allows no other number but a
+new block's 0400, which is Apartments'.
+The only other claims of a 03xx number above 0301 are on `feat/heatsource`
+and `feat/mail`, which hold Apartments' migrations under their old numbers
+and their own after them, all to be renumbered into their releases' blocks.
+Where this document says 0301 for this plan's migration, it means 0302,
+and 300 for "the version before it" means 301.
+
+Two changes of `main` reach the blocks:
+
+- **A settings run** (`config_run`, AP HouseSettings) is a kind that ends at
+  its own time: `settleRules` holds it, so it is a timed kind of the stored
+  state too. No line settles it, so the rules' version stays 1,
+  which no released server has had before.
+- **A proxy's count lines** (AP ProxyLimits, Block 1, `summary.more` and
+  `summary.like`) are rows of their kind and are settled as it is.
+  The writer records a row's id for the line that counts more like it
+  before it settles by that row.
+  The equivalence test's logs hold count lines,
+  and a test writes counted lines through the writer.
 
 ### Asked at v1.3, taken at v1.4
 
@@ -764,7 +790,8 @@ merging it is the owner's (Discussion, "The run").
   one bullet of at most 3 lines wrapped at 73,
   so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
   `packaging/line` on `main` says 0.21 since #934.
-- **The migration's number** is `<N>` below: 0301, `min_reader` 301.
+- **The migration's number** is `<N>` below: 0302, `min_reader` 302
+  ("The number and `main` at v1.9").
 - **What is built.**
   Blocks 1 to 3 are built and committed locally (`claude/alertsstored-b1`,
   `-b2`, `-b3`), with 0301 and with D9-A:
@@ -1002,9 +1029,14 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 - No decision is open.
 - The number check, against `origin/main`, stands before Block 1's pull
   request and its merge.
-- **The Pi 1 pass mark** of 0301's statements (Analysis,
-  "Measured in Block 1"): 35 to 45 s at a load of about 60, the mark 30 s;
-  measured again before Block 1's pull request.
+- **The Pi 1 pass mark** of the migration's statements (Analysis,
+  "Measured in Block 1"), 30 s.
+  Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
+  nine runs: 28.7, 29.3, 29.6, 29.9, 30.0, 30.0, 30.8, 30.9 and 34.1 s,
+  at a load of 55 to 62 on 16 cores; natively 1.8 to 2.1 s of processor time.
+  The host was not quiet.
+  By "Measured in Block 1", Block 1's pull request waits where they pass 30 s:
+  three did, so it waits for a quiet host's figure or the owner's word.
 - D7-A's two details that the owner was not asked (`/me` without its alerts,
   a settle's 503) are the plan's own.
 - `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
@@ -1014,7 +1046,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.7`
+The plan: `chore(aps): +AlertsStored v1.9`
 
 Block 1:
 
@@ -1101,3 +1133,8 @@ Assisted-by: claude-code:claude-opus-5-6
 - v1.8 (2026-12-26): D10 recorded, D10-D taken (2026-12-25):
   floods of proxy alert rows are AP ProxyLimits' work, a rate limit with a
   count row; this plan's blocks are unchanged.
+- v1.9 (2026-12-26): `main` merged into the blocks' branches.
+  The migration is 0302, `min_reader` 302, `main` holding `0301_config_runs`;
+  `config_run` is a timed kind; AP ProxyLimits' count lines are settled as
+  their kind, and the tests hold that.
+  The Pi 1 mark measured again: 28.7 to 34.1 s, not clearly met.
