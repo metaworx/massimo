@@ -118,7 +118,7 @@ func Start(t testing.TB, opts ...func(*fakecube.Server)) (*fakecube.Server, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { fc.Close() })
+	testkit.Cleanup(t, func() { fc.Close() })
 	return fc, addr
 }
 
