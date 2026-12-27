@@ -510,7 +510,7 @@ func TestMailOutboxBodyDoesNotOpen(t *testing.T) {
 func TestMailOutboxStopWhileSending(t *testing.T) {
 	t.Parallel()
 	r := startOutbox(t, smtpfake.Options{Hold: smtpfake.Greeting})
-	t.Cleanup(r.fake.Gate.Hold())
+	testkit.Cleanup(t, r.fake.Gate.Hold())
 	r.add(t, testMail("anna"), mailQueued)
 	testkit.Eventually(t, "the send begun", func() bool { return r.states(t) == store.MailSending })
 	begun := time.Now()
@@ -861,6 +861,6 @@ func (r *outboxRig) db(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	testkit.Cleanup(t, func() { db.Close() })
 	return db
 }

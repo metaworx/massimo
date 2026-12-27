@@ -15,6 +15,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // releaseLinks counts the release links of the store.
@@ -43,7 +45,7 @@ func openClock(t *testing.T) (*Store, *time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	testkit.Cleanup(t, func() { s.Close() })
 	return s, &at
 }
 

@@ -273,7 +273,7 @@ func TestDeadline(t *testing.T) {
 	} {
 		t.Run(string(c.step), func(t *testing.T) {
 			s := smtpfake.Start(t, smtpfake.Options{Hold: c.step})
-			t.Cleanup(s.Gate.Hold())
+			testkit.Cleanup(t, s.Gate.Hold())
 			cl := client(s, ModeSTARTTLS)
 			cl.Timeout = testkit.Scale(300 * time.Millisecond)
 			if c.step == smtpfake.End {
@@ -293,7 +293,7 @@ func TestDeadline(t *testing.T) {
 // the context ends.
 func TestFinalReplyOutlastsSteps(t *testing.T) {
 	s := smtpfake.Start(t, smtpfake.Options{Hold: smtpfake.End})
-	t.Cleanup(s.Gate.Hold())
+	testkit.Cleanup(t, s.Gate.Hold())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	c := client(s, ModeSTARTTLS)
@@ -481,7 +481,7 @@ func TestAuthNeedsTLS(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	s := smtpfake.Start(t, smtpfake.Options{Hold: smtpfake.MAIL})
-	t.Cleanup(s.Gate.Hold())
+	testkit.Cleanup(t, s.Gate.Hold())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	c := client(s, ModeSTARTTLS)

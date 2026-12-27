@@ -278,7 +278,7 @@ func TestMailPasswordLost(t *testing.T) {
 func TestMailTestSilentSmarthost(t *testing.T) {
 	t.Parallel()
 	silent := smtpfake.Start(t, smtpfake.Options{Hold: smtpfake.Greeting})
-	t.Cleanup(silent.Gate.Hold())
+	testkit.Cleanup(t, silent.Gate.Hold())
 	r := startServer(t, withLog(slog.LevelDebug), withOptions(storeOptions(t, t.TempDir(), "secret")))
 	// The deadline is the test's to end, once the client has connected and
 	// the greeting is held: no time of the test's passes for the dial.
