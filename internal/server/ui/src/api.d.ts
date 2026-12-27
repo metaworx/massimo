@@ -496,7 +496,10 @@ export interface SecondStep {
    * place of the password
    */
   second: "totp" | "code";
-  /** The pending step, for POST /api/v1/login/second alone; no token */
+  /**
+   * The pending step, for POST /api/v1/login/second and, where ask_manager is
+   * true, POST /api/v1/login/second/ask; no token
+   */
   pending: string;
   /**
    * Five minutes from now
@@ -505,6 +508,11 @@ export interface SecondStep {
   expires_at: string;
   /** The recovery codes not used yet */
   recovery_left: number;
+  /**
+   * Present and true where POST /api/v1/login/second/ask is offered: a password
+   * sign-in's code step on a server that sends mail
+   */
+  ask_manager?: boolean;
 }
 
 /**

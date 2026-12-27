@@ -425,7 +425,8 @@ CREATE TABLE users (
     email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
     email_identity INTEGER,                      -- migration 0312: the identity that verified email; NULL for a link
     email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0314: 1, email_old is still to be mailed its release link
-    email_old_identity INTEGER                   -- migration 0315: the identity that verified email_old; NULL for a link
+    email_old_identity INTEGER,                  -- migration 0315: the identity that verified email_old; NULL for a link
+    factor_asked_at TEXT                         -- migration 0316: when a reset of the factor was last asked for
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -903,10 +904,11 @@ CREATE TABLE mail_outbox (                    -- migration 0306: account mail qu
     uuid       TEXT    NOT NULL UNIQUE,
     message_id TEXT    NOT NULL,             -- the Message-ID of every try
     kind       TEXT    NOT NULL,             -- what the mail is
-    class      INTEGER NOT NULL,             -- 0: security notice; 1: any other; 2: password reset
+    class      INTEGER NOT NULL,             -- 0: security notice; 1: any other; 2: password reset; 3: request to a manager
     recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
     user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up
+    asked_factor TEXT,                        -- migration 0316: a request to a manager's factor, its uuid
     state      TEXT    NOT NULL,             -- queued, sending, sent, failed or cancelled
     tries      INTEGER NOT NULL DEFAULT 0,
     reply_code INTEGER NOT NULL DEFAULT 0,
@@ -2310,6 +2312,14 @@ Its down part drops the column.
 adds `users.email_old_identity`, and keeps `min_reader` 305.
 Its down part drops the column:
 an address before that a provider verified then stays when its identity goes.
+
+`0316_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
+and `users.factor_asked_at`,
+when the user last asked a manager to reset the second factor
+(docs/api-v1.md, "Asking a manager to reset the factor"),
+and keeps `min_reader` 305: a binary for 305 writes users without it.
+It is written with no new version of the row.
+Its down part drops the two columns.
 
 #### Two lines of releases
 
@@ -4666,6 +4676,9 @@ a table added later is placed there, or a restore would leave it out.
 ##### Waiting security notices
 
 `mail_outbox` belongs to no scope's replacement: the live queue stays as it is.
+A restore of the users cancels every waiting request to a manager
+(class 3; AP Mail v1.0, Block 8), which was judged against the accounts
+it replaces; `users.factor_asked_at` comes from the backup with its user.
 A restore of `users` adds the backup's security notices that still wait
 (the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
 and asks nothing.

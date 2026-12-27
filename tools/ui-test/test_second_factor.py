@@ -111,6 +111,41 @@ def test_the_card_asks_for_the_code(new_context, case, watch, guard, after_pages
         after_pages(lambda: remove_user(name))
 
 
+def test_a_manager_is_asked_where_mail_is_sent(new_context, case, watch, guard, after_pages):
+    """The code's form offers to ask a manager only where the server sends
+    mail (AP Mail, Block 8); asked, a line says that the request was taken,
+    the same whoever is told, the button takes no second request and the
+    code still signs in."""
+    name = user_name(case, "ask")
+    try:
+        secret, _ = factor_user(name)
+        page = at_the_code(new_context, guard, watch, name)
+        assert not page.locator("#login-second .second-ask").count(), "mail off: not offered"
+        page.locator("#login-second .second-cancel").click()
+        back_at_the_password(page)
+        # a smarthost with nothing behind it: nobody here has an address to mail
+        api_call("PUT", "api/v1/mail", {"on": True, "host": "127.0.0.1", "port": 9, "mode": "plain", "from": "massimo@example.org"})
+        page.locator("#login-form button[type=submit]").click()
+        button = page.locator("#login-second .second-ask")
+        button.wait_for()
+        says(page, "#login-second .second-ask", "second.askManager")
+        sent = []
+        page.on("request", lambda r: r.url.endswith("/api/v1/login/second/ask") and sent.append(r.url))
+        button.click()
+        says(page, "#login-second .second-asked", "second.asked")
+        assert button.get_attribute("aria-disabled") == "true", "asked once"
+        button.click(force=True)
+        assert wait_until(page, "!!document.querySelector('#login-second .second-asked')", 5) and len(sent) == 1, f"one request: {sent}"
+        named_buttons(page, "the code step with the request")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#login-code").fill(totp_code(secret))
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+    finally:
+        api_call("PUT", "api/v1/mail", {"on": False, "host": "", "port": 587, "mode": "starttls", "from": ""})
+        after_pages(lambda: remove_user(name))
+
+
 def test_back_and_a_recovery_code(new_context, case, watch, guard, after_pages):
     """Back returns to the password, which is kept, nothing said; a
     recovery code goes into the same field as the app's code and signs

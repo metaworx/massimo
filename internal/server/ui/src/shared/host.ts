@@ -69,6 +69,11 @@ export interface AskHost {
   codeWasTaken?(code: string): boolean | Promise<boolean>;
   /** Ends a session the step made that nobody holds. */
   endSession?(token: string): void;
+  /**
+   * POST api/v1/login/second/ask: who may reset the factor of the pending step's user is mailed; the step stays. Where not given
+   * the request is not offered, as in the app.
+   */
+  askManager?(pending: string): Promise<unknown>;
   /** Sets the password a pending step asks for and answers what follows. */
   passwordAt?(pending: string, password: string): Promise<Passed | Step>;
   /** Reads who is in again, once a session has a second factor given. */

@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,6 +70,7 @@ const (
 	noticeScopeCleared      = store.NoticeScopeCleared
 	noticeBoundCleared      = store.NoticeBoundCleared
 	noticeAddressReleased   = store.NoticeAddressReleased
+	noticeFactorAsked       = store.NoticeFactorAsked
 	noticeAddressUnvouched  = store.NoticeAddressUnvouched
 	noticeNoticesOff        = store.NoticeNoticesOff
 	noticeNoticesOn         = store.NoticeNoticesOn
@@ -84,15 +84,16 @@ const noticeTimeout = 10 * time.Second
 
 // noticeKinds are the notices' entries of mailKinds. Every notice says the
 // login name it is about; all but the one of further changes say when and
-// from which address, and all but that and the closing of the code entry,
-// which somebody who is not known brought about, by whom.
+// from which address, and all but that, the closing of the code entry and
+// the request to a manager, which somebody who is not known brought about,
+// by whom.
 func noticeKinds() map[string]mailKind {
 	out := map[string]mailKind{}
 	for _, kind := range store.NoticeKinds() {
 		k := mailKind{class: store.MailNotice, serverValues: []string{"user"}, logins: []string{"user", "by"}}
 		if kind != noticeMore {
 			k.serverValues = append(k.serverValues, "when", "from")
-			if kind != noticeCodesClosed {
+			if kind != noticeCodesClosed && kind != noticeFactorAsked {
 				k.serverValues = append(k.serverValues, "by")
 			}
 		}
@@ -289,11 +290,7 @@ func (s *Server) background(kind string, userID int64, do func(context.Context))
 		ctx = context.Background()
 	}
 	run := func() {
-		defer func() {
-			if p := recover(); p != nil {
-				s.log.Error("mail: queueing a security notice panicked", "mail", kind, "user", userID, "panic", p, "stack", string(debug.Stack()))
-			}
-		}()
+		defer s.logPanic("mail: queueing a security notice panicked", "mail", kind, "user", userID)
 		do(context.WithoutCancel(ctx))
 	}
 	if !tracked {

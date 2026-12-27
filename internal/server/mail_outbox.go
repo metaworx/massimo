@@ -53,6 +53,8 @@ const (
 	mailNoticesPerRecipient  = store.MailNoticesPerRecipient // a day
 	mailPerRecipient         = 10                            // any other mail, a day
 	mailResetsPerRecipient   = 3                             // a day
+	mailAsksPerHour          = 30                            // requests to managers, a budget of their own
+	mailAsksPerDay           = 200                           // that no other kind counts against
 	mailUnverifiedPerAddress = 4                             // a day, of all accounts together
 	// mailUnverifiedPerAddressCap bounds, a day, what an account with no
 	// mail to the address yet is still admitted beyond the above
@@ -143,6 +145,11 @@ var mailKinds = map[string]mailKind{
 	// the login name is set by whoever made the user, and the mail goes to
 	// an address nobody has verified: it is a name, shown as plain words
 	kindVerifyMail: {class: store.MailNormal, serverValues: []string{"link"}, names: []string{"user"}, link: true, unverified: true},
+	// the request to a manager (second_ask.go): the asking user's stored
+	// login name, shown so that no mail program makes a link of it
+	kindFactorAsk: {class: store.MailAsk, serverValues: []string{"user", "when", "from"}, logins: []string{"user"}},
+	// and the one that says that more asked than a manager is mailed about
+	kindFactorAskMore: {class: store.MailAsk},
 	// to the address before, which was verified: the link that drops it;
 	// release_removed holds its texts after a removal, and is queued as it
 	kindReleaseMail:    releaseKind,
@@ -357,20 +364,45 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 }
 
 // queueFull reports whether as many mails of class's budget wait in rows as
-// twice what a day sends: security notices and every other mail apart.
+// twice what a day sends: security notices, requests to managers and every
+// other mail apart.
 func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool {
-	notice := class == store.MailNotice
 	bound := 2 * perDay
-	if notice {
+	switch class {
+	case store.MailNotice:
 		bound = 2 * mailNoticesPerDay
+	case store.MailAsk:
+		bound = 2 * mailAsksPerDay
 	}
 	n := 0
 	for _, m := range rows {
-		if (m.State == store.MailQueued || m.State == store.MailSending) && (m.Class == store.MailNotice) == notice {
+		if (m.State == store.MailQueued || m.State == store.MailSending) && budgetOf(m.Class) == budgetOf(class) {
 			n++
 		}
 	}
 	return n >= bound
+}
+
+// sendRank is a class's turn: security notices first, a password reset
+// last, a request to a manager before the resets.
+func sendRank(class store.MailClass) int {
+	switch class {
+	case store.MailNotice:
+		return 0
+	case store.MailNormal:
+		return 1
+	case store.MailAsk:
+		return 2
+	}
+	return 3
+}
+
+// budgetOf is the class that a mail of class shares its server budget with.
+func budgetOf(class store.MailClass) store.MailClass {
+	if class == store.MailReset {
+		return store.MailNormal
+	}
+	return class
 }
 
 // overKind reports whether q's recipient has had q.perKind mails of q's kind
@@ -391,11 +423,25 @@ func overKind(st *store.Store, rows []store.OutboxMail, since time.Time, q outgo
 // overRecipient reports whether q's recipient has had what one day gives it,
 // of the mails of rows queued since since.
 func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass, verified bool) bool {
+	// a manager's requests are counted by the manager, and apart from all
+	// else the recipient gets
+	if class == store.MailAsk {
+		asks := 0
+		if q.Kind != kindFactorAsk {
+			return false // the one that says that more asked: once, by its kind
+		}
+		for _, m := range rows {
+			if m.Kind == kindFactorAsk && m.UserID == q.UserID && m.Created.After(since) && m.State != store.MailCancelled {
+				asks++
+			}
+		}
+		return asks >= factorAsksPerManager
+	}
 	notices, others, resets := 0, 0, 0
 	// the share of an unverified address, over all accounts and the user's own
 	all, own := 0, 0
 	for _, m := range rows {
-		if !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
+		if m.Class == store.MailAsk || !st.SentTo(m, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
 			continue
 		}
 		// a confirmation of the address starts its unverified count anew, and
@@ -449,8 +495,12 @@ func windowFree(sent []time.Time, now time.Time, d time.Duration, limit int) tim
 // reset takes at most a third of the hourly and of the daily limit, one at
 // least, so that resets alone use up neither.
 func budgetFree(class store.MailClass, sent []store.OutboxMail, m store.Mail, now time.Time) time.Time {
-	var notices, others, resets []time.Time
+	var notices, others, resets, asks []time.Time
 	for _, row := range sent {
+		if row.Class == store.MailAsk {
+			asks = append(asks, row.SentAt)
+			continue
+		}
 		if row.Class == store.MailNotice {
 			notices = append(notices, row.SentAt)
 			continue
@@ -460,11 +510,14 @@ func budgetFree(class store.MailClass, sent []store.OutboxMail, m store.Mail, no
 			resets = append(resets, row.SentAt)
 		}
 	}
-	for _, t := range [][]time.Time{notices, others, resets} {
+	for _, t := range [][]time.Time{notices, others, resets, asks} {
 		slices.SortFunc(t, time.Time.Compare)
 	}
 	var free []time.Time
-	if class == store.MailNotice {
+	if class == store.MailAsk {
+		free = []time.Time{windowFree(asks, now, time.Hour, mailAsksPerHour),
+			windowFree(asks, now, 24*time.Hour, mailAsksPerDay)}
+	} else if class == store.MailNotice {
 		free = []time.Time{windowFree(notices, now, time.Hour, mailNoticesPerHour),
 			windowFree(notices, now, 24*time.Hour, mailNoticesPerDay)}
 	} else {
@@ -831,7 +884,8 @@ func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
 				first[row.ID] = firstOfKind(w.st, row, sent)
 			}
 			slices.SortStableFunc(live, func(a, b store.OutboxMail) int {
-				return cmp.Or(cmp.Compare(a.Class, b.Class), cmp.Compare(turnOf(a, first[a.ID]), turnOf(b, first[b.ID])), cmp.Compare(had[a.UserID], had[b.UserID]))
+				return cmp.Or(cmp.Compare(sendRank(a.Class), sendRank(b.Class)), cmp.Compare(turnOf(a, first[a.ID]), turnOf(b, first[b.ID])),
+					cmp.Compare(had[a.UserID], had[b.UserID]))
 			})
 		}
 		var due *store.OutboxMail
@@ -924,6 +978,15 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 			return err
 		}
 		if gone {
+			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
+		}
+	}
+	if row.Kind == kindFactorAsk {
+		moot, err := s.askMoot(ctx, row)
+		if err != nil {
+			return err
+		}
+		if moot {
 			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
 		}
 	}

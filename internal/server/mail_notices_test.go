@@ -113,7 +113,7 @@ func (n *noticeRig) told(t *testing.T, do func()) []noticed {
 		return err == nil && len(due) == 0
 	})
 	want := sent + len(n.rows(t)) - rows
-	testkit.Eventually(t, "the notices sent", func() bool { return len(n.fake.Messages()) >= want })
+	n.reach(t, "the notices sent", want)
 	n.written(t)
 	var out []noticed
 	for _, m := range n.fake.Messages()[sent:want] {

@@ -1559,6 +1559,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `mail_link_limit` | 429 | – | too many requests of the mailed links (`Retry-After`) |
 | `mail_link_sign_in` | 403 | – | a link that needs its user's own session, without it |
 | `mail_needs_users` | 403 | – | a mail route on a server without users |
+| `mail_off` | 409 | – | a request that mails, while the server sends no mail |
 | `mail_no_public_address` | 409 | – | a link to be mailed while the server has no `https` public address |
 | `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
 | `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
@@ -2931,7 +2932,7 @@ A sign-in through a provider, by an API key, and the command line on the box
 are not asked.
 
 ```json
-{"second": "totp", "pending": "…", "expires_at": "…", "recovery_left": 10}
+{"second": "totp", "pending": "…", "expires_at": "…", "recovery_left": 10, "ask_manager": true}
 {"second": "setup_code", "pending": "…", "expires_at": "…"}
 ```
 
@@ -2988,6 +2989,66 @@ One's own password change by `current_password` takes `code` beside it
 ("The password asked again").
 Its audit action is `login`, or `login.failed` for a wrong code;
 neither the pending step nor a code is kept.
+
+#### Asking a manager to reset the factor
+
+A user who has lost the factor asks those who may reset it
+(AP Mail v1.0, Block 8):
+`POST /api/v1/login/second/ask` with `{"pending": "…"}`, without a token,
+answers `{"ok": true}`.
+The step of a factor's code says with `"ask_manager": true`
+that it takes this request:
+a password sign-in on a server that sends mail.
+The password asked again, a sign-in through a provider,
+one by a one-time code in place of the password
+and every other step do not (`400`).
+
+- The users who may reset that user's factor
+  (`DELETE /api/v1/users/{name}/second-factor`, signed in with their own
+  factor) and have a **verified** address are mailed, **10 at most** for
+  one request: those whose day is not full first, among them the lowest
+  role that suffices, then those with the fewest requests today.
+  No disabled or ended user is mailed.
+- The mail names the login as the store holds it, the time and the address
+  the request came from, and says that somebody who entered the password
+  could not give the code. Before how to reset it says to check with the
+  person by another way than mail, what to do where they did not ask,
+  and that the one-time code a reset shows is handed over in person or by
+  phone. It holds no secret and no link.
+  It is no security notice and has limits of its own
+  ("Mail: /api/v1/mail and /api/v1/mail/test").
+- A request **lasts a day**. It is judged again when it is sent: it is not
+  sent once the factor was reset, turned off or set up anew, or the manager
+  may not reset it any more or has another address; giving the factor, at a
+  sign-in or anywhere else, cancels a waiting one.
+  So does deleting the manager, at once, and deleting the asking user,
+  when it is to be sent.
+- A restore of the users cancels every waiting one and holds mail off
+  (`off_by_restore`): until mail is switched on again, the step offers no
+  request and the route answers `409 mail_off`, as with mail off.
+  No request's day runs into such a hold or past it.
+- A user asks **once a day**, whatever the number of sign-ins; where nothing
+  could be queued although somebody may reset the factor, the day is not
+  spent. A manager gets at most 5 requests a day, and where one more is left
+  out, one mail a day that says so. Both limits are stored, so a restart
+  keeps them. After a restore of the users, a manager's count goes on from
+  the outbox as it is (the cancelled ones not counted), and the time a user
+  last asked is the backup's.
+- Where the asking user has a verified address, a security notice says
+  that the request was made. `security_notices` off silences it with the
+  other notices, never the mail to the managers.
+- The answer is the same whether or not anybody is mailed,
+  and whether or not the day's request was used;
+  the mails are queued beside the request.
+- Nothing on the account changes: no code is counted, the step stays
+  and lasts no longer, and the lockout is as before.
+  A pending step that is unknown, spent, too old or asked for from another
+  address is `401 2fa_not_started`, a locked out one `429`,
+  and on a server that sends no mail `409 mail_off`.
+
+The audit action is `second_factor.ask`: one row for a step that asks,
+none for a request without a live step or for a step's later ones.
+No row keeps the pending step.
 
 **The one-time code.**
 The right one turns the same pending step into one that sets a factor up
@@ -5624,6 +5685,10 @@ A mail is not queued while twice `per_day` mails already wait
 (security notices: twice their 200).
 Security notices are sent first and have limits of their own
 (30 an hour, 200 a day), which no other mail counts against.
+So have the requests to managers ("Asking a manager to reset the factor"):
+30 an hour, 200 a day, and 5 a manager a day beside the one mail a day
+that says that more asked;
+they count against no other limit and no other mail against theirs.
 A recipient gets at most 10 mails a day (20 security notices),
 and 3 password resets;
 an unverified address has a limit of its own ("The e-mail address", above).
@@ -5635,7 +5700,8 @@ The server queues a **security notice** to a user's confirmed address,
 and for 7 days after a change or removal to the old one,
 when the password, a one-time code, the second factor or its recovery codes,
 an API key, a provider's account or the address changes,
-or a session is unlocked;
+a session is unlocked,
+or a reset of the second factor is asked for;
 also when the provider's account that confirmed an address
 no longer vouches for it, the address removed or kept
 (`notice_address_unvouched`, to the address itself too;
@@ -5669,8 +5735,9 @@ a one-time code in place of the password, a linked account,
 the user enabled again, its end later, a limit of it lifted,
 more rights of its role,
 no second factor after a provider sign-in, a key widened
-a provider changed
-and the old address dropped by its link,
+a provider changed,
+the old address dropped by its link
+and a requested reset of the second factor,
 which are also sent first and are queued however many wait.
 Where a notice is dropped for a limit or a full queue,
 a mail says that more changes followed: one a day to a recipient,

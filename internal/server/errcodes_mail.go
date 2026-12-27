@@ -16,6 +16,7 @@ var (
 	codeMailNoPublicAddress  = errorCode("mail_no_public_address", "no public https address: set MASSIMO_PUBLIC_URL")
 	codeMailLinkGone         = errorCode("mail_link_gone", "this link is unknown, used or expired")
 	codeMailLinkSignIn       = errorCode("mail_link_sign_in", "sign in as the user this link was sent to, then open it again")
+	codeMailOff              = errorCode("mail_off", "this server sends no mail")
 	codeMailLinkLimit        = errorCode("mail_link_limit", "too many link requests; try again later")
 	codeEmailAlone           = errorCode("email_alone", "the e-mail address is changed in a request of its own")
 	codeEmailNeedsPassword   = errorCode("email_needs_password", "set a password first: your e-mail address is changed with your password alone")

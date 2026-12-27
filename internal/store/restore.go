@@ -1762,6 +1762,13 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 		MailCancelled, r.s.nowText(), MailQueued, MailSending, MailNotice); err != nil {
 		return err
 	}
+	// a request to a manager was judged against the accounts replaced
+	if r.scopes[ScopeUsers] {
+		if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+			WHERE state IN (?, ?) AND class = ?`, MailCancelled, r.s.nowText(), MailQueued, MailSending, MailAsk); err != nil {
+			return err
+		}
+	}
 	// a provider's address whose identity or provider did not come with it
 	// is removed
 	before, err := userEmails(ctx, r.tx)
