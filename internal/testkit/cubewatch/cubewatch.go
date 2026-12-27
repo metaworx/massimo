@@ -118,6 +118,8 @@ func Start(t testing.TB, opts ...func(*fakecube.Server)) (*fakecube.Server, stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Not t.Cleanup: a finished test keeps the closures it ran, and with
+	// them the fake Cube and the lines it received (testkit.Cleanup).
 	testkit.Cleanup(t, func() { fc.Close() })
 	return fc, addr
 }

@@ -93,21 +93,21 @@ func TestCleanupEmptiesItsCellBeforeTheFunctionRuns(t *testing.T) {
 	})
 }
 
-// bulk is what a test's cleanup holds that the test binary must not keep
+// heavy is what a test's cleanup holds that the test binary must not keep
 // once the test has finished: its backing array is a page of memory.
-type bulk struct{ page [1 << 16]byte }
+type heavy struct{ page [1 << 16]byte }
 
 // retained runs a test whose cleanup, registered by register, captures a
-// bulk, and reports whether the bulk is still alive once the test and its
-// cleanups are over, with the finished test still held, as the root test
-// holds a parallel one until the binary ends.
-func retained(t *testing.T, register func(tb testing.TB, v *bulk)) bool {
+// heavy value, and reports whether that value is still alive once the test
+// and its cleanups are over, with the finished test still held, as the root
+// test holds a parallel one until the binary ends.
+func retained(t *testing.T, register func(tb testing.TB, v *heavy)) bool {
 	t.Helper()
 	var finished *testing.T
-	var w weak.Pointer[bulk]
+	var w weak.Pointer[heavy]
 	t.Run("inner", func(t *testing.T) {
 		finished = t
-		v := new(bulk)
+		v := new(heavy)
 		w = weak.Make(v)
 		register(t, v)
 	})
@@ -125,12 +125,12 @@ func retained(t *testing.T, register func(tb testing.TB, v *bulk)) bool {
 // a safeguard.
 func TestCleanupLetsGoOfWhatItCaptured(t *testing.T) {
 	t.Parallel()
-	if retained(t, func(tb testing.TB, v *bulk) {
+	if retained(t, func(tb testing.TB, v *heavy) {
 		Cleanup(tb, func() { _ = v.page[0] })
 	}) {
 		t.Error("a finished test still holds what its Cleanup's function captured")
 	}
-	if !retained(t, func(tb testing.TB, v *bulk) {
+	if !retained(t, func(tb testing.TB, v *heavy) {
 		tb.Cleanup(func() { _ = v.page[0] })
 	}) {
 		t.Log("this Go release clears the cleanups of a finished test: t.Cleanup holds nothing, and Cleanup is a safeguard only")
