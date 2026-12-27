@@ -95,12 +95,12 @@ func TestUserRefusalCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	nina := userToken(t, st, "nina", "night")
-	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, 0); err != nil {
+	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "units.read"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keeper := userToken(t, st, "keeper1", "keeper")
 	// passwords and every capability of a guest, but neither users nor guests
-	if _, err := st.AddRole(ctx, store.Role{Key: "setter", Capabilities: []string{"read", "setpoint", "configure", "passwords"}}, 0); err != nil {
+	if _, err := st.AddRole(ctx, store.Role{Key: "setter", Capabilities: []string{"read", "setpoint", "configure", "passwords", "units.read"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	setter := userToken(t, st, "setter1", "setter")

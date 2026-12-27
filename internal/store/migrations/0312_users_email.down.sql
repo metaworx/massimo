@@ -1,9 +1,9 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- The down part of 0309_users_email.sql (AP Mail v1.0, Block 6;
+-- The down part of 0312_users_email.sql (AP Mail v1.0, Block 6;
 -- docs/store.md section 5, "Migrations"): massimo store downgrade runs it
--- to take a file back to schema 308.
+-- to take a file back to schema 311.
 --
 -- Lost: every user's address, verified or waiting, and each provider's
 -- switch for its verified address.

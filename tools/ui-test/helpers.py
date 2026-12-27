@@ -2418,11 +2418,11 @@ def assert_login_row(page, what):
 
 
 # /me of a viewer signed in, for a test that stubs it: no capability of
-# System settings; read, preferences and notifications, as the role
-# viewer is seeded. viewer1 is a user of every set, a viewer with a
+# System settings; read, preferences, notifications and units.read, as
+# the role viewer is seeded. viewer1 is a user of every set, a viewer with a
 # password, which run.sh adds beside the operator and the guest.
 VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_password": True},
-          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
+          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications", "units.read"], "token": {"kind": "session"}}
 
 
 def stub_me(page, capabilities):
@@ -4531,7 +4531,7 @@ GUARD_REQ = "01a1e000-0000-7000-8000-00000000a002"
 
 
 IG_STUB = {"uuid": GUARD_IG, "kind": "homeassistant", "name": "Guard home", "reported_name": "Guard home", "state": "active",
-           "instance_id": "a1" * 16, "url": "http://192.0.2.30:8123", "version": "2026.11.1", "max_caps": ["read", "setpoint"],
+           "instance_id": "a1" * 16, "url": "http://192.0.2.30:8123", "version": "2026.11.1", "max_caps": ["read", "setpoint"], "units_to_integrations": False,
            "key_issued_at": "2026-11-15T10:00:00Z", "created_at": "2026-11-15T10:00:00Z", "seen": True}
 
 

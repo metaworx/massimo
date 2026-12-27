@@ -12,8 +12,12 @@ import (
 	"testing"
 )
 
-// guestSet is the six capabilities a guest role may hold (D59-A, D60-B).
-var guestSet = []string{"guests", "lock", "notifications", "preferences", "read", "setpoint"}
+// guestSet is the capabilities a guest role may hold (D59-A, D60-B; the
+// heating units' two, AP HeatSource).
+var guestSet = []string{"guests", "lock", "notifications", "preferences", "read", "setpoint", "units.control", "units.read"}
+
+// guestSet305 is the guest set as migration 0305 names it, frozen there.
+var guestSet305 = guestSet[:6:6]
 
 func capsOf(t *testing.T, s *Store, key string) []string {
 	t.Helper()
@@ -42,7 +46,7 @@ func TestGuestRoleHoldsOnlyTheGuestSet(t *testing.T) {
 	if got := GuestCapabilities(); !slices.Equal(sortedCopy(got), guestSet) {
 		t.Fatalf("the guest set %v", got)
 	}
-	// the six are accepted
+	// the set is accepted
 	if r, err := s.AddRole(ctx, Role{Key: "visitor", Guest: true, Capabilities: guestSet}, 0); err != nil || !r.Guest || !slices.Equal(r.Capabilities, guestSet) {
 		t.Fatalf("the guest set on a guest role: %+v %v", r, err)
 	}
@@ -65,7 +69,7 @@ func TestGuestRoleHoldsOnlyTheGuestSet(t *testing.T) {
 	if got := capsOf(t, s, "visitor"); !slices.Equal(got, guestSet) {
 		t.Errorf("a refused update changed the set: %v", got)
 	}
-	if got := capsOf(t, s, RoleGuest); !slices.Equal(got, []string{"read", "setpoint"}) {
+	if got := capsOf(t, s, RoleGuest); !slices.Equal(got, []string{"read", "setpoint", "units.read"}) {
 		t.Errorf("the built-in guest %v", got)
 	}
 	// the guest set is taken by the built-in guest
@@ -151,7 +155,7 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 	// a custom guest role holds more by a write around the store (a file made
 	// before the rule): the statement of the migration strips it too, and
 	// leaves a role that is no guest role alone
-	if _, err := s.AddRole(ctx, Role{Key: "visitor", Capabilities: append(slices.Clone(guestSet), "configure", "update")}, 0); err != nil {
+	if _, err := s.AddRole(ctx, Role{Key: "visitor", Capabilities: append(slices.Clone(guestSet305), "configure", "update")}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE roles SET guest = 1 WHERE key = 'visitor'`); err != nil {
@@ -167,7 +171,7 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 		t.Fatal(err)
 	}
-	if got := capsOf(t, s, "visitor"); !slices.Equal(got, guestSet) {
+	if got := capsOf(t, s, "visitor"); !slices.Equal(got, guestSet305) {
 		t.Errorf("a custom guest role after the strip: %v", got)
 	}
 	if got := capsOf(t, s, RoleOperator); !slices.Equal(got, before[RoleOperator]) {
@@ -221,7 +225,7 @@ func TestRestoreStripsGuestRoles(t *testing.T) {
 	if rep, err := c.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from}); err != nil {
 		t.Fatalf("restore: %v %+v", err, rep)
 	}
-	if got := capsOf(t, c.s, RoleGuest); !slices.Equal(got, []string{"read", "setpoint"}) {
+	if got := capsOf(t, c.s, RoleGuest); !slices.Equal(got, []string{"read", "setpoint", "units.read"}) {
 		t.Errorf("the restored guest holds %v", got)
 	}
 	if got := capsOf(t, c.s, "visitor"); !slices.Equal(got, []string{"lock", "read"}) {

@@ -16,17 +16,17 @@ var mailMigrations = []struct {
 	version       int
 	name, creates string
 }{
-	{306, "0306_mail_outbox", "mail_outbox"},
-	{307, "0307_users_lang_seen", ""},
-	{308, "0308_mail_links", "mail_links"},
-	{309, "0309_users_email", ""},
-	{310, "0310_users_email_removed", ""},
-	{311, "0311_users_email_changed", ""},
-	{312, "0312_users_email_identity", ""},
-	{313, "0313_mail_address_resets", "mail_address_resets"},
-	{314, "0314_users_email_release", ""},
-	{315, "0315_users_email_old_identity", ""},
-	{316, "0316_users_factor_asked", ""},
+	{309, "0309_mail_outbox", "mail_outbox"},
+	{310, "0310_users_lang_seen", ""},
+	{311, "0311_mail_links", "mail_links"},
+	{312, "0312_users_email", ""},
+	{313, "0313_users_email_removed", ""},
+	{314, "0314_users_email_changed", ""},
+	{315, "0315_users_email_identity", ""},
+	{316, "0316_mail_address_resets", "mail_address_resets"},
+	{317, "0317_users_email_release", ""},
+	{318, "0318_users_email_old_identity", ""},
+	{319, "0319_users_factor_asked", ""},
 }
 
 // Each of mail's migrations is additive: a binary for 305 reads the file,
@@ -51,7 +51,7 @@ func TestMigrationsOfMailDownLeaveNoMailData(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	migrateOnly(t, dir, migrationsUpTo(t, 316), fixedClock())
+	migrateOnly(t, dir, migrationsUpTo(t, 319), fixedClock())
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 	if err != nil {
 		t.Fatal(err)

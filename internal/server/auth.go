@@ -78,7 +78,7 @@ const (
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
-	"auth", "integrations", "apartments", "backup.server", "backup.retry", capMail,
+	"auth", "integrations", "apartments", "units.read", "units.control", "backup.server", "backup.retry", capMail,
 }
 
 // capMail is account mail's capability (AP Mail v1.0, D13-A): the role
@@ -87,7 +87,7 @@ var capabilities = []string{
 const capMail = store.CapabilityMail
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
-// repair by 0022, notifications by 0105): every capability but those that
+// repair by 0022, notifications by 0105, units.* by 0307): every capability but those that
 // manage people, sign-in and the integrations themselves, and the
 // server's backups, which hold all that (AP ServerBackup, D15-A), so that
 // an integration can never widen its own users. It bounds every call
@@ -97,7 +97,7 @@ const capMail = store.CapabilityMail
 // (TestPageCapabilitiesAreTheServers).
 var integrationCeiling = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
-	"guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
+	"guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit", "units.read", "units.control",
 }
 
 // Three more values a route may be registered with, which no role holds:
@@ -1156,7 +1156,8 @@ func newLimiter(opts Options, log *slog.Logger) failureLimiter {
 }
 
 // ticketStore holds the stream tickets: random, single-use, bound to one
-// stream, a Cube's ("cube:<key>") or an apartment's ("apt:<uuid>"), and to
+// stream, a Cube's ("cube:<key>"), an apartment's ("apt:<uuid>") or the
+// heating units' ("units"), and to
 // the principal that asked, valid for TicketLifetime.
 type ticketStore struct {
 	now func() time.Time
@@ -1166,7 +1167,7 @@ type ticketStore struct {
 }
 
 type ticket struct {
-	target  string // "cube:" and the lower-case key of the Cube, or "apt:" and the apartment's uuid
+	target  string // "cube:" and the Cube's lower-case key, "apt:" and the apartment's uuid, or "units"
 	expires time.Time
 	p       *principal
 }
@@ -1441,6 +1442,12 @@ func (s *Server) stillAdmitted(ctx context.Context, p *principal) bool {
 // each delivery (push_api.go, admitPush), and that principal's
 // capabilities decide the same notifications.
 func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, bool) {
+	return s.admittedHolding(ctx, p, "read")
+}
+
+// admittedHolding is admittedNow with the capability need in the place of
+// read: the heating units' stream asks units.read (unit_events.go).
+func (s *Server) admittedHolding(ctx context.Context, p *principal, need string) (*principal, bool) {
 	if p == nil {
 		return nil, false
 	}
@@ -1461,13 +1468,13 @@ func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, boo
 	}
 	now := s.now()
 	np, err := s.principalFor(ctx, tok, now)
-	if err != nil || !np.has("read") {
+	if err != nil || !np.has(need) {
 		return nil, false
 	}
 	if p.actsFor == nil {
 		return np, true
 	}
-	return s.stillActsFor(ctx, p, np, now)
+	return s.stillActsFor(ctx, p, np, now, need)
 }
 
 // touch records a token's use at most once an hour, and moves a
@@ -1648,7 +1655,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			// to them where the ticket is redeemed too, by its list as it
 			// stands now (AP KeyLife v1.3, D44-A): a ticket taken at an
 			// allowed address opens no stream elsewhere.
-			if np, ok := s.admittedNow(ctx, tp); !ok {
+			if np, ok := s.admittedHolding(ctx, tp, streamNeeds(target)); !ok {
 				why = errEndedToken
 			} else if err := s.keyFromRefused(ctx, np.token, from); err != nil {
 				why = err
@@ -1798,11 +1805,23 @@ func cubeTarget(sn string) string { return "cube:" + strings.ToLower(sn) }
 // aptTarget is the ticket target of an apartment's event stream.
 func aptTarget(uuid string) string { return "apt:" + uuid }
 
+// streamNeeds is the capability the stream of the ticket target asks of
+// its caller.
+func streamNeeds(target string) string {
+	if target == unitsTarget {
+		return "units.read"
+	}
+	return "read"
+}
+
 // streamTarget is the ticket target of the event stream the request opens,
-// by its route: the Cube's of {sn}, or the apartment's of {id}, a key or a
-// uid, which is bound by its uuid. "" for an apartment the store does not
-// know, which no ticket is for.
+// by its route: the heating units', the Cube's of {sn}, or the apartment's
+// of {id}, a key or a uid, which is bound by its uuid. "" for an apartment
+// the store does not know, which no ticket is for.
 func (s *Server) streamTarget(ctx context.Context, r *http.Request) string {
+	if r.Pattern == unitEventsRoute {
+		return unitsTarget
+	}
 	if sn := r.PathValue("sn"); sn != "" {
 		return cubeTarget(sn)
 	}

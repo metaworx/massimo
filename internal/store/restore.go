@@ -67,6 +67,10 @@ const (
 	// ScopeIntegrations is the integrations with their users, their
 	// identities and their keys.
 	ScopeIntegrations = "integrations"
+	// ScopeUnits is the units the integrations provide, each with its
+	// description and state (AP HeatSource, Block 1), and the owner's labels
+	// of them (Block 7). Their commands and log rows are ScopeHistory's.
+	ScopeUnits = "units"
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
 	ScopeCubes = "cubes"
@@ -85,7 +89,7 @@ const (
 )
 
 // RestoreScopes are the scopes, in the order a restore names them.
-var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeApartments, ScopeHistory, ScopeIdentity}
+var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeUnits, ScopeCubes, ScopeApartments, ScopeHistory, ScopeIdentity}
 
 // The errors of a restore refused.
 var (
@@ -242,6 +246,11 @@ var scopeTables = []scopeTable{
 	{table: "tokens", scope: ScopeIntegrations, where: `kind = 'api' AND user_id IN (` + integrationIDs + `)`, null: []string{"parent_id"}},
 	{table: "preferences", scope: ScopeIntegrations, where: `user_id IN (` + integrationIDs + `)`},
 	{table: "push_subscriptions", scope: ScopeIntegrations, where: `user_id IN (` + integrationIDs + `) AND token_id IN (` + apiTokenIDs + `)`, keepLive: true},
+
+	// no match: buildMap joins each match column on its own, so source_key
+	// would match a unit of another integration; units are joined by uuid
+	{table: "units", scope: ScopeUnits},
+	{table: "unit_labels", scope: ScopeUnits},
 
 	{table: "cubes", scope: ScopeCubes, where: cubeSerials, match: []string{"serial"}},
 	{table: "rooms", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
@@ -417,6 +426,9 @@ type RestoreReport struct {
 	// Untied are the users whose addresses stood on a sign-in provider's
 	// account that did not come with the restore, for their notices.
 	Untied []Untied `json:"-"`
+	// LeftOut are the scopes asked for that this restore does not take:
+	// ScopeUnits of a restricted one.
+	LeftOut []string `json:"left_out,omitempty"`
 }
 
 // RestoreMailOff is what a restore left behind that switched mail off:
@@ -862,6 +874,12 @@ func (r *restorer) restore(ctx context.Context) error {
 	delete(whole, ScopeSettings)
 	delete(whole, ScopeUsers)
 	delete(whole, ScopeIntegrations)
+	// The units are never taken: the box's stay, and each integration
+	// sends its own again (AP HeatSource, D15-A).
+	if whole[ScopeUnits] {
+		r.rep.LeftOut = []string{ScopeUnits}
+		delete(whole, ScopeUnits)
+	}
 	if len(whole) == 0 {
 		return nil
 	}

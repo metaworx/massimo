@@ -5,6 +5,7 @@ package server
 
 import (
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,8 +48,14 @@ func TestParseOnBehalf(t *testing.T) {
 // given and returns its integration and key.
 func registerHA(t *testing.T, st *store.Store, caps []string) (store.Integration, string) {
 	t.Helper()
+	return registerHAAt(t, st, haInstance, caps)
+}
+
+// registerHAAt is registerHA for the installation id instance.
+func registerHAAt(t *testing.T, st *store.Store, instance string, caps []string) (store.Integration, string) {
+	t.Helper()
 	ctx := t.Context()
-	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: haInstance}, "ABCDEF")
+	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: instance}, "ABCDEF")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +76,34 @@ func as(id, level string) map[string]string { return asFrom(id, level, haInstanc
 // asFrom is as from the installation id given.
 func asFrom(id, level, instance string) map[string]string {
 	return map[string]string{OnBehalfHeader: "id=" + id + "; level=" + level + "; name=Anna; instance=" + instance}
+}
+
+// A call for a user at view sees the heating units and at control controls
+// them too (AP HeatSource, D2); admin adds nothing of its own, and a
+// maximum that lacks them leaves none.
+func TestOnBehalfUnitCapabilities(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		maximum []string
+		level   string
+		want    []string
+	}{
+		{"view", integrationCeiling, LevelView, []string{"units.read"}},
+		{"control", integrationCeiling, LevelControl, []string{"units.control", "units.read"}},
+		{"admin", integrationCeiling, LevelAdmin, []string{"units.control", "units.read"}},
+		{"a maximum without them", []string{"read", "setpoint"}, LevelControl, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).s
+			_, key := registerHA(t, s.opts.Store, c.maximum)
+			got := slices.DeleteFunc(actsAs(t, s, key, haAnna, c.level).Capabilities, func(c string) bool { return !strings.HasPrefix(c, "units.") })
+			if !slices.Equal(got, c.want) {
+				t.Errorf("at %s: %v, want %v", c.level, got, c.want)
+			}
+		})
+	}
 }
 
 // A call's capabilities are what every link of the chain leaves: the

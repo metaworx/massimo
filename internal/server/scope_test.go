@@ -47,7 +47,7 @@ type scopeRig struct {
 // scopeWide is a role that holds the kept capabilities and others beside them,
 // among them update, which includes restart.
 var scopeWide = []string{"read", "setpoint", "lock", "configure", "preferences", "guests", "notifications", "rename", "structure", "pair", "apartments",
-	"users", "passwords", "update", "backup.retry"}
+	"users", "passwords", "update", "backup.retry", "units.read", "units.control"}
 
 func startScope(t *testing.T) *scopeRig {
 	t.Helper()
@@ -225,14 +225,30 @@ func TestScopeKeptIncludesNothingDropped(t *testing.T) {
 			t.Errorf("a kept capability %s includes %s", c, inc)
 		}
 	}
-	for _, c := range []string{"units.read", "units.control"} {
-		if slices.Contains(scopeKept, c) {
-			t.Errorf("%s does not exist before AP HeatSource", c)
-		}
-	}
-	want := sorted("read", "setpoint", "lock", "configure", "preferences", "guests", "notifications")
+	want := sorted("read", "setpoint", "lock", "configure", "preferences", "guests", "notifications", "units.read", "units.control")
 	if got := sorted(scopeKept...); !slices.Equal(got, want) {
 		t.Errorf("kept %v, want %v", got, want)
+	}
+}
+
+// A scoped principal keeps the heating units' two where its role holds them
+// (AP HeatSource), and gets none where it does not.
+func TestScopedPrincipalKeepsUnits(t *testing.T) {
+	t.Parallel()
+	r := startScope(t)
+	for _, c := range []struct {
+		name, role    string
+		read, control bool
+	}{
+		{"holds both", "wide", true, true},
+		{"the guest role", store.RoleGuest, true, false},
+	} {
+		u := r.user(t, "u-"+c.role, c.role, 0)
+		r.stay(t, "casa", u.Name, -1, fh(1))
+		p := r.principal(t, r.key(t, u))
+		if !p.scoped() || p.has("units.read") != c.read || p.has("units.control") != c.control {
+			t.Errorf("%s: scoped %v, holds %v", c.name, p.scoped(), heldList(p))
+		}
 	}
 }
 
@@ -261,7 +277,7 @@ func TestScopedPrincipal(t *testing.T) {
 	empty := []string{}
 	rows := []row{
 		{"a role that is no guest's, with no stay: unscoped", "wide", func(store.User) {}, nil, sorted(append(slices.Clone(scopeWide), "restart")...)},
-		{"the guest role with no stay: the empty set, not unscoped", store.RoleGuest, func(store.User) {}, empty, sorted("read", "setpoint")},
+		{"the guest role with no stay: the empty set, not unscoped", store.RoleGuest, func(store.User) {}, empty, sorted("read", "setpoint", "units.read")},
 		{"a stay holding now", "wide", func(u store.User) { r.stay(t, "casa", u.Name, -1, fh(1)) }, casa, keptWide},
 		{"an open end", "wide", func(u store.User) { r.stay(t, "villa", u.Name, -1, nil) }, villa, keptWide},
 		{"a stay to come only: scoped, empty", "wide", func(u store.User) { r.stay(t, "casa", u.Name, 2, fh(3)) }, empty, keptWide},
@@ -275,7 +291,7 @@ func TestScopedPrincipal(t *testing.T) {
 			r.stay(t, "villa", u.Name, -1, fh(1))
 		}, sorted(append(slices.Clone(casa), villa...)...), keptWide},
 		{"a stay ending exactly now is past", "wide", func(u store.User) { r.stay(t, "casa", u.Name, -2, fh(0)) }, empty, keptWide},
-		{"the guest role in an apartment", store.RoleGuest, func(u store.User) { r.stay(t, "casa", u.Name, -1, fh(1)) }, casa, sorted("read", "setpoint")},
+		{"the guest role in an apartment", store.RoleGuest, func(u store.User) { r.stay(t, "casa", u.Name, -1, fh(1)) }, casa, sorted("read", "setpoint", "units.read")},
 	}
 	for i, c := range rows {
 		t.Run(c.name, func(t *testing.T) {

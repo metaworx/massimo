@@ -171,15 +171,15 @@ func TestRemovalEndsTheLink(t *testing.T) {
 // a disabled user stays refused (AP LinkedRemoval, D2-A).
 func TestLinkedUserRemovedActsAsItsOwn(t *testing.T) {
 	t.Parallel()
-	maximum := []string{"read", "preferences", "notifications", "setpoint", "lock"}
+	maximum := []string{"read", "preferences", "notifications", "setpoint", "lock", "units.read"}
 	for _, c := range []struct {
 		role     string
 		disabled bool
 		want     []string
 	}{
-		{store.RoleIntegration, false, []string{"lock", "notifications", "preferences", "read", "setpoint"}},
-		{store.RoleViewer, false, []string{"notifications", "preferences", "read"}},
-		{store.RoleOwner, false, []string{"lock", "notifications", "preferences", "read", "setpoint"}},
+		{store.RoleIntegration, false, []string{"lock", "notifications", "preferences", "read", "setpoint", "units.read"}},
+		{store.RoleViewer, false, []string{"notifications", "preferences", "read", "units.read"}},
+		{store.RoleOwner, false, []string{"lock", "notifications", "preferences", "read", "setpoint", "units.read"}},
 		{store.RoleIntegration, true, nil},
 	} {
 		t.Run(c.role+map[bool]string{true: " disabled"}[c.disabled], func(t *testing.T) {

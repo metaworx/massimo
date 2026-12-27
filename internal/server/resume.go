@@ -6,7 +6,6 @@ package server
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,10 +26,6 @@ import (
 // longer holds gets a "resync" event and the current state, as at a
 // first connection. A subscriber that cannot keep up is ended instead
 // of losing events silently, and its reconnection resumes.
-
-// replaySize is how many of a Cube's events the ring keeps for a
-// reconnecting stream: about a quarter of an hour of a busy house.
-const replaySize = 1024
 
 // subscriber is an event stream's subscription: whose it is, for a
 // user's notifications, and gone, closed when the stream fell behind and
@@ -240,16 +235,6 @@ type published struct {
 	ev   event
 }
 
-// newEpoch names a runtime's start for its stream ids.
-func newEpoch() string {
-	return strconv.FormatInt(time.Now().UnixNano(), 36)
-}
-
-// streamID is the id the stream writes for an event of the runtime.
-func (rt *runtime) streamID(seq uint64) string {
-	return rt.epoch + "-" + strconv.FormatUint(seq, 10)
-}
-
 // publish numbers an event, keeps it for replay and hands it to the
 // Cube's stream subscribers: to every one for user 0, else to that
 // user's alone.
@@ -356,12 +341,8 @@ func (rt *runtime) publishLocked(ev event, user int64) {
 			}
 		}
 	}
-	rt.seq++
-	ev.seq = rt.seq
-	rt.replay = append(rt.replay, published{user: user, ev: ev})
-	if len(rt.replay) > replaySize {
-		rt.replay = rt.replay[len(rt.replay)-replaySize:]
-	}
+	ev.seq = rt.next()
+	rt.keep(published{user: user, ev: ev})
 	for ch, sub := range rt.subs {
 		if !sub.sees(ev, user) {
 			continue
@@ -376,25 +357,16 @@ func (rt *runtime) publishLocked(ev event, user int64) {
 }
 
 // since returns the events after the stream id last that sub may see,
-// oldest first, and whether the ring still holds all of them: false for
-// an id of another epoch, one not issued yet, a malformed one, or one
-// whose successors the ring has dropped. subsMu must be held.
+// oldest first, and whether the ring still holds all of them
+// (eventRing.after). subsMu must be held.
 func (rt *runtime) since(last string, sub *subscriber) ([]event, bool) {
-	epoch, num, ok := strings.Cut(last, "-")
-	if !ok || epoch != rt.epoch {
-		return nil, false
-	}
-	seq, err := strconv.ParseUint(num, 10, 64)
-	if err != nil || seq > rt.seq {
-		return nil, false
-	}
-	oldest := rt.seq - uint64(len(rt.replay)) + 1 // the ring's first event
-	if seq+1 < oldest {
+	kept, ok := rt.after(last)
+	if !ok {
 		return nil, false
 	}
 	var out []event
-	for _, p := range rt.replay {
-		if p.ev.seq <= seq || !sub.sees(p.ev, p.user) || !sub.replays(p.ev) {
+	for _, p := range kept {
+		if !sub.sees(p.ev, p.user) || !sub.replays(p.ev) {
 			continue
 		}
 		out = append(out, sub.stamp(p.ev))

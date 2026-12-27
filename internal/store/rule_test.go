@@ -27,7 +27,7 @@ import (
 // backup_data.data (the backups' files) and note.
 var contentColumns = map[string][]string{
 	"cubes": {"name", "address", "proxy_address", "discovered_address", "mac", "hidden"},
-	// a user's addresses (migration 0309): in effect, waiting and before
+	// a user's addresses (migration 0312): in effect, waiting and before
 	"users":       {"display_name", "email", "email_pending", "email_old"},
 	"roles":       {"name"},
 	"tokens":      {"label", "last_used_from", "allowed_from"},
@@ -37,6 +37,7 @@ var contentColumns = map[string][]string{
 	"audit":       {"detail", "remote"},
 	"backups":     {"note"},
 	"backup_data": {"data"}, // the backups' files (migration 0024)
+	"units":       {"description", "state"},
 	"commands":    {"request", "result"},
 	// the second factor's sealed secret and the sealed key of its
 	// recovery codes (migration 0201)
@@ -53,9 +54,9 @@ var contentColumns = map[string][]string{
 	"server_backup_targets": {"config", "secret"},
 	"server_backups":        {"manifest", "error"},
 	"server_backup_copies":  {"error"},
-	// the mail outbox (migration 0306): the recipient and the sealed body
+	// the mail outbox (migration 0309): the recipient and the sealed body
 	"mail_outbox": {"recipient", "body"},
-	// the mailed links (migration 0308): the address each went to
+	// the mailed links (migration 0311): the address each went to
 	"mail_links": {"address"},
 }
 
