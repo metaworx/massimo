@@ -251,7 +251,8 @@ function RolePanel({ r }: { r: Role }) {
       {affected.question}
       {ask.asking && what === "remove" && (
         <Question ask={ask} kind="warning" text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} onYes={async () => {
-          if (!(await removeRole(r))) ask.done();
+          await removeRole(r);
+          ask.done(); // taken or refused: a reload that failed leaves the row
         }} />
       )}
       {ask.asking && what === "disable" && (
