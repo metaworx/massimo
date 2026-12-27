@@ -572,12 +572,18 @@ func (s *Server) wrongCode(ctx context.Context, u store.User, ip string, failure
 // code, as where they change their own factor from a session (D89-A).
 func (s *Server) countWrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
+	s.noteWrongCode(ctx, u, ip, failures)
+	return locked
+}
+
+// noteWrongCode logs a wrong code, and tells the user where it is the one
+// that closes the factor to codes.
+func (s *Server) noteWrongCode(ctx context.Context, u store.User, ip string, failures int) {
 	s.logWrongCode(u.Name, ip, "code")
 	if failures == store.FactorMaxFailures {
 		s.log.Warn("api: too many wrong codes in a row; the second factor takes recovery codes alone", "user", u.Name, "failures", failures)
 		s.tellFactor(u.ID, factorCodesClosed, toldBy{cause: causeWrongCode, from: ip}, nil)
 	}
-	return locked
 }
 
 // recoveryUsed logs and tells a recovery code taken.

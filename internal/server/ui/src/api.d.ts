@@ -724,6 +724,17 @@ export interface MailSettings {
    * link is mailed
    */
   public_url: string;
+  /** Password reset by mail is switched on */
+  reset: boolean;
+  /** The role keys the owner left out of the reset */
+  reset_excluded: string[];
+  /** The roles the reset may leave out */
+  reset_roles: {
+    key: string;
+    name: string;
+    /** No reset ever goes to users of this role */
+    always: boolean;
+  }[];
 }
 
 export interface EmailMail {
@@ -750,6 +761,8 @@ export interface MailLink {
    * for release: the old address it drops
    */
   address?: string;
+  /** For reset: redeem asks the code of the second factor */
+  code?: boolean;
 }
 
 export interface MailWrite {
@@ -777,6 +790,18 @@ export interface MailWrite {
   password?: string;
   /** Switch the security notices; the owners are mailed of either change */
   security_notices?: boolean;
+  /**
+   * Switch the password reset by mail; turning it on asks the password or a
+   * proof of it, never a session's mark (403 reset_needs_password for a user
+   * without one), and the owners are mailed of a change
+   */
+  reset?: boolean;
+  /**
+   * The whole list of role keys left out of the reset; taking one out asks as
+   * turning the reset on. An unknown key is refused, that of a removed role
+   * dropped
+   */
+  reset_excluded?: string[];
 }
 
 export interface MailTest {

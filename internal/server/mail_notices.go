@@ -71,6 +71,7 @@ const (
 	noticeBoundCleared      = store.NoticeBoundCleared
 	noticeAddressReleased   = store.NoticeAddressReleased
 	noticeFactorAsked       = store.NoticeFactorAsked
+	noticePasswordReset     = store.NoticePasswordReset
 	noticeAddressUnvouched  = store.NoticeAddressUnvouched
 	noticeNoticesOff        = store.NoticeNoticesOff
 	noticeNoticesOn         = store.NoticeNoticesOn
@@ -100,7 +101,7 @@ func noticeKinds() map[string]mailKind {
 		switch kind {
 		case noticeKeyMade, noticeKeyRekeyed:
 			k.serverValues = append(k.serverValues, "key", "created")
-		case noticeAccountLinked, noticeAccountRemoved, noticeProviderChanged:
+		case noticeAccountLinked, noticeAccountRemoved, noticeProviderChanged, noticePasswordReset:
 			k.serverValues = append(k.serverValues, "provider")
 		case noticeKeyWidened:
 			k.serverValues = append(k.serverValues, "key", "created")
@@ -129,6 +130,7 @@ const (
 	causePasswordRemoved toldCause = "password_removed"  // another user removed the password
 	causeUpgrade         toldCause = "upgrade"           // a sign-in renewed the password's stored form
 	causeServer          toldCause = "server"            // the server itself, at its start
+	causeMailReset       toldCause = "mail_reset"        // by a mailed reset link
 )
 
 // toldBy is who brought about a change that is told: the cause, the
@@ -168,6 +170,8 @@ func byLine(by toldBy) string {
 	switch {
 	case by.cause == causeSignIn || by.cause == causeUpgrade:
 		return "notice.by_sign_in"
+	case by.cause == causeMailReset:
+		return "notice.by_mail_link"
 	case by.viaKey:
 		return "notice.by_key"
 	}
@@ -502,6 +506,9 @@ const (
 	outcomeGone    = "gone"
 	outcomeKept    = "kept"
 	outcomeOff     = "off"
+	// outcomeReset of noticeMailChanged: the password reset by mail switched,
+	// or the roles it leaves out changed.
+	outcomeReset = "reset"
 )
 
 // untiedNotices are the notices that tell the user of userID what became of

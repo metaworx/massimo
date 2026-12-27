@@ -61,6 +61,9 @@ const (
 	NoticeMailChanged = "notice_mail_changed"
 	// NoticeUserDeleted tells the addresses a removed user had.
 	NoticeUserDeleted = "notice_user_deleted"
+	// NoticePasswordReset tells that the password was set anew by a mailed
+	// link (AP Mail v1.0, Block 10).
+	NoticePasswordReset = "notice_password_reset"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -74,7 +77,7 @@ func NoticeKinds() []string {
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
 		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
 		NoticeNoticesOff, NoticeNoticesOn,
-		NoticeFactorAsked, NoticeMore}
+		NoticeFactorAsked, NoticePasswordReset, NoticeMore}
 }
 
 // NoticeReserved reports whether a kind of notice tells of a takeover: it
@@ -86,7 +89,7 @@ func NoticeReserved(kind string) bool {
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
 		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
-		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked:
+		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked, NoticePasswordReset:
 		return true
 	}
 	return false

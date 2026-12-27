@@ -928,7 +928,14 @@ func (r *restorer) run(ctx context.Context) error {
 			return err
 		}
 	}
+	reset, err := r.resetSwitch(ctx)
+	if err != nil {
+		return err
+	}
 	if err := r.replace(ctx); err != nil {
+		return err
+	}
+	if err := r.keepResetOff(ctx, reset); err != nil {
 		return err
 	}
 	if err := r.keepScoped(ctx); err != nil {
@@ -1744,6 +1751,60 @@ func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) erro
 	return nil
 }
 
+// resetSwitch is the password reset as the box has it before the settings
+// are replaced.
+func (r *restorer) resetSwitch(ctx context.Context) (Mail, error) {
+	m := DefaultMail()
+	if !r.scopes[ScopeSettings] {
+		return m, nil
+	}
+	if err := readSettingIn(ctx, r.tx, MailKey, &m); err != nil {
+		return Mail{}, fmt.Errorf("store: restore: %w", err)
+	}
+	return m, nil
+}
+
+// keepResetOff keeps a restore of the settings from turning the password
+// reset on, or from taking a role back into it: the reset stays on only
+// where it was before and the backup has it, every role left out before or
+// by the backup stays out, and every reset link and mail is void.
+func (r *restorer) keepResetOff(ctx context.Context, before Mail) error {
+	if !r.scopes[ScopeSettings] {
+		return nil
+	}
+	failed := func(err error) error { return fmt.Errorf("store: restore: %w", err) }
+	m := DefaultMail()
+	if err := readSettingIn(ctx, r.tx, MailKey, &m); err != nil {
+		return failed(err)
+	}
+	reset, excluded := m.Reset && before.Reset, append(slices.Clone(m.ResetExcluded), before.ResetExcluded...)
+	slices.Sort(excluded)
+	excluded = slices.Compact(excluded)
+	// a role the box does not have is left out of nothing
+	roles, err := strings1(ctx, r.tx, `SELECT key FROM main.roles WHERE deleted_at IS NULL`)
+	if err != nil {
+		return failed(err)
+	}
+	excluded = slices.DeleteFunc(excluded, func(k string) bool { return !slices.Contains(roles, k) })
+	if len(excluded) == 0 {
+		excluded = nil
+	}
+	if reset != m.Reset || !slices.Equal(excluded, m.ResetExcluded) {
+		m.Reset, m.ResetExcluded = reset, excluded
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return failed(err)
+		}
+		if err := r.s.writeSettingIn(ctx, r.tx, MailKey, string(raw), 0); err != nil {
+			return failed(err)
+		}
+	}
+	if err := r.s.voidResets(ctx, r.tx, ""); err != nil {
+		return failed(err)
+	}
+	return nil
+}
+
 // cancelMail cancels the waiting mails of a user that the restore removed
 // or disabled, their bodies erased. The outbox is never restored, and repair
 // would only clear such a row's user_id, so that the mail still went out.
@@ -1768,6 +1829,11 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 			WHERE state IN (?, ?) AND class = ?`, MailCancelled, r.s.nowText(), MailQueued, MailSending, MailAsk); err != nil {
 			return err
 		}
+	}
+	// a reset was asked of the accounts replaced
+	if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
+		WHERE state IN (?, ?) AND kind = ?`, MailCancelled, r.s.nowText(), MailQueued, MailSending, KindResetMail); err != nil {
+		return err
 	}
 	// a provider's address whose identity or provider did not come with it
 	// is removed

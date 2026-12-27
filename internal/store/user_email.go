@@ -367,7 +367,7 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 				return failed(err)
 			}
 			e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
-			if err := dropMailLinks(ctx, tx, userID); err != nil {
+			if err := s.dropMailLinks(ctx, tx, userID); err != nil {
 				return failed(err)
 			}
 		}
@@ -424,7 +424,7 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 	if err := s.countAnew(ctx, tx, address, now); err != nil {
 		return err
 	}
-	if err := dropMailLinks(ctx, tx, userID); err != nil {
+	if err := s.dropMailLinks(ctx, tx, userID); err != nil {
 		return err
 	}
 	if err := s.cancelVerifyMail(ctx, tx, userID); err != nil {

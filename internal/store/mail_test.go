@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestMailPasswordSealed(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, t.TempDir())
 	m, secret, err := s.Mail(ctx)
-	if err != nil || m != DefaultMail() || secret.Set || m.Enabled() {
+	if err != nil || !reflect.DeepEqual(m, DefaultMail()) || secret.Set || m.Enabled() {
 		t.Fatalf("unset: %+v %+v %v", m, secret, err)
 	}
 	mailSetUp(t, s, "mail.example.org")

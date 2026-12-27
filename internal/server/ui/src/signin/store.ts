@@ -71,6 +71,8 @@ export const card = live({
   providers: [] as LoginProvider[],
   providersSaid: null as Outcome | null,
   selfSigned: false,
+  /** The server mails password resets (GET /api/v1/password-reset), so "Forgot password?" asks for the mail. */
+  resetOffered: false,
   keepFailed: null as Outcome | null,
   code: null as CodeWait | null,
   waysOff: false,

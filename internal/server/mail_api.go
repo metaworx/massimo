@@ -20,6 +20,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +48,8 @@ const (
 	maxMailLine = 255 // a host, a user, a password
 	maxMailName = 100
 	maxPerLimit = 100_000
+	// maxResetExcluded is the most roles the reset leaves out.
+	maxResetExcluded = 100
 )
 
 // mailView is the mail settings as GET and PUT /api/v1/mail answer them.
@@ -61,6 +65,11 @@ type mailView struct {
 	ReplyTo  string `json:"reply_to"`
 	PerHour  int    `json:"per_hour"`
 	PerDay   int    `json:"per_day"`
+	// Reset is the switch of the password reset by mail, ResetExcluded the
+	// roles the owner left out, and ResetRoles the roles to choose from.
+	Reset         bool        `json:"reset"`
+	ResetExcluded []string    `json:"reset_excluded"`
+	ResetRoles    []resetRole `json:"reset_roles"`
 	// SecurityNotices is the switch of the security notices, apart from On.
 	SecurityNotices bool `json:"security_notices"`
 	// OffByRestore says that a restore of the users switched mail off and
@@ -72,6 +81,14 @@ type mailView struct {
 	// PublicURL is the https address mailed links go to, "" where the
 	// server has none and so mails no link (AP Mail v1.0, Block 5).
 	PublicURL string `json:"public_url"`
+}
+
+// resetRole is a role as the settings of the reset show it: Always says
+// that no reset ever goes to its users (D21).
+type resetRole struct {
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	Always bool   `json:"always"`
 }
 
 // mailRequest is the body of PUT /api/v1/mail: a field left out keeps what
@@ -91,6 +108,10 @@ type mailRequest struct {
 	Password *string `json:"password"`
 	// SecurityNotices switches the security notices.
 	SecurityNotices *bool `json:"security_notices"`
+	// Reset switches the password reset by mail; ResetExcluded is the whole
+	// list of the roles left out of it.
+	Reset         *bool     `json:"reset"`
+	ResetExcluded *[]string `json:"reset_excluded"`
 }
 
 // mailTestRequest is the body of POST /api/v1/mail/test: the recipient, and
@@ -115,6 +136,17 @@ func (s *Server) viewMail(ctx context.Context, m store.Mail, secret store.MailSe
 	}
 	v := mailView{SecurityNotices: !m.NoticesOff, OffByRestore: restored.Off && m.Ready(), PublicURL: s.mailPublicURL(), On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
 		From: m.From, ReplyTo: m.ReplyTo, PerHour: m.PerHour, PerDay: m.PerDay, Password: "none"}
+	v.Reset, v.ResetExcluded = m.Reset, append([]string{}, m.ResetExcluded...)
+	roles, err := s.opts.Store.Roles(ctx)
+	if err != nil {
+		return mailView{}, fail(http.StatusInternalServerError, "%v", err)
+	}
+	v.ResetRoles = []resetRole{}
+	for _, r := range roles {
+		if r.Key != store.RoleIntegration {
+			v.ResetRoles = append(v.ResetRoles, resetRole{Key: r.Key, Name: r.Name, Always: resetAlwaysExcluded(r)})
+		}
+	}
 	switch {
 	case secret.Lost:
 		v.Password = "lost"
@@ -231,6 +263,17 @@ func (q mailRequest) apply(m *store.Mail) error {
 	if q.SecurityNotices != nil {
 		m.NoticesOff = !*q.SecurityNotices
 	}
+	if q.Reset != nil {
+		m.Reset = *q.Reset
+	}
+	if q.ResetExcluded != nil {
+		list := slices.Clone(*q.ResetExcluded)
+		slices.Sort(list)
+		if list = slices.Compact(list); len(list) > maxResetExcluded || slices.ContainsFunc(list, func(k string) bool { return !line(k, maxMailName) || k == "" }) {
+			return bad("reset_excluded")
+		}
+		m.ResetExcluded = list
+	}
 	if q.Host != nil {
 		v := strings.TrimSpace(*q.Host)
 		if !line(v, maxMailLine) || strings.ContainsAny(v, " /@?#") {
@@ -326,7 +369,35 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	if err := req.apply(&m); err != nil {
 		return err
 	}
-	if err := s.asks(r, askGive); err != nil {
+	roles, err := st.Roles(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	exists := func(key string) bool {
+		return slices.ContainsFunc(roles, func(x store.Role) bool { return x.Key == key })
+	}
+	gone := func(key string) bool { return !exists(key) }
+	// a key left from a role that is gone is dropped; a new unknown one is
+	// refused
+	for _, key := range m.ResetExcluded {
+		if gone(key) && !slices.Contains(old.ResetExcluded, key) {
+			return refuse(http.StatusBadRequest, codeMailBadValue, "reset_excluded")
+		}
+	}
+	m.ResetExcluded = slices.DeleteFunc(slices.Clone(m.ResetExcluded), gone)
+	left := slices.DeleteFunc(slices.Clone(old.ResetExcluded), gone)
+	// the reset turned on, or a role taken back into it, asks the password
+	// itself or a proof of it, never a session's mark, so that a user
+	// without a password does neither
+	widens := m.Reset && !old.Reset || slices.ContainsFunc(left, func(key string) bool { return !slices.Contains(m.ResetExcluded, key) })
+	if p := principalOf(r); widens && !s.unasked(r) {
+		if !p.user.HasPassword {
+			return refuse(http.StatusForbidden, codeResetNeedsPassword)
+		}
+		if _, err := s.provesOwn(w, r, st, p.user, userRequest{}); err != nil {
+			return err
+		}
+	} else if err := s.asks(r, askGive); err != nil {
 		return err
 	}
 	restored, err := st.MailRestore(r.Context())
@@ -339,14 +410,26 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	// switch takes effect
 	same := m
 	same.On, same.NoticesOff = old.On, old.NoticesOff
-	changed := same != old || req.Password != nil && *req.Password != before.Password
+	// the reset's own settings change nothing of how mail goes
+	same.Reset, same.ResetExcluded = old.Reset, old.ResetExcluded
+	changed := !reflect.DeepEqual(same, old) || req.Password != nil && *req.Password != before.Password
 	silenced := old.On && !m.On
-	if old.Ready() && !restored.Off && !was && (silenced || changed) {
-		by := s.requestBy(r)
-		if silenced {
-			by.outcome = outcomeOff
+	// the reset switched, or the roles it leaves out, has a notice of its own
+	resetChanged := m.Reset != old.Reset || !slices.Equal(m.ResetExcluded, left)
+	if old.Ready() && !restored.Off && !was && (silenced || changed || resetChanged) {
+		var told []ownerNotice
+		if silenced || changed {
+			by := s.requestBy(r)
+			if silenced {
+				by.outcome = outcomeOff
+			}
+			told = append(told, ownerNotice{noticeMailChanged, by})
 		}
-		told := []ownerNotice{{noticeMailChanged, by}}
+		if resetChanged {
+			by := s.requestBy(r)
+			by.outcome = outcomeReset
+			told = append(told, ownerNotice{noticeMailChanged, by})
+		}
 		if m.NoticesOff {
 			told = append(told, ownerNotice{noticeNoticesOff, s.requestBy(r)})
 		}
@@ -354,7 +437,13 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	} else if !was && m.NoticesOff {
 		s.tellOwners(r, noticeNoticesOff)
 	}
-	m, secret, err := st.SetMail(r.Context(), req.apply, req.Password, byOf(r))
+	m, secret, err := st.SetMail(r.Context(), func(m *store.Mail) error {
+		if err := req.apply(m); err != nil {
+			return err
+		}
+		m.ResetExcluded = slices.DeleteFunc(m.ResetExcluded, gone)
+		return nil
+	}, req.Password, byOf(r))
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
@@ -392,7 +481,8 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.mailChanged() // a paused outbox tries at once
 	auditDetail(r, map[string]any{"mail": map[string]any{"on": m.On, "host": m.Host, "port": m.Port, "mode": m.Mode,
-		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password, "security_notices": !m.NoticesOff}})
+		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password, "security_notices": !m.NoticesOff,
+		"reset": m.Reset, "reset_excluded": m.ResetExcluded}})
 	s.log.Info("mail settings changed", "on", m.On, "host", m.Host, "port", m.Port, "mode", m.Mode, "remote", s.clientIP(r))
 	return s.writeMail(w, r, m, secret)
 }

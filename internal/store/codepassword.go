@@ -51,7 +51,7 @@ func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p N
 	if err != nil {
 		return err
 	}
-	if err := dropResetLinks(ctx, tx, userID); err != nil {
+	if err := s.dropResetLinks(ctx, tx, userID); err != nil {
 		return err
 	}
 	return endHandovers(ctx, tx, userID)
@@ -132,7 +132,7 @@ func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64) (string,
 	if err := endHandovers(ctx, tx, userID); err != nil {
 		return failed(err)
 	}
-	if err := dropResetLinks(ctx, tx, userID); err != nil {
+	if err := s.dropResetLinks(ctx, tx, userID); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -199,7 +199,7 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 		if err := endHandovers(ctx, tx, id); err != nil {
 			return failed(err)
 		}
-		if err := dropResetLinks(ctx, tx, id); err != nil {
+		if err := s.dropResetLinks(ctx, tx, id); err != nil {
 			return failed(err)
 		}
 	}

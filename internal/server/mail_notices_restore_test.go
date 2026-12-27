@@ -52,6 +52,7 @@ func TestMailNoticeSentAfterRestore(t *testing.T) {
 	a.fake.SetReply(smtpfake.MAIL, "451 4.3.0 try later")
 	n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", n.annSession, `{"label":"a"}`, n.annProof(t))
 	a.s.notices.Wait()
+	n.refused(t)
 	dir := backupDir(t, a)
 	// the live queue loses it, as that of a box whose store is older would
 	row := a.rows(t)[0]
@@ -89,6 +90,7 @@ func TestMailNoticeRestoreTakesAnotherKey(t *testing.T) {
 	n.confirmed(t, b.ann, "ann@example.org")
 	n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", b.annSession, `{"label":"a"}`, n.annProof(t))
 	b.s.notices.Wait()
+	n.refused(t)
 	// both rigs have the same token of the settings, which one store holds once
 	if _, err := storekit.Raw(t, b.st).Exec(`DELETE FROM tokens`); err != nil {
 		t.Fatal(err)
@@ -132,6 +134,7 @@ func TestMailNoticeRestoreRouteWakes(t *testing.T) {
 	a.fake.SetReply(smtpfake.MAIL, "451 4.3.0 try later")
 	n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", a.annSession, `{"label":"a"}`, n.annProof(t))
 	a.s.notices.Wait()
+	n.refused(t)
 	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
 	if err != nil {
 		t.Fatal(err)

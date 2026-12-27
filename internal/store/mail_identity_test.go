@@ -84,8 +84,10 @@ func TestMailUnlinkRemovesOrKeepsTheAddress(t *testing.T) {
 				Scan(&state, &links); err != nil || state != string(MailQueued) {
 				t.Errorf("the waiting mail %s: %v", state, err)
 			}
+			// the reset link goes with the tie, kept or removed; the mail
+			// that waits, which is no reset's, stays
 			if c.kept {
-				if e.Verified() != address || e.Identity != 0 || e.Old != "" || e.Removed || e.ReleaseDue || !e.ChangedSince().Equal(before.ChangedSince()) || links != 1 {
+				if e.Verified() != address || e.Identity != 0 || e.Old != "" || e.Removed || e.ReleaseDue || !e.ChangedSince().Equal(before.ChangedSince()) || links != 0 {
 					t.Errorf("kept, with no new wait: %+v, %d links", e, links)
 				}
 				// the user's own: a later sweep leaves it

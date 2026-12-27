@@ -25,7 +25,7 @@ def test_link_shown_then_done_by_the_button(page, case):
     def answer_open(route):
         opened.append(route.request.post_data_json)
         route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps({"purpose": "reset", "user": "anna", "name": "Anna", "sign_in": False}))
+                      body=json.dumps({"purpose": "invite", "user": "anna", "name": "Anna", "sign_in": False}))
 
     def answer_redeem(route):
         redeemed.append(route.request.post_data_json)
@@ -37,12 +37,12 @@ def test_link_shown_then_done_by_the_button(page, case):
     dialog = page.locator(ASK)
     dialog.locator(".mail-link-go").wait_for()
     assert "mail=" not in page.url and TOKEN not in page.url, "the token left the address"
-    assert dialog.locator(".mail-link-text").inner_text() == page.evaluate("t('mailLink.reset', {name: 'Anna', user: 'anna'})")
+    assert dialog.locator(".mail-link-text").inner_text() == page.evaluate("t('mailLink.invite', {name: 'Anna', user: 'anna'})")
     assert opened == [{"token": TOKEN}] and redeemed == [], "opening does nothing"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     dialog.locator(".mail-link-go").click()
     dialog.locator(".mail-link-done").wait_for()
-    assert redeemed == [{"token": TOKEN, "purpose": "reset"}], "one redeem, by the button"
+    assert redeemed == [{"token": TOKEN, "purpose": "invite"}], "one redeem, by the button"
     dialog.locator(".mail-link-close").click()
     assert wait_until(page, f"!document.querySelector({ASK!r})", 5), "closed"
 

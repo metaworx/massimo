@@ -796,6 +796,44 @@ which passes it on and signs it with DKIM.
   The log warns where that mail could not go, also after `massimo mail off`,
   and while security notices wait with mail off.
 
+### Resetting a forgotten password by mail
+
+It is off until the owner switches on **Password reset by mail**
+under **System settings → E-mail**, which asks for the password.
+An owner without a password, who signs in through a provider alone,
+sets one first, to switch it on or to take a role back in;
+switching it off and leaving roles out need none.
+Every owner is mailed when it is switched on or off,
+or the roles it leaves out change.
+
+**An account without a second factor is then as strong as its mailbox:**
+whoever reads the mail can set the password and sign in.
+
+It needs a server reachable over `https` and working mail.
+The sign-in card's **Forgot password?** then asks for a login name or address
+and always answers the same, so it tells nobody who has an account.
+A link is mailed, valid for 30 minutes and once, only to an account that
+has a password and an address confirmed for at least 24 hours.
+An account whose role needs a second factor is mailed nothing
+until it has one.
+Owners, managers and everyone else whose role can manage the system are never
+reset this way, and you can leave further roles out.
+
+One account is mailed at most 3 times an hour,
+and one address gets at most 3 reset mails a day:
+after that none goes to it until the next day, whoever asked,
+and where more than three accounts share an address, some get none.
+A newer link leaves an older one usable until it expires;
+setting the password voids them all.
+
+The new password ends every session and API key of the account;
+a second factor stays and its code is asked for.
+Wrong passwords typed by anyone do not keep you from the reset,
+and it lifts the lock they put on your name.
+You are then told by mail, with the linked sign-in accounts, which stay
+linked, and owners see a warning in the log.
+Without a link the one-time code from your administrator works as before.
+
 ### Your e-mail address
 
 Each user gives an address under **☰ → Personal settings → My profile → E-mail address**,

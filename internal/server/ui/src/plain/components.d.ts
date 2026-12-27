@@ -98,6 +98,8 @@ declare global {
   /** The vendored OPAQUE client (ui/vendor/opaque.js), loaded when first needed. */
   interface OpaqueClient {
     client: {
+      startRegistration(p: { password: string }): { clientRegistrationState: string; registrationRequest: string };
+      finishRegistration(p: { clientRegistrationState: string; registrationResponse: string; password: string; keyStretching: unknown }): { registrationRecord: string };
       startLogin(p: { password: string }): { clientLoginState: string; startLoginRequest: string };
       finishLogin(p: { clientLoginState: string; loginResponse: string; password: string; keyStretching: unknown }): { finishLoginRequest: string } | undefined | null;
     };

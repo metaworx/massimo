@@ -78,6 +78,7 @@ var actions = map[string]string{
 	"POST /api/v1/mail-links/open":                               "", // consumes nothing
 	"POST /api/v1/mail-links/register":                           "", // nothing is kept
 	"POST /api/v1/mail-links/redeem":                             "mail_link.redeem",
+	"POST /api/v1/password-reset":                                "password_reset.request",
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint":               "setpoint",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint":                 "setpoint",
 	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint":      "setpoint",
@@ -239,9 +240,13 @@ var actions = map[string]string{
 // DELETE …/second-factor is a reset where the factor is another user's.
 const actionFactorReset = "second_factor.reset"
 
+// actionPasswordResetRedeem is the name a redeemed reset link gives its
+// row, which is registered as any mailed link's.
+const actionPasswordResetRedeem = "password_reset.redeem"
+
 // renamedActions are the actions no route is registered with, a handler
 // renaming its row to one; each says its line in changeLines too.
-var renamedActions = []string{actionFactorReset}
+var renamedActions = []string{actionFactorReset, actionPasswordResetRedeem}
 
 // streamedBodies are the routes whose body the audit does not read
 // ahead: a server backup uploaded, of up to gigabytes, which the handler
@@ -264,6 +269,9 @@ var changeLines = map[string]string{
 	"mail.update": "change", "mail.test": "", "mail.dismiss": "change",
 	// what a link does is its own change's to say (Blocks 6, 9 and 10)
 	"mail_link.redeem": "",
+	// a request for a reset changes nothing, and a reset's password is the
+	// log's own line (mail_reset.go)
+	"password_reset.request": "", "password_reset.redeem": "",
 	// it changes nothing: the audit row says that it was asked
 	"second_factor.ask": "",
 	"setpoint":          "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
@@ -321,6 +329,8 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	"mail.update": true, "mail.test": true,
 	// a link's redeem holds its token, and its second try is refused
 	"mail_link.redeem": true,
+	// they hold what was asked for, a token or a password
+	"password_reset.request": true, "password_reset.redeem": true,
 	// its body is a pending step, whose hash no row keeps
 	"second_factor.ask": true}
 
@@ -336,6 +346,8 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 // beside secretFields: pending is elsewhere a list or a count.
 var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"},
 	"POST /api/v1/login/second/ask": {"pending"},
+	// the login name or address a reset was asked for is in no row
+	"POST /api/v1/password-reset": {"name"},
 	// the test mail's recipient is in no row (AP Mail v1.0); the CA text
 	// is not kept as sent, which may be a pasted private key: the row has
 	// the stored certificates' fingerprint

@@ -34,6 +34,8 @@ var modeTable = []struct {
 		"POST /api/v1/mail-links/open",
 		"POST /api/v1/mail-links/redeem",
 		"POST /api/v1/mail-links/register",
+		"GET /api/v1/password-reset",
+		"POST /api/v1/password-reset",
 		"POST /api/v1/server-proof",
 		"POST /api/v1/tokens/revoke",
 	}},

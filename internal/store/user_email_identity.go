@@ -179,6 +179,11 @@ func (s *Store) settleAddresses(ctx context.Context, tx *sql.Tx, id int64, e Use
 			return err
 		}
 	}
+	// an untied address, kept or removed, is no ground for a reset mailed to
+	// it: its links go and its mails that wait
+	if err := s.dropResetLinks(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := s.writeEmail(ctx, tx, id, e, by); err != nil {
 		return err
 	}

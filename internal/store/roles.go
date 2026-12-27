@@ -17,6 +17,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -303,6 +304,10 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 	if err := writeCaps(ctx, tx, r.ID, caps); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
+	// who the role may be reset for changed with it
+	if err := s.voidResets(ctx, tx, `r.id = ?`, r.ID); err != nil {
+		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
+	}
 	if err := s.giveOwnCode(ctx, tx, own); err != nil {
 		return Role{}, err
 	}
@@ -352,6 +357,9 @@ func (s *Store) SetRoleDisabledIf(ctx context.Context, key string, disabled bool
 		if n, _ := res.RowsAffected(); n == 0 {
 			return fmt.Errorf("%w: %s", ErrNoRole, key)
 		}
+		if err := s.voidResets(ctx, tx, `r.key = ?`, key); err != nil {
+			return fmt.Errorf("store: role %s: %w", key, err)
+		}
 		return nil
 	})
 }
@@ -384,10 +392,31 @@ func (s *Store) DeleteRole(ctx context.Context, key string, by int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE roles SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`, now, now, nullID(by), s.nodeID, r.ID); err != nil {
 		return fmt.Errorf("store: role %s: %w", key, err)
 	}
+	if err := s.dropResetExcluded(ctx, tx, key, by); err != nil {
+		return fmt.Errorf("store: role %s: %w", key, err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: role %s: %w", key, err)
 	}
 	return nil
+}
+
+// dropResetExcluded takes a removed role's key out of the roles the password
+// reset leaves out (Mail.ResetExcluded), in tx.
+func (s *Store) dropResetExcluded(ctx context.Context, tx *sql.Tx, key string, by int64) error {
+	m := DefaultMail()
+	if err := readSettingIn(ctx, tx, MailKey, &m); err != nil {
+		return err
+	}
+	if !slices.Contains(m.ResetExcluded, key) {
+		return nil
+	}
+	m.ResetExcluded = slices.DeleteFunc(m.ResetExcluded, func(k string) bool { return k == key })
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return s.writeSettingIn(ctx, tx, MailKey, string(raw), by)
 }
 
 // DisabledCapabilities lists the capabilities disabled for every role

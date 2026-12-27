@@ -3818,6 +3818,60 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/password-reset:
+    get:
+      summary: Whether a password reset by mail is offered
+      x-capability: none
+      x-mode: public
+      description: |
+        True where an owner turned the reset on, mail is sent and the server
+        has an https public address (docs/api-v1.md, "Password reset by
+        mail"). It says nothing of any account.
+      security: []
+      responses:
+        "200":
+          description: Whether it is offered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offered]
+                properties:
+                  offered: {type: boolean}
+        "503": {$ref: "#/components/responses/NoStore"}
+    post:
+      summary: Ask for a password reset by mail
+      x-capability: none
+      x-mode: public
+      description: |
+        Without a sign-in. The answer is the same whatever is asked for: who
+        is meant is looked up after it. At most 3 requests an hour of one
+        client address are looked up (an IPv6 client's by its /64); the
+        rest answer 202 too.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 254, description: "A login name or an e-mail address", example: user@example.org}
+      responses:
+        "202":
+          description: Taken, mailed or not
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/mail-links/open:
     post:
       summary: What a mailed link does
@@ -3915,7 +3969,14 @@ paths:
         Without a sign-in, but a link that confirms or releases an address
         needs the user's own session, not one made from an API key (403
         mail_link_sign_in; 403 2fa_full_session). Consumes the link in
-        one transaction with what it does, and signs nobody in.
+        one transaction with what it does, and signs nobody in. A reset
+        takes the new password (record with ksf, or password) and, for a
+        user with a second factor, its code or a recovery code (403
+        2fa_code_needed, 2fa_code_wrong, 2fa_codes_closed, 2fa_factor_lost);
+        it ends the user's sessions and API keys and lifts the lockout of the
+        login name, which it neither obeys nor feeds. A missing code counts
+        for nothing; wrong codes count against the factor, the client's
+        address and the link, which five wrong codes and registrations void.
       security: []
       requestBody:
         required: true
@@ -3928,6 +3989,10 @@ paths:
               properties:
                 token: {type: string, description: "The token of the link's fragment"}
                 purpose: {type: string, description: "The purpose open answered"}
+                record: {type: string, description: "reset alone: the registration record, base64url"}
+                ksf: {type: string, description: "reset alone: the key stretching register answered"}
+                password: {type: string, description: "reset alone, in place of record: the new password, where the password sign-in is on"}
+                code: {type: string, description: "reset alone: the code of the second factor, or a recovery code"}
       responses:
         "204":
           description: Done
@@ -9869,7 +9934,7 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: Shown once}
     MailSettings:
       type: object
-      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password, public_url, security_notices, off_by_restore, waiting]
+      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password, public_url, security_notices, off_by_restore, waiting, reset, reset_excluded, reset_roles]
       properties:
         on: {type: boolean, description: "Mail is switched on"}
         host: {type: string, example: mail.example.org}
@@ -9887,6 +9952,18 @@ components:
         off_by_restore: {type: boolean, description: "A restore of the users switched mail off and nobody has answered it: on is then false, and nothing is sent"}
         waiting: {type: integer, description: "The mails that wait while off_by_restore, 0 otherwise"}
         public_url: {type: string, description: "The https address mailed links go to; empty where there is none, and no link is mailed"}
+        reset: {type: boolean, description: "Password reset by mail is switched on"}
+        reset_excluded: {type: array, items: {type: string}, description: "The role keys the owner left out of the reset"}
+        reset_roles:
+          type: array
+          description: The roles the reset may leave out
+          items:
+            type: object
+            required: [key, name, always]
+            properties:
+              key: {type: string}
+              name: {type: string}
+              always: {type: boolean, description: "No reset ever goes to users of this role"}
     EmailMail:
       type: object
       required: [email_mail]
@@ -9901,6 +9978,7 @@ components:
         name: {type: string, description: "The display name, the login name where there is none"}
         sign_in: {type: boolean, description: "It needs the user's own session"}
         address: {type: string, description: "For verify: the e-mail address the link confirms, the one it was mailed to; for release: the old address it drops"}
+        code: {type: boolean, description: "For reset: redeem asks the code of the second factor"}
     MailWrite:
       type: object
       properties:
@@ -9917,6 +9995,8 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, description: "Stored sealed; \"\" removes it"}
         security_notices: {type: boolean, description: "Switch the security notices; the owners are mailed of either change"}
+        reset: {type: boolean, description: "Switch the password reset by mail; turning it on asks the password or a proof of it, never a session's mark (403 reset_needs_password for a user without one), and the owners are mailed of a change"}
+        reset_excluded: {type: array, items: {type: string}, description: "The whole list of role keys left out of the reset; taking one out asks as turning the reset on. An unknown key is refused, that of a removed role dropped"}
     MailTest:
       type: object
       required: [ok]

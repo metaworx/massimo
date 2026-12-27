@@ -627,6 +627,8 @@ func TestMailNoticeDisabledUser(t *testing.T) {
 			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":"new-placeholder-1"}`, n.olgaProof(t))
 			n.s.notices.Wait()
 			n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"disabled":true}`, n.olgaProof(t))
+			n.s.notices.Wait()
+			n.refused(t)
 			n.fake.SetReply(smtpfake.MAIL, "")
 		},
 	} {
@@ -692,6 +694,26 @@ func (n *noticeRig) reach(t *testing.T, what string, count int) {
 	for had := len(n.fake.Messages()); had < count; had = len(n.fake.Messages()) {
 		testkit.Eventually(t, what, func() bool { return len(n.fake.Messages()) > had })
 	}
+}
+
+// refused waits until every mail that waits has had a try refused: a test
+// moves the clock or changes the smarthost's reply only then, since a try
+// under way would take the new reply, or set its next one from the new time,
+// which the clock never reaches.
+func (n *noticeRig) refused(t *testing.T) {
+	t.Helper()
+	testkit.Eventually(t, "the tries refused", func() bool {
+		waits := false
+		for _, m := range n.rows(t) {
+			switch {
+			case m.State == store.MailSending, m.State == store.MailQueued && m.Tries == 0:
+				return false
+			case m.State == store.MailQueued:
+				waits = true
+			}
+		}
+		return waits
+	})
 }
 
 // One user's notices take at most a third of the server's budget, so that

@@ -287,7 +287,7 @@ func (s *Store) ResetFactor(ctx context.Context, userID int64) (string, SetupCod
 	if err != nil {
 		return "", SetupCode{}, err
 	}
-	if err := dropResetLinks(ctx, tx, userID); err != nil {
+	if err := s.dropResetLinks(ctx, tx, userID); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -324,38 +324,10 @@ func (s *Store) RevokeKeys(ctx context.Context, userID int64) ([]Token, error) {
 		return failed(err)
 	}
 	defer tx.Rollback()
-	ids := func(q string, args ...any) ([]int64, error) {
-		rows, err := tx.QueryContext(ctx, q, args...)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		var out []int64
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				return nil, err
-			}
-			out = append(out, id)
-		}
-		return out, rows.Err()
-	}
-	own, err := ids(`SELECT id FROM tokens WHERE user_id = ? AND kind = ? AND deleted_at IS NULL AND hash <> ? ORDER BY id`, userID, TokenAPI, s.settingsHash())
+	ended, err := s.revokeKeysIn(ctx, tx, userID)
 	if err != nil {
 		return failed(err)
 	}
-	var ended []int64
-	for _, id := range own {
-		if slices.Contains(ended, id) {
-			continue // an heir of an earlier one
-		}
-		heirs, err := s.revokeToken(ctx, tx, id)
-		if err != nil {
-			return failed(err)
-		}
-		ended = append(append(ended, id), heirs...)
-	}
-	slices.Sort(ended)
 	var out []Token
 	for _, id := range ended {
 		t := Token{ID: id, Kind: TokenAPI}
@@ -368,4 +340,40 @@ func (s *Store) RevokeKeys(ctx context.Context, userID int64) ([]Token, error) {
 		return failed(err)
 	}
 	return out, nil
+}
+
+// revokeKeysIn revokes within tx the API keys of a user but the settings
+// file's, with the keys they made, and returns the ids it ended, ascending.
+func (s *Store) revokeKeysIn(ctx context.Context, tx *sql.Tx, userID int64) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM tokens WHERE user_id = ? AND kind = ? AND deleted_at IS NULL AND hash <> ? ORDER BY id`,
+		userID, TokenAPI, s.settingsHash())
+	if err != nil {
+		return nil, err
+	}
+	var own []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		own = append(own, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var ended []int64
+	for _, id := range own {
+		if slices.Contains(ended, id) {
+			continue // an heir of an earlier one
+		}
+		heirs, err := s.revokeToken(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		ended = append(append(ended, id), heirs...)
+	}
+	slices.Sort(ended)
+	return ended, nil
 }

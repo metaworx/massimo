@@ -150,6 +150,8 @@ var mailKinds = map[string]mailKind{
 	kindFactorAsk: {class: store.MailAsk, serverValues: []string{"user", "when", "from"}, logins: []string{"user"}},
 	// and the one that says that more asked than a manager is mailed about
 	kindFactorAskMore: {class: store.MailAsk},
+	// the link of a password reset, to the confirmed address (mail_reset.go)
+	store.KindResetMail: {class: store.MailReset, serverValues: []string{"link", "user"}, logins: []string{"user"}, link: true},
 	// to the address before, which was verified: the link that drops it;
 	// release_removed holds its texts after a removal, and is queued as it
 	kindReleaseMail:    releaseKind,
@@ -363,9 +365,9 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 	return mailQueued, nil
 }
 
-// queueFull reports whether as many mails of class's budget wait in rows as
-// twice what a day sends: security notices, requests to managers and every
-// other mail apart.
+// queueFull reports whether as many mails of class wait in rows as twice
+// what a day sends: security notices, requests to managers, password resets
+// (a third of the day's) and every other mail apart.
 func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool {
 	bound := 2 * perDay
 	switch class {
@@ -373,10 +375,12 @@ func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool 
 		bound = 2 * mailNoticesPerDay
 	case store.MailAsk:
 		bound = 2 * mailAsksPerDay
+	case store.MailReset:
+		bound = 2 * max(perDay/3, 1)
 	}
 	n := 0
 	for _, m := range rows {
-		if (m.State == store.MailQueued || m.State == store.MailSending) && budgetOf(m.Class) == budgetOf(class) {
+		if (m.State == store.MailQueued || m.State == store.MailSending) && m.Class == class {
 			n++
 		}
 	}
@@ -395,14 +399,6 @@ func sendRank(class store.MailClass) int {
 		return 2
 	}
 	return 3
-}
-
-// budgetOf is the class that a mail of class shares its server budget with.
-func budgetOf(class store.MailClass) store.MailClass {
-	if class == store.MailReset {
-		return store.MailNormal
-	}
-	return class
 }
 
 // overKind reports whether q's recipient has had q.perKind mails of q's kind
@@ -978,6 +974,15 @@ func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mai
 			return err
 		}
 		if gone {
+			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
+		}
+	}
+	if row.Kind == store.KindResetMail {
+		moot, err := s.resetMoot(ctx, row)
+		if err != nil {
+			return err
+		}
+		if moot {
 			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
 		}
 	}

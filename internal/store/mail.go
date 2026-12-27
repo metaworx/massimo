@@ -47,6 +47,10 @@ type Mail struct {
 	PerDay   int    `json:"per_day"`
 	// NoticesOff is the switch of the security notices, off: none is queued.
 	NoticesOff bool `json:"notices_off,omitempty"`
+	// Reset is the switch of the password reset by mail (Block 10), and
+	// ResetExcluded the roles it leaves out besides those it always does.
+	Reset         bool     `json:"reset,omitempty"`
+	ResetExcluded []string `json:"reset_excluded,omitempty"`
 }
 
 // DefaultMail is the settings of a server that has none.
@@ -175,6 +179,17 @@ func (s *Store) SetMail(ctx context.Context, change func(*Mail) error, password 
 	}
 	if err := s.writeSettingIn(ctx, tx, MailKey, string(raw), by); err != nil {
 		return fail(err)
+	}
+	// the reset turned off, or a role left out of it, voids what was mailed
+	if !m.Reset {
+		if err := s.voidResets(ctx, tx, ""); err != nil {
+			return fail(err)
+		}
+	}
+	for _, key := range m.ResetExcluded {
+		if err := s.voidResets(ctx, tx, `r.key = ?`, key); err != nil {
+			return fail(err)
+		}
 	}
 	switch {
 	case password != nil && *password != "":

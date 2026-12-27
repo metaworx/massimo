@@ -76,7 +76,18 @@ func (s *Store) NewMailLink(ctx context.Context, hash, kind string, userID int64
 
 // replaceMailLink is NewMailLink within tx.
 func replaceMailLink(ctx context.Context, tx *sql.Tx, hash, kind string, userID int64, address string, expires, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE expires_at <= ? OR user_id = ? AND kind = ?`, formatTime(now), userID, kind); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, userID, kind); err != nil {
+		return err
+	}
+	return addMailLink(ctx, tx, hash, kind, userID, address, expires, now)
+}
+
+// addMailLink writes a link beside whatever the user has, and removes the
+// expired ones, in tx. A reset's links are added so: a newer one leaves the
+// older usable until it expires or one of them is redeemed, so that a
+// stranger's request takes no link away from its owner.
+func addMailLink(ctx context.Context, tx *sql.Tx, hash, kind string, userID int64, address string, expires, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE expires_at <= ?`, formatTime(now)); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO mail_links (kind, user_id, address, hash, expires_at, password_changed_at, created_at)
@@ -214,19 +225,20 @@ func (s *Store) PruneMailLinks(ctx context.Context, now time.Time) error {
 	return err
 }
 
-// dropMailLinks removes every link of a user, removed or disabled.
-func dropMailLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+// dropMailLinks removes every link of a user, removed or disabled or of
+// another address, and cancels the reset mails that wait.
+func (s *Store) dropMailLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ?`, userID); err != nil {
 		return fmt.Errorf("mail links of user %d: %w", userID, err)
 	}
-	return nil
+	return s.dropResetLinks(ctx, tx, userID)
 }
 
 // dropResetLinks removes the reset links of a user whose password, factor or
-// role changed.
-func dropResetLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, userID, LinkReset); err != nil {
-		return fmt.Errorf("mail links of user %d: %w", userID, err)
+// role changed, and cancels its reset mails that wait.
+func (s *Store) dropResetLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if err := s.voidResets(ctx, tx, `u.id = ?`, userID); err != nil {
+		return fmt.Errorf("user %d: %w", userID, err)
 	}
 	return nil
 }
