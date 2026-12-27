@@ -1,13 +1,15 @@
 # Massimo
 
 Open-source successor software for eQ-3 MAX! heating systems (MAX!
-Cube LAN gateway, radiator and wall thermostats, window contacts,
-eco switches) after the vendor's end of life.
+Cube LAN gateway, radiator and wall thermostats, window contacts;
+eco switches are shown and kept, not operated) after the vendor's end of life.
 
 One program, `massimo serve`, on a small box on the Cubes' network
 (a Raspberry Pi 1 is enough) gives them a web UI for phone and desktop,
 a JSON API, and a proxy through which the original MAX! software keeps working.
 It runs on your own hardware, with no account and no cloud.
+[Start here](docs/start.md): what it needs, what is supported
+and what it writes to your Cube.
 
 ![The Rooms page](docs/screenshots/rooms-1100-light-en.png)
 
@@ -16,6 +18,7 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
 
 ## Contents
 
+- [Start here](docs/start.md) and [Troubleshooting](docs/troubleshooting.md)
 - [Features](#features)
 - [Documentation](#documentation)
 - [Installing](#installing): [Linux](docs/install/linux.md),
@@ -42,20 +45,25 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
   ([docs/api-v1.md](docs/api-v1.md)).
 - **Pairing** a new device from the web UI or the API,
   put into a room with the room's settings as the original software does,
-  and a device removed from the Cube again ([docs/ui.md](docs/ui.md)).
+  and a device removed from the Cube again, with care:
+  removal factory-resets the device,
+  and a backup does not bring its pairing back
+  ([docs/ui.md](docs/ui.md)).
 - **Backup and restore** of a Cube's configuration as YAML or JSON,
   from the command line and the API.
 - **The server as a Cube** for other clients, the original software included:
   one Cube, many clients ([docs/proxy.md](docs/proxy.md)).
 - **Discovery and network configuration** of Cubes on the LAN.
-- **The radio duty cycle respected**:
-  a command queue per Cube, the Cube's budget in the log.
+- **The radio duty cycle watched**:
+  a command queue per Cube holds the server's own radio commands back
+  near the limit, and the log shows the Cube's budget.
 - **A service** on Linux (systemd), Windows and macOS,
   with signed updates from the web UI or `massimo update`.
 - **The original software** run with a protocol log (`massimo legacy`).
 
-Platforms: Linux on amd64 and ARM (a Raspberry Pi 1 is enough),
-Windows 64-bit, macOS on Apple silicon and Intel;
+Platforms: Linux on amd64 and on a Raspberry Pi, 32 and 64 bit
+(a Raspberry Pi 1 is enough), Windows 10/11 64-bit,
+macOS 12 or newer on Apple silicon; for Intel Macs built, not tested;
 the web UI in any current browser, on a phone or a desktop.
 
 ## Documentation
@@ -66,8 +74,10 @@ The documents of the project, in the README and on the site's docs index.
 and fails on a document under `docs/` that is neither listed here
 nor named in `packaging/site/site.py` as left unlisted.
 
-### Using it
+### Start
 
+- [docs/start.md](docs/start.md): start here: what Massimo needs,
+  what is supported, what it writes to the Cube, and going back
 - [README.md](README.md): what Massimo is, installing it in short,
   and where each part is described
 - [docs/install/overview.md](docs/install/overview.md):
@@ -82,6 +92,20 @@ nor named in `packaging/site/site.py` as left unlisted.
   installing the Android app
 - [docs/install/source.md](docs/install/source.md):
   building from source
+- [docs/troubleshooting.md](docs/troubleshooting.md):
+  symptom, check and fix: the Cube not found, one client at a time,
+  the certificate warning, a public network on Windows, the logs
+
+### Use
+
+- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
+  and screenshots
+- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
+  chapter the app's login by fingerprint
+- [docs/ui.md](docs/ui.md): using the web UI
+
+### Run
+
 - [docs/admin/server.md](docs/admin/server.md): running `massimo serve`:
   the API, the log, restarts, the Cubes, the proxy, the original software
 - [docs/admin/https.md](docs/admin/https.md): HTTPS,
@@ -92,14 +116,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   and `massimo user` included
 - [docs/admin/configuration.md](docs/admin/configuration.md): the settings file
   and every variable
-- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
-  and screenshots
 - [packaging/README.md](packaging/README.md): the packages and services,
   the apt repository, Homebrew, updates
-- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
-  chapter the app's login by fingerprint
-- [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the Android app
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -112,15 +130,15 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/known-issues.md](docs/known-issues.md):
   what a release is known to do wrong, and the line that fixes it
 
-### The API
+### Reference
 
 - [docs/api-v1.md](docs/api-v1.md),
   [docs/api-v1-openapi.yaml](docs/api-v1-openapi.yaml): the HTTP API
+- [docs/cube-protocol.md](docs/cube-protocol.md):
+  everything learned about the Cube, the portal and the radio commands
 
 ### How it works
 
-- [docs/cube-protocol.md](docs/cube-protocol.md):
-  everything learned about the Cube, the portal and the radio commands
 - [docs/background.md](docs/background.md): the evaluation before the project,
   licence reasoning, routes to a public server, sources
 - [docs/design.md](docs/design.md): the design proposal, target environments,
@@ -135,6 +153,9 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ### Contributing
 
+- [CONTRIBUTING.md](CONTRIBUTING.md):
+  where a contributor starts: building, testing, the documents,
+  proposing a change
 - [GUIDELINES/README.md](GUIDELINES/README.md): how the project is worked on:
   the guidelines, the project's contract and its coding standard
 - [docs/releasing.md](docs/releasing.md): versions, releases and channels
@@ -148,6 +169,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   its kit first, for the page's own reads and its stream, and the guard of
   the page's parts; then the evaluation of 2026-11-06, the smoke test,
   Cypress and Playwright compared, screenshots, the recommendation
+- [docs/app.md](docs/app.md): how the Android app is built: the connect page,
+  the bridge, the server on the phone (installing it: docs/install/android.md)
 <!-- END GENERATED PARTIAL docs/fragments/_documents.md -->
 
 ## Installing

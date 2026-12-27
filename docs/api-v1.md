@@ -1,5 +1,7 @@
 # Massimo HTTP API, version 1
 
+To start: [Quick start](#quick-start), a key and one request.
+
 The API is served by `massimo serve` (default `127.0.0.1:8099`).
 The port speaks TLS,
 and plain HTTP beside it (docs/admin/https.md, "The listener and plain HTTP"):
@@ -32,6 +34,78 @@ and resets a device's communication error (`error`) before a command that reache
 one `r:`, which costs no radio time,
 for each device whose flag is set that a command names or sends a radiogram to directly,
 and for every member of the room a room command names whose flag is set.
+
+## Quick start
+
+A key and one request, on the box that runs `serve`.
+
+1. Make a user with a key.
+   Where there is no user yet, create the owner,
+   which asks for a password twice;
+   the first user closes an open server ([Authentication](#authentication)):
+
+   ```bash
+   massimo user add <name> -role owner
+   ```
+
+   Give the script a user of its own with the smallest role that does:
+   `viewer` reads,
+   and `guest` also sets temperatures and changes settings:
+
+   ```bash
+   massimo user add <script> -role viewer -no-password
+   massimo user token <script> -label script
+   ```
+
+   The key is printed once.
+   These commands act on the server's store:
+   run them as the service's user on an installed Linux
+   (`sudo -u _massimo massimo user …`)
+   or macOS (`sudo -u _massimo /usr/local/bin/massimo user …`);
+   on Windows and with Homebrew name the data directory before `user`,
+   `-data "C:\ProgramData\Massimo"`
+   or `-data "$(brew --prefix)/var/massimo"`;
+   for a `serve` started by hand, run them in its directory
+   or with `-data <dir>`
+   ([`massimo user`](admin/cli.md#users-massimo-user)).
+
+2. Send the key as a bearer token:
+
+   ```bash
+   curl -H "Authorization: Bearer <key>" http://127.0.0.1:8099/api/v1/cubes
+   ```
+
+   The answer is the list of the Cubes;
+   `/api/v1/cubes/{serial}/rooms` has the rooms of one Cube
+   ([Routes](#routes)).
+
+From another computer the server answers over TLS,
+with the box's own certificate.
+Write the box's CA certificate on the box, copy the file to the computer,
+and give it to `curl`
+(on an installed server `massimo tls ca` runs as the service's user,
+as the commands above;
+on macOS, Homebrew and Windows the command is longer,
+[Get the certificate, and check it](ca.md#get-the-certificate-and-check-it)):
+
+```bash
+massimo tls ca > massimo-ca.crt
+curl --cacert massimo-ca.crt -H "Authorization: Bearer <key>" https://<the box>:8099/api/v1/cubes
+```
+
+The server listens on `127.0.0.1` unless `-listen` says otherwise,
+as the installed services do (`:8099`).
+
+## Integration users
+
+An integration, Home Assistant first,
+is a program that acts for users of its own:
+each of its calls can name the user it acts for
+and the level that user has for the call.
+How one is registered:
+[Integrations: /api/v1/integrations](#integrations-apiv1integrations).
+How it names its user, and what that user may then do:
+[Acting for an integration's users](#acting-for-an-integrations-users).
 
 ## Web UI
 

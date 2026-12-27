@@ -133,3 +133,6 @@ connections, so a `serve` there can neither find Cubes nor answer as one,
 and `massimo discover` finds nothing (mirrored networking mode on Windows 11 lifts that);
 the service belongs on a Linux box or a Raspberry Pi,
 a Windows PC or a Mac on the Cube's LAN.
+
+New here: [Start here](../start.md).
+Where something does not work: [Troubleshooting](../troubleshooting.md).

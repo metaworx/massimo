@@ -82,13 +82,7 @@ sudo systemctl stop massimo
 sudo systemctl status massimo
 journalctl -u massimo -f                  # or: tail -f /var/log/massimo/serve.log
 sudo massimo update -restart massimo.service -health http://127.0.0.1:8099/healthz
-sudo massimo install -remove              # -purge: settings, data, logs and user too
 ```
-
-`-purge` deletes the store, the key file
-and the server's local backups in `/var/lib/massimo`:
-copy those you want to keep off the box first.
-A local backup target in another directory is left alone.
 
 `update` installs the newest signed release the box's update channel takes
 ([Versions](../releasing.md)) and puts the old
@@ -126,10 +120,7 @@ The package creates the user and `/etc/massimo/env` to fill in,
 and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
-`apt purge massimo` removes it all,
-`/var/lib/massimo` with the store, the key file
-and the server's local backups in it;
-a local backup target in another directory is left alone.
+and **Uninstall**, below, says how it goes.
 The project's apt repository, `https://massimo.metaworx.ch/apt/`,
 makes that an `apt upgrade`:
 one suite per flavour, `devel` and `nightly` signed with a key of their own,
@@ -137,3 +128,46 @@ the snippet in [The apt repository](../../packaging/README.md#the-apt-repository
 and each channel's page on the site names its own suite.
 The update channel chosen in the web UI switches the suite at the next update.
 Details: [Debian package](../../packaging/README.md#debian-package).
+
+**Uninstall.**
+A service installed with `massimo install`:
+
+```bash
+sudo massimo install -remove              # -purge: settings, data, logs and user too
+```
+
+stops and removes the service, its units and the binary,
+and keeps the settings in `/etc/massimo`, the state in `/var/lib/massimo`,
+the log in `/var/log/massimo` and the user `_massimo`;
+`-dry-run` shows what would be done.
+With `-purge` the settings, the logs and the user go too.
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
+copy the backups you want to keep off the box first,
+**and the key file `identity.key` with them**:
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
+([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
+A local backup target in another directory is left alone.
+
+The package is removed by apt:
+`apt remove massimo` keeps the settings, the store, the logs and the user,
+and `apt purge massimo` removes it all,
+`/var/lib/massimo` with the store, the key file and the server's local backups in it;
+a local backup target in another directory is left alone.
+Before `apt purge`, copy the backups you want to keep off the box first,
+**and the key file `identity.key` with them**:
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
+([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
+The apt source and its key stay:
+`sudo rm /etc/apt/sources.list.d/massimo.sources`
+and `sudo apt purge massimo-archive-keyring` remove them.
+
+Firewall rules you added, such as the ufw ones above, stay.
+Where you installed the box's CA in a browser or a system,
+remove it there too (`Massimo box CA`, [ca.md](../ca.md)).

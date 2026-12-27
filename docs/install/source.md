@@ -66,3 +66,8 @@ A build from `main`, or any other branch, is of the flavour `devel`
 and follows the `devel` builds,
 unless `MASSIMO_UPDATE_CHANNEL` or the setting `update.channel` names another channel,
 see [packaging/README.md](../../packaging/README.md#updating).
+
+**Uninstall.**
+A build installed with `install` is removed as a release's binary is:
+[Linux](linux.md), [Windows](windows.md), [macOS](macos.md).
+`make distclean` cleans the checkout, as above.
