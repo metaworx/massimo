@@ -50,26 +50,12 @@ func TestLogMigration(t *testing.T) {
 	dir := t.TempDir()
 	old := openBefore(t, dir, 14, clock)
 	c := Cube{ID: oldCube(t, old, "KEQ0000001")}
-	first, err := old.AddCommand(ctx, Command{CubeID: c.ID, Action: "setpoint", Target: "device:0a0101"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	step, err := old.AddStep(ctx, first.ID, Command{CubeID: c.ID, Target: "device:0a0101"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	newest, err := old.AddCommand(ctx, Command{CubeID: c.ID, Action: "setpoint", Target: "device:0a0102"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []int64{first.ID, step.ID, newest.ID} {
-		if err := old.SetCommandState(ctx, id, "acknowledged", 200, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
+	first := oldCommand(t, old, c.ID, 0, "setpoint", "device:0a0101")
+	step := oldCommand(t, old, c.ID, first, ActionStep, "device:0a0101")
+	newest := oldCommand(t, old, c.ID, 0, "setpoint", "device:0a0102")
 	// The audit's row as a binary of version 13 wrote it.
 	if _, err := old.db.ExecContext(ctx, `INSERT INTO audit (uuid, time, action, cube_id, command_id) VALUES (?, ?, 'setpoint', ?, ?)`,
-		newUUID(), formatTime(at), c.ID, newest.ID); err != nil {
+		newUUID(), formatTime(at), c.ID, newest); err != nil {
 		t.Fatal(err)
 	}
 	// The writer of this binary writes the log; the older binary's wrote
@@ -89,30 +75,30 @@ func TestLogMigration(t *testing.T) {
 	if err := s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&fk); err != nil || fk != 1 {
 		t.Fatalf("foreign_keys %d after the migration, %v", fk, err)
 	}
-	got, ok, err := s.Command(ctx, first.ID)
-	if err != nil || !ok || len(got.Steps) != 1 || got.Steps[0].ID != step.ID {
+	got, ok, err := s.Command(ctx, first)
+	if err != nil || !ok || len(got.Steps) != 1 || got.Steps[0].ID != step {
 		t.Fatalf("the first command after the migration: %+v %v %v", got, ok, err)
 	}
 	var linked int64
-	if err := s.db.QueryRow(`SELECT coalesce(command_id, 0) FROM audit`).Scan(&linked); err != nil || linked != newest.ID {
-		t.Fatalf("the audit row names command %d, %v; want %d", linked, err, newest.ID)
+	if err := s.db.QueryRow(`SELECT coalesce(command_id, 0) FROM audit`).Scan(&linked); err != nil || linked != newest {
+		t.Fatalf("the audit row names command %d, %v; want %d", linked, err, newest)
 	}
 	page, err := s.Events(ctx, EventQuery{CubeID: c.ID})
 	if err != nil || len(page) != 1 || page[0].Serial != "MEQ0000001" || page[0].Visibility != VisibilityRead || page[0].CommandID != 0 {
 		t.Fatalf("the log after the migration: %+v %v", page, err)
 	}
 	var seq int64
-	if err := s.db.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = 'commands'`).Scan(&seq); err != nil || seq != newest.ID {
-		t.Fatalf("the commands' sqlite_sequence %d, %v; want %d", seq, err, newest.ID)
+	if err := s.db.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = 'commands'`).Scan(&seq); err != nil || seq != newest {
+		t.Fatalf("the commands' sqlite_sequence %d, %v; want %d", seq, err, newest)
 	}
 
 	// A row of the newest command, which the prune then removes: the
 	// next command takes a new id, and the row stays without its link.
-	s.AddEvent(Event{CubeID: c.ID, Kind: "state", Data: json.RawMessage(`{}`), CommandID: newest.ID})
-	if err := s.InsertEvent(ctx, Event{CubeID: c.ID, Kind: "command", Data: json.RawMessage(`{}`), CommandID: newest.ID}); err != nil {
+	s.AddEvent(Event{CubeID: c.ID, Kind: "state", Data: json.RawMessage(`{}`), CommandID: newest})
+	if err := s.InsertEvent(ctx, Event{CubeID: c.ID, Kind: "command", Data: json.RawMessage(`{}`), CommandID: newest}); err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := s.Events(ctx, EventQuery{CubeID: c.ID, CommandID: newest.ID}); err != nil || len(rows) != 1 || rows[0].CommandID != newest.ID {
+	if rows, err := s.Events(ctx, EventQuery{CubeID: c.ID, CommandID: newest}); err != nil || len(rows) != 1 || rows[0].CommandID != newest {
 		t.Fatalf("the command's rows: %+v %v", rows, err)
 	}
 	if err := s.SetSetting(ctx, CommandsKeepDaysKey, 1); err != nil {
@@ -123,11 +109,11 @@ func TestLogMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := s.Command(ctx, newest.ID); ok {
+	if _, ok, _ := s.Command(ctx, newest); ok {
 		t.Fatal("the newest command was not pruned")
 	}
-	if next.ID <= newest.ID {
-		t.Fatalf("the next command is %d, the pruned newest was %d", next.ID, newest.ID)
+	if next.ID <= newest {
+		t.Fatalf("the next command is %d, the pruned newest was %d", next.ID, newest)
 	}
 	if rows, err := s.Events(ctx, EventQuery{CubeID: c.ID, Kind: "command"}); err != nil || len(rows) != 1 || rows[0].CommandID != 0 {
 		t.Fatalf("the pruned command's row: %+v %v", rows, err)

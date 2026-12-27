@@ -30,7 +30,7 @@ func TestKeySwitch(t *testing.T) {
 	ctx := t.Context()
 	// maria's role manages users with fewer capabilities than its own, so
 	// that the rank rule has a role to refuse (operator's).
-	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "passwords"}}, 0); err != nil {
+	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "passwords", "units.read"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	maria, err := st.AddUser(ctx, store.User{Name: "maria", Role: "keeper"}, "placeholder-pass-1", 0)

@@ -110,6 +110,8 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsNoUsers)
 	case errors.Is(err, serverbackup.ErrRestrictedBackup):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreRestricted)
+	case errors.Is(err, serverbackup.ErrRestrictedUnitsOnly):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreUnitsOnly)
 	}
 	if c, params := sbOwnCode(err, sbPlaces); c != nil {
 		he := c.refusal(http.StatusBadGateway)
@@ -314,6 +316,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	s.tellRestored(r, res)
 	s.wakeMail()
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
+	s.unitStreamReset() // the units and integrations are the backup's now
 	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),
 		Serials: orEmpty(res.Selection.Serials), Report: res.Report, Files: orEmpty(res.Files), Cubes: orEmpty(res.Report.Cubes)}

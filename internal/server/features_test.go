@@ -26,18 +26,18 @@ func TestHealthzFeatures(t *testing.T) {
 	t.Parallel()
 	ts := startServer(t, storedRooms()).ts // with a store
 	with := featuresAt(t, ts)
-	for _, name := range []string{"event_ids", "idempotency", "commands", "vwt", "program_etag", "boost", "proxy_virtual", "integration", "log_after", "key_proof", "proxy_switch"} {
+	for _, name := range []string{"event_ids", "idempotency", "commands", "vwt", "program_etag", "boost", "proxy_virtual", "integration", "log_after", "key_proof", "proxy_switch", "units"} {
 		if with[name] != "1.0" {
 			t.Errorf("with a store: %s = %q, want 1.0", name, with[name])
 		}
 	}
-	if len(with) != 11 {
+	if len(with) != 12 {
 		t.Errorf("with a store: %v", with)
 	}
 
 	bare := startServer(t).ts // without one
 	without := featuresAt(t, bare)
-	for _, name := range []string{"idempotency", "commands", "proxy_virtual", "integration", "key_proof", "proxy_switch"} {
+	for _, name := range []string{"idempotency", "commands", "proxy_virtual", "integration", "key_proof", "proxy_switch", "units"} {
 		if _, ok := without[name]; ok {
 			t.Errorf("without a store: %s listed", name)
 		}

@@ -50,7 +50,7 @@ func TestMigration21(t *testing.T) {
 		t.Fatalf("the integration key's user: %+v %v %v", u, ok, err)
 	}
 	v0, _, _ := s.Role(ctx, RoleIntegrationV0)
-	if !slices.Equal(v0.Capabilities, []string{"configure", "read", "setpoint"}) || v0.Builtin {
+	if !slices.Equal(v0.Capabilities, []string{"configure", "read", "setpoint", "units.control", "units.read"}) || v0.Builtin {
 		t.Fatalf("integration-v0: %+v", v0)
 	}
 	in, _, _ := s.Role(ctx, RoleIntegration)

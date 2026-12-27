@@ -95,7 +95,13 @@ func sameMembers(a, b []aptMember) bool {
 // 11); a scope that the clock moved is seen here too, at the next
 // keep-alive, which only ends a stream the clock would end.
 func (s *Server) streamAdmitted(r *http.Request, p *principal) (*principal, bool) {
-	q, ok := s.admittedNow(r.Context(), p)
+	return s.streamAdmittedHolding(r, p, "read")
+}
+
+// streamAdmittedHolding is streamAdmitted of a stream whose caller needs
+// the capability need.
+func (s *Server) streamAdmittedHolding(r *http.Request, p *principal, need string) (*principal, bool) {
+	q, ok := s.admittedHolding(r.Context(), p, need)
 	if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
 		ok = false
 	}

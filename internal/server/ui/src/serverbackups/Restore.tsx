@@ -158,7 +158,7 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
   const tls = p.tls || 0;
   // a scope offered by name: its switch with its counts
   const named = (s: string) => (
-    <ScopeSwitch key={s} scope={s} label={t("serverbackup.restore.scope." + s)} off={s === "users" && !restarts}
+    <ScopeSwitch key={s} scope={s} label={t("serverbackup.restore.scope." + s)} off={(s === "users" && !restarts) || (s === "units" && !!p.restricted)}
       line={t("serverbackup.restore.count", { restored: fmtNum(counts[s]?.restored || 0, 0), removed: fmtNum(counts[s]?.removed || 0, 0) })} />
   );
   const submit = (ev: Event) => {

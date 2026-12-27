@@ -120,7 +120,7 @@ const REQUEST_LIFE = 10 * 60 * 1000;
 
 /** INTEGRATION_CEILING is the role integration's set, what an integration may have at most (integrationCeiling in internal/server/auth.go, which TestPageCapabilitiesAreTheServers holds it to). */
 export const INTEGRATION_CEILING = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover",
-  "backup", "restore", "repair", "guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit"];
+  "backup", "restore", "repair", "guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit", "units.read", "units.control"];
 
 /** formKey is the key of one of an integration's settings forms (shared/forms.ts): its name or its maximum. */
 export function formKey(uuid: string, form?: "name" | "max"): string {

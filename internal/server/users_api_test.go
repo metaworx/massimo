@@ -781,7 +781,7 @@ func TestRankRule(t *testing.T) {
 	ts, s := r.ts, r.s
 	st := s.opts.Store
 	ctx := t.Context()
-	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, 0); err != nil {
+	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "units.read"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keeper := userToken(t, st, "keeper1", "keeper")
@@ -835,11 +835,11 @@ func TestAssignableRolesOfAnIntegrationsUser(t *testing.T) {
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, s := r.ts, r.s
 	st := s.opts.Store
-	maxCaps := []string{"read", "setpoint", "configure"}
+	maxCaps := []string{"read", "setpoint", "configure", "units.read"}
 	i, key := registerHA(t, st, maxCaps)
 	own, system := i.UUID+":", i.UUID+":system"
 	userToken(t, st, "anna", store.RoleOperator)
-	if _, err := st.AddRole(t.Context(), store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, 0); err != nil {
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "units.read"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keeper := userToken(t, st, "keeper1", "keeper")
@@ -953,12 +953,12 @@ func TestAssignableRolesWithinTheCeiling(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, st := r.ts, r.s.opts.Store
-	for _, role := range []store.Role{{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, {Key: "linker", Capabilities: []string{"read", "integrations"}}} {
+	for _, role := range []store.Role{{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users", "units.read"}}, {Key: "linker", Capabilities: []string{"read", "integrations", "units.read"}}} {
 		if _, err := st.AddRole(t.Context(), role, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
-	i, _ := registerHA(t, st, []string{"read", "preferences", "notifications", "users"})
+	i, _ := registerHA(t, st, []string{"read", "preferences", "notifications", "users", "units.read"})
 	own, system := i.UUID+":", i.UUID+":system"
 	manager := userToken(t, st, "manager1", store.RoleManager)
 	linker := userToken(t, st, "linker1", "linker")
@@ -1021,14 +1021,14 @@ func TestWhoManagesAnIntegrationsUsers(t *testing.T) {
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, st := r.ts, r.s.opts.Store
 	ctx := t.Context()
-	maxCaps := []string{"read", "preferences", "notifications", "setpoint", "configure", "guests"}
+	maxCaps := []string{"read", "preferences", "notifications", "setpoint", "configure", "guests", "units.read"}
 	a, keyA := registerHA(t, st, maxCaps)
 	b, keyB := registerHA(t, st, maxCaps)
 	for _, role := range []store.Role{
-		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "setpoint", "configure", "users"}}, // outranks guest and viewer, not integration
-		{Key: "guester", Capabilities: []string{"read", "setpoint", "configure", "guests"}},
-		{Key: "linker", Capabilities: []string{"read", "preferences", "notifications", "integrations"}}, // outranks viewer
-		{Key: "keepg", Capabilities: []string{"read", "users", "guests"}},                               // outranks no guest
+		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "setpoint", "configure", "users", "units.read"}}, // outranks guest and viewer, not integration
+		{Key: "guester", Capabilities: []string{"read", "setpoint", "configure", "guests", "units.read"}},
+		{Key: "linker", Capabilities: []string{"read", "preferences", "notifications", "integrations", "units.read"}}, // outranks viewer
+		{Key: "keepg", Capabilities: []string{"read", "users", "guests"}},                                             // outranks no guest
 	} {
 		if _, err := st.AddRole(ctx, role, 0); err != nil {
 			t.Fatal(err)

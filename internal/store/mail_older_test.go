@@ -17,7 +17,7 @@ func TestMailChangeTimeOfAnEarlierVerification(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	dir := t.TempDir()
-	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 310), readerVersion: 310})
+	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 313), readerVersion: 313})
 	if err != nil {
 		t.Fatal(err)
 	}

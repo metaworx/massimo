@@ -12,6 +12,11 @@
 //	POST /api/v1/cubes                               serve a Cube from now on, {"serial":"KEQ0000000"} (cubes_api.go)
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
 //	GET  /api/v1/demand                              the rooms that call for heat, over every Cube (demand.go)
+//	GET  /api/v1/units, /api/v1/units/{id}           the heating units the caller sees (units_api.go)
+//	PUT  /api/v1/units/{source_key}                  a unit's description, by its source integration's own key
+//	PATCH /api/v1/units/{source_key}/state           its state, by the same key
+//	GET  /api/v1/units/events                        the units' stream (unit_events.go)
+//	POST /api/v1/units/events/ticket                 a single-use ticket that opens it
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -515,6 +520,10 @@ type Options struct {
 	// the tests: one that fails shows that a scope that cannot be read
 	// refuses, and one that notes its time, that it is read at the call's.
 	scopeRead func(context.Context, store.User, time.Time) (*store.Scope, error)
+	// unitIntegrationRead replaces the store's read of an integration by
+	// the units' visibility (units_api.go), for the tests: one that counts
+	// bounds the reads of a list.
+	unitIntegrationRead func(context.Context, int64) (store.Integration, bool, error)
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), and of the second factor's pending steps and
 	// codes (second_api.go), for the tests; nil is the real one.
@@ -692,6 +701,9 @@ type Server struct {
 	// keepAlive, docs/testing.md), rather than wait for keep-alives
 	// that a loaded runner spaces out.
 	streamNudge nudge
+	// unitStream is the heating units' stream, of the whole server
+	// (unit_events.go).
+	unitStream unitStream
 
 	// apiAddr is where the API listens (SetAPIAddr), under mu, for GET
 	// /api/v1/system; proxyCheck the proxy's certificate (proxied.go).
@@ -830,11 +842,9 @@ type runtime struct {
 
 	subs   map[chan event]*subscriber // the stream subscribers (resume.go)
 	subsMu sync.Mutex
-	// epoch, seq and replay number the stream's events and keep the last
-	// of them for a reconnecting client, under subsMu (resume.go).
-	epoch  string
-	seq    uint64
-	replay []published
+	// eventRing numbers the stream's events and keeps the last of them
+	// for a reconnecting client, under subsMu (resume.go).
+	eventRing[published]
 	// ring is the server's (Server.ring), under whose lock events is
 	// changed and read; events is the last logSize events, for GET …/log
 	// of a Cube without a row in the store, each with its id.
@@ -2010,7 +2020,7 @@ func (s *Server) routes() {
 				// beginAudit has read an audited one; a streamed one is
 				// read by its handler, which asks again itself.
 				if au == nil && !streamedBodies[pattern] {
-					s.readAhead(r)
+					s.readAhead(r, pattern)
 				}
 				again, ok := s.authorize(w, r, capability, mode)
 				if again != nil && au != nil {
@@ -2309,6 +2319,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/config", "settings", s.getConfig)
 	s.configRoutes(api)
 	s.repairRoutes(api)
+	s.unitRoutes(api)
+	s.unitStreamRoutes(api)
 	s.serverBackupRoutes(api)
 	s.newBoxRoutes(api)
 	s.uiRoutes(mux)
@@ -2320,7 +2332,7 @@ func (s *Server) routes() {
 	// server that asks for no key would serve it.
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(s.crossOriginRefused))
-	inner := cop.Handler(mux)
+	inner := cop.Handler(noDotItems(mux))
 	s.handler = inner
 	if s.opts.TLS != nil {
 		s.handler = s.atPort(inner)

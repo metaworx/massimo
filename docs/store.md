@@ -415,18 +415,18 @@ CREATE TABLE users (
     password_changed_at TEXT,                    -- migration 0203: when the password was last set; NULL for none, or one set before 0203
     bound_by_maker INTEGER NOT NULL DEFAULT 0,   -- migration 0305: 1, made by a scoped user; the maker's scope bounds this one's (P4)
     scoped        INTEGER NOT NULL DEFAULT 0,    -- migration 0305: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
-    lang_seen     TEXT    NOT NULL DEFAULT '',   -- migration 0307: the language the last sign-in asked for; '' for none
-    email         TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified e-mail address, the one in effect; lower case, '' for none
-    email_verified_at TEXT,                      -- migration 0309: when it was verified
-    email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0309: an address set and not yet verified
-    email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0309: the verified address before a change or a removal
-    email_old_until TEXT,                        -- migration 0309: until when email_old counts, 7 days
-    email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0310: 1, the address was removed and none set since
-    email_changed_at TEXT,                       -- migration 0311: when the address in effect last changed
-    email_identity INTEGER,                      -- migration 0312: the identity that verified email; NULL for a link
-    email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0314: 1, email_old is still to be mailed its release link
-    email_old_identity INTEGER,                  -- migration 0315: the identity that verified email_old; NULL for a link
-    factor_asked_at TEXT                         -- migration 0316: when a reset of the factor was last asked for
+    lang_seen     TEXT    NOT NULL DEFAULT '',   -- migration 0310: the language the last sign-in asked for; '' for none
+    email         TEXT    NOT NULL DEFAULT '',   -- migration 0312: the verified e-mail address, the one in effect; lower case, '' for none
+    email_verified_at TEXT,                      -- migration 0312: when it was verified
+    email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0312: an address set and not yet verified
+    email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0312: the verified address before a change or a removal
+    email_old_until TEXT,                        -- migration 0312: until when email_old counts, 7 days
+    email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0313: 1, the address was removed and none set since
+    email_changed_at TEXT,                       -- migration 0314: when the address in effect last changed
+    email_identity INTEGER,                      -- migration 0315: the identity that verified email; NULL for a link
+    email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0317: 1, email_old is still to be mailed its release link
+    email_old_identity INTEGER,                  -- migration 0318: the identity that verified email_old; NULL for a link
+    factor_asked_at TEXT                         -- migration 0319: when a reset of the factor was last asked for
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -676,7 +676,8 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
     room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
-    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL  -- migration 0300: the device's life the row belongs to; NULL: none
+    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL, -- migration 0300: the device's life the row belongs to; NULL: none
+    unit_id    INTEGER REFERENCES units (id) ON DELETE SET NULL    -- migration 0306: the unit of the row; NULL: none
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -693,6 +694,8 @@ CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a page of a room's rows
 CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
+-- migration 0306: a unit's rows
+CREATE INDEX log_unit_time ON log (unit_id, time) WHERE unit_id IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
 
@@ -765,7 +768,7 @@ CREATE TABLE auth_providers (                   -- migration 0016
     groups_claim  TEXT    NOT NULL DEFAULT 'groups', -- migration 0020: the claim of the groups
     allowed_groups TEXT   NOT NULL DEFAULT '[]', -- migration 0020: a JSON array; []: any
     enabled       INTEGER NOT NULL DEFAULT 1,
-    email_counts  INTEGER NOT NULL DEFAULT 1,   -- migration 0309: 1, a verified e-mail of the provider's counts as the user's
+    email_counts  INTEGER NOT NULL DEFAULT 1,   -- migration 0312: 1, a verified e-mail of the provider's counts as the user's
     created_at    TEXT    NOT NULL,
     updated_at    TEXT    NOT NULL,
     updated_by    INTEGER REFERENCES users (id),
@@ -790,12 +793,45 @@ CREATE TABLE integrations (                     -- migration 0021
     request_remote   TEXT    NOT NULL DEFAULT '',
     key_issued_at    TEXT,
     merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
-    key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
+    key_from         TEXT,                            -- migration 0108: the ranges its key is held to; NULL for anywhere
+    units_to_integrations INTEGER NOT NULL DEFAULT 0  -- migration 0306: 1, other integrations see its units
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
     -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
     -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
     -- and <uuid>:<subject>
 );
+
+CREATE TABLE units (                            -- migration 0306: a unit an integration provides
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused after a delete
+    uuid           TEXT    NOT NULL UNIQUE,
+    integration_id INTEGER NOT NULL REFERENCES integrations (id) ON DELETE RESTRICT,
+    source_key     TEXT    NOT NULL,               -- the source's key; unique with integration_id among the rows not removed
+    kind           TEXT    NOT NULL,               -- heat_source, …
+    description    TEXT    NOT NULL,               -- JSON as validated, the source's labels included
+    state          TEXT    NOT NULL DEFAULT '{}',  -- JSON: field key to value
+    available      INTEGER NOT NULL DEFAULT 1      -- 0: the source says so, or its integration is disabled
+    -- and created_at, updated_at, updated_by (ON DELETE SET NULL), version,
+    -- deleted_at, origin
+);
+CREATE UNIQUE INDEX units_source ON units (integration_id, source_key) WHERE deleted_at IS NULL;
+-- and commands.unit_id (REFERENCES units ON DELETE SET NULL), migration 0306
+CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
+
+CREATE TABLE unit_labels (                      -- migration 0308: the owner's names of a unit and its parts
+    id         INTEGER PRIMARY KEY,
+    uuid       TEXT    NOT NULL UNIQUE,
+    unit_id    INTEGER NOT NULL REFERENCES units (id) ON DELETE CASCADE,
+    item       TEXT    NOT NULL,   -- '' the unit, group:<key>, field:<key>, option:<field>:<value> or action:<key>
+    language   TEXT    NOT NULL CHECK (language IN ('', 'de', 'en', 'fr', 'it', 'nl', 'pl')),
+    label      TEXT    NOT NULL,   -- trimmed, 1 to 64 bytes, no control or format character but the zero-width joiner
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    updated_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version    INTEGER NOT NULL DEFAULT 1,
+    deleted_at TEXT,
+    origin     TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX unit_labels_target ON unit_labels (unit_id, item, language) WHERE deleted_at IS NULL;
 
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
     id           INTEGER PRIMARY KEY,
@@ -882,12 +918,12 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     PRIMARY KEY (backup_id, target_id)
 );
 
-CREATE TABLE mail_address_resets (            -- migration 0313: addresses confirmed within a day
+CREATE TABLE mail_address_resets (            -- migration 0316: addresses confirmed within a day
     mark     TEXT PRIMARY KEY,                -- the address's keyed mark, never the address
     reset_at TEXT NOT NULL
 );
 
-CREATE TABLE mail_links (                     -- migration 0308: the links mailed, not yet used
+CREATE TABLE mail_links (                     -- migration 0311: the links mailed, not yet used
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     kind                TEXT    NOT NULL,            -- verify, reset, invite or release
     user_id             INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -899,7 +935,7 @@ CREATE TABLE mail_links (                     -- migration 0308: the links maile
     created_at          TEXT    NOT NULL
 );
 
-CREATE TABLE mail_outbox (                    -- migration 0306: account mail queued and sent
+CREATE TABLE mail_outbox (                    -- migration 0309: account mail queued and sent
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     uuid       TEXT    NOT NULL UNIQUE,
     message_id TEXT    NOT NULL,             -- the Message-ID of every try
@@ -908,7 +944,7 @@ CREATE TABLE mail_outbox (                    -- migration 0306: account mail qu
     recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
     user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up
-    asked_factor TEXT,                        -- migration 0316: a request to a manager's factor, its uuid
+    asked_factor TEXT,                        -- migration 0319: a request to a manager's factor, its uuid
     state      TEXT    NOT NULL,             -- queued, sending, sent, failed or cancelled
     tries      INTEGER NOT NULL DEFAULT 0,
     reply_code INTEGER NOT NULL DEFAULT 0,
@@ -1315,6 +1351,13 @@ Notes on the tables:
   The resolver reads them lazily per request and per stream event, no cache:
   label, else the label for no language, else the stored name, else for a built-in
   role its text in the UI's files (docs/api-v1.md, "Labels").
+- `unit_labels` (migration 0308; AP HeatSource v1.3, Block 7)
+  holds the owner's names of a heating unit
+  and of its groups, fields, options and actions, by language
+  (docs/api-v1.md, "The owner's labels of a unit").
+  It names the unit's row (`ON DELETE CASCADE`), so the labels of a deleted unit stay
+  as long as its row does.
+  An item that leaves the unit's description keeps its labels, for when it comes back.
 - `cubes.proxy_virtual` (docs/proxy.md) was a table of its own,
   `cube_options` (migration 0018), so that a binary built for an earlier version
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
@@ -1409,7 +1452,7 @@ Notes on the tables:
   as every change that voids a reset link does.
   A restore of the settings keeps it on only where it was on before
   and in the backup, and keeps the roles left out of both.
-- A user's e-mail address (migration 0309; AP Mail, Block 6; docs/api-v1.md,
+- A user's e-mail address (migration 0312; AP Mail, Block 6; docs/api-v1.md,
   "The e-mail address") is kept on the user's row in two states:
   `email_pending` waits, `email` with `email_verified_at` is verified.
   Only `Store.VerifyEmail`, within the transaction that redeems a `verify` link
@@ -1478,7 +1521,7 @@ Notes on the tables:
   so that the address is removed (`restorer.replace`).
   After a restore the addresses, the address before with its end
   and the time of the last change are those of the backup.
-- `mail_address_resets` (migration 0313; AP Mail, Block 6) holds,
+- `mail_address_resets` (migration 0316; AP Mail, Block 6) holds,
   for an address confirmed within the last 24 hours,
   its keyed mark (as a forgotten recipient of `mail_outbox`) and when.
   It is written in the transaction that confirms the address,
@@ -1487,7 +1530,7 @@ Notes on the tables:
   and still into every other limit of the address.
   The mail worker removes a row after 24 hours.
   The table is never restored.
-- `mail_links` (migration 0308; AP Mail, Block 5; docs/api-v1.md,
+- `mail_links` (migration 0311; AP Mail, Block 5; docs/api-v1.md,
   "Mailed links") holds the links that can still be used, the token's hash only.
   The row is looked up by that hash, which is unique.
   A newer link of the same kind and user replaces the older one;
@@ -1499,7 +1542,7 @@ Notes on the tables:
   The `address` is a content column.
   The table is never restored, and a restore of the users or the integrations
   removes every row, so that no restore makes a link valid again.
-- `mail_outbox` (migration 0306; AP Mail, Block 3; docs/api-v1.md, "Mail")
+- `mail_outbox` (migration 0309; AP Mail, Block 3; docs/api-v1.md, "Mail")
   holds a mail from the moment it is queued, one worker sending them.
   Its `body` (subject, text and the recipient's name) is sealed as a provider's
   client secret is, the row's `uuid` its additional data,
@@ -2154,6 +2197,83 @@ it loses which users were bound, which were flagged scoped,
 which roles were guest roles and the makers' copies,
 and every scoped user is disabled,
 the guests that existed before the upgrade among them.
+`0306_units.sql` (AP HeatSource v1.3, Block 1)
+adds the table `units`, `commands.unit_id`, `log.unit_id`
+and `integrations.units_to_integrations` (off),
+additively, keeping `min_reader` 305.
+The units are in a restore scope of their own, `units`
+("Restore by scope", section 7).
+A unit keeps its integration (`ON DELETE RESTRICT`),
+so a restore of `integrations` alone keeps the row of one it removes,
+marked removed: its units stay in the table,
+no list or read of the store shows them,
+and the restore repairs nothing.
+A unit reads as available only while its integration is active,
+whatever its row says, since a restore can bring back one that says so.
+The down part, `0306_units.down.sql`, drops the table and the three columns,
+taking the file back to 305;
+it loses the units, and which commands and log rows were a unit's.
+`0307_units_capabilities.sql` (AP HeatSource v1.3, Block 2,
+HeatSource.D9-A)
+adds the capability `units.read` to every role that holds `read`
+and `units.control` to every role that holds `setpoint`
+and is no guest role,
+and both, by the same rules, to every integration's maximum (section 6);
+what is switched off for every role, or asks for a second factor,
+comes along (HeatSource.D17-A), from `read` to `units.read` and from `setpoint`
+to `units.control`, with its time and user
+(`capabilities_disabled`, `capabilities_second_factor`), guest roles or not,
+so that the upgrade fails closed; no version changes.
+It only adds rows and entries of a list, and declares `min_reader` 305.
+A binary for 305 reads the file, its routes asking for neither,
+and is restricted by the grants, failing closed:
+its server refuses even a rename of a guest role that holds one
+(400 `guest_capability`),
+and a role's set that still names one (400 `capability_unknown`)
+or an integration's maximum that does (400 `integration_capability_beyond`).
+Its page draws no switch for the two but sends them back
+with a role that is no guest role and with an integration's maximum,
+so there they are taken out through the API alone;
+a guest role's capabilities save on the page, which leaves them out.
+A scoped holder of `guests` cannot manage guests there,
+since its scope keeps neither and the guest role holds `units.read`.
+Refused there too, for want of `units.*` in that binary's own list
+of capabilities, which is where the owner's come from
+(a regular user holds what their role's set in the file names):
+enabling a disabled role that holds them;
+enabling a disabled integration again,
+or attaching to one, without naming a maximum,
+and accepting an instance, where the integration's maximum holds them
+(403 `capability_required`);
+and giving an integration's user, as a holder of `integrations`
+without `users`, a role that holds them (403 `role_beyond_integration`;
+the list of assignable roles on the old page
+omits such roles for every caller).
+The remedy is to take `units.*` out of the role's set
+or the integration's maximum through the API first;
+that write passes, since it adds nothing.
+After a rollback and a second upgrade the migration does not run again,
+the file staying at its version:
+a switch-off, a second-factor mark or a removal of `setpoint`
+made under the old binary is not followed by `units.control`,
+nor one of `read` by `units.read`,
+so the administrator checks both capabilities afterwards.
+The down part removes both from the roles, the maxima,
+the switch-offs and the second-factor marks;
+it runs in a downgrade below 305 alone,
+since `massimo store downgrade -to 305` finds nothing to do.
+
+`0308_unit_labels.sql` (AP HeatSource v1.3, Block 7)
+adds the table `unit_labels`, additively, keeping `min_reader` 305.
+A rolled-back binary of 305 to 307 reads the file and ignores the table,
+so it shows the source's names alone;
+where it prunes a deleted unit, the unit's labels go with it, by the foreign key.
+Its restore of `units` does not know the table:
+the labels of a unit that stays are kept as they are,
+those of a unit it removes go with the unit,
+and none comes from the backup.
+The down part, `0308_unit_labels.down.sql`, drops the table,
+taking the file back to 307; it loses the labels.
 
 Rules:
 
@@ -2283,7 +2403,7 @@ Rules:
   `TestMigrationFilesNamed` holds the directory to the numbered migrations and
   `store.sql`: a file of another name would be skipped without a word.
 
-`0306_mail_outbox.sql` (AP Mail v1.0, Block 3) adds the table `mail_outbox`
+`0309_mail_outbox.sql` (AP Mail v1.0, Block 3) adds the table `mail_outbox`
 (section 5), and keeps `min_reader` 305: a binary for 305 does not know it.
 Its down part drops the table, with the mails waiting in it.
 A downgrade runs it last of mail's down parts,
@@ -2291,7 +2411,7 @@ so that it also deletes what mail wrote into older tables:
 the settings `mail`, `mail.password` and `mail.off_by_restore`,
 and the rows of the capability `mail`.
 
-`0307_users_lang_seen.sql` (AP Mail v1.0, Block 4) adds `users.lang_seen`,
+`0310_users_lang_seen.sql` (AP Mail v1.0, Block 4) adds `users.lang_seen`,
 the first range of a sign-in's `Accept-Language`
 that is one of the six UI languages,
 and keeps `min_reader` 305: a binary for 305 writes users without it.
@@ -2301,44 +2421,44 @@ A mail to the user is written in it
 where the user's `ui` preference names no language (docs/ui.md, "My settings").
 Its down part drops the column.
 
-`0308_mail_links.sql` (AP Mail v1.0, Block 5) adds the table `mail_links`
+`0311_mail_links.sql` (AP Mail v1.0, Block 5) adds the table `mail_links`
 (section 5), and keeps `min_reader` 305.
 Its down part drops the table: the links mailed and not used open nothing.
 
-`0309_users_email.sql` (AP Mail v1.0, Block 6) adds a user's e-mail address,
+`0312_users_email.sql` (AP Mail v1.0, Block 6) adds a user's e-mail address,
 `users.email`, `email_verified_at`, `email_pending`, `email_old` and `email_old_until`,
 and `auth_providers.email_counts` (section 5), and keeps `min_reader` 305:
 the columns are additive, empty where not written.
 Its down part drops the six columns: the addresses are lost.
 
-`0310_users_email_removed.sql` (AP Mail v1.0, Block 6) adds `users.email_removed`,
+`0313_users_email_removed.sql` (AP Mail v1.0, Block 6) adds `users.email_removed`,
 and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column: a provider may then fill a removed address again.
 
-`0311_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
+`0314_users_email_changed.sql` (AP Mail v1.0, Block 6) adds `users.email_changed_at`,
 and keeps `min_reader` 305: additive, NULL where not written
 but for an address verified before, which takes `email_verified_at`.
 Its down part drops the column.
 
-`0312_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,
+`0315_users_email_identity.sql` (AP Mail v1.0, Block 6) adds `users.email_identity`,
 and keeps `min_reader` 305.
 Its down part drops the column: a provider's address then stays when its identity goes.
 
-`0313_mail_address_resets.sql` (AP Mail v1.0, Block 6)
+`0316_mail_address_resets.sql` (AP Mail v1.0, Block 6)
 adds the table `mail_address_resets`
 (section 6), and keeps `min_reader` 305.
 Its down part drops the table.
 
-`0314_users_email_release.sql` (AP Mail v1.0, Block 6) adds `users.email_release_due`,
+`0317_users_email_release.sql` (AP Mail v1.0, Block 6) adds `users.email_release_due`,
 and keeps `min_reader` 305: additive, 0 where not written.
 Its down part drops the column.
 
-`0315_users_email_old_identity.sql` (AP Mail v1.0, Block 6)
+`0318_users_email_old_identity.sql` (AP Mail v1.0, Block 6)
 adds `users.email_old_identity`, and keeps `min_reader` 305.
 Its down part drops the column:
 an address before that a provider verified then stays when its identity goes.
 
-`0316_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
+`0319_users_factor_asked.sql` (AP Mail v1.0, Block 8) adds `mail_outbox.asked_factor`
 and `users.factor_asked_at`,
 when the user last asked a manager to reset the second factor
 (docs/api-v1.md, "Asking a manager to reset the factor"),
@@ -2416,7 +2536,8 @@ are the table of docs/api-v1.md ("Authentication"),
 held to the routes the server registers by a test
 (`TestCapabilityTableCoversRoutes` in `internal/server/openapi_test.go`).
 `integrations` came with migration 0021, `repair` with 0022,
-`backup.server` and `backup.retry` with 0103, `notifications` with 0105.
+`backup.server` and `backup.retry` with 0103, `notifications` with 0105,
+`units.read` and `units.control` with 0307.
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
@@ -2437,6 +2558,13 @@ and the rule below compares the stored sets.
 and `preferences` and `notifications` include neither the other:
 one keeps one's settings,
 the other is being told (AP IntegrationLeftovers, D7-C).
+
+`units.read` sees the heating units that an integration bridges,
+`units.control` controls them; neither includes the other (AP HeatSource).
+`units.control` can be marked as needing a second factor,
+as any capability can;
+that limits a session, never an API key,
+so a call through an integration is never limited by it.
 
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,
@@ -2478,13 +2606,28 @@ The default roles, as seeded.
 | `restart` | ✓ | | | | ✓ |
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
+| `units.read` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `units.control` | ✓ | ✓ | | | ✓ |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server`, `apartments`, `mail` | | | | | |
 
+**Switched off, or in need of a second factor:**
+the upgrade gave `units.read` what `read` had of either,
+and `units.control` what `setpoint` had (migration 0307, HeatSource.D17-A);
+afterwards each is switched and marked on its own.
+
+**A role made after the upgrade** gets neither by itself,
+as with `notifications`:
+since `viewer` and `guest` hold `units.read`,
+a role without it cannot manage viewers or guests,
+nor can a call whose integration's maximum lacks it
+give their roles to the integration's users.
+
 **A guest role holds a fixed set.**
 A role with the guest flag (`roles.guest`, D42-A) holds only `read`,
-`setpoint`, `lock`, `preferences`, `notifications` and `guests`
-(AP Apartments v1.4, D59-A and D60-B;
+`setpoint`, `lock`, `preferences`, `notifications`, `guests`,
+`units.read` and `units.control`
+(AP Apartments v1.4, D59-A and D60-B; the units' two, AP HeatSource;
 `store.GuestCapabilities`, the one list, from which the server's `scopeKept`
 is built with `configure`).
 A guest reaches its rooms only through its apartment's routes,
@@ -2525,10 +2668,12 @@ a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
 `guest` is `operator` without the lock, `configure`, backups, discovery,
-preferences and notifications (a guest role holds only
-`read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests`;
+preferences, notifications and `units.control` (a guest role holds only
+`read`, `setpoint`, `lock`, `preferences`, `notifications`, `guests`,
+`units.read` and `units.control`;
 see "A guest role holds a fixed set", below);
-`viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
+`viewer` reads, sees the heating units, keeps its settings
+and is notified; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,
 and the ceiling of every call through an integration ("Integrations", below).
@@ -3982,6 +4127,25 @@ the maximum and the call's level all allow (docs/api-v1.md,
 `provider_id` NULL for an integration's: a store of a 0.15.0 alpha,
 once migrated, is not for that alpha again,
 although `min_reader` stays 1 (D10-C), since only the alphas had the table.
+An integration may provide units (`units`, migration 0306),
+such as a heating unit, keyed by its own key for each.
+An integration that is disabled, a revoked one among them,
+has its units marked unavailable in the same transaction,
+and only an active integration's units are written.
+Its units go to other integrations only where
+`units_to_integrations` is on.
+An integration has at most 32 units, counted in the transaction
+that inserts one.
+The delete of a unit by its source keeps its row in `units`
+(HeatSource.D22-D): `deleted_at` is set, the state emptied and the unit
+unavailable, while its id, uuid, source key and description with its
+labels stay, so that `commands.unit_id` and `log.unit_id` go on naming
+it. No read returns it but `HistoryUnit`, for the rows that name it, and
+it does not count against the 32. The row of a deleted unit is removed
+once no command and no log row names it: at the delete itself where none
+does, else by the next prune of the log or of the commands
+(`PruneUnits`).
+
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,
 is the address a trusted reverse proxy serves it at,
@@ -4692,11 +4856,21 @@ a table added later is placed there, or a restore would leave it out.
 | `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_bounds`, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
+| `units` | `units` and `unit_labels`: the units the integrations provide, with their descriptions, states and the owner's labels; a unit is taken by its uuid, and needs its integration, restored with it or here already | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
 | `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
-| `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
+| `history` | `audit`, `log` (with its `room_id`, `device_id` and `unit_id`, set to NULL where the rooms, devices or units are gone), the commands of no Cube, the units' among them (with their `unit_id`, likewise) | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+The units' commands and log rows are the history's, as those of no Cube are.
+A restore of `integrations` alone may remove an integration that has units:
+its row then stays, marked removed, since the units name it,
+and its units stay in the table, left out of every list and read;
+the restore repairs nothing.
+A unit reads as available only while its integration is active,
+whatever its row says, since a restore can bring back one that says so.
+Restore `units` with `integrations` to have the backup's units instead.
 
 ##### Waiting security notices
 
@@ -4812,6 +4986,14 @@ Of a restricted backup nothing that lets someone in is restored:
 - **Settings** change only how long things are kept and when the backups are made
   (`restrictedSettings`); no other setting, no target and no backup key.
 - **Cubes** and **history** are replaced as by any restore.
+- The **units** are not taken, asked for or not: the box's own stay
+  as they are, and each integration sends its units again.
+  A restore of the units alone is refused:
+  no backup is taken and nothing restarts.
+  A unit sent again where the box had none has a new id.
+  A restored command or log row whose unit is not on the box names none.
+  An integration the restore adds, or brings back from a removed row,
+  has `units_to_integrations` off.
 - The env file, the TLS files, the identity, the key file
   and the backup's hand-over statements are not taken.
 

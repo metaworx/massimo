@@ -1,0 +1,108 @@
+# NOTE HeatSource v1.3: decisions after the revision
+
+The owner's decisions of 2026-12-25, taken after v1.3 of
+[AP HeatSource](2026-12-03_12-10_AP_HeatSource_external_heating_unit.md) was written.
+
+- **D6-C, confirmed.**
+  Units of a removed integration stay in the table,
+  and no list or read shows them.
+  It replaces D6-A's reason, which was wrong:
+  rule 2 of `unitVisible` hides a unit only from its source.
+  What the plan calls proposed is taken.
+- **D15-A.**
+  A restore of a backup from before the box's key never takes `units`:
+  the box's own units stay, the integration sends its units again,
+  and they get new ids.
+  Rejected: B, leave it refused and document it.
+- **D16-A (Block 8).**
+  The heat-demand answer counts a room judged by old values and marks it `stale`,
+  with `stale_count`.
+  Rejected: B, count it unmarked; C, leave it out.
+- **D17-A (Block 2).**
+  The capability migration also copies the switch-offs and the second-factor
+  marks from `read` to `units.read` and from `setpoint` to `units.control`.
+  Rejected: B, the switch-offs only; C, neither.
+- **AP UnitExport**, the Home Assistant side,
+  is written by a fresh session in `massimo-homeassistant`,
+  offered once Blocks 3 to 5 are merged into the feature branch.
+- **Migration blocks** (the release session, 2026-12-25):
+  0.21 takes 03xx, Apartments 04xx, this plan's release 05xx.
+  On the branch the plan numbers on, and is renumbered at the merge.
+- **D18-A (Block 3).**
+  Turning `units_to_integrations` on asks for the password and needs `units.read`,
+  because it gives access, as adding to `max_caps` does.
+  Turning it off asks nothing.
+  Rejected: B, leave it without a question.
+- **D19-A (Block 3).**
+  A body over 64 KiB on the unit routes answers `413` with a code,
+  which is what the API does elsewhere.
+  Rejected: B, `400` as the plan says.
+- **D20-A (Block 3).**
+  An integration has at most 32 units, so that it cannot grow the store without end.
+  Rejected: B, a higher cap; C, no cap.
+- The delete route of a source's own unit came with D20-A,
+  so that a mistyped key does not count for ever.
+- **D21-A (Block 3).**
+  A re-enabled integration's units stay unavailable until its state says available,
+  since only the source knows that it reaches the unit again.
+  Rejected: B, available at once.
+- The plan's "a foreign source key refused" is met this way:
+  keys are per integration, so a `PATCH` of a key the caller does not hold answers `404`,
+  and a `PUT` makes the caller's own unit.
+- **D22-D (Block 3).**
+  A deleted unit's row is kept and marked as gone, its description kept and its state emptied,
+  and it is pruned once no history names it:
+  history lines keep their unit, so the visibility rule still decides who sees them
+  and can still name the unit, and the stream can name the unit that went.
+  Rejected: A, the same with the description emptied;
+  B, the row removed and the history shown to holders of `audit` alone;
+  C, the row removed and the history shown to every holder of `read`.
+- **Conditions for Block 5**, whose gate decides how to meet them:
+  - A line whose unit is unknown
+    (pruned, after a restore, from an older binary,
+    or of a removed integration, for which the history lookup returns none)
+    must not reach holders of `read`.
+    Today such a line is stored with no unit and the visibility `read`.
+  - A description `PUT` that writes a log line naming the unit
+    would let a loop of puts and deletes keep deleted rows of up to 64 KiB each
+    for the log's keep time, outside the cap of 32.
+    Block 5 must bound that:
+    bound the kept deleted rows per integration, or write no line for the put.
+- **The units stream as built (Block 4),** where it differs from the Design:
+  - `unit` and `unit_state` both carry the whole unit,
+    as a read answers it, not the values alone,
+    so that every name is in the subscriber's language.
+  - A replay shows each unit as it is now,
+    collapsed to one event per unit,
+    so that nothing a caller has since lost is sent again
+    and a reconnect does not repeat one unit for every change.
+    Not every replayed event carries an id.
+  - An id is resumed only from a key's first stream on,
+    and `unit_gone` goes only for a unit sent to that key,
+    so that a made-up id gives away no unit's uuid.
+    A replay also sends `unit_gone` for a unit made and deleted since the id
+    where the key was sent it,
+    since a client may have read it and been cut off.
+  - `resync` carries an empty `id:`,
+    so that a client cut off within what follows starts over.
+- **D23-A**, taken by the owner on 2026-12-26:
+  a unit that becomes unavailable is sent on the units' stream
+  as `unit_state`, or as `unit` where its description changed too,
+  whole, with `available` false.
+  `unit_gone` is only for a unit that was removed
+  or that the caller sees no more, and carries no reason.
+  This supersedes the Design's "`unit_gone`: unavailable".
+- **D24-B**, taken by the owner on 2026-12-26:
+  a caller that gains or loses `units.control` while its stream is open
+  is sent its visible units again, as `unit` with no id,
+  at the keep-alive that notices it,
+  and before the replay of a resume
+  from an id no newer than one at which the key was sent the other marks.
+- **A condition for Block 9:**
+  event ids count the changes of hidden units too,
+  so their gaps tell how much those change.
+  A scoped caller must get ids as the apartment stream's `scopedIDs` gives them,
+  a count of its own.
+- The next free decision number is D29:
+  D25-A, D26-A and D27-A are Block 7's, recorded on its branch,
+  and D28 is open.

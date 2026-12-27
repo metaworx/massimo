@@ -25,10 +25,10 @@ import (
 // roleSets are the default roles' capabilities as docs/store.md section
 // 6 seeds them; owner has every one.
 var roleSets = map[string][]string{
-	store.RoleManager:     {"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry"},
-	store.RoleOperator:    {"read", "preferences", "notifications", "setpoint", "lock", "configure", "discover", "backup"},
-	store.RoleGuest:       {"read", "setpoint"},
-	store.RoleViewer:      {"read", "preferences", "notifications"},
+	store.RoleManager:     {"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry", "units.read", "units.control"},
+	store.RoleOperator:    {"read", "preferences", "notifications", "setpoint", "lock", "configure", "discover", "backup", "units.read", "units.control"},
+	store.RoleGuest:       {"read", "setpoint", "units.read"},
+	store.RoleViewer:      {"read", "preferences", "notifications", "units.read"},
 	store.RoleIntegration: integrationCeiling,
 }
 
@@ -176,8 +176,8 @@ func fillRoute(path string) string {
 	if strings.Contains(path, "/apartments/{id}") {
 		path = strings.Replace(path, "{id}", "casa", 1)
 	}
-	r := strings.NewReplacer("{sn}", "KEQ0000100", "{rf}", "0a010d", "{id}", "6", "{name}", "someone", "{key}", "night", "{tid}", "1",
-		"{uuid}", "01a28c24-0000-7000-8000-000000000000", "{lang}", "en", "{target}", "01a28c24-0000-7000-8000-000000000001", "{code}", "NOCODE",
+	r := strings.NewReplacer("{sn}", "KEQ0000100", "{source_key}", "boiler", "{rf}", "0a010d", "{id}", "6", "{name}", "someone", "{key}", "night", "{tid}", "1",
+		"{uuid}", "01a28c24-0000-7000-8000-000000000000", "{lang}", "en", "{item}", "field:mode", "{target}", "01a28c24-0000-7000-8000-000000000001", "{code}", "NOCODE",
 		"{stay}", "01a28c24-0000-7000-8000-000000000002", "{room_uid}", "01a28c24-0000-7000-8000-000000000003", "{device_uid}", "01a28c24-0000-7000-8000-000000000004")
 	return r.Replace(path)
 }

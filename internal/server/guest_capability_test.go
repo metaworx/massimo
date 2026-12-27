@@ -61,7 +61,7 @@ func TestGuestRolePrincipalDropsWhatTheRowsHold(t *testing.T) {
 		role string
 		want []string
 	}{
-		{store.RoleGuest, []string{"read", "setpoint"}},
+		{store.RoleGuest, []string{"read", "setpoint", "units.read"}},
 		{"hand", []string{"guests", "lock", "read"}},
 	} {
 		u := r.user(t, "g-"+c.role, c.role, 0)
@@ -101,7 +101,7 @@ func TestScopedResidentSetsItsRoomConfig(t *testing.T) {
 }
 
 // The roles routes refuse a capability on a guest role with 400
-// guest_capability naming it, and take the six a guest role may hold; the
+// guest_capability naming it, and take those a guest role may hold; the
 // list shows the flag and the guest set.
 func TestRolesRoutesHoldTheGuestRule(t *testing.T) {
 	t.Parallel()

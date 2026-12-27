@@ -470,7 +470,7 @@ func TestRouteModes(t *testing.T) {
 	sort.SliceStable(routes, func(i, j int) bool { return rankOf(routes[i]) < rankOf(routes[j]) })
 	seen := map[string]int{}
 	mux := map[string]modeAnswer{}
-	for _, m := range []string{"GET", "POST", "PUT", "DELETE"} {
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
 		mux[m] = g.muxAnswer(t, m)
 		if !muxNotFound(mux[m].code, mux[m].body) {
 			t.Fatalf("the mux's answer to %s no route: %d %q", m, mux[m].code, mux[m].body)

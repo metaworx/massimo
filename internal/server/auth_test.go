@@ -98,12 +98,18 @@ func ticketFor(t *testing.T, ts *httptest.Server, token, sn string) string {
 }
 
 // ticketForWith is ticketFor with the headers given, such as an
-// integration's X-MassimoHA-On-Behalf-Of (as, onbehalf_test.go). It sends
-// through testkit.Request: "Bearer " and the token always, and no content
-// type.
+// integration's X-MassimoHA-On-Behalf-Of (as, onbehalf_test.go).
 func ticketForWith(t *testing.T, ts *httptest.Server, token, sn string, headers map[string]string) string {
 	t.Helper()
-	resp, text := testkit.Request(t, ts.URL, "POST", "/api/v1/cubes/"+sn+"/events/ticket", token, "", testkit.WithoutContentType(), testkit.WithHeaders(headers))
+	return ticketAt(t, ts, "/api/v1/cubes/"+sn+"/events/ticket", token, headers)
+}
+
+// ticketAt is a ticket of the stream whose ticket route is path. It sends
+// through testkit.Request: "Bearer " and the token always, and no content
+// type.
+func ticketAt(t *testing.T, ts *httptest.Server, path, token string, headers map[string]string) string {
+	t.Helper()
+	resp, text := testkit.Request(t, ts.URL, "POST", path, token, "", testkit.WithoutContentType(), testkit.WithHeaders(headers))
 	var out struct {
 		Ticket    string    `json:"ticket"`
 		ExpiresAt time.Time `json:"expires_at"`

@@ -149,6 +149,9 @@ type integrationView struct {
 	// Seen says the last look at the LAN saw its installation id: the
 	// confirmation of a request's.
 	Seen bool `json:"seen,omitempty"`
+	// UnitsToIntegrations says whether other integrations see the units
+	// this one provides (AP HeatSource, D3-A).
+	UnitsToIntegrations bool `json:"units_to_integrations"`
 	// Users are its users, in GET /api/v1/integrations/{uuid} alone.
 	Users []integrationUserView `json:"users,omitempty"`
 }
@@ -157,7 +160,7 @@ type integrationView struct {
 // where it came from.
 func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrationView {
 	v := integrationView{UUID: i.UUID, Kind: i.Kind, Name: store.IntegrationName(i), ReportedName: i.Name, State: i.State, InstanceID: i.InstanceID, PendingInstance: i.PendingInstance,
-		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, KeyIssuedAt: i.KeyIssuedAt, KeyFrom: prefixStrings(i.KeyFrom), CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
+		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, UnitsToIntegrations: i.UnitsToIntegrations, KeyIssuedAt: i.KeyIssuedAt, KeyFrom: prefixStrings(i.KeyFrom), CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
 	if i.State == store.IntegrationPending {
 		v.RequestCode, v.RequestExpires, v.RequestRemote = i.RequestCode, i.RequestExpires, i.RequestRemote
 	} else {
@@ -346,6 +349,11 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	// IntegrationLeftovers, D29-A), also where the read after the commit
 	// failed: attach names the integration, which i then does not.
 	s.auditRevokedKeys(r, req.Attach, revoked)
+	// An attach gives the integration another installation id, which decides
+	// who sees units on both sides.
+	if req.Attach != "" {
+		s.unitStreamReset()
+	}
 	if errors.Is(err, store.ErrRequestFromUnknown) {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
@@ -392,6 +400,9 @@ func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	i, err := st.AcceptInstance(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
+	// Another installation id: who sees units, on both sides. Also where
+	// only the read after the commit failed.
+	s.unitStreamReset()
 	if err != nil {
 		return integrationFail(err)
 	}
@@ -400,8 +411,8 @@ func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 }
 
 // putIntegration handles PUT /api/v1/integrations/{uuid}: {"name",
-// "max_caps", "state"}, each optional; name is its own user's display
-// name, the integration's name as the owner gives it.
+// "max_caps", "state", "units_to_integrations"}, each optional; name is its
+// own user's display name, the integration's name as the owner gives it.
 func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -411,6 +422,7 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		Name    *string   `json:"name"`
 		MaxCaps *[]string `json:"max_caps"`
 		State   *string   `json:"state"`
+		Units   *bool     `json:"units_to_integrations"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -428,19 +440,21 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	if req.Name != nil && (strings.TrimSpace(*req.Name) == "" || len(*req.Name) > maxDisplayName) {
 		return refuse(http.StatusBadRequest, codeIntegrationNameLength, maxDisplayName)
 	}
-	// A capability added to the maximum, or the integration made active
-	// again, gives rights (AP KeyLife v1.3, Block 10); the name, a
+	// A capability added to the maximum, the integration made active again,
+	// or its heating units shown to other integrations (HeatSource.D18-A),
+	// gives rights (AP KeyLife v1.3, Block 10); the name, a
 	// narrower maximum and disabling take them away, unasked. One not found
 	// is the write's 404. Judged on the row read, and again on the row
 	// written, so that a narrower maximum or a disabling made meanwhile is
 	// not undone unasked.
+	shows := func(was store.Integration) bool { return req.Units != nil && *req.Units && !was.UnitsToIntegrations }
 	gives := func(was store.Integration) bool {
-		return req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
+		return shows(was) || req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
 			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
 	}
 	// What is given is what the caller has (D108-C): the capabilities added
 	// to the maximum, and all of it where the integration is made active
-	// again.
+	// again, and units.read where its units are shown to others.
 	mayGive := func(was store.Integration) error {
 		now, before := was.MaxCaps, was.MaxCaps
 		if req.MaxCaps != nil {
@@ -449,10 +463,14 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		if req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled {
 			before = nil
 		}
-		return mayAdd(principalOf(r), addedCaps(before, now))
+		added := addedCaps(before, now)
+		if shows(was) {
+			added = append(added, "units.read")
+		}
+		return mayAdd(principalOf(r), added)
 	}
 	passed := false
-	if req.MaxCaps != nil || req.State != nil {
+	if req.MaxCaps != nil || req.State != nil || req.Units != nil {
 		was, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
 		if err != nil {
 			return integrationFail(err)
@@ -472,7 +490,10 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	if h := s.opts.writeJudged; h != nil {
 		h()
 	}
+	var unitsWere bool
+	var capsWere []string
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
+		unitsWere, capsWere = i.UnitsToIntegrations, i.MaxCaps
 		if err := mayGive(*i); err != nil {
 			return err
 		}
@@ -491,10 +512,20 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		if req.State != nil {
 			i.State = *req.State
 		}
+		if req.Units != nil {
+			i.UnitsToIntegrations = *req.Units
+		}
 		return nil
 	}, principalOf(r).userID())
+	s.unitsChanged(r.Context()) // also where only the read after the commit failed
 	if err != nil {
 		return integrationFail(err)
+	}
+	if !slices.Equal(capsWere, i.MaxCaps) {
+		s.streamNudge.nudge() // its streams look at their capabilities at once
+	}
+	if unitsWere != i.UnitsToIntegrations {
+		auditChange(r, "units_to_integrations", unitsWere, i.UnitsToIntegrations)
 	}
 	writeJSON(w, http.StatusOK, s.viewIntegration(r, i))
 	return nil
@@ -511,6 +542,7 @@ func (s *Server) deleteIntegration(w http.ResponseWriter, r *http.Request) error
 	revoked, err := st.RevokeIntegration(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
 	// Also where only the read after the commit failed: the keys are gone.
 	s.auditRevokedKeys(r, r.PathValue("uuid"), revoked)
+	s.unitsChanged(r.Context()) // the units became unavailable (H1)
 	if err != nil {
 		return integrationFail(err)
 	}
