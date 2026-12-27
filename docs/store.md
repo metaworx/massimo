@@ -250,10 +250,10 @@ or is a secret that the owner sets
 | `MASSIMO_ENV_FILE`, `-env` | names the file |
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
-| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
-| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (docs/admin/server.md, "The announcement on the LAN") |
+| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (docs/admin/server.md, "Common passwords") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
-| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
+| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (docs/admin/server.md, "The announcement on the LAN"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
 | `MASSIMO_LAN_ADDRESSES`, `MASSIMO_PROXY_LAN_ADDRESS` | the box's and the reverse proxy's addresses in the home network, which the box tells signed-in users (docs/api-v1.md, "GET /api/v1/app-link"); settings of the file, never of the store, so that no account can point an app elsewhere |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -574,7 +574,7 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
     room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
     set_by     TEXT,                              -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
-    settled_by_id INTEGER                         -- migration 0302: the line that settled a warning or an error, its own id where it ended by its time; NULL: open, or no alert
+    settled_by_id INTEGER                         -- migration 0303: the line that settled a warning or an error, its own id where it ended by its time; NULL: open, or no alert
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -587,7 +587,7 @@ CREATE INDEX log_user ON log (effective_user_id) WHERE effective_user_id IS NOT 
 CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;  -- 0024
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
--- migration 0302: the open ones among them
+-- migration 0303: the open ones among them
 CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
@@ -913,7 +913,7 @@ Notes on the tables:
   `id < (SELECT max(id) FROM log)`, which SQLite reads at the table's end:
   its last chunk, which finds nothing, reads no row but the one it keeps
   (`TestEventsPrunePlan`).
-  Since migration 0302 it spares the open rows of the kinds a person settles,
+  Since migration 0303 it spares the open rows of the kinds a person settles,
   however old, but those that whoever reaches the server can have written,
   and waits for the backfill (section 9 (d), "The open alerts").
   Each chunk begins at the time of the last row the one before took,
@@ -1187,7 +1187,7 @@ No writer runs, so nothing is pruned,
 and each batch adds its rows to the store the pages read.
 `BenchmarkLogSettled` makes a store of its own of `MASSIMO_STORE_BENCH_ROWS` rows
 at 204, the version before 0300,
-and times migration 0302's statements, the open that takes 0300 to 0302,
+and times migration 0303's statements, the open that takes 0300 to 0303,
 the backfill and the downgrade to 204 on it, once.
 CI runs each once, to see that it still runs, and compares no time.
 
@@ -1654,23 +1654,31 @@ and leaves the rows.
 Its down part, `0301_config_runs.down.sql`, drops both tables,
 taking the file back to 300; only the settings runs are lost.
 
-`0302_log_settled.sql`, after 0301 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
+`0302_guest_without_configure.sql` takes `configure` from the role `guest`
+where it still holds exactly its seeded set, `read`, `setpoint` and `configure`
+(section 6); a set an owner changed stays as it is.
+It keeps `min_reader` 202: a binary for 202 or later reads the set like any other.
+Its down part changes nothing, taking the file back to 301:
+a set of `read` and `setpoint` may be one an owner narrowed,
+and a downgrade gives nobody a capability.
+
+`0303_log_settled.sql`, after 0302 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
 adds `log.settled_by_id`, the line that settled a warning or an error,
 and the index of the open rows, `log_open`
 (section 9 (d), "The open alerts").
-It raises `min_reader` to 302 though it only adds:
-a binary for 301 or before writes the lines that settle a row without saying so on the row,
+It raises `min_reader` to 303 though it only adds:
+a binary for 302 or before writes the lines that settle a row without saying so on the row,
 and the backfill, once through, would not look at them again,
 so that the alert would stay open for good after a rollback and back.
 The rows that are there are not touched in the migration;
 the server brings them to the same state in the background.
-Its down part, `0302_log_settled.down.sql`,
-drops the index and the column, taking the file back to 301;
+Its down part, `0303_log_settled.down.sql`,
+drops the index and the column, taking the file back to 302;
 it loses which line settled what,
-which a binary for 301 works out at each read,
+which a binary for 302 works out at each read,
 and which the backfill works out again after an update.
 Both delete the setting `log.settled`, how far the backfill is,
-so that it reads the rows a binary for 301 wrote meanwhile.
+so that it reads the rows a binary for 302 wrote meanwhile.
 On a log of 1,000,000 rows, 520 MB, at 204, a third of them warnings
 and 1000 of them failed commands that nothing settles
 (`BenchmarkLogSettled`), on a PC with several times the work it has cores for,
@@ -1698,7 +1706,8 @@ Rules:
   It may also remove rows that no reader in its range needs,
   and its paragraph above says why (0104),
   and add rows, or entries to a list a column holds,
-  that a reader in its range ignores (0022, 0103, 0105).
+  that a reader in its range ignores (0022, 0103, 0105),
+  or take a capability from a default role's seeded set (0302).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -1775,7 +1784,8 @@ Rules:
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
-  which names them by L1 to L8);
+  which names them by L1 to L8)
+  and the guest's `configure`, which 0302's down part does not give back;
   a store of version 23 with a row of every kind 0024 changes goes up and down again so,
   and the losses themselves are checked where the raised schema holds what 23 cannot;
   two rows of one serial go down and up again with all their rows,
@@ -1956,7 +1966,7 @@ The default roles, as seeded.
 | `notifications` | ✓ | ✓ | | ✓ | ✓ |
 | `setpoint` | ✓ | ✓ | ✓ | | ✓ |
 | `lock` | ✓ | ✓ | | | ✓ |
-| `configure` | ✓ | ✓ | ✓ | | ✓ |
+| `configure` | ✓ | ✓ | | | ✓ |
 | `rename` | ✓ | | | | ✓ |
 | `structure` | ✓ | | | | ✓ |
 | `pair` | ✓ | | | | ✓ |
@@ -1988,8 +1998,9 @@ nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications;
+`guest` reads and sets temperatures;
+it had `configure`, and with it the week programmes, the settings of rooms
+and devices and the mark of new batteries, until migration 0302 (2026-12-27);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,
@@ -4151,7 +4162,7 @@ A restore, in this order:
      and the alert a person's `settled` line names in its summary.
      The setting `log.settled` is deleted in the same transaction,
      so that the backfill runs over the restored rows,
-     which a backup from before migration 0302 brings without their state:
+     which a backup from before migration 0303 brings without their state:
      after a restore by the server at once, else at its next start.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
@@ -4555,7 +4566,7 @@ and one whose settling line was pruned stays settled.
   `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
-- `BackfillSettled` brings the rows from before migration 0302,
+- `BackfillSettled` brings the rows from before migration 0303,
   and a restored log's, to the same state:
   the same rules, in id order, up to the newest row there was when it began,
   at most 5000 ids, 100 lines that may settle a row or are open,

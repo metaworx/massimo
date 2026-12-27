@@ -12,7 +12,7 @@ Every [release](https://github.com/metaworx/massimo/releases) carries the binari
 `SHA256SUMS`, the signed manifest that `massimo update` verifies,
 and the build record, `massimo-build.txt`.
 Every release so far is a pre-release of the flavour `alpha`
-(see [Versions](../../README.md#versions)),
+(see [Versions](../releasing.md)),
 which `releases/latest` skips,
 so take the newest release from the page
 and put its tag in place of `<tag>` on the platforms' pages.
@@ -87,7 +87,8 @@ openssl pkeyutl -verify -pubin -inkey internal/update/release-key.pem -rawin -in
 ```
 
 `serve` reads its settings from the environment or from a `.env` in the
-directory it is started from (see [Cube variables](../../README.md#cube-variables)).
+directory it is started from.
+See [how that is read](../admin/configuration.md#how-the-settings-file-is-read).
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
@@ -122,7 +123,7 @@ MASSIMO_API_TOKEN=choose-a-long-random-string
 Each Cube accepts a single TCP client,
 so close the original MAX! software and stop any other server before `serve` connects;
 from then on they connect to the server's proxy instead of the Cube,
-see [Server](../../README.md#server).
+see [Server](../admin/server.md#one-client-at-a-time-serve-as-a-cube).
 The proxy needs TCP port 62910 and discovery UDP port 23272 open to the LAN,
 the announcement UDP port 5353,
 and the API its port (8099 on the platforms' pages) when it listens on a LAN address;
@@ -132,3 +133,6 @@ connections, so a `serve` there can neither find Cubes nor answer as one,
 and `massimo discover` finds nothing (mirrored networking mode on Windows 11 lifts that);
 the service belongs on a Linux box or a Raspberry Pi,
 a Windows PC or a Mac on the Cube's LAN.
+
+New here: [Start here](../start.md).
+Where something does not work: [Troubleshooting](../troubleshooting.md).
