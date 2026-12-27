@@ -408,11 +408,8 @@ race: ui
 # async preemption stop-the-world only waits longer on a tight loop. It
 # replaces a GODEBUG of the caller's here (CI.md, section 2; AP SteadyTests,
 # D137-A).
-# GOMEMLIMIT=3GiB: a stopgap. A finished test keeps its store and server until the
-# binary ends, so the live heap of internal/server's tests climbs toward the 4 GB a
-# 32-bit process has; the limit makes the collector work earlier. Drop it with testkit.Cleanup.
 QEMU_ARM ?= qemu-arm -cpu arm1176
-ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 GODEBUG=asyncpreemptoff=1 GOMEMLIMIT=3GiB MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
+ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 GODEBUG=asyncpreemptoff=1 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
 
 test-armv6: ui
 	$(if $(QEMU_ARM),MASSIMO_TEST_SCALE=4) $(ARMV6_TEST) $(if $(QEMU_ARM),-exec '$(QEMU_ARM)') ./...
