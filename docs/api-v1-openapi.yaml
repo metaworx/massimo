@@ -8262,7 +8262,7 @@ components:
         common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused, as /healthz has it; System info warns where it is false."}
         password_slots: {type: integer, description: "How many password checks the server runs at once: one for each processor it uses (cpus), four at the most. 0 on a server without a store, which checks no password.", example: 4}
         password_queue: {type: integer, description: "How many callers beyond password_slots may wait for a password check; the next is refused with the code password_busy (503). 0 on a server without a store.", example: 8}
-        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (README, SHA-1 under fips140=only).", example: true}
+        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (docs/admin/server.md, SHA-1 under fips140=only).", example: true}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
         ca:

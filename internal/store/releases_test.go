@@ -49,6 +49,13 @@ func TestMigratesReleasedStores(t *testing.T) {
 			dir := t.TempDir()
 			before, version := loadDump(t, dump, Path(dir))
 			valuesBefore := dumpValues(t, Path(dir))
+			// 0302 takes one row on purpose: configure of the role guest,
+			// whose set no dump changed.
+			if version < 302 {
+				before["role_capabilities"]--
+				valuesBefore["role_capabilities.role_id"]--
+				valuesBefore["role_capabilities.capability"]--
+			}
 			// A dump holds users, whose key file is not part of it, and from
 			// 0.19 the record of the box's keys, which a new file does not match.
 			dropRecord(t, dir)

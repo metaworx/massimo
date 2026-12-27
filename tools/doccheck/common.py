@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""What links.py and headings.py share: the tracked files, a markdown
+"""What links.py, headings.py and settings.py share: the tracked files, a markdown
 file's headings and anchors, and throwaway repositories for --self-test.
 git is run without the caller's GIT_* variables.
 

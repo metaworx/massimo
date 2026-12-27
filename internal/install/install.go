@@ -625,7 +625,7 @@ func onlyTemplate(cur, tmpl []byte) bool {
 
 // The service's first start is the owner's while the settings are only
 // the template's: a server without users answers every device on the
-// local network (README.md, "Server"). Whatever runs is restarted, so
+// local network (docs/admin/server.md). Whatever runs is restarted, so
 // that it takes the new binary, also on the template's settings.
 const linuxStart = "sudo systemctl start massimo"
 
