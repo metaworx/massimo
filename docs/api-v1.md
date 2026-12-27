@@ -50,7 +50,8 @@ A key and one request, on the box that runs `serve`.
 
    Give the script a user of its own with the smallest role that does:
    `viewer` reads,
-   and `guest` also sets temperatures and changes settings:
+   and `guest` also sets temperatures
+   (`operator` changes settings and week programmes too):
 
    ```bash
    massimo user add <script> -role viewer -no-password
@@ -488,8 +489,7 @@ The default roles and their sets are those of docs/store.md section 6:
 `manager` is `operator` plus guests, pairing, names, structure,
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications,
+`guest` reads and sets temperatures,
 `viewer` reads, keeps its settings and is notified,
 and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls

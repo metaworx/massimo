@@ -748,13 +748,13 @@ def test_the_help_opens_in_sight(page, case, changes_listed):
 
 @pytest.mark.parametrize("role", ["viewer", "guest"])
 def test_the_list_for_a_viewer_and_which_rows_have_it(page, role):
-    """A viewer, who may only read, and a guest, who may set and configure,
+    """A viewer, who may only read, and a guest, who may set temperatures,
     have the item in the ⋯ of an RT's row and see the list; a room's ⋯ holds
     Boost too for the guest; a window contact's row and a virtual WT's have
     none."""
     d = page.evaluate(RADIATORS)[0]
     log = SetpointLog(page, [])
-    more = ["setpoint", "configure"] if role == "guest" else []
+    more = ["setpoint"] if role == "guest" else []
     routed = stub_me(page, ["read", "preferences", "notifications"] + more)
     line = device_row(page, d["id"], d["rf"])
     choose_dots(line, ".menu-setpoints")
