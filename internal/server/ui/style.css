@@ -1619,28 +1619,23 @@ html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.
 .device-vals .cell.aged { display: grid; grid-template-columns: auto auto auto auto; justify-content: start; align-items: baseline; column-gap: 8px; }
 /* In the right column (.end) the name's track takes the room its value
    does not need, as a plain cell's name does (.device-vals, below). */
-.device-vals > .cell.aged.end { grid-template-columns: 1fr auto auto auto; }
+.device-vals .cell.aged.end { grid-template-columns: 1fr auto auto auto; }
 /* An aged cell without a gauge (a valve's, Devices.tsx Cell) has no
-   fourth track, whose gap cost 8 px of a narrow row (AP SteadyTests
-   v2.3, Block 12). */
+   fourth track, whose gap cost 8 px of a narrow row. */
 .device-vals .cell.aged.no-icon { grid-template-columns: auto auto auto; }
-.device-vals > .cell.aged.end.no-icon { grid-template-columns: 1fr auto auto; }
 .device-vals .cell.aged .age { display: contents; }
 /* How old grows all day, and from two digits on ("≥ 17 Min.") it
    widened its cell and pushed the right column out of a narrow row. It
    counts for nothing in the cell's width (contain) and takes the width
-   the value's line gives it, across the cell. In expert mode, in the
-   name's column beside the time, it takes room the row has to spare,
-   never the value's line's (min-content: the row's tracks start from
-   each cell's line, not from nothing), and wraps between its words
-   where there is none. */
+   the value's line gives it, across the cell; in expert mode the width
+   of the name's column, beside the time, wrapping between its words
+   where it is longer. So no age, however old, moves a column under the
+   other. */
 .device-vals .cell.aged .age-text { grid-column: 1 / -1; grid-row: 2; line-height: 1.2; contain: inline-size; white-space: normal; }
-body.expert .device-vals .cell.aged { min-width: min-content; }
-body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
+body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 /* The exact time under the value keeps its line where the row has room,
-   and wraps between date and time where it has none, so that in a font
-   of wider digits it does not push the right column out of a narrow row
-   (AP SteadyTests v2.3, Block 12). */
+   and wraps between date and time where a column has the row to itself
+   and still has none. */
 .device-vals .cell.aged .age-exact { grid-column: 2 / -1; grid-row: 2; line-height: 1.2; white-space: normal; }
 .device-vals .age .age-exact::before { content: none; }
 .device-sub .device-seen { flex-basis: 100%; }
@@ -1827,18 +1822,27 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
    of three columns at 1100 px is narrower than a phone's. In the right
    column, Set and Actual, whose cells carry the class end (Values), a
    value's name takes the room its value does not need, so that each
-   value ends at the edge whatever the length of its name. */
+   value ends at the edge whatever the length of its name. Where the row
+   is too narrow for both, by their widths in the font and the language
+   shown, not at a width set here, the right column goes under the left
+   one. Two columns of as many lines each (.level) have lines of one
+   height (1fr), so that they stay level beside each other; not in a row
+   under 17.5em, where they are never beside each other and the lines
+   would only leave gaps. */
 .device-vals {
-  display: grid;
-  grid-template-columns: auto auto;
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px 16px;
   margin-top: 6px;
   font-variant-numeric: tabular-nums;
 }
-.device-vals > .cell.end > .k { margin-right: auto; }
+.vals-col { display: grid; align-content: start; row-gap: 2px; min-width: 0; max-width: 100%; }
+@container (min-width: 17.5em) { .vals-col.level { grid-auto-rows: 1fr; align-content: stretch; } }
+.device-vals .cell.end > .k { margin-right: auto; }
 .device-vals .cell { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; min-width: 0; align-self: start; }
-.device-vals .cell.wide { grid-column: 1 / -1; white-space: normal; }
+.device-vals .cell.wide { flex: 0 0 100%; white-space: normal; }
 .device-vals .k { color: var(--muted); min-width: 3.2em; }
 .device-vals .num { display: inline-block; min-width: 4.4ch; text-align: right; }
 .device-vals .num.temp { font-weight: 700; }
