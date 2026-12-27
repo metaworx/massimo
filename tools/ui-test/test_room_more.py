@@ -847,7 +847,7 @@ def test_a_role_without_the_menus_writes_keeps_more_and_the_pill(page, reads, ro
     tile, sel = tile_of(page, rid)
     dots = tile.locator(".tile-head > details.menu")
     assert dots.is_visible(), "the owner has the ⋯"
-    stub_me(page, ["read", "preferences"] + (["setpoint", "configure"] if role == "guest" else []))
+    stub_me(page, ["read", "preferences"] + (["setpoint"] if role == "guest" else []))
     page.evaluate("() => { loadRooms(); }")
     tile.locator(".tile-notices-show").wait_for(state="visible")
     assert dots.is_visible(), "the ⋯ stays for Setpoint changes"

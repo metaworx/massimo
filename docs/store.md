@@ -1642,6 +1642,14 @@ and leaves the rows.
 Its down part, `0301_config_runs.down.sql`, drops both tables,
 taking the file back to 300; only the settings runs are lost.
 
+`0302_guest_without_configure.sql` takes `configure` from the role `guest`
+where it still holds exactly its seeded set, `read`, `setpoint` and `configure`
+(section 6); a set an owner changed stays as it is.
+It keeps `min_reader` 202: a binary for 202 or later reads the set like any other.
+Its down part changes nothing, taking the file back to 301:
+a set of `read` and `setpoint` may be one an owner narrowed,
+and a downgrade gives nobody a capability.
+
 Rules:
 
 - A migration is additive when it only adds tables,
@@ -1649,7 +1657,8 @@ Rules:
   It may also remove rows that no reader in its range needs,
   and its paragraph above says why (0104),
   and add rows, or entries to a list a column holds,
-  that a reader in its range ignores (0022, 0103, 0105).
+  that a reader in its range ignores (0022, 0103, 0105),
+  or take a capability from a default role's seeded set (0302).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -1726,7 +1735,8 @@ Rules:
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
-  which names them by L1 to L8);
+  which names them by L1 to L8)
+  and the guest's `configure`, which 0302's down part does not give back;
   a store of version 23 with a row of every kind 0024 changes goes up and down again so,
   and the losses themselves are checked where the raised schema holds what 23 cannot;
   two rows of one serial go down and up again with all their rows,
@@ -1907,7 +1917,7 @@ The default roles, as seeded.
 | `notifications` | ✓ | ✓ | | ✓ | ✓ |
 | `setpoint` | ✓ | ✓ | ✓ | | ✓ |
 | `lock` | ✓ | ✓ | | | ✓ |
-| `configure` | ✓ | ✓ | ✓ | | ✓ |
+| `configure` | ✓ | ✓ | | | ✓ |
 | `rename` | ✓ | | | | ✓ |
 | `structure` | ✓ | | | | ✓ |
 | `pair` | ✓ | | | | ✓ |
@@ -1939,8 +1949,9 @@ nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications;
+`guest` reads and sets temperatures;
+it had `configure`, and with it the week programmes, the settings of rooms
+and devices and the mark of new batteries, until migration 0302 (2026-12-27);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,
