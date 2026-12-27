@@ -465,6 +465,12 @@ def switch_of(box, name):
     return box.locator(f"input[name={name}]"), box.locator(f"label.switch:has(input[name={name}])")
 
 
+def kept_line(box):
+    """A question with the address switch says what a kept address waits for."""
+    line = box.locator(".kept-address-waits")
+    assert line.inner_text().strip() == box.page.evaluate("t('users.keptAddressWaits')"), line.inner_text()
+
+
 def unlink(row, keep=False, address=None):
     """The row's Remove, and Yes to its question. Where the account holds
     address, the question has its switch, on, which keep turns off."""
@@ -476,6 +482,7 @@ def unlink(row, keep=False, address=None):
     else:
         assert box.is_checked(), "the address goes too, unless switched off"
         assert address in label.inner_text(), f"named: {label.inner_text()}"
+        kept_line(row.locator(".confirm-box"))
         if keep:
             label.click()
             assert not box.is_checked(), "switched off"
@@ -548,6 +555,7 @@ def test_linking_in_its_place_asks_the_password(new_context, case, watch, guard,
     confirm.wait_for(state="visible", timeout=scaled_ms(10))
     box, label = switch_of(confirm, "remove_address")
     assert box.is_checked() and provider.email.removeprefix("new-") in label.inner_text(), "the address before goes too, unless switched off"
+    kept_line(confirm)
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     confirm.locator(".confirm-link").click()
     answer_ask(page, user, USER_PASSWORD)
@@ -628,6 +636,7 @@ def test_a_provider_action_asks_whether_the_addresses_go(page, new_context, case
     label.wait_for(state="visible")
     assert not box.is_checked(), "off: the addresses stay unless asked"
     assert label.inner_text().strip() == page.evaluate("tn('providers.removeAddresses', 1)"), "one address, counted"
+    kept_line(panel.locator(".confirm-box"))
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     if remove:
         label.click()

@@ -1433,13 +1433,17 @@ Notes on the tables:
   and is what `UserEmail.ChangedSince` returns;
   `UserEmail.SettledAt`, the later of it and `email_verified_at`,
   is what counts the time the account's address has stood.
+  An address kept when its provider's identity stops vouching for it
+  gets `email_verified_at` of that moment, since no mailed link ever proved it:
+  `SettledAt` counts anew from it, and `email_changed_at` stays.
   `SetEmail` and `VerifyEmail` delete the user's rows of `mail_links` of the kind
   `verify` (a removal and a verification: all of the user's)
   and mark the user's queued verification mails in `mail_outbox` cancelled, not removed,
   in the same transaction;
   but `SetEmail` leaves both alone for the address that already waits.
-  The verification mail, its link and the cancelling of the one before are written
-  in one transaction (`Store.QueueVerification`).
+  The verification mail, its link and the cancelling of the mail that waits are written
+  in one transaction (`Store.QueueVerification`);
+  the links mailed to the same address before stay, until one is redeemed or they expire.
   The three addresses are content columns: no index, no filter; they are matched in Go.
   A removal that leaves a user no address sets `email_removed`,
   and every `SetEmail` of an address clears it;
@@ -1501,6 +1505,9 @@ Notes on the tables:
   client secret is, the row's `uuid` its additional data,
   so a box copied to another row does not open,
   and it is erased once the mail is sent or given up.
+  A test mail goes outside the queue and has a row without body or recipient,
+  written `sent` before its send and set `failed`, without `sent_at`,
+  where it did not go: the day's bound of test mails counts both.
   The sealed text holds the recipient and the user too,
   and a row whose columns differ from it is not sent.
   The `recipient` is a content column: no query or index names it,
@@ -1518,6 +1525,8 @@ Notes on the tables:
   A restore never replaces or removes a row of the table, and brings over
   from the backup the waiting security notices alone
   ("Restore by scope", section 7): a restore must not send an old link.
+  One of `users` or `integrations` removes every link, and cancels every waiting mail
+  that carries one (`reset`, `verify`, `release`).
   A server backup carries the table as it is
   (recipients readable, but the forgotten ones, bodies sealed).
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
@@ -2277,6 +2286,10 @@ Rules:
 `0306_mail_outbox.sql` (AP Mail v1.0, Block 3) adds the table `mail_outbox`
 (section 5), and keeps `min_reader` 305: a binary for 305 does not know it.
 Its down part drops the table, with the mails waiting in it.
+A downgrade runs it last of mail's down parts,
+so that it also deletes what mail wrote into older tables:
+the settings `mail`, `mail.password` and `mail.off_by_restore`,
+and the rows of the capability `mail`.
 
 `0307_users_lang_seen.sql` (AP Mail v1.0, Block 4) adds `users.lang_seen`,
 the first range of a sign-in's `Accept-Language`
@@ -4732,7 +4745,10 @@ none is brought over either, and the line counts them as left.
 
 ##### Mail off by a restore
 
-A restore of `users` (`internal/store/mail_off.go`) writes in its own
+A restore of `users`, and one of `settings` that brings another mail server
+(host, port, mode, user or CA certificate), another sender or reply address,
+mail switched off where it was on, or another switch of the security
+notices (`internal/store/mail_off.go`), writes in its own
 transaction, whether or not mail is set up:
 
 - the switch of `mail` off, where it is set up;
@@ -4742,7 +4758,8 @@ transaction, whether or not mail is set up:
   with mail on neither switch it on nor lift it,
   and it survives restarts, a key taken by the restore included
   (the outbox is then held until the restart, and off by the restore after it);
-- the waiting mails that carry a link cancelled: the restore removed the links.
+- after a restore of `users`, the waiting mails that carry a link cancelled:
+  the restore removed the links.
 
 The restore also cancels every waiting mail to an address at which its
 restored user gets no security notices.

@@ -68,7 +68,7 @@ func (s *Store) QueueRelease(ctx context.Context, linkHash string, linkExpires t
 		return "", err
 	}
 	uuid := newUUID()
-	sealed, err := s.sealSecret(uuid, body)
+	sealed, err := s.sealMail(uuid, body)
 	if err != nil {
 		return failed(err)
 	}

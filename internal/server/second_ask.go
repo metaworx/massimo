@@ -143,6 +143,8 @@ func (s *Server) takeAsk(w http.ResponseWriter, r *http.Request, id string) erro
 			a.skip = false
 		}
 		auditTarget(r, "user:"+p.login.name)
+		// the mail that says more asked points here
+		s.log.Info("a reset of a second factor asked", "user", u.Name, "remote", ip)
 		s.askManagers(u, f.UUID, ip)
 	}
 	return nil
@@ -310,7 +312,8 @@ func (s *Server) factorResetters(ctx context.Context, u store.User, at, now time
 }
 
 // askMoot reports whether the request of row is for nothing by now: its
-// factor is gone, or its recipient may not reset it any more or holds the
+// factor is gone, who asked is disabled or has ended (a new password
+// cancels it at the write), or its recipient may not reset it any more or holds the
 // address no longer.
 func (s *Server) askMoot(ctx context.Context, row store.OutboxMail) (bool, error) {
 	st := s.opts.Store
@@ -331,7 +334,7 @@ func (s *Server) askMoot(ctx context.Context, row store.OutboxMail) (bool, error
 			m = x
 		}
 	}
-	if u.ID == 0 || m.ID == 0 || !s.mayResetFactorOf(ctx, m, u, s.now()) {
+	if u.ID == 0 || m.ID == 0 || u.Disabled || u.Expired(s.now()) || !s.mayResetFactorOf(ctx, m, u, s.now()) {
 		return true, nil
 	}
 	// the address of today, not one that a removal still tells of changes

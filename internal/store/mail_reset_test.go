@@ -89,6 +89,21 @@ func TestResetVoided(t *testing.T) {
 			_, _, err := s.SetMail(ctx, func(m *Mail) error { m.Reset = false; return nil }, nil, 0)
 			return err
 		},
+		"mail off": func(t *testing.T, s *Store, _ User) error {
+			_, _, err := s.SetMail(ctx, func(m *Mail) error { m.On = false; return nil }, nil, 0)
+			return err
+		},
+		"ended": func(t *testing.T, s *Store, _ User) error {
+			_, err := s.UpdateUser(ctx, "bob", func(u *User) error { u.ExpiresAt = s.Now().Add(-time.Hour); return nil }, 0)
+			return err
+		},
+		"an end that passed, cleared": func(t *testing.T, s *Store, bob User) error {
+			if _, err := s.db.Exec(`UPDATE users SET expires_at = ? WHERE id = ?`, formatTime(s.Now().Add(-time.Hour)), bob.ID); err != nil {
+				return err
+			}
+			_, err := s.UpdateUser(ctx, "bob", func(u *User) error { u.ExpiresAt = time.Time{}; return nil }, 0)
+			return err
+		},
 		"the role left out": func(t *testing.T, s *Store, _ User) error {
 			_, _, err := s.SetMail(ctx, func(m *Mail) error { m.ResetExcluded = []string{"heater"}; return nil }, nil, 0)
 			return err
@@ -107,6 +122,21 @@ func TestResetVoided(t *testing.T) {
 		},
 		"the role disabled": func(t *testing.T, s *Store, _ User) error { return s.SetRoleDisabled(ctx, "heater", true, 0) },
 		"the password set":  func(t *testing.T, s *Store, _ User) error { return s.SetPassword(ctx, "bob", "another secret 1", 0) },
+		"a password written by a reset": func(t *testing.T, s *Store, bob User) error {
+			p, err := s.TypedPassword(ctx, "another secret 1")
+			if err != nil {
+				return err
+			}
+			tx, err := s.db.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if _, err := s.ResetPasswordIn(ctx, tx, bob.ID, p); err != nil {
+				return err
+			}
+			return tx.Commit()
+		},
 		"the factor reset": func(t *testing.T, s *Store, bob User) error {
 			_, _, err := s.ResetFactor(ctx, bob.ID)
 			return err

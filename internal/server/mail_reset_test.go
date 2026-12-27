@@ -813,10 +813,12 @@ func TestResetNeedsAPassword(t *testing.T) {
 			t.Errorf("%s: %d %s, want %d %s", body, code, got, status, why)
 		}
 	}
-	put(`{"per_day":50}`, 200, "") // the mark is live
-	put(`{"reset":true}`, 403, "reset_needs_password")
+	put(`{"per_day":250}`, 200, "") // the mark is live
+	put(`{"reset":true}`, 403, "mail_needs_password")
+	put(`{"host":"mail.example.org"}`, 403, "mail_needs_password")
+	put(`{"on":false}`, 403, "mail_needs_password")
 	a.put(t, `{"reset":true,"reset_excluded":["viewer"]}`)
-	put(`{"reset_excluded":[]}`, 403, "reset_needs_password")
+	put(`{"reset_excluded":[]}`, 403, "mail_needs_password")
 	put(`{"reset_excluded":["viewer","manager"]}`, 200, "")
 	put(`{"reset":false}`, 200, "")
 }
@@ -927,13 +929,13 @@ func TestResetWrongCodesCount(t *testing.T) {
 		return map[string]any{"token": token, "purpose": store.LinkReset, "password": resetPassword, "code": code}
 	}
 	// an IPv6 client: the gate of the links looks at its /64 alone
-	const from = "[2001:db8:7::1]:4000"
-	for range 3 {
-		if code, text := r.postFrom(from, redeemRoute, body(r.wrongCode())); code != 403 {
+	from := func(i int) string { return fmt.Sprintf("[2001:db8:7::%d]:4000", i) }
+	for i := range 3 {
+		if code, text := r.postFrom(from(i+1), redeemRoute, body(r.wrongCode())); code != 403 {
 			t.Fatalf("a wrong code: %d %s", code, text)
 		}
 	}
-	if code, text := r.postFrom(from, redeemRoute, body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
+	if code, text := r.postFrom(from(9), redeemRoute, body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
 		t.Errorf("the address: %d %s", code, text)
 	}
 	for range 2 {

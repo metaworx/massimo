@@ -2847,7 +2847,8 @@ and a change taken after it takes the message away with the line's failure:
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
 - **E-mail address** (AP Mail v1.0, Block 6; `Email`, `shared/email.tsx`),
-  a fold of the same kind, closed at first, opened by a click or by `#profile?email`.
+  a fold of the same kind, closed at first, opened by a click or by `#profile?email`;
+  none for a session limited for want of a second factor, which reads no address.
   Its summary says how the address stands, in a badge beside the title:
   "confirmed" in green, "not confirmed" in the warning colour while an address waits,
   none where the user has no address.
@@ -3078,6 +3079,8 @@ and a change taken after it takes the message away with the line's failure:
   where the user's e-mail address was confirmed through the account
   (AP Mail v1.0, Block 6), the question holds a switch,
   **Also remove the address … that this account confirmed**, on as it opens,
+  with a line under it that a kept address was never proved by a mailed link
+  and waits a day before a password reset by mail to it,
   and Yes opens the password's dialog
   ("The password asked again", below), one's own at every time,
   the manager's in a user's panel as any change that asks,
@@ -4230,6 +4233,7 @@ settings forms and have none of it.
   where the provider confirmed e-mail addresses of users (AP Mail v1.0, Block 6),
   the question holds a switch, **Also remove the … addresses this provider confirmed**,
   off as it opens,
+  with the same line about a kept address under it,
   and **Save** of a change after which the provider vouches for them no more
   (its e-mail no longer counting, another issuer or client id)
   asks first, under the button, with the same switch;
@@ -4489,20 +4493,28 @@ connection, user name, password, CA certificate (PEM text),
 sender name and address, reply-to address and the two limits, and **Save**,
 which sends the changed fields and, as every change that gives access,
 may ask for the password.
+A change of where mail goes or in whose name, a password typed,
+a limit per hour or day lowered, and switching **Send mail**
+or **Security notices** off, ask for it every time,
+and a user without a password is told to set one first
+(`mail_needs_password`).
 The switch **Password reset by mail** shows, while on, its warning
 and the roles left out of it; turning it on, or taking a role back in,
 by a user without a password is refused,
-and the form's line says to set one first (`reset_needs_password`).
+and the form's line says to set one first (`mail_needs_password`).
 The password's field is always empty: the line under it says none is stored,
 one is set, or the stored one can no longer be read,
 and, while the server's fields differ, that saving forgets it.
 Below, **Send a test mail to** takes an address and says
 whether the smarthost took the mail or at which step it stopped,
-with its reply where it gave one;
+with its reply where it gave one,
+or why the server sends none now
+(five in ten minutes, twenty a day, or the server's limit used up);
 it goes by the saved settings, and says so while the form has changes.
 While the server has no `https` public address, a line above the form says
 that no mail with a link is sent and names `MASSIMO_PUBLIC_URL`.
-After a restore of the users, a block above the form says that mail is off
+After a restore of the users, or of another mail server,
+a block above the form says that mail is off
 for that reason and how many mails wait, with **Dismiss**
 (mail stays off; it asks for the password);
 the switch **Send mail** reads off, and switching it on

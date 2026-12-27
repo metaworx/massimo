@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -46,6 +47,17 @@ func TestMailPasswordSealed(t *testing.T) {
 		if err != nil || !ok || strings.Contains(string(raw), smtpPassword) {
 			t.Errorf("%s: %s %v %v", key, raw, ok, err)
 		}
+	}
+	// the password kept plain, for this very server, is none the store wrote
+	plain, err := json.Marshal(mailPassword{Password: smtpPassword, Server: m.serverMark()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSetting(ctx, MailPasswordKey, string(plain)); err != nil {
+		t.Fatal(err)
+	}
+	if _, secret, err = s.Mail(ctx); err != nil || !secret.Set || !secret.Lost || secret.Password != "" {
+		t.Errorf("kept plain: %+v %v", secret, err)
 	}
 	if err := s.SetSetting(ctx, MailPasswordKey, "v1:no-box"); err != nil {
 		t.Fatal(err)

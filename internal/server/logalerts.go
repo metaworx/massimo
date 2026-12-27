@@ -1149,7 +1149,7 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	}
 	if restored {
 		// by hand is Dismiss of the Mail card, and asks as it does
-		if err := s.asks(r, askGive); err != nil {
+		if err := s.asksItself(w, r, st); err != nil {
 			return err
 		}
 		if err := s.dismissRestore(r); err != nil {

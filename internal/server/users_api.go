@@ -760,7 +760,7 @@ type userMay struct {
 	// lie within and be one the caller does not outrank.
 	Beyond bool `json:"beyond"`
 	// Email says that the caller sees and sets the user's e-mail address
-	// (mayEmail).
+	// (seesEmail).
 	Email bool `json:"email"`
 }
 
@@ -768,7 +768,7 @@ type userMay struct {
 // user, of the store's roles and u's integration's maximum.
 func (a access) mayOf(u store.User, self bool, roles []store.Role, maxCaps []string) *userMay {
 	return &userMay{Manage: a.mayManage(u), Password: a.maySetPassword(u) || self, Roles: a.assignable(u, roles, maxCaps), Beyond: beyond(u, roles, maxCaps),
-		Email: a.mayEmail(u, self)}
+		Email: a.seesEmail(u, self)}
 }
 
 // beyond reports whether u is an integration's user whose stored role
@@ -877,7 +877,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 			v := s.viewUserOf(r, st, n, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
 			// the address for the user itself and for who may set it alone
-			if a.mayEmail(u, self) {
+			if a.seesEmail(u, self) {
 				s.showEmail(&v, u, emails[u.ID], mailServer)
 			}
 			if m := marks[u.ID]; m != nil {
@@ -1131,7 +1131,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v := s.viewUserOf(r, st, nil, u)
-	if a.mayEmail(u, a.self) {
+	if a.seesEmail(u, a.self) {
 		s.withEmail(r.Context(), st, &v, u)
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -1623,7 +1623,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
-	if a.mayEmail(u, a.self) {
+	if a.seesEmail(u, a.self) {
 		s.withEmail(ctx, st, &v, u)
 	}
 	if ending != nil {

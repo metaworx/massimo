@@ -1105,6 +1105,10 @@ def test_a_limited_session_with_a_factor_is_unlocked_by_its_code(new_context, ca
         wait_rooms(page)
         says(page, MISSING + " p", "factor.limited")
         says(page, SET_UP, "factor.enterCode")
+        show_view(page, "profile")
+        page.locator("#profile-tokens").wait_for()
+        page.locator("#profile-name form").wait_for()
+        assert page.locator("#me-email").count() == 0, "a limited session's profile has no address part"
         watch.expected += [("/api/v1/me/second-factor", 403), (f"/api/v1/users/{name}", 403)]
         page.locator(SET_UP).click()
         page.locator("#unlock-code").fill(wrong_totp(secret))
@@ -1129,6 +1133,8 @@ def test_a_limited_session_with_a_factor_is_unlocked_by_its_code(new_context, ca
         assert page.evaluate("() => window.saved.then((u) => u.display_name)") == "Unlocked", "sent again once unlocked"
         page.locator(MISSING).wait_for(state="hidden")
         not_led(page, "once unlocked")
+        page.reload()
+        page.locator("#me-email").wait_for()
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 

@@ -127,7 +127,12 @@ function Fields({ id, p, d, secret, setSecret }: { id: string; p: Provider | nul
 /** AddressSwitch is, in a question of an action after which p vouches no more, whether the addresses it confirmed go too. */
 function AddressSwitch({ p, on, set }: { p: Provider; on: boolean; set: (on: boolean) => void }) {
   if (!p.confirmed_addresses) return null;
-  return <Switch name="remove_addresses" label={tn("providers.removeAddresses", p.confirmed_addresses)} checked={on} onChange={set} />;
+  return (
+    <>
+      <Switch name="remove_addresses" label={tn("providers.removeAddresses", p.confirmed_addresses)} checked={on} onChange={set} />
+      <p class="small kept-address-waits">{t("users.keptAddressWaits")}</p>
+    </>
+  );
 }
 
 /**

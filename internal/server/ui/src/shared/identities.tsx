@@ -232,6 +232,9 @@ function Row({ u, i, name, providers, run, say, changes, link, title }: {
               {!!i.addresses?.length && (
                 <Switch name="remove_address" label={t("users.identityRemoveAddress", { address: i.addresses.join(", ") })} checked={address} disabled={remove.sending.busy} onChange={setAddress} />
               )}
+              {!!i.addresses?.length && (
+                <p class="small kept-address-waits">{t("users.keptAddressWaits")}</p>
+              )}
             </Question>
           )}
         </span>

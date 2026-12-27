@@ -251,6 +251,37 @@ func dropVerifyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
 	return err
 }
 
+// dropVerifyLinksElsewhere drops, in tx, the user's verification links mailed
+// to another address than address. The addresses are compared in Go: no
+// query filters on a content column.
+func dropVerifyLinksElsewhere(ctx context.Context, tx *sql.Tx, userID int64, address string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id, address FROM mail_links WHERE user_id = ? AND kind = ?`, userID, LinkVerify)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var gone []int64
+	for rows.Next() {
+		var id int64
+		var to string
+		if err := rows.Scan(&id, &to); err != nil {
+			return err
+		}
+		if !strings.EqualFold(to, address) {
+			gone = append(gone, id)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, id := range gone {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // dropOld forgets the address before.
 func (e *UserEmail) dropOld() {
 	e.Old, e.OldUntil, e.OldIdentity = "", time.Time{}, 0
@@ -571,7 +602,8 @@ func (s *Store) PruneEmailOld(ctx context.Context, now time.Time) error {
 // (ErrEmailChanged), or where admit, as NewMail's, refuses the mail, so
 // that the link before stays. Else the user's verification mails that wait
 // are cancelled, the link of linkHash, which lives until linkExpires,
-// replaces the one before, and the mail is queued.
+// stands beside those mailed to the same address before, and the mail is
+// queued.
 func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpires time.Time, m OutboxMail, body string, since time.Time,
 	admit func([]OutboxMail) error) (string, error) {
 	failed := func(err error) (string, error) { return "", fmt.Errorf("store: verification mail: %w", err) }
@@ -610,7 +642,12 @@ func (s *Store) QueueVerification(ctx context.Context, linkHash string, linkExpi
 	if err := s.cancelVerifyMail(ctx, tx, m.UserID); err != nil {
 		return failed(err)
 	}
-	if err := replaceMailLink(ctx, tx, linkHash, LinkVerify, m.UserID, m.Recipient, linkExpires, m.Created); err != nil {
+	// the links mailed to this address before stay, so that asking again
+	// takes none away from its owner; using one removes the others
+	if err := dropVerifyLinksElsewhere(ctx, tx, m.UserID, m.Recipient); err != nil {
+		return failed(err)
+	}
+	if err := addMailLink(ctx, tx, linkHash, LinkVerify, m.UserID, m.Recipient, linkExpires, m.Created); err != nil {
 		return failed(err)
 	}
 	if err := insertMail(ctx, tx, uuid, sealed, m); err != nil {

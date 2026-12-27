@@ -116,7 +116,7 @@ func Start(t testing.TB, o Options) *Server {
 	}
 	s.wg.Add(1)
 	go s.accept()
-	t.Cleanup(s.close)
+	testkit.Cleanup(t, s.close)
 	return s
 }
 

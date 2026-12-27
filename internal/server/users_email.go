@@ -82,6 +82,13 @@ func (a access) mayEmail(u store.User, self bool) bool {
 	return self || a.maySetPassword(u) && !a.p.scoped()
 }
 
+// seesEmail says whether the principal is shown the address of u, self
+// where u is its own user: as mayEmail, but no limited session, which has
+// given no second factor, reads an address, its own among them.
+func (a access) seesEmail(u store.User, self bool) bool {
+	return !a.p.limited && a.mayEmail(u, self)
+}
+
 // showEmail puts the address of u into its view, and for one that waits why
 // no mail can go to it now, where none can.
 func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
@@ -259,7 +266,9 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	}
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
-	s.showEmail(&v, u, e, s.mailBlockedOnce(ctx))
+	if a.seesEmail(u, a.self) {
+		s.showEmail(&v, u, e, s.mailBlockedOnce(ctx))
+	}
 	writeJSON(w, http.StatusOK, userEmailView{userView: v, EmailMail: sent})
 	return nil
 }
@@ -349,8 +358,8 @@ type emailMailView struct {
 }
 
 // postEmailVerify handles POST /api/v1/users/{name}/email/verify: the
-// verification mail of the address that waits, again, with a new link in
-// place of the one before. The user's own, and whoever may set the address,
+// verification mail of the address that waits, again, with a new link; the
+// one mailed before works too until one of them is used. The user's own, and whoever may set the address,
 // from no limited session; it asks nothing, since it mails the stored
 // address alone, and counts into the account's limit with every address set.
 func (s *Server) postEmailVerify(w http.ResponseWriter, r *http.Request) error {

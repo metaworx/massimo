@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/mail"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -379,7 +380,12 @@ func viewIdentity(i store.Identity) identityView {
 }
 
 func identitySubject(i store.Identity, u store.User) map[string]any {
-	m := map[string]any{"id": i.ID, "uuid": i.UUID, "provider": i.Provider, "email": i.Email, "user": u.Name}
+	// the address masked: no change line holds one (AP Mail v1.0, Block 6)
+	email := i.Email
+	if email != "" {
+		email = mail.Mask(email)
+	}
+	m := map[string]any{"id": i.ID, "uuid": i.UUID, "provider": i.Provider, "email": email, "user": u.Name}
 	if i.Subject != "" {
 		m["subject"] = i.Subject
 	}
@@ -429,6 +435,10 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	for _, i := range list {
 		v := viewIdentity(i)
 		v.Addresses = stands[i.ID]
+		// a limited session is shown no address (seesEmail)
+		if a.p.limited {
+			v.Email = ""
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -605,7 +615,7 @@ func addressFate(r *http.Request, name string, absent store.AddressFate) (store.
 // remove, by the identity's id, for a caller that is shown them: the
 // account's alone, the one before keeping its time whatever is asked.
 func (s *Server) standingAddresses(ctx context.Context, st *store.Store, u store.User, a access) (map[int64][]string, error) {
-	if !a.self && !a.mayEmail(u, false) {
+	if a.p != nil && a.p.limited || !a.self && !a.mayEmail(u, false) {
 		return nil, nil
 	}
 	e, _, err := st.UserEmail(ctx, u.ID)

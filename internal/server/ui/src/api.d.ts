@@ -713,8 +713,8 @@ export interface MailSettings {
   /** Security notices are queued */
   security_notices: boolean;
   /**
-   * A restore of the users switched mail off and nobody has answered it: on is
-   * then false, and nothing is sent
+   * A restore (of the users, or of another mail server) switched mail off and
+   * nobody has answered it: on is then false, and nothing is sent
    */
   off_by_restore: boolean;
   /** The mails that wait while off_by_restore, 0 otherwise */
@@ -748,7 +748,10 @@ export interface EmailMail {
 }
 
 export interface MailLink {
-  /** What the link does: verify, reset, invite or release */
+  /**
+   * What the link does: verify, reset or release; invite is reserved, and no
+   * link of it is made yet
+   */
   purpose: string;
   /** The login name */
   user: string;
@@ -792,7 +795,7 @@ export interface MailWrite {
   security_notices?: boolean;
   /**
    * Switch the password reset by mail; turning it on asks the password or a
-   * proof of it, never a session's mark (403 reset_needs_password for a user
+   * proof of it, never a session's mark (403 mail_needs_password for a user
    * without one), and the owners are mailed of a change
    */
   reset?: boolean;
@@ -1227,7 +1230,8 @@ export interface User {
   has_password: boolean;
   /**
    * The user's verified e-mail address, the one in effect. Only for the user
-   * itself and for a caller that may set it (may.email); absent for none
+   * itself and for a caller that may set it (may.email), and for no limited
+   * session; absent for none
    */
   email?: string;
   /** With email: true */
@@ -1326,7 +1330,7 @@ export interface User {
     /**
      * The caller may set the user's e-mail address and is shown it: the user
      * itself, and an unscoped caller that may set its password; never for an
-     * integration's user
+     * integration's user, nor for a limited session
      */
     email: boolean;
     /**

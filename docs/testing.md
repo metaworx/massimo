@@ -605,6 +605,7 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.TryRequest(base, method, path, token, body, opts...)` | `Request` with no test: the error comes back and no call fails or logs, so that a goroutine other than the test's may send; for an answer that broke off the response and the text so far come back too; of the options with `OpenBody`, the caller closes the body |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
+| `testkit.Cleanup(t, f)` | `t.Cleanup(f)` that lets go of `f` as it runs, so that a finished test keeps no store or server that `f` closes ("A cleanup that holds something big") |
 
 The rest of `internal/testkit`,
 a row for each exported name that the table above does not hold
@@ -664,7 +665,7 @@ The fake Cube's helpers, `internal/testkit/cubewatch`:
 |------|--------------|
 | `cubewatch.Lines(fc)` | the watch of every line the fake Cube receives, from its first on, shown as the Cube received it |
 | `cubewatch.Type(types...)`, `cubewatch.Except(types...)` | matches for a line of one of the types, or of none: `Type('s')` for the radio commands, `Except('l')` without the polls |
-| `cubewatch.Start(t, opts...)`, `cubewatch.Address(t, opts...)` | a fake Cube with the recorded greeting on a loopback port, closed at the test's end; the fake and its address, or the address alone. The greeting file is found from the kit (from its source file, else from the `go.mod` above the working directory, as in a test binary run in a copy of the tree) and read once, only where no option gave other lines; no test passes a path |
+| `cubewatch.Start(t, opts...)`, `cubewatch.Address(t, opts...)` | a fake Cube with the recorded greeting on a loopback port, closed at the test's end (through `testkit.Cleanup`); the fake and its address, or the address alone. The greeting file is found from the kit (from its source file, else from the `go.mod` above the working directory, as in a test binary run in a copy of the tree) and read once, only where no option gave other lines; no test passes a path |
 | `cubewatch.WithGreeting(lines)`, `cubewatch.SingleClient(hold)` | options for `Start`: other lines in place of the greeting; one client at a time, a lost session held for `hold`. Any other change is a `func(*fakecube.Server)` of the test's own |
 | `cubewatch.Greeting(t)` | the recorded greeting's lines, read once for the test binary: a copy the test may change |
 | `cubewatch.WithFlags(t, lines, rf, change)` | the lines with the state byte of rf's entry in each `L` line changed (valid 0x10, initialized 0x02): a device that fell silent, or one without values |
@@ -869,6 +870,40 @@ and the test then fails with no change to the code
 (`TestUserCommands` gave a guest an end date written out).
 The test takes the day from the clock, as `time.Now().UTC().Add(48 * time.Hour)`,
 or pins the code's clock.
+
+## A cleanup that holds something big
+
+A cleanup that closes a store, a server or another thing of megabytes
+is registered with `testkit.Cleanup(t, f)`, not `t.Cleanup(f)`.
+It runs `f` at the test's end as `t.Cleanup(f)` does,
+in the same order among the test's cleanups,
+and lets go of `f` as it runs:
+the closure the test keeps is a cell that `f` has left empty.
+The testing package takes a cleanup off the end of the test's list
+without clearing its place there,
+so that a finished test keeps the closure of every cleanup it ran,
+and the closure what it captured,
+and the test binary's root test keeps each finished parallel test until the binary ends.
+A store's event buffer is 4096 events, half a megabyte and more,
+and each of `internal/server`'s tests that opened a store
+kept its own to the end of the run:
+in a subset of 119 tests 91 buffers were alive after the last of them,
+68 MiB of the 105 MiB the heap held,
+and the whole package's run, a 32-bit process in the armv6 job,
+ran out of memory.
+
+`storekit.Open` and `OpenAt` close their store through it,
+and so do the start of `internal/server`'s rig
+(the server's stop and the fake Cube's close) and `keepStore`.
+A test that registers a cleanup over a store, a server, a fake Cube
+or a client of its own takes it too.
+A cleanup of a socket or a small value needs no such care.
+What stays alive after it is held by a timer of the runtime:
+a stopped one stays in a processor's heap
+until the stopped ones are a quarter of it (the notify sink's scan),
+a running one until it fires (the timer of a pairing that a test left running),
+and each holds the closure it was made with, and what the closure captured:
+a few servers of a run, not one of each test.
 
 ## The scale
 
@@ -1723,7 +1758,8 @@ unless it needs a fresh store (below).
 
 `storekit.Open(t, dir)` (`internal/testkit/storekit`) opens the store of `dir`,
 of a new temporary directory where `dir` is `""`,
-and closes it at the test's end;
+and closes it at the test's end (through `testkit.Cleanup`,
+"A cleanup that holds something big");
 where `dir` has no `massimo.db`, its file is first a copy of the template,
 and a file already there is opened as it is, as a restart's is.
 The start's `stored()` in `internal/server`,

@@ -343,7 +343,8 @@ func (s *Server) resetPassword(r *http.Request, u store.User, req linkRedeemRequ
 func (s *Server) resetCode(w http.ResponseWriter, r *http.Request, u store.User, token, given string) error {
 	ctx := r.Context()
 	ip := s.clientIP(r)
-	addrKey := store.LockoutAddr(ip)
+	// an IPv6 client's by its /64, as the link routes count
+	addrKey := store.LockoutAddr(callerNet(ip))
 	if err := s.lockedOut(w, ctx, addrKey, ""); err != nil {
 		return err
 	}

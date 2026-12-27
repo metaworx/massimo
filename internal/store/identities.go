@@ -91,7 +91,7 @@ func normalEmail(v string) (string, error) {
 	v = strings.ToLower(strings.TrimSpace(v))
 	at := strings.LastIndexByte(v, '@')
 	if at < 1 || at == len(v)-1 || strings.ContainsAny(v, " \t\r\n,;") || len(v) > 254 {
-		return "", fmt.Errorf("%w: %q", ErrBadEmail, v)
+		return "", ErrBadEmail // the text reaches the audit: no address
 	}
 	return v, nil
 }
@@ -152,7 +152,7 @@ func (s *Store) AddIdentity(ctx context.Context, userID int64, provider, email s
 		return Identity{}, fmt.Errorf("store: identity: %w", err)
 	}
 	if n > 0 {
-		return Identity{}, fmt.Errorf("%w: %s at %s", ErrIdentityExists, email, p.Key)
+		return Identity{}, fmt.Errorf("%w: at %s", ErrIdentityExists, p.Key) // no address
 	}
 	now := s.nowText()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO user_identities (uuid, effective_user_id, provider_id, email, created_at, created_by, updated_at, origin)

@@ -35,6 +35,9 @@ const (
 	// mailTestBurst test mails are taken within mailTestWindow.
 	mailTestBurst  = 5
 	mailTestWindow = 10 * time.Minute
+	// mailTestPerDay is the most test mails a server tries within a day,
+	// counted in the outbox.
+	mailTestPerDay = 20
 	// mailTestTimeout bounds each step of a test mail, and
 	// mailTestFinalTimeout the wait for the smarthost to take it.
 	mailTestTimeout      = 15 * time.Second
@@ -210,8 +213,8 @@ func (s *Server) postMailDismiss(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// it ends the hold, which a session alone does not
-	if err := s.asks(r, askGive); err != nil {
+	// it ends the hold, which asks the password itself
+	if err := s.asksItself(w, r, st); err != nil {
 		return err
 	}
 	s.settleMu.Lock()
@@ -244,9 +247,44 @@ func (s *Server) dismissRestore(r *http.Request) error {
 		return err
 	}
 	s.logMail(mailStateDismissed, "info")
+	// the owners are told at the lift: the notice waits for mail to be on
+	by := s.requestBy(r)
+	by.always, by.outcome = true, outcomeOff
+	s.tellOwnersBy(r, noticeMailChanged, by)
 	s.mailChanged()
 	s.log.Info("mail stays off: the restore's warning dismissed", "remote", s.clientIP(r))
 	return nil
+}
+
+// asksItself is asks for a change that the password itself, or a proof of
+// it, has to make: a session's mark is not enough, and a user without a
+// password makes none.
+func (s *Server) asksItself(w http.ResponseWriter, r *http.Request, st *store.Store) error {
+	if s.unasked(r) {
+		return nil
+	}
+	p := principalOf(r)
+	if !p.user.HasPassword {
+		return refuse(http.StatusForbidden, codeMailNeedsPassword)
+	}
+	_, err := s.provesOwn(w, r, st, p.user, userRequest{})
+	return err
+}
+
+// errMailChangedUnder is a write of the mail settings refused because they
+// changed since the request was asked for no password.
+var errMailChangedUnder = errors.New("the mail settings changed under the request")
+
+// limitLowered reports whether m sends less mail an hour or a day than old
+// does, which holds back the links that others wait for.
+func limitLowered(old, m store.Mail) bool { return m.PerHour < old.PerHour || m.PerDay < old.PerDay }
+
+// resetWidens reports whether m turns the reset on, or takes a role that
+// still exists back into it.
+func resetWidens(old, m store.Mail, gone func(string) bool) bool {
+	return m.Reset && !old.Reset || slices.ContainsFunc(old.ResetExcluded, func(key string) bool {
+		return !gone(key) && !slices.Contains(m.ResetExcluded, key)
+	})
 }
 
 // apply puts the request's fields into m, each checked, a refusal naming
@@ -386,64 +424,86 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	}
 	m.ResetExcluded = slices.DeleteFunc(slices.Clone(m.ResetExcluded), gone)
 	left := slices.DeleteFunc(slices.Clone(old.ResetExcluded), gone)
-	// the reset turned on, or a role taken back into it, asks the password
-	// itself or a proof of it, never a session's mark, so that a user
-	// without a password does neither
-	widens := m.Reset && !old.Reset || slices.ContainsFunc(left, func(key string) bool { return !slices.Contains(m.ResetExcluded, key) })
-	if p := principalOf(r); widens && !s.unasked(r) {
-		if !p.user.HasPassword {
-			return refuse(http.StatusForbidden, codeResetNeedsPassword)
-		}
-		if _, err := s.provesOwn(w, r, st, p.user, userRequest{}); err != nil {
+	restored, err := st.MailRestore(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	// what asks the password itself or a proof of it, never a session's
+	// mark, so that a user without a password does none of it: whoever sets
+	// where mail goes reads every link mailed, and whoever silences it is
+	// not seen. So does the reset turned on, or a role taken back into it,
+	// and a limit lowered. A password sent asks whatever it is: passing the
+	// stored one on a mark would say that it was guessed
+	widens := resetWidens(old, m, gone)
+	redirects := m.Redirected(old) || req.Password != nil && (*req.Password != before.Password || before.Lost)
+	silenced := old.On && !m.On
+	muted := !was && m.NoticesOff
+	// switching mail on answers a restore's hold
+	lifts := restored.Off && req.On != nil && *req.On
+	own := redirects || silenced || muted || lifts || widens || limitLowered(old, m) || req.Password != nil
+	if own {
+		if err := s.asksItself(w, r, st); err != nil {
 			return err
 		}
 	} else if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	restored, err := st.MailRestore(r.Context())
-	if err != nil {
-		return fail(http.StatusInternalServerError, "%v", err)
-	}
 	// every change of how mail goes or whom it names, and switching it off,
-	// is told the owners by the settings of before, and so is the notices' own
-	// switch with it; else the owners' last notice is queued before that
-	// switch takes effect
+	// is told the owners by the settings of before, whatever the switch of
+	// the notices says; else their last notice is queued before that switch
+	// takes effect
 	same := m
 	same.On, same.NoticesOff = old.On, old.NoticesOff
 	// the reset's own settings change nothing of how mail goes
 	same.Reset, same.ResetExcluded = old.Reset, old.ResetExcluded
-	changed := !reflect.DeepEqual(same, old) || req.Password != nil && *req.Password != before.Password
-	silenced := old.On && !m.On
+	changed := !reflect.DeepEqual(same, old) || redirects
 	// the reset switched, or the roles it leaves out, has a notice of its own
 	resetChanged := m.Reset != old.Reset || !slices.Equal(m.ResetExcluded, left)
-	if old.Ready() && !restored.Off && !was && (silenced || changed || resetChanged) {
+	// what the password was proved for is told however many notices the
+	// day has had
+	by := s.requestBy(r)
+	by.always = own
+	if old.Ready() && (silenced || changed || resetChanged || lifts) {
 		var told []ownerNotice
-		if silenced || changed {
-			by := s.requestBy(r)
+		if silenced || changed || lifts {
+			n := by
 			if silenced {
-				by.outcome = outcomeOff
+				n.outcome = outcomeOff
 			}
-			told = append(told, ownerNotice{noticeMailChanged, by})
+			told = append(told, ownerNotice{noticeMailChanged, n})
 		}
 		if resetChanged {
-			by := s.requestBy(r)
-			by.outcome = outcomeReset
-			told = append(told, ownerNotice{noticeMailChanged, by})
+			n := by
+			n.outcome = outcomeReset
+			told = append(told, ownerNotice{noticeMailChanged, n})
 		}
-		if m.NoticesOff {
-			told = append(told, ownerNotice{noticeNoticesOff, s.requestBy(r)})
+		if muted {
+			told = append(told, ownerNotice{noticeNoticesOff, by})
 		}
-		s.tellOwnersOfMail(r, told, old, before, old.On)
-	} else if !was && m.NoticesOff {
-		s.tellOwners(r, noticeNoticesOff)
+		// a restore's hold sends nothing until it is lifted
+		s.tellOwnersOfMail(r, told, old, before, lifts || old.On && !restored.Off)
+	} else if muted {
+		s.tellOwnersBy(r, noticeNoticesOff, by)
 	}
 	m, secret, err := st.SetMail(r.Context(), func(m *store.Mail) error {
+		cur := *m
 		if err := req.apply(m); err != nil {
 			return err
+		}
+		// the settings changed since they were read, and the request now
+		// changes what it was not asked the password for
+		if !own && !s.unasked(r) && (m.Redirected(cur) || cur.On && !m.On || !cur.NoticesOff && m.NoticesOff ||
+			limitLowered(cur, *m) || resetWidens(cur, *m, gone)) {
+			return errMailChangedUnder
 		}
 		m.ResetExcluded = slices.DeleteFunc(m.ResetExcluded, gone)
 		return nil
 	}, req.Password, byOf(r))
+	// asked here, not within the write: the ask reads the store, whose one
+	// connection the write holds
+	if errors.Is(err, errMailChangedUnder) {
+		return s.passwordNeeded(r.Context(), principalOf(r).user)
+	}
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
@@ -465,10 +525,11 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 		password = "cleared"
 	}
 	if was && !m.NoticesOff {
-		s.tellOwners(r, noticeNoticesOn)
+		s.tellOwnersBy(r, noticeNoticesOn, by)
 	}
-	// switching mail on answers a restore's hold
-	if req.On != nil && *req.On {
+	// switching mail on answers a restore's hold; a hold that came after the
+	// request was read stays, since no password was asked for lifting it
+	if req.On != nil && *req.On && (lifts || s.unasked(r)) {
 		s.settleMu.Lock()
 		lifted, err := st.LiftMailRestore(context.WithoutCancel(r.Context()), s.mailClock().Now(), byOf(r))
 		if lifted {
@@ -477,6 +538,10 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 		s.settleMu.Unlock()
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		// a hold of mail that was not set up is told once it is
+		if lifted && !old.Ready() {
+			s.tellOwnersBy(r, noticeMailChanged, by)
 		}
 	}
 	s.mailChanged() // a paused outbox tries at once
@@ -543,9 +608,6 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	case m.User != "" && !secret.Set:
 		return refuse(http.StatusConflict, codeMailPasswordMissing)
 	}
-	if !s.mailTests.allow("", time.Now()) {
-		return withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestLimit), int(mailTestWindow/time.Second))
-	}
 	id, err := mail.NewMessageID(m.From)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -557,6 +619,10 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: subject, Body: text, MessageID: id}
+	row, err := s.admitTestMail(context.WithoutCancel(r.Context()), m, id)
+	if err != nil {
+		return err
+	}
 	// a send begun is not cut short by a client that leaves, but ends within
 	// mailTestDeadline, before the page gives up
 	ctx, cancel := s.mailSendContext(context.WithoutCancel(r.Context()), s.mailDeadline)
@@ -567,12 +633,6 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case err == nil:
 		s.log.Info("test mail sent", "to", mail.Mask(to), "remote", s.clientIP(r))
-		// it counts into the server's limit of the outbox
-		if !st.ReadOnly() {
-			if err := st.SentMail(context.WithoutCancel(r.Context()), id, kindTestMail, mailKinds[kindTestMail].class, s.mailClock().Now()); err != nil {
-				s.log.Warn("test mail not counted", "error", err)
-			}
-		}
 	case errors.As(err, &refusal):
 		out.Stage, out.Code = string(refusal.Stage), refusal.Code
 		// a line that is no reply of the smarthost's may say what is behind
@@ -587,7 +647,11 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 			s.log.Debug("test mail not sent", "line", refusal.Line)
 		}
 	default:
+		s.testMailFailed(r.Context(), row)
 		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !out.OK {
+		s.testMailFailed(r.Context(), row)
 	}
 	detail := map[string]any{"sent": out.OK}
 	if !out.OK {
@@ -596,4 +660,57 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	auditDetail(r, detail)
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// admitTestMail takes a test mail by the settings m, or refuses it: where the
+// server tried mailTestPerDay within a day, where the hour or the day of the
+// server's limits has no room for it beside the mails sent and those due, and
+// past mailTestBurst within mailTestWindow. A test mail taken is recorded as
+// sent ahead of its send, whose row is returned: where that cannot be
+// written, on a read-only store too, no test mail is sent.
+func (s *Server) admitTestMail(ctx context.Context, m store.Mail, messageID string) (int64, error) {
+	s.testMailMu.Lock()
+	defer s.testMailMu.Unlock()
+	st := s.opts.Store
+	now := s.mailClock().Now()
+	after := func(free time.Time) int { return int(free.Sub(now)/time.Second) + 1 }
+	day := now.Add(-24 * time.Hour)
+	tried, err := st.MailOfKindSince(ctx, kindTestMail, day)
+	if err != nil {
+		return 0, fail(http.StatusInternalServerError, "%v", err)
+	}
+	if len(tried) >= mailTestPerDay {
+		return 0, withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestDay), after(tried[len(tried)-mailTestPerDay].Created.Add(24*time.Hour)))
+	}
+	sent, err := st.SentMailSince(ctx, day)
+	if err != nil {
+		return 0, fail(http.StatusInternalServerError, "%v", err)
+	}
+	due, err := st.MailDue(ctx, now)
+	if err != nil {
+		return 0, fail(http.StatusInternalServerError, "%v", err)
+	}
+	for _, row := range due {
+		row.SentAt = now
+		sent = append(sent, row)
+	}
+	if free := budgetFree(store.MailNormal, sent, m, now); !free.IsZero() {
+		return 0, withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestBudget), after(free))
+	}
+	if !s.mailTests.allow("", time.Now()) {
+		return 0, withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestLimit), int(mailTestWindow/time.Second))
+	}
+	row, err := st.MailSentAhead(ctx, messageID, kindTestMail, mailKinds[kindTestMail].class, now)
+	if err != nil {
+		return 0, fail(http.StatusInternalServerError, "%v", err)
+	}
+	return row, nil
+}
+
+// testMailFailed takes a test mail that did not go out of the limits of mails
+// sent; row is that of admitTestMail.
+func (s *Server) testMailFailed(ctx context.Context, row int64) {
+	if err := s.opts.Store.MailNotSent(context.WithoutCancel(ctx), row, s.mailClock().Now()); err != nil {
+		s.log.Warn("test mail counted although not sent", "error", err)
+	}
 }

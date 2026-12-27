@@ -90,6 +90,21 @@ func TestAskManagerMootAtSend(t *testing.T) {
 	}
 	for name, moot := range map[string]func(askRig, *testing.T){
 		"the factor reset and set up anew": func(a askRig, t *testing.T) { reset(a, t); a.factor(t) },
+		"the asking user is disabled": func(a askRig, t *testing.T) {
+			if _, err := a.st.UpdateUser(t.Context(), "ann", func(u *store.User) error { u.Disabled = true; return nil }, 0); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the asking user has ended": func(a askRig, t *testing.T) {
+			if _, err := a.st.UpdateUser(t.Context(), "ann", func(u *store.User) error { u.ExpiresAt = a.clock.Now(); return nil }, 0); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the asking user has changed the password": func(a askRig, t *testing.T) {
+			if err := a.st.SetPassword(t.Context(), "ann", "another secret 1", 0); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"the factor turned off": func(a askRig, t *testing.T) {
 			if err := a.st.DropFactor(t.Context(), a.ann.ID, false); err != nil {
 				t.Fatal(err)
@@ -274,6 +289,16 @@ func TestAskManagerAuditRows(t *testing.T) {
 	a.s.notices.Wait()
 	if n := count(); n != 1 {
 		t.Errorf("%d rows of one step's requests", n)
+	}
+	// the log names who asked, as the mail that says more asked promises
+	named := 0
+	for _, rec := range a.log.Since(0, func(testkit.Record) bool { return true }) {
+		if strings.Contains(rec.Line, "a reset of a second factor asked") && strings.Contains(rec.Line, "user=ann") {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Errorf("%d lines of the request", named)
 	}
 }
 

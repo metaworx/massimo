@@ -13,8 +13,10 @@ import (
 	"mime/quotedprintable"
 	netmail "net/mail"
 	"net/netip"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -448,9 +450,6 @@ func TestEmailResendAndLimits(t *testing.T) {
 			t.Fatalf("again: %d %s", got.status, got.text)
 		}
 	})
-	if code, why := a.redeem(t, a.annSession, first); code != 404 || why != "mail_link_gone" {
-		t.Errorf("the link before: %d %s", code, why)
-	}
 	// the third of the hour is the account's last; the recipient's own limit
 	// of an unverified address has held its mail back, which the answer does
 	// not tell
@@ -468,8 +467,10 @@ func TestEmailResendAndLimits(t *testing.T) {
 	if n := len(a.fake.Messages()); n != before {
 		t.Errorf("%d mails past the limits", n-before)
 	}
-	if code, why := a.redeem(t, a.annSession, second); code != 404 || why != "mail_link_gone" {
-		t.Errorf("the link of the address before: %d %s", code, why)
+	for _, token := range []string{first, second} {
+		if code, why := a.redeem(t, a.annSession, token); code != 404 || why != "mail_link_gone" {
+			t.Errorf("a link of the address before: %d %s", code, why)
+		}
 	}
 	// the next hour has room for three more, which fill the day's six
 	a.advance(t, time.Hour)
@@ -496,6 +497,27 @@ func TestEmailResendAndLimits(t *testing.T) {
 	}
 	if got := a.call(t, "POST", "/api/v1/users/ann/email/verify", a.olgaSession, "", ""); got.status != 429 {
 		t.Errorf("the owner's, over ann's hour: %d %s", got.status, got.text)
+	}
+}
+
+// The verification mail sent again takes no link away: the one mailed before
+// confirms the address still, and using one voids the other.
+func TestEmailResendKeepsTheLinkBefore(t *testing.T) {
+	t.Parallel()
+	for name, use := range map[string]int{"the one before": 0, "the newer one": 1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := startAddress(t)
+			first := a.mailed(t, "ann@example.org", func() { a.own(t, "ann@example.org") })
+			second := a.mailed(t, "ann@example.org", func() { a.call(t, "POST", ownVerify, a.annSession, "", "") })
+			links := []string{first, second}
+			if code, why := a.redeem(t, a.annSession, links[use]); code != 204 {
+				t.Fatalf("redeem: %d %s", code, why)
+			}
+			if code, why := a.redeem(t, a.annSession, links[1-use]); code != 404 || why != "mail_link_gone" {
+				t.Errorf("the other: %d %s", code, why)
+			}
+		})
 	}
 }
 
@@ -743,6 +765,111 @@ func TestEmailInNoAuditRowOrLogLine(t *testing.T) {
 	}
 	if !masked || !change {
 		t.Errorf("the log: the address masked %v, the change line of what waits %v", masked, change)
+	}
+}
+
+// No address of any state is in a command row or an audit row: the answers
+// of a change and of a resend, the address given up, and the address a
+// provider account is assigned by.
+func TestEmailOfEveryStateInNoRow(t *testing.T) {
+	t.Parallel()
+	a := startAddress(t)
+	a.verify(t, "old.private@example.org")
+	a.verify(t, "new.private@example.org")
+	a.askAt = a.askAt.Add(2 * time.Hour)
+	a.clock.Add(2 * time.Hour)
+	if got := a.own(t, "third.private@example.org"); got.status != 200 {
+		t.Fatalf("set: %d %s", got.status, got.text)
+	}
+	// each answers with the address in effect, the one kept and the one
+	// that waits
+	for _, c := range [][3]string{
+		{"PUT", ownRoute, `{"display_name":"Ann"}`},
+		{"PUT", "/api/v1/users/ann", `{"display_name":"Ann B"}`},
+		{"POST", ownVerify, ""},
+		{"POST", "/api/v1/users/ann/email/verify", ""},
+		{"PUT", ownRoute, `{"drop_pending":"no.private@example.org","current_password":"` + annPassword + `"}`},
+		{"PUT", ownRoute, `{"drop_pending":"third.private@example.org","current_password":"` + annPassword + `"}`},
+		{"POST", "/api/v1/users", `{"name":"zed","drop_pending":"zed.private@example.org"}`},
+	} {
+		key, proof := a.annSession, ""
+		if strings.HasPrefix(c[1], "/api/v1/users") {
+			key, proof = a.olgaSession, proofFor(t, a.s, a.olga.ID)
+		}
+		got := a.call(t, c[0], c[1], key, c[2], proof)
+		if strings.Contains(c[2], "display_name") && !(strings.Contains(got.text, "old.private@") && strings.Contains(got.text, "third.private@")) {
+			t.Fatalf("%s %s: the answer lacks an address: %s", c[0], c[1], got.text)
+		}
+	}
+	if _, err := a.st.AddProvider(t.Context(), store.AuthProvider{Key: "cloud", Name: "Cloud", Issuer: "https://idp.example.com", ClientID: "massimo"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	added := a.call(t, "POST", "/api/v1/users/ann/identities", a.olgaSession, `{"provider":"cloud","email":"assigned.private@example.org"}`, proofFor(t, a.s, a.olga.ID))
+	var identity struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(added.text), &identity); err != nil || added.status != 201 {
+		t.Fatalf("assign: %d %s", added.status, added.text)
+	}
+	one := "/api/v1/users/ann/identities/" + strconv.FormatInt(identity.ID, 10)
+	if got := a.call(t, "PUT", one, a.olgaSession, `{"email":"changed.private@example.org"}`, proofFor(t, a.s, a.olga.ID)); got.status != 200 {
+		t.Fatalf("change: %d %s", got.status, got.text)
+	}
+	// refused writes name the address neither: its refusal is in the audit
+	own := "/api/v1/me/profile/identities"
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"POST", own, `{"provider":"cloud","email":"mine.private@example.org"}`, 201},
+		{"POST", "/api/v1/users/ann/identities", `{"provider":"cloud","email":"changed.private@example.org"}`, 409},
+		{"POST", own, `{"provider":"cloud","email":"mine.private@example.org"}`, 409},
+		{"PUT", one, `{"email":"mine.private@example.org"}`, 409},
+		{"POST", "/api/v1/users/ann/identities", `{"provider":"cloud","email":"bad.private@"}`, 400},
+		{"POST", own, `{"provider":"cloud","email":"bad.private@"}`, 400},
+		{"PUT", one, `{"email":"bad.private@"}`, 400},
+	} {
+		if got := a.call(t, c.method, c.path, a.olgaSession, c.body, proofFor(t, a.s, a.olga.ID)); got.status != c.status || c.status >= 400 && strings.Contains(got.text, "private@") {
+			t.Errorf("%s %s %s: %d %s", c.method, c.path, c.body, got.status, got.text)
+		}
+	}
+	a.noAddressKept(t, "private@")
+}
+
+// noAddressKept fails where mark is in an audit row, a command row or the
+// log's table or lines.
+func (a *addressRig) noAddressKept(t *testing.T, mark string) {
+	t.Helper()
+	db := a.db(t)
+	for _, q := range []string{`SELECT coalesce(group_concat(detail, ' '), '') FROM audit`, `SELECT coalesce(group_concat(request || ' ' || coalesce(result, ''), ' '), '') FROM commands`,
+		`SELECT coalesce(group_concat(data, ' '), '') FROM log`} {
+		var all string
+		if err := db.QueryRow(q).Scan(&all); err != nil {
+			t.Fatal(err)
+		}
+		if i := strings.Index(all, mark); i >= 0 {
+			t.Errorf("an address by %q: …%s…", q, all[max(0, i-200):min(len(all), i+80)])
+		}
+	}
+	for _, rec := range a.log.Since(0, func(testkit.Record) bool { return true }) {
+		if strings.Contains(rec.Line, mark) {
+			t.Errorf("an address in the log: %s", rec.Line)
+		}
+	}
+}
+
+// Every field of a user's answer that names an address is one its command
+// row leaves out.
+func TestUserAnswerAddressesAreSecret(t *testing.T) {
+	t.Parallel()
+	for f := range reflect.TypeFor[userView]().Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if !strings.HasPrefix(name, "email") || name == "email_verified" {
+			continue
+		}
+		if !slices.Contains(userAddressFields, name) {
+			t.Errorf("%s is kept by a command row", name)
+		}
 	}
 }
 

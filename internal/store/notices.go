@@ -118,11 +118,19 @@ func (s *Store) NoticeFull(rows []OutboxMail, since time.Time, kind, to string) 
 	return n >= bound
 }
 
-// NoticeClosings returns the line every notice ends with, in each language
-// the server writes it in (the text mail.notice.never of the page's i18n
-// files, which a test holds it to). A restore brings no notice without one.
+// NoticeClosings returns the lines a notice ends with, in each language the
+// server writes it in: today's first (the text mail.notice.never of the
+// page's i18n files, which a test holds it to), then those of before, so that
+// an older notice is still one. A restore brings no notice without one.
 func NoticeClosings() []string {
 	return []string{
+		"Massimo never asks you by mail for a password or a code. A link in a mail from Massimo only opens your own server's page: check its address before you type anything.",
+		"Massimo fragt dich nie per E-Mail nach einem Passwort oder einem Code. Ein Link in einer E-Mail von Massimo öffnet nur die Seite deines eigenen Servers: Prüfe ihre Adresse, bevor du etwas eingibst.",
+		"Massimo ne vous demande jamais par e-mail un mot de passe ou un code. Un lien dans un e-mail de Massimo n'ouvre que la page de votre propre serveur : vérifiez son adresse avant de saisir quoi que ce soit.",
+		"Massimo non ti chiede mai per e-mail una password o un codice. Un link in un'e-mail di Massimo apre solo la pagina del tuo server: controllane l'indirizzo prima di digitare qualcosa.",
+		"Massimo vraagt je nooit per e-mail om een wachtwoord of een code. Een link in een e-mail van Massimo opent alleen de pagina van je eigen server: controleer het adres voordat je iets invult.",
+		"Massimo nigdy nie prosi e-mailem o hasło ani kod. Link w e-mailu od Massimo otwiera tylko stronę Twojego serwera: sprawdź jej adres, zanim cokolwiek wpiszesz.",
+		// the closings of before: a notice queued with one is one still
 		"Massimo never asks you by mail to call a number, open a link or send a password.",
 		"Massimo bittet dich nie per E-Mail, eine Nummer anzurufen, einen Link zu öffnen oder ein Passwort zu senden.",
 		"Massimo ne vous demande jamais par e-mail d'appeler un numéro, d'ouvrir un lien ou d'envoyer un mot de passe.",

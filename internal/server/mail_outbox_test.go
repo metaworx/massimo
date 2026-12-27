@@ -118,6 +118,13 @@ func (r *outboxRig) put(t *testing.T, body string) {
 			if err != nil || !ok {
 				t.Fatal(ok, err)
 			}
+			// where mail goes is changed with a password alone, which the
+			// bootstrap user gets here where a test gave it none
+			if !owner.HasPassword {
+				if err := r.st.SetPassword(t.Context(), store.BootstrapUser, "the rig's password 1", 0); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if code, why := askedWith(t, r.ts, "PUT", mailRoute, "secret", body, proofFor(t, r.s, owner.ID)); code != 200 {
 				t.Fatalf("put: %d %s", code, why)
 			}
@@ -503,7 +510,7 @@ func TestMailOutboxBodyDoesNotOpen(t *testing.T) {
 func TestMailOutboxStopWhileSending(t *testing.T) {
 	t.Parallel()
 	r := startOutbox(t, smtpfake.Options{Hold: smtpfake.Greeting})
-	t.Cleanup(r.fake.Gate.Hold())
+	testkit.Cleanup(t, r.fake.Gate.Hold())
 	r.add(t, testMail("anna"), mailQueued)
 	testkit.Eventually(t, "the send begun", func() bool { return r.states(t) == store.MailSending })
 	begun := time.Now()
@@ -854,6 +861,6 @@ func (r *outboxRig) db(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	testkit.Cleanup(t, func() { db.Close() })
 	return db
 }

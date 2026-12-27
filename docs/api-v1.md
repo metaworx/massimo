@@ -860,8 +860,8 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
-| `PUT /api/v1/mail` | always | – |
-| `POST /api/v1/mail/dismiss` | always | – |
+| `PUT /api/v1/mail` | always; where mail goes, silencing it and the reset ask the password itself | – |
+| `POST /api/v1/mail/dismiss` | the password itself | – |
 | `POST /api/v1/mail/test` | – | always: it uses the stored settings alone |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -1550,7 +1550,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_alone` | 400 | – | `email` in a `PUT` of a user beside another field than `current_password`, `code` and `proof` |
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
-| `reset_needs_password` | 403 | – | the password reset by mail turned on, or a role taken back into it, by a user without a password |
+| `mail_needs_password` | 403 | – | where mail goes or in whose name changed, mail or its notices switched off, a restore's hold ended, a limit lowered, or the reset turned on or widened, by a user without a password |
 | `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
@@ -1565,6 +1565,8 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
 | `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
 | `mail_password_missing` | 409 | – | a test mail while the smarthost has a user and no password is stored |
+| `mail_test_budget` | 429 | – | a test mail while the server's limit of the hour or the day has no room (`Retry-After`) |
+| `mail_test_day` | 429 | – | a 21st test mail within a day (`Retry-After`) |
 | `mail_test_limit` | 429 | – | a sixth test mail within 10 minutes (`Retry-After`) |
 | `owner_capability` | 400 | `capability` | a role other than `owner` given a capability that is the owner's alone |
 
@@ -3650,8 +3652,9 @@ an address that waits receives the mail with its link and nothing else.
   Nothing else confirms an address but a provider's verified one (below).
   A new address and a removal void the link before it and cancel its mail,
   in the same write.
-  A mail sent again does the same, in the write that queues the new mail;
-  where no mail is queued, the link before stays.
+  A mail sent again cancels the one that waits, and its link stands beside those mailed
+  to the same address before: each works until one of them is used or it expires,
+  so that asking again takes no link away.
   The address that waits set again by `PUT` is a mail sent again,
   a repeated `Idempotency-Key` among them.
 - **Changing it.**
@@ -3660,6 +3663,8 @@ an address that waits receives the mail with its link and nothing else.
   Through further changes and removals within those 7 days
   the oldest address keeps its end,
   and an address that was the account's in between goes at once.
+  A notice already queued to it is still sent: it tells of what happened while
+  the address was the account's, which a later change must not suppress.
   Where the address before is confirmed again,
   the one it replaces becomes the address before, with 7 days of its own.
 - **The address before.**
@@ -3722,9 +3727,16 @@ an address that waits receives the mail with its link and nothing else.
 - **Who is shown it.**
   The user itself, and a caller that may set it: `may.email` says so.
   For anyone else the three fields are absent;
-  a scoped user is shown its own alone.
+  a scoped user is shown its own alone,
+  and a session that has given no second factor none, its own among them,
+  an identity's `email` and `addresses` included.
   The audit row of a change says that an address waits, was confirmed or was removed,
-  never the address; the log shows it masked (`a***@example.org`).
+  never the address; the log shows it masked (`a***@example.org`),
+  a linked account's too.
+  A command row keeps no address either,
+  so a repeated `Idempotency-Key` answers without the fields that hold one:
+  `email`, `email_pending`, `email_kept`, `email_kept_until` and `email_blocked`
+  of a user, `email` of an identity.
 - **A provider's address.**
   At a sign-in through a provider whose `email_counts` is true (the default),
   an e-mail the provider says is verified fills an empty address, confirmed,
@@ -3747,7 +3759,11 @@ an address that waits receives the mail with its link and nothing else.
   No action removes the address before:
   where it stands on the identity, it keeps its 7 days, whatever the field says,
   so that the password alone cannot cut the oldest address off.
-  Kept, the address counts as the user's own, with no new wait.
+  Kept, the address counts as the user's own.
+  No mailed link ever proved it, so it counts as confirmed from that moment:
+  a password reset by mail to it waits 24 hours anew,
+  and the notice of the keeping says so.
+  Nothing changed, so no release link is mailed and its time stays.
   An identity's `addresses` in the list name the account's address
   where it stands on it,
   and a provider's `confirmed_addresses` counts those.
@@ -5588,6 +5604,14 @@ The password is never answered.
 `PUT /api/v1/mail` changes the fields given and leaves the others,
 `"password": ""` removes the stored password,
 and asks for the password ("The password asked again").
+A change of `host`, `port`, `mode`, `user`, `ca`,
+`from`, `from_name` or `reply_to`, a `password` field sent at all
+(the stored password too, so that no guess of it is tried on a mark),
+`per_hour` or `per_day` lowered, switching mail or the security notices off,
+switching mail on over a restore's hold, and the reset turned on or widened
+ask for the password itself or a proof of it, never a session's mark,
+and a user without a password does none of them
+(`403 mail_needs_password`).
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
 so a password is never sent to a server it was not entered for.
@@ -5617,10 +5641,14 @@ which the switch alone settles.
 `reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
 is told every owner (`notice_mail_changed`),
 and so is the notices' own switch in the same request.
-Where mail was switched on, these mails are sent by the settings of **before**
-the change, and one that does not go then is queued;
+These, and the notices of the switch, go whatever `security_notices` says.
+Where mail was switched on, or the request lifts a restore's hold,
+these mails are sent by the settings of **before** the change,
+and one that does not go then is queued;
 where it was off, they are queued like any notice.
-An address gets at most 6 of them a day.
+An address gets at most 6 a day of those of a change that asked
+no password itself (the limits);
+what cost the password is told however often it happens.
 The log holds a `mail` warning of state `untold`, the owner's to settle,
 where an owner was not told by the settings of before:
 a send failed, the day's 6 were reached,
@@ -5630,7 +5658,10 @@ of state `notices_waiting`, which `notices_waiting_over` settles
 once mail is on again or none waits.
 
 **After a restore of the users** (the route, a new box's and
-`massimo store restore`; not a plan) mail is held off:
+`massimo store restore`; not a plan), and after one of the settings
+that brings another smarthost, port, mode, user or CA certificate,
+another `from`, `from_name` or `reply_to`, mail switched off
+where it was on, or another `security_notices`, mail is held off:
 `on` is false, and where a smarthost and a sender are set up
 `off_by_restore` true and `waiting` the number of mails that wait.
 The hold is marked also where mail is not set up,
@@ -5639,11 +5670,13 @@ Nothing is sent and no waiting mail ages
 (neither the 24 hours of mail switched off nor the 72 hours count),
 whatever a later restore of the settings brings.
 The log holds a `mail` warning of state `restored`.
-Two requests alone end the hold, and each asks for the password:
+Two requests alone end the hold, each with the password itself or a proof
+(`403 mail_needs_password` for a user without one),
+and the owners are told:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
 as any mail switched off; the owner's settle of the log's warning
-does the same.
+does the same and asks the same.
 Either way the 24 and 72 hours of the waiting mails run from that moment.
 A mail with a link that waited is cancelled by the restore,
 which removes its link,
@@ -5658,8 +5691,15 @@ by the `ui` preference's `lang`,
 else by what the user's last sign-in asked for, else English;
 the request's `Accept-Language` chooses nothing,
 and a request with the server's token is sent in English.
-It takes at most 5 sends in 10 minutes,
-and a send ends within 60 seconds.
+It takes at most 5 sends in 10 minutes and 20 a day
+(`mail_test_limit`, `mail_test_day`),
+counted over every try, a failed one too,
+and in the outbox, so that a restart forgets none.
+It is refused (`mail_test_budget`) while the server's limit of the hour
+or the day (`per_hour`, `per_day`) has no room for it
+beside the mails sent and those due to go,
+so that it neither goes past the limit nor takes a waiting mail's place.
+A send ends within 60 seconds.
 The answer is `{"ok": true}`, or `ok` false with the `stage` of the exchange
 (`connect`, `greeting`, `EHLO`, `STARTTLS`, `TLS`, `AUTH`, `MAIL FROM`, `RCPT`, `DATA`),
 and, where the smarthost answered with an SMTP reply,
@@ -5774,6 +5814,8 @@ and the address it was mailed to, lives for a limited time
 (24 hours to confirm an address, 30 minutes to reset a password,
 7 days for an invitation and for dropping an old address, each at most),
 and is used once.
+No invitation is mailed yet: nothing makes a link of the kind `invite`,
+for which the server and the page are prepared.
 A newer link of the same kind replaces the older one,
 but for reset links ("Password reset by mail").
 It ends when its user is removed or disabled;
@@ -5838,7 +5880,7 @@ Turning it on, or taking a role out of `reset_excluded`,
 asks for the password itself or a proof of it:
 a session that gave it a moment ago is not enough,
 and a user without a password, as one who signs in through a provider alone,
-does neither (`403 reset_needs_password`).
+does neither (`403 mail_needs_password`).
 Turning it off and leaving more roles out ask as any mail setting.
 Turning it on or off, or changing the roles left out,
 is told every owner (`notice_mail_changed`, a text of its own).
@@ -5867,7 +5909,9 @@ An account is mailed only while it is enabled and not ended,
 has a password, has no role left out, has a second factor where its role
 needs one (judged by the role's own capabilities, also while the role
 or a capability is switched off), and its address was confirmed at least 24 hours before,
-the first one and one a provider confirmed too.
+the first one and one a provider confirmed too,
+and one kept when its provider's account stopped vouching for it,
+counted from the keeping.
 An account is mailed 3 times an hour, a recipient 3 reset mails a day,
 and nothing more while a link is less than 10 minutes old.
 The link lasts 30 minutes and is used once.
@@ -6301,7 +6345,8 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
 `current_password`, `token`, `code` and `recovery` replaced by `…`
 (and the `pending` of the second step,
-and the mail routes' `ca` and `to`),
+the mail routes' `ca` and `to`,
+and the `email` and `drop_pending` of the routes of users and identities),
 however the field's letters are capitalised,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,

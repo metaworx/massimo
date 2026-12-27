@@ -26,7 +26,7 @@ def closed_port():
 
 
 @pytest.mark.fresh_session
-def test_settings_and_test_mail(page, case):
+def test_settings_and_test_mail(page, case, watch):
     """Saved, the password is said to be set and its field is empty; a new
     port says it will be forgotten, and Save forgets it; the test mail
     says at which step it stopped; nothing overflows."""
@@ -44,7 +44,9 @@ def test_settings_and_test_mail(page, case):
         card.locator("#mail-user").fill("massimo")
         card.locator("#mail-password").fill(PASSWORD)
         card.locator("#mail-from").fill("massimo@example.org")
+        watch.expected.append(("/api/v1/mail", 403))  # where mail goes asks the password, every time
         card.locator(".mail-form button[type=submit]").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
         assert wait_until(page, "document.querySelector('#mail-msg').textContent.includes(t('mail.saved'))", 5), "saved"
         assert card.locator("#mail-password").input_value() == "", "the password field empty again"
         assert hint.inner_text() == said("mail.passwordSet")
@@ -55,11 +57,24 @@ def test_settings_and_test_mail(page, case):
         want = page.evaluate("t('mail.testNoReply', {step: 'connect'})")
         assert wait_until(page, f"(document.querySelector('#mail-test-msg')?.textContent || '').includes({want!r})", 20), "the step it stopped at"
 
+        # a refusal by the server's bounds is said on the card (the 21st of
+        # a day and a used-up limit are the server's tests)
+        for code in ("mail_test_day", "mail_test_budget"):
+            routed = safe_route(page, "**/api/v1/mail/test", lambda r, c=code: r.fulfill(
+                status=429, content_type="application/json", body=json.dumps({"error": "refused", "code": c})))
+            watch.expected.append(("/api/v1/mail/test", 429))
+            card.locator(".mail-test button[type=submit]").click()
+            want = page.evaluate("(k) => t(k)", "err." + code)
+            assert wait_until(page, f"(document.querySelector('#mail-test-msg')?.textContent || '').includes({want!r})", 10), code
+            page.unroute("**/api/v1/mail/test", routed)
+
         card.locator("#mail-port").fill(str(closed_port()))
         assert hint.inner_text() == said("mail.passwordForgotten"), "a new server forgets the password"
         named_buttons(page, "System settings → E-mail")
         assert scroll_width(page) <= case.width, "no horizontal scroll in System settings → E-mail"
+        watch.expected.append(("/api/v1/mail", 403))
         card.locator(".mail-form button[type=submit]").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
         assert wait_until(page, "(() => { const h = document.querySelector('#mail-password').parentElement.querySelector('.field-hint');"
                                 " return h.textContent === t('mail.passwordNone'); })()", 5), "no password stored"
         assert api_call("GET", "api/v1/mail")["password"] == "none"
@@ -72,7 +87,7 @@ def test_settings_and_test_mail(page, case):
 
 
 @pytest.mark.fresh_session
-def test_security_notices_switch(page, case):
+def test_security_notices_switch(page, case, watch):
     """The security notices have a switch of their own: off, saved, the card
     says so in a standing line, also after it is shown anew; on again the
     line goes."""
@@ -83,7 +98,9 @@ def test_security_notices_switch(page, case):
         card.locator("#mail-host").wait_for()
         assert switch.is_checked() and card.locator(".mail-notices-off").count() == 0, "on by default"
         card.locator("label.switch:has(#mail-security-notices)").click()
+        watch.expected.append(("/api/v1/mail", 403))  # switching them off asks the password
         card.locator(".mail-form button[type=submit]").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
         card.locator(".mail-notices-off").wait_for()
         assert card.locator(".mail-notices-off").inner_text() == page.evaluate("t('mail.noticesOffWarning')")
         assert api_call("GET", "api/v1/mail")["security_notices"] is False

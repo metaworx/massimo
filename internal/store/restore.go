@@ -959,7 +959,7 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.bringNotices(ctx); err != nil {
 		return err
 	}
-	if err := r.mailOff(ctx); err != nil {
+	if err := r.mailOff(ctx, reset); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1751,8 +1751,8 @@ func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) erro
 	return nil
 }
 
-// resetSwitch is the password reset as the box has it before the settings
-// are replaced.
+// resetSwitch is the mail settings, with them the password reset, as the box
+// has them before the settings are replaced; the default where they are not.
 func (r *restorer) resetSwitch(ctx context.Context) (Mail, error) {
 	m := DefaultMail()
 	if !r.scopes[ScopeSettings] {
@@ -1830,9 +1830,9 @@ func (r *restorer) cancelMail(ctx context.Context) error {
 			return err
 		}
 	}
-	// a reset was asked of the accounts replaced
+	// no mail goes out with a link that was just removed
 	if _, err := r.exec(ctx, `UPDATE main.mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ?
-		WHERE state IN (?, ?) AND kind = ?`, MailCancelled, r.s.nowText(), MailQueued, MailSending, KindResetMail); err != nil {
+		WHERE state IN (?, ?) AND kind IN (?, ?, ?)`, MailCancelled, r.s.nowText(), MailQueued, MailSending, KindResetMail, LinkVerify, LinkRelease); err != nil {
 		return err
 	}
 	// a provider's address whose identity or provider did not come with it
