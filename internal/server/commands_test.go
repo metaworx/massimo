@@ -67,7 +67,9 @@ var stores sync.Map // *httptest.Server → *store.Store
 // test's end.
 func keepStore(t *testing.T, ts *httptest.Server, st *store.Store) {
 	stores.Store(ts, st)
-	t.Cleanup(func() { stores.Delete(ts) })
+	// Not t.Cleanup: the finished test would keep ts, and the server behind
+	// it, as long as the binary runs (testkit.Cleanup).
+	testkit.Cleanup(t, func() { stores.Delete(ts) })
 }
 
 func serverStore(t *testing.T, ts *httptest.Server) *store.Store {

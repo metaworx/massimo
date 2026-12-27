@@ -306,7 +306,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 			// Before anything else that can fail the test; registered
 			// before the server's, so closed after its Run ended.
 			fc := r.fc
-			t.Cleanup(func() { fc.Close() })
+			testkit.Cleanup(t, func() { fc.Close() })
 			r.addr = addr
 		}
 		r.lines = cubewatch.Lines(r.fc)
@@ -351,7 +351,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 			}
 		})
 	}
-	t.Cleanup(r.stop)
+	// Not t.Cleanup: the finished test would keep the rig, the server and
+	// its routes among them (testkit.Cleanup).
+	testkit.Cleanup(t, r.stop)
 	if !c.given {
 		r.s.mu.RLock()
 		r.rt = r.s.cubes[strings.ToLower(o.Cubes[0].Serial)]
