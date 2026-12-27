@@ -565,7 +565,7 @@ def test_a_scoped_maker_invites_into_its_own_apartment(new_context, guard, watch
     make_apartment(case, after_pages, "t", "Elsewhere")
     role, maker, password = "host-" + own_id()[:8], guest_name(after_pages), "quiet-harbour-attempt"
     after_pages(lambda: remove_role(role))  # after its user: the removals run in the order made
-    api_call("POST", "api/v1/roles", {"key": role, "name": "Host", "capabilities": ["read", "setpoint", "lock", "preferences", "notifications", "guests"], "guest": True})
+    api_call("POST", "api/v1/roles", {"key": role, "name": "Host", "capabilities": ["read", "setpoint", "lock", "preferences", "notifications", "guests", "units.read"], "guest": True})
     api_call("POST", "api/v1/users", {"name": maker, "role": role, "password": password})
     api_call("POST", f"api/v1/apartments/{key}/users/{maker}/stays", {"starts_local": "2000-01-01T00:00"})
     session = api_call("POST", "api/v1/login", {"user": maker, "password": password, "label": "ui-test"})["token"]
