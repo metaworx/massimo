@@ -45,6 +45,11 @@ func TestWorkerCancelsADisabledUsersMail(t *testing.T) {
 	m.Kind = "plain"
 	r.fake.SetReply(smtpfake.MAIL, "451 4.3.0 try later")
 	r.queue(t, m)
+	// no try under way takes the next reply or sets its retry from a later time
+	testkit.Eventually(t, "the first try refused", func() bool {
+		rows, err := r.st.OutboxMails(t.Context())
+		return err == nil && len(rows) == 1 && rows[0].Tries == 1 && rows[0].State == store.MailQueued
+	})
 	// past the change's own cancelling, as a mail queued after it is
 	if _, err := r.db(t).Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, m.UserID); err != nil {
 		t.Fatal(err)

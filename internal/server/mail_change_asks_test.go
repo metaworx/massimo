@@ -68,6 +68,12 @@ func TestMailRedirectIsToldOverEveryBound(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
 	n.confirmed(t, n.olga, "olga@example.org")
+	// what was told, once the outbox has sent it
+	told := func() int {
+		t.Helper()
+		askRig{n}.drained(t)
+		return changedNotices(t, n.fake, "olga@example.org")
+	}
 	put := func(body string) {
 		t.Helper()
 		cardOf(t, n, "PUT", mailRoute, body, n.olgaProof(t))
@@ -76,20 +82,20 @@ func TestMailRedirectIsToldOverEveryBound(t *testing.T) {
 	for i := range ownerNoticesPerDay + 1 {
 		put(`{"per_hour":` + strconv.Itoa(100+i) + `}`)
 	}
-	if k := changedNotices(t, n.fake, "olga@example.org"); k != ownerNoticesPerDay {
+	if k := told(); k != ownerNoticesPerDay {
 		t.Fatalf("%d notices of the limits", k)
 	}
 	put(`{"reply_to":"a@example.org"}`)
-	if k := changedNotices(t, n.fake, "olga@example.org"); k != ownerNoticesPerDay+1 {
+	if k := told(); k != ownerNoticesPerDay+1 {
 		t.Fatalf("after the cap: %d notices", k)
 	}
 	// with the notices off, by the smarthost of before
 	put(`{"security_notices":false}`)
-	sent := changedNotices(t, n.fake, "olga@example.org")
+	before := told()
 	put(`{"reply_to":"b@example.org"}`)
 	put(`{"reset":true}`)
-	if k := changedNotices(t, n.fake, "olga@example.org"); k != sent+2 {
-		t.Fatalf("notices off: %d notices, want %d", k, sent+2)
+	if k := told(); k != before+2 {
+		t.Fatalf("notices off: %d notices, want %d", k, before+2)
 	}
 	// queued where the smarthost of before does not take them: the outbox's
 	// bounds do not drop one
@@ -194,6 +200,12 @@ func TestMailStoredPasswordAndLimitsAskThePasswordItself(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
 	n.confirmed(t, n.olga, "olga@example.org")
+	// what was told, once the outbox has sent it
+	told := func() int {
+		t.Helper()
+		askRig{n}.drained(t)
+		return changedNotices(t, n.fake, "olga@example.org")
+	}
 	put := func(body string) {
 		t.Helper()
 		cardOf(t, n, "PUT", mailRoute, body, n.olgaProof(t))
@@ -214,12 +226,12 @@ func TestMailStoredPasswordAndLimitsAskThePasswordItself(t *testing.T) {
 	for i := range ownerNoticesPerDay {
 		put(`{"per_hour":` + strconv.Itoa(100+i) + `}`)
 	}
-	sent := changedNotices(t, n.fake, "olga@example.org")
+	before := told()
 	unasked(`{"per_hour":1}`)
 	put(`{"per_hour":1}`)
 	put(`{"per_day":1}`)
-	if k := changedNotices(t, n.fake, "olga@example.org"); k != sent+2 {
-		t.Errorf("%d notices of the lowered limits, want %d", k, sent+2)
+	if k := told(); k != before+2 {
+		t.Errorf("%d notices of the lowered limits, want %d", k, before+2)
 	}
 }
 
