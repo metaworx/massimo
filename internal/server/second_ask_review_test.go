@@ -37,9 +37,12 @@ func (a askRig) held(t *testing.T) secondAnswer {
 		t.Fatalf("ask: %d %s", status, text)
 	}
 	a.s.notices.Wait()
-	// the outbox has tried its oldest mail and put it back
+	// the outbox has tried its oldest mail, put it back and marked every row
+	// as waiting: queued alone, a row may still be claimed
 	testkit.Eventually(t, "the outbox paused", func() bool {
-		return !slices.ContainsFunc(a.rows(t), func(m store.OutboxMail) bool { return m.State != store.MailQueued })
+		return !slices.ContainsFunc(a.rows(t), func(m store.OutboxMail) bool {
+			return m.State != store.MailQueued || m.HeldSince.IsZero()
+		})
 	})
 	if rows := a.askRows(t, kindFactorAsk); len(rows) != 1 || !rows[0].Expires.Equal(rows[0].Created.Add(factorAskWindow)) {
 		t.Fatalf("the waiting request: %+v", rows)
@@ -53,11 +56,24 @@ func (a askRig) resume(t *testing.T) (string, int) {
 	t.Helper()
 	a.fake.SetReply(smtpfake.AUTH, "")
 	a.s.mailChanged()
+	// other mails go before it: a wait for each that ends
+	ended := func() (n int) {
+		for _, m := range a.rows(t) {
+			if m.State != store.MailQueued && m.State != store.MailSending {
+				n++
+			}
+		}
+		return n
+	}
 	var state string
-	testkit.Eventually(t, "the request ended", func() bool {
+	for {
+		had := ended()
 		state = a.askRows(t, kindFactorAsk)[0].State
-		return state != store.MailQueued && state != store.MailSending
-	})
+		if state != store.MailQueued && state != store.MailSending {
+			break
+		}
+		testkit.Eventually(t, "the request ended", func() bool { return ended() > had })
+	}
 	subject := mailTables(t)["en"]["mail."+kindFactorAsk+".subject"]
 	taken := 0
 	for _, m := range a.fake.Messages() {

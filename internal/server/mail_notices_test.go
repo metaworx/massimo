@@ -566,9 +566,12 @@ func TestMailNoticeNeverFailsTheChange(t *testing.T) {
 	if u, _, err := n.st.User(t.Context(), "ann"); err != nil || u.HasPassword {
 		t.Errorf("the change did not stand: %v %v", u.HasPassword, err)
 	}
-	if !slices.ContainsFunc(n.rows(t), func(m store.OutboxMail) bool { return m.Kind == noticePasswordRemoved && m.State == store.MailQueued }) {
-		t.Error("the refused notice does not wait")
-	}
+	// tried, refused and put back: before that the row is being sent
+	testkit.Eventually(t, "the refused notice waits", func() bool {
+		return slices.ContainsFunc(n.rows(t), func(m store.OutboxMail) bool {
+			return m.Kind == noticePasswordRemoved && m.State == store.MailQueued && m.Tries == 1
+		})
+	})
 }
 
 // Twenty notices of other kinds do not silence one that tells of a

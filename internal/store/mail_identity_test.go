@@ -263,3 +263,19 @@ func TestMailAddressOfTheUsersOwnStays(t *testing.T) {
 		t.Errorf("an older one before: %+v", e)
 	}
 }
+
+// An integration's identities stand at no provider and are not counted: the
+// providers' list reads beside them.
+func TestMailProviderAddressesBesideAnIntegration(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	integrationOnly(t, s)
+	ann, _ := providerAddress(t, s, "ann")
+	p, _, err := s.Provider(t.Context(), "idp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.ProviderAddresses(t.Context()); err != nil || n[p.ID] != 1 {
+		t.Errorf("counted beside %s: %v %v", ann.Name, n, err)
+	}
+}
