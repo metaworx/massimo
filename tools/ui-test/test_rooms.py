@@ -18,6 +18,8 @@ Block 4).
 import json
 import re
 
+import pytest
+
 from helpers import ECO_BUTTON, OPEN, STALE, named_buttons, safe_route, scroll_width, settled, wait_held, wait_until
 from test_new_batteries import Device
 from test_room_more import open_list
@@ -420,7 +422,8 @@ def test_stale_and_expert(page, case, reads):
 
 # A room's open device list as it is laid out, by each row shown with an
 # aged value (its radio address): where the row ends, where the last value
-# of its right column ends, where anything of its values does, and each
+# of its right column ends, where anything of its values does, whether the
+# right column is beside the left one, not under it, and each
 # cell with an age: its width, its age's text, whether that shows whole
 # inside the cell, and how far its exact time starts from its value, where
 # expert mode shows it.
@@ -432,10 +435,10 @@ AGED_ROWS = """(sel) => {
   for (const row of document.querySelectorAll(sel + ' .devices .device')) {
     const vals = row.querySelector('.device-vals');
     if (!box(row).width || !vals || !vals.querySelector('.cell.aged')) continue;
-    const cells = [...vals.querySelectorAll(':scope > .cell:not(.wide)')];
-    const right = cells.filter((c, i) => i % 2 === 1 && c.querySelector('.num').textContent !== '');
+    const right = [...vals.querySelectorAll('.cell.end')].filter((c) => c.querySelector('.num').textContent !== '');
     rows[row.dataset.rf] = { edge: r1(box(row).right), end: ends(right[right.length - 1]), out: ends(vals),
-      aged: [...vals.querySelectorAll(':scope > .cell.aged')].map((c) => {
+      beside: Math.abs(box(vals.children[0]).top - box(vals.children[1]).top) <= 1,
+      aged: [...vals.querySelectorAll('.cell.aged')].map((c) => {
         const a = c.querySelector('.age-text'), x = c.querySelector('.age-exact');
         return { width: r1(box(c).width), text: a.textContent,
                  whole: a.scrollWidth <= a.clientWidth + 1 && box(a).right <= box(c).right + 0.5,
@@ -462,9 +465,11 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     open device list is as wide as with "now", the right column's values
     end at the row's edge, nothing of the values leaves the row, and each
     age shows whole inside its cell, under the value's name. In expert
-    mode, beside the exact time under the value, an age may take room the
-    row has to spare, and wraps where there is none: the values still end
-    at the row's edge and the age shows whole."""
+    mode, beside the exact time under the value, an age wraps where it is
+    longer than the name's column: the values still end at the row's edge
+    and the age shows whole. No age moves the right column under the left
+    one; where the font leaves no room for both, it is there at every
+    age, and nothing leaves the row."""
     rid = page.evaluate("state.rooms.find(roomThermostat).id")
     sel = '.room[data-id="%s"]' % rid
     tile = page.locator(sel)
@@ -473,7 +478,7 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     try:
         for expert in (False, True):
             page.evaluate("(x) => { state.settings.expert = x; applySettings(); }", expert)
-            widths = None
+            widths = beside = None
             for seconds, already in AGES:
                 want = reads.age(rid, seconds, already)
                 ok, rows = settled(page, lambda: page.evaluate(AGED_ROWS, sel),
@@ -484,8 +489,11 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
                 assert expert or got.keys() == widths.keys() and all(
                     abs(a - b) <= 0.5 for rf in got for a, b in zip(got[rf], widths[rf])), \
                     f"{want!r} widens no cell: {got}, with {widths} as now"
+                now = {rf: r["beside"] for rf, r in rows.items()}
+                beside = beside or now
+                assert now == beside, f"expert {expert}: {want!r} moves no column: {now}, with {beside} as now"
                 for rf, r in rows.items():
-                    assert abs(r["edge"] - r["end"]) <= 2 and r["out"] <= r["edge"] + 2, \
+                    assert (not r["beside"] or abs(r["edge"] - r["end"]) <= 2) and r["out"] <= r["edge"] + 2, \
                         f"expert {expert}, {want!r}: the values of {rf} end at the row's edge: {r}"
                     assert all(c["whole"] for c in r["aged"]), f"expert {expert}: {want!r} whole in its cell: {r}"
                     assert all((c["under"] is not None and abs(c["under"]) <= 1) == expert for c in r["aged"]), \
@@ -493,6 +501,82 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     finally:
         page.evaluate("() => { state.settings.expert = false; applySettings(); }")
         tile.locator(".room-name-btn").click()
+
+
+# A room's open device list in a narrow window, by each row shown (its
+# radio address): the texts of its values, how far any of them leaves the
+# row to the right or the left, whether the right column is beside the
+# left one, and how far apart their lines then are; and the page's width.
+NARROW_ROWS = """(sel) => {
+  const box = (el) => el.getBoundingClientRect();
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const rows = {};
+  for (const row of document.querySelectorAll(sel + ' .devices .device')) {
+    const vals = row.querySelector('.device-vals');
+    if (!vals || !box(vals).width) continue;
+    const all = [...vals.querySelectorAll('*')].map(box).filter((b) => b.width > 0);
+    const cells = [...vals.querySelectorAll('.cell:not(.wide)')].filter((c) => c.querySelector('.k').textContent !== '');
+    const left = cells.filter((c) => !c.classList.contains('end')), right = cells.filter((c) => c.classList.contains('end'));
+    const beside = box(right[0]).left > box(left[0]).left + 1;
+    rows[row.dataset.rf] = { values: cells.map((c) => c.querySelector('.num').textContent),
+      over: r1(Math.max(...all.map((b) => b.right)) - box(row).right), before: r1(box(row).left - Math.min(...all.map((b) => b.left))),
+      beside, level: beside ? r1(Math.max(...left.map((c, i) => Math.abs(box(c).top - box(right[i]).top)))) : 0 };
+  }
+  return { page: document.documentElement.scrollWidth, rows };
+}"""
+
+WALL_RF, WALL_SERIAL = "0a0ffd", "NEQ0000998"
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_the_values_stay_in_a_narrow_tile(page, case, reads):
+    """In a window of 320 or 340 px the right column of a device's values,
+    Set and Actual, left the row and the tile, and with a wide font the
+    page got wider than the window. An RT, a WT and, in expert mode, the
+    room's virtual WT with their longest values: at 320, 340, 360 and 390
+    px, in the page's own font and with its letters set wider, as a wide
+    font's are, no value leaves its row, the page does not scroll
+    sideways, and the two columns are level where they are beside each
+    other; at 320 px the right one is under the left."""
+    rid, rf, serial = page.evaluate("""(() => { const r = state.rooms.find(roomThermostat), d = r.devices.find((d) => isThermostat(d) && d.reported);
+      return [r.id, d.rf_address, d.serial]; })()""")
+
+    def offset(detail):
+        for kind in ("thermostat", "wall_thermostat"):
+            if detail.get(kind):
+                detail[kind]["temp_offset"] = -3.5
+        return detail
+
+    reads.change("**/devices/" + serial, offset)
+    safe_route(page, "**/devices/" + WALL_SERIAL, lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"wall_thermostat": {"temp_offset": -3.5}, "settings": {}})))
+    longest = {"mode": "manual", "setpoint": 29.5, "actual_temp": 28.5}
+    reads.device(rf, state=dict(longest, valve_pct=100))
+    reads.device(WALL_RF, like=rf, serial=WALL_SERIAL, name="Wall", type="wall_thermostat", state=dict(longest, valve_pct=None))
+    page.evaluate("() => { state.details = {}; loadRooms(); }")
+    reads.age(rid, 999.5 * 86400, already=True)
+    sel = '.room[data-id="%s"]' % rid
+    page.locator(sel + " .room-name-btn").click()
+    num = [v.replace(".", "," if case.lang == "de" else ".") for v in ("-3.5", "29.5", "28.5")]
+    want = {rf: ["100"] + num, WALL_RF: num}
+    try:
+        for expert in (False, True):
+            page.evaluate("(x) => { state.settings.expert = x; applySettings(); }", expert)
+            for spacing in ("", "0.07em"):
+                page.evaluate("([sel, x]) => { document.querySelector(sel).style.letterSpacing = x; }", [sel, spacing])
+                for width in (320, 340, 360, 390):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    what = f"{width} px, expert {expert}, letters {spacing or 'as they are'}"
+                    ok, got = settled(page, lambda: page.evaluate(NARROW_ROWS, sel),
+                                      lambda g: all(sorted(g["rows"].get(k, {}).get("values", [])) == sorted(v) for k, v in want.items())
+                                      and (len(g["rows"]) > len(want)) == expert)
+                    assert ok, f"{what}: the longest values of the RT and the WT, the virtual WT in expert mode: {got}"
+                    assert all(r["over"] <= 0.5 and r["before"] <= 0.5 for r in got["rows"].values()), f"{what}: a value leaves its row: {got}"
+                    assert got["page"] <= width, f"{what}: the page scrolls sideways: {got}"
+                    assert all(r["level"] <= 1 for r in got["rows"].values()), f"{what}: the columns are level: {got}"
+                    assert width > 320 or not any(r["beside"] for r in got["rows"].values()), f"{what}: the right column under the left: {got}"
+    finally:
+        page.evaluate("() => { state.settings.expert = false; applySettings(); }")
 
 
 def test_eco_button(page, case):
