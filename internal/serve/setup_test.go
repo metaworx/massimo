@@ -493,7 +493,7 @@ func TestServePlainSeedCutShort(t *testing.T) {
 const nowhere = "127.0.0.1:9"
 
 // plainEnv loads a settings file with the plain MASSIMO_CUBE_ADDRESS and
-// MASSIMO_CUBE_PROXY, as the README's single-Cube setup has them.
+// MASSIMO_CUBE_PROXY, as the single-Cube setup of docs/admin/configuration.md has them.
 func plainEnv(t *testing.T, cubeAddr, proxyAddr string) {
 	t.Helper()
 	envFile := filepath.Join(t.TempDir(), "x.env")
@@ -720,7 +720,7 @@ func TestServePlainAddressOfAStoredCube(t *testing.T) {
 	}
 }
 
-// The README's path where the plain Cube is one the store has: the first
+// The documented path where the plain Cube is one the store has: the first
 // start did not reach it, and the owner then added it in the web UI at
 // the plain address. The start ties the plain lines to it, so that the
 // Cube is dialed once: the setting names it, and its row wins over the
@@ -820,7 +820,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 	}
 }
 
-// The README's path where the first start did not reach the plain Cube:
+// The documented path where the first start did not reach the plain Cube:
 // no serial is learned, the owner then adds the Cube in the web UI at its
 // right address, and the next start goes on (D24-B), where it stopped
 // with "several cubes configured" and a service restarted into that.
