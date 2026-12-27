@@ -19,7 +19,7 @@
 
 import { mounter, register } from "../shared/region";
 import { NotifyCard } from "./Notify";
-import { canKeep, dropSave, keepRules, loadNotify, renew, ruleChanges, saveRules, sendNow, takeSave } from "./send";
+import { canKeep, dropAnothers, dropSave, keepRules, loadNotify, renew, ruleChanges, rulesWhose, saveRules, sendNow, takeSave } from "./send";
 import { forgetNotify, notify, rulesOf, say } from "./store";
 import { onView } from "../shared/pages";
 
@@ -38,6 +38,10 @@ const parts = register("notify", {
   },
   /** takeSave ends a save that waits and says whether one did (login.js holdPushes). */
   takeSave,
+  /** rulesWhose says whose the rules are (login.js forgetSession). */
+  rulesWhose,
+  /** dropAnothers drops another user's rules once who is in is taken (login.js sendWaiting). */
+  dropAnothers,
   /** sendNow sends a save that waits at once, under the user's token (login.js logout, D205). */
   sendNow,
   /** ruleChanges are the rules changed against those that hold, each with the rule it replaced and its time (login.js markOf). */

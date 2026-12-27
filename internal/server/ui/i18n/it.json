@@ -1977,6 +1977,9 @@
   "log.cfg.end_others": "altre sessioni e chiavi chiuse",
 
   "setpoints.title": "Modifiche della temperatura impostata",
+  "setpoints.loading": "Caricamento…",
+  "setpoints.retry": "Riprova",
+  "setpoints.more": "Altro …",
   "setpoints.titleOf": "Modifiche della temperatura impostata: {name}",
   "setpoints.program": "Programma settimanale",
   "setpoints.wholeLog": "Registro completo",
@@ -2283,7 +2286,7 @@
   "integrations.name": "Nome",
   "integrations.nameHint": "I suoi utenti appaiono sotto questo nome: Nome › utente.",
   "integrations.saveName": "Salva il nome",
-  "integrations.nameSaved": "Integrazione rinominata {name}",
+  "integrations.nameSaved": "Integrazione rinominata {name}.",
   "integrations.nameFormName": "Integrazione {name}, il nome",
   "integrations.reportedName": "Nome in Home Assistant",
   "integrations.uuid": "Id",

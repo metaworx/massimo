@@ -1977,6 +1977,9 @@
   "log.cfg.end_others": "autres sessions et clés fermées",
 
   "setpoints.title": "Changements de consigne",
+  "setpoints.loading": "Chargement…",
+  "setpoints.retry": "Réessayer",
+  "setpoints.more": "Plus …",
   "setpoints.titleOf": "Changements de consigne : {name}",
   "setpoints.program": "Programme hebdomadaire",
   "setpoints.wholeLog": "Journal complet",
@@ -2283,7 +2286,7 @@
   "integrations.name": "Nom",
   "integrations.nameHint": "Ses utilisateurs apparaissent sous ce nom : Nom › utilisateur.",
   "integrations.saveName": "Enregistrer le nom",
-  "integrations.nameSaved": "Intégration renommée {name}",
+  "integrations.nameSaved": "Intégration renommée {name}.",
   "integrations.nameFormName": "Intégration {name}, son nom",
   "integrations.reportedName": "Nom dans Home Assistant",
   "integrations.uuid": "Id",

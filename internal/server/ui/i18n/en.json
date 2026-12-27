@@ -1975,6 +1975,9 @@
   "log.cfg.end_others": "other sessions and keys ended",
 
   "setpoints.title": "Setpoint changes",
+  "setpoints.loading": "Loading…",
+  "setpoints.retry": "Try again",
+  "setpoints.more": "More …",
   "setpoints.titleOf": "Setpoint changes: {name}",
   "setpoints.program": "Week programme",
   "setpoints.wholeLog": "Whole log",
@@ -2281,7 +2284,7 @@
   "integrations.name": "Name",
   "integrations.nameHint": "Its users are shown under this name: Name › user.",
   "integrations.saveName": "Save the name",
-  "integrations.nameSaved": "Integration renamed {name}",
+  "integrations.nameSaved": "Integration renamed {name}.",
   "integrations.nameFormName": "Integration {name}, its name",
   "integrations.reportedName": "Name in Home Assistant",
   "integrations.uuid": "Id",

@@ -597,6 +597,10 @@ async function firstStillRuns(status, data, tries) {
   return true;
 }
 
+// readWith is, of each answer of apiRequest, the token its request went with,
+// "" for none: what tells whose an answer of /me is (takeMe, login.js).
+const readWith = new WeakMap();
+
 // apiRequest sends one request and returns the answer's JSON, null for
 // an empty one; an answer that is not ok is thrown as an Error whose
 // message is the refusal in the page's language, else the server's
@@ -606,11 +610,18 @@ async function firstStillRuns(status, data, tries) {
 // every other request is aborted where its answer has not come within
 // its limit (waitOf), and fails as no answer (noAnswer). api() adds the
 // sign-in on a 401; the sign-in itself and the last preferences sent as
-// the page is left use it as it is (login.js).
-async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0, answered = null } = {}) {
+// the page is left use it as it is (login.js). A request sent again, here
+// or by api after a dialog, keeps the token it was first sent with (first):
+// where the page holds another by then, or none, it is not sent and fails
+// as not sent, its status 401, so that a change begun under one sign-in
+// is never made under another (AP PageLeftovers, Block 11). Where the first
+// sending was found still running (running), the server has the change: it
+// fails as no answer (noAnswer), which says it may have been done.
+async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0, answered = null, first } = {}) {
   const headers = { ...extra };
   if (method !== "GET" && !headers[IDEMPOTENCY_HEADER]) headers[IDEMPOTENCY_HEADER] = idempotencyKey();
   const bearer = token || (auth && state.token);
+  if (first !== undefined && (bearer || "") !== first) throw running ? noAnswer(method) : Object.assign(lateNotSent(), { sentWith: first });
   if (bearer) headers.Authorization = "Bearer " + bearer;
   // the phone's signature, for the page's own session alone, with the retry's corrected clock
   if (bearer && bearer === state.token && !state.maint) {
@@ -645,9 +656,9 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     }
   }
   // a clock found off: the proof made again from the answer's Date, the request sent once more (D161-C)
-  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running });
+  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running, first: bearer || "" });
   if (method !== "GET" && await firstStillRuns(resp.status, data, running)) {
-    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1 });
+    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1, first: bearer || "" });
   }
   if (!resp.ok) {
     const err = refusalError(resp, data, path);
@@ -657,6 +668,7 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
   }
   // a password set (by OPAQUE's record, or plain) empties the handover tokens: the kept one is dead (header.js)
   if (method !== "GET" && body && (body.record || body.password)) dropHandover();
+  if (data && typeof data === "object") readWith.set(data, bearer || "");
   return data;
 }
 
@@ -910,14 +922,15 @@ function passwordAsked(e, proof) {
 // again after the sign-in: the read of who is in, which the sign-in read
 // before its card closed (loadMe, login.js). A change refused for want of
 // the second factor opens the unlock dialog and goes once more (unlocked
-// true), but not twice.
-async function api(method, path, body, headers, again, unlocked = false) {
+// true), but not twice. Both go with the refused request's token (first,
+// apiRequest).
+async function api(method, path, body, headers, again, unlocked = false, first) {
   try {
-    return await apiRequest(method, path, body, { headers });
+    return await apiRequest(method, path, body, { headers, first });
   } catch (e) {
-    if (!unlocked && unlockAsked(e, method, path)) return unlockedAgain(e, () => api(method, path, body, headers, again, true));
+    if (!unlocked && unlockAsked(e, method, path)) return unlockedAgain(e, () => api(method, path, body, headers, again, true, e.sentWith));
     if (passwordAsked(e, headers && headers[PROOF_HEADER])) {
-      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again, unlocked)); // its 401 takes again too
+      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again, unlocked, e.sentWith)); // its 401 takes again too
     }
     // a clock the server found off, which the request's one retry did not mend: the session is not at fault, and stays
     if (e.status !== 401 || e.code === "clock_off") throw e;
@@ -935,11 +948,15 @@ async function api(method, path, body, headers, again, unlocked = false) {
 // apiRaw is api for what is not JSON, a backup file: body goes as it is,
 // with contentType, and the answer is the Response; an error is thrown
 // as api throws it, a write that met a 401 not sent again, and a 403
-// password_needed asked as api asks it, proof its once more's.
+// password_needed asked as api asks it, proof its once more's. A write
+// sent again keeps its first token (again.first), as apiRequest's does, and
+// after a first sending found still running (again.tries) fails as no answer.
 async function apiRaw(method, path, body, contentType, proof, retried = false, unlocked = false, again = { key: "", tries: 0 }) {
   const headers = {};
   if (method !== "GET") headers[IDEMPOTENCY_HEADER] = again.key || idempotencyKey();
   const sentWith = state.token;
+  if (method !== "GET" && again.first !== undefined && (sentWith || "") !== again.first) throw again.tries ? noAnswer(method) : sentWith ? lateNotSent() : notSent();
+  const first = sentWith || "";
   if (sentWith) {
     headers.Authorization = "Bearer " + sentWith;
     const keyed = state.maint ? "" : await keyProofHeader(retried);
@@ -956,7 +973,7 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       // not JSON: no code
     }
     if (await firstStillRuns(resp.status, said, again.tries)) {
-      return apiRaw(method, path, body, contentType, proof, retried, unlocked, { key: headers[IDEMPOTENCY_HEADER], tries: again.tries + 1 });
+      return apiRaw(method, path, body, contentType, proof, retried, unlocked, { key: headers[IDEMPOTENCY_HEADER], tries: again.tries + 1, first });
     }
   }
   // a clock found off: the proof made again from the answer's Date, sent once more; a second one is the error, and the
@@ -970,7 +987,7 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       // not JSON: no clock_off
     }
     clockOff = clockOffSent(resp, said, true);
-    if (clockOff && !retried) return apiRaw(method, path, body, contentType, proof, true);
+    if (clockOff && !retried) return apiRaw(method, path, body, contentType, proof, true, false, { key: again.key, tries: again.tries, first });
   }
   if (resp.status === 401 && !clockOff) {
     if (earlierSignIn(sentWith || "")) {
@@ -998,8 +1015,8 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
     }
     const err = refusalError(resp, data, path);
     if (resp.status === 503 && err.code === "maintenance") maintenanceShut(sentWith || "");
-    if (!unlocked && unlockAsked(err, method, path)) return unlockedAgain(err, () => apiRaw(method, path, body, contentType, proof, false, true));
-    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p, false, unlocked));
+    if (!unlocked && unlockAsked(err, method, path)) return unlockedAgain(err, () => apiRaw(method, path, body, contentType, proof, false, true, { key: "", tries: 0, first }));
+    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p, false, unlocked, { key: "", tries: 0, first }));
     throw err;
   }
   return resp;

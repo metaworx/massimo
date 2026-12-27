@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
@@ -238,7 +239,9 @@ func TestSignInLogProofWritesNone(t *testing.T) {
 // No line the sign-ins wrote carries what was sent: the password, a wrong
 // code, the right app code, a recovery code, a secret, a first code or a
 // pending token. Every line of the log is read, whatever its kind (the
-// factor's own lines, the changes), and the audit's rows.
+// factor's own lines, the changes), and the audit's rows. A one-time code
+// is looked for where its digits stand alone (testkit.HoldsSecret): the same
+// six digits are in the fraction of a time now and then, and are no leak.
 func TestSignInLogKeepsNoSecret(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
@@ -290,7 +293,7 @@ func TestSignInLogKeepsNoSecret(t *testing.T) {
 		if secret == "" {
 			t.Fatalf("%s was not given", what)
 		}
-		if strings.Contains(text, secret) {
+		if testkit.HoldsSecret(text, secret) {
 			t.Errorf("%s is in a line or a row", what)
 		}
 	}

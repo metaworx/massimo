@@ -476,11 +476,14 @@ the one value of a display that counts on, which shows for a second.
 What reaches a test that it did not cause:
 the server's poll, a reconnect and the events they bring,
 and what a test before it left on a server or a fake Cube it shares:
-a write on its way, a session, a warning, an integration, a setting.
+a write on its way, a session, a warning, an integration, a setting;
+the numbers the server writes into its lines and rows,
+where six digits of a code are found by chance.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
 | Go | `startServer(t, …)` | every test of `internal/server`: a server, a fake Cube and a store of its own | "The start" |
+| Go | `testkit.HoldsSecret(text, secret)` | a check that a log, the audit or the store holds no secret, where the secret is a one-time code of six digits (the app's code, a first code, a wrong one): the digits of a longer number in the text (the fraction of a time, an id) are no leak, and a plain `strings.Contains` of the code fails once in ten thousand runs of the sign-ins' log; a token, a base32 secret or a code with a dash stays a plain `strings.Contains` | this row; "The kit" |
 | Go | `quiet()` | a test that no poll or refresh of the server's may meet | "The start" |
 | Go | `cubewatch.Except('l')` | what the fake Cube received since a mark, without the polls | "The watcher" |
 | Go | `storekit.Open(t, dir)` | a store of the test's own, a copy of the template | "The store's template" |
@@ -618,6 +621,7 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.HoldRequest(t, addr, method, path, header, body, n)` | sends a request's head, with `Expect: 100-continue`, and the first `n` bytes of its body, and keeps the rest: `Held()` waits until the server answers `100 Continue`, which Go's server does when the handler first reads the body, that is, until it holds the request; `Finish(what)` sends the rest and reads the answer, and fails with the read's error where none comes ("A request in flight at a stop"); `Mark(what)` and `MarkAt(what, at)` add the test's own steps |
 | `testkit.Request(t, base, method, path, token, body, opts...)` | sends a request to the server at `base`, its URL as a string, through `http.DefaultClient`, and returns the response, its body closed, and the body's text: `Authorization: Bearer <token>` always (an empty token sends the bare word `Bearer`, which a server counts as a guess toward its lockout), `Content-Type: application/json`, the headers of `WithHeaders` over both; a request that cannot be sent, or an answer that breaks off, fails the test with the method and the URL ("The requests of a server test") |
 | `testkit.TryRequest(base, method, path, token, body, opts...)` | `Request` with no test: the error comes back and no call fails or logs, so that a goroutine other than the test's may send; for an answer that broke off the response and the text so far come back too; of the options with `OpenBody`, the caller closes the body |
+| `testkit.HoldsSecret(text, secret)` | whether `secret` stands in `text`, for a test that a log, an audit or a store keeps no secret: `strings.Contains`, except for a secret that is only digits, a one-time code, which is found only where no digit stands directly before or after it, since six digits taken at random are in the numbers of a log now and then (the fraction of a time, an id); an empty secret is found in every text, so that a test that was not given its secret fails ("The server's own traffic, or an earlier test's leftovers") |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
