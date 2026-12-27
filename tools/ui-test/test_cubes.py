@@ -95,9 +95,39 @@ def test_found_cube_added_and_removed(page):
     other.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000') && state.found.some((c) => c.serial === 'KEQ0000000')", 5), \
         "Remove lists it as found again"
+    assert wait_until(page, "!!document.activeElement && document.activeElement.classList.contains('cube-dots-sum')", 5), \
+        "the focus handed on to another Cube's ⋯"
     assert wait_until(page, "state.found.some((c) => c.serial === 'KEQ0000000' && (c.removed || []).length === 1)", 5), "with its removed row"
     open_found(page)
     assert found.locator(".restore-cube").count() == 1 and found.locator(".add-cube").is_visible(), "Restore beside Add as new"
+    show_view(page, "tiles")
+
+
+def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
+    """The found Cube served, chosen and removed on Cube settings, whose
+    panel then shows the Cube chosen next: no question is left there, for
+    that Cube was not asked about, and the focus is handed to the header's
+    Cube choice. It is restored where an earlier case removed it, else
+    added, as above."""
+    if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
+        choose_cube(page, "__discover")
+        assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "the search done"
+    show_view(page, "system")
+    open_found(page)
+    found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
+    restore = found.locator(".restore-cube")
+    (restore.first if restore.count() else found.locator(".add-cube")).click()
+    assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "the found Cube is served"
+    choose_cube(page, "KEQ0000000")
+    show_view(page, "cube")
+    body = page.locator("#cube-page-body")
+    choose_dots(body.locator(".cube-panel[data-serial='KEQ0000000']"), ".remove-cube", own=True)
+    body.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "removed"
+    assert wait_until(page, "!!document.querySelector(\"#cube-page-body .cube-panel[data-serial='KEQ0000100'] .remove-cube\")", 5), \
+        "the next Cube's panel, with Remove in place"
+    assert body.locator(".confirm-box").count() == 0, "no question about the next Cube"
+    assert has_focus(page, "#cube-choice", 5), "the focus handed on to the Cube's choice"
     show_view(page, "tiles")
 
 

@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.4: small faults of the page
+# AP PageLeftovers v1.7: small faults of the page
 
 ## TL;DR
 
@@ -11,12 +11,16 @@ each with the test that shows it.
 - settings change during the settings' read: overwritten → kept
 - tooltip: vanishes under the mouse → can be hovered
 - unread switch: silent → line said; read even where the list fails
-- leftovers: a declaration, two ids, a comment, `hideToast()`,
-  a field's place
+- leftovers: a declaration, a comment, `hideToast()`, a field's place
 - personal page's title on a phone: cut beside **Forget key** → whole
 - colour scheme waiting behind the settings' save: a read of the settings
   writes over it → kept
-- Blocks 1 to 6, 8 and 9 on `maint/0.19` → `maint/0.20` → `main`;
+- save between a sign-in and the read of who it is: can go under the new
+  user → nothing is saved until the page has read who signed in
+- request sent again after another sign-in, under the newer one → keeps
+  the token it was first sent with, else not sent
+- a late `/me` answer paired with a newer token → not taken, read again
+- Blocks 1 to 6 and 8 to 11 on `maint/0.19` → `maint/0.20` → `main`;
   Block 7 on `main`
 
 ### Blocks
@@ -30,6 +34,8 @@ each with the test that shows it.
 7. Leftovers of the page
 8. The personal page's title is not cut
 9. A scheme waiting behind the settings' save is kept
+10. No preference is saved before the page has read who signed in
+11. A request keeps its sign-in, and who is in is taken with its token
 
 ## Discussion
 
@@ -142,6 +148,29 @@ In this plan `ui/` is `internal/server/ui/`.
     that ☰ cannot be reached): accept the row as first built.
   - B (not taken): below 360 px the title is cut as before.
   - C (not taken): below 360 px the button on a row of its own.
+- **D13-D.** A save that goes out under a sign-in
+  whose user the page has not read
+  (the owner, 2026-12-26, asked as "PageLeftovers.D13";
+  the analysis "EVAL PrefsSync: a redesign of the preferences sync?").
+  D taken by the owner, 2026-12-26.
+  - D (taken): one rule at the send, asked by every path that sends
+    (Block 10).
+  - A (not taken): leave it, named in the plan.
+  - B (not taken): the sign-in card drops what it held when it is closed
+    after a sign-in: it guards one way only.
+  - C (not taken): the sync is redesigned from scratch, on `main` only:
+    it rewrites settled code, and leaves 0.19 and 0.20 with the fault.
+  - E (not taken): a check at the server alone:
+    it adds to the API on a maintenance line.
+- **D14-A.** Two faults older than Block 10, which its "What stays" named:
+  a request sent again reads the page's token anew,
+  and `takeMe` notes the token held when `/me` answers,
+  not the one the read was sent with
+  (the owner, 2026-12-26, asked as "PageLeftovers.D14").
+  A taken by the owner, 2026-12-26.
+  - A (taken): a new Block 11 closes both.
+  - B (not taken): both are left, named in the plan.
+  - C (not taken): a Block 11 for the retries only.
 
 ### Not in this plan
 
@@ -334,8 +363,10 @@ there the fault is read, not seen.
   `ui/src/plain/app.d.ts:111`, the file of `app.js`'s globals.
   `ui/src/plain/header.d.ts` is where it belongs.
 - `ui/src/prefs/Appearance.tsx:103` and `:107` give two previews the ids
-  `icon-window-preview` and `icon-radio-preview`, which nothing reads.
-  `icon-factor-preview` is read by a test and stays.
+  `icon-window-preview` and `icon-radio-preview`,
+  which a UI test reads through a composed name
+  (`tools/ui-test/test_icon_choice.py`), as it reads
+  `icon-factor-preview`: all three stay.
 - The header of `ui/src/leaving/index.tsx` (lines 14 to 17) says that
   the page's chrome is plain. The chrome is parts now;
   `docs/ui.md` says "it is no part of the page's chrome".
@@ -759,8 +790,10 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
   with the screenshots.
 - `ui/src/plain/header.d.ts`: declare `let serverSkew: number;`
   with its comment; remove it from `ui/src/plain/app.d.ts`.
-- `ui/src/prefs/Appearance.tsx`: `Preview`'s `id` optional;
-  drop `icon-window-preview` and `icon-radio-preview`.
+- ~~`ui/src/prefs/Appearance.tsx`: `Preview`'s `id` optional;
+  drop `icon-window-preview` and `icon-radio-preview`.~~
+  Not done: `tools/ui-test/test_icon_choice.py:124` reads both ids
+  through a composed name, `#icon-%s-preview`.
 - `ui/src/leaving/index.tsx`, header: a region of its own because it is no
   part of the page's chrome and no region imports another.
 - `ui/components.js`: delete `hideToast` and its comment;
@@ -918,9 +951,9 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
     the old value ("Not in this plan");
   - a hidden page's save that fails while the page knows nobody
     is not tried again, and nothing is said;
-  - a save that fires between another user's sign-in
-    and the read of who they are, where nobody was known before,
-    can go under their sign-in (as before this block).
+  - two orderings are closed by Block 10: a save that fires between
+    another user's sign-in and the read of who they are,
+    and a sign-in card closed in that time.
 - Tests, `tools/ui-test/test_preferences.py`, with the clock paused,
   the reads held by `ReadsHeld` and the settings' `PUT` held:
   - a read begun while the settings' save is out,
@@ -997,6 +1030,180 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
   `ui/login.js` is the same there, `docs/ui.md` is not:
   take each line's sentences beside their neighbours.
 
+### Block 10: No preference is saved before the page has read who signed in
+
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
+- The rule (D13-D): no save of a preference goes out while the page holds
+  a token whose user it has not read.
+- `ui/login.js`:
+  - `userRead`: true where the page holds no token, or where who is in is
+    known (`state.me`) and was read with the token held (`meToken`).
+    A read of who is in that failed leaves nobody known,
+    though `meToken` names the token held;
+  - the paths that send the settings and the schemes ask it:
+    `takeScheduledKey` (the push),
+    `flushPreferences` (a page hidden or left) and `logout`;
+    what would have been sent stays waiting;
+  - `logout` sends nothing more once another token is held:
+    what it had not yet sent is said not saved;
+  - `forgetSession` takes a waiting rule's save too,
+    and says it not saved as it says the settings',
+    the line the rule's owner's where only a rule was unsent;
+  - `takeMe` schedules what waits anew (`dropOthers` first,
+    so another user's goes);
+  - `settleSignIn` takes the same user as soon as they are read,
+    so that their saves go on even where the card was closed meanwhile.
+- `ui/src/notify/send.ts`: `saveRules` waits on while `userRead` says no,
+  and `sendNow` sends nothing then.
+  The rules shown note whose they are.
+  Once another user is taken as who is in (`dropAnothers`),
+  they and their waiting save are dropped at once
+  and that user's read, the card off until then;
+  a read asked for the user before that answers late is dropped.
+- What changes for the user: after a card closed early, the same user's
+  held changes are saved once the page has read who is in,
+  not at once.
+- What stays (two orderings more are closed by Block 11:
+  an answer of `/me` taken with another token than its read's,
+  and a request sent once more under a newer sign-in):
+  - three preferences are saved without asking the rule:
+    `log.seen` (`ui/src/log/alerts.ts`),
+    `signins.hidden` and `factor_resets.hidden`
+    (`ui/src/signin/failed.ts`);
+    they go only on a click and never wait;
+  - during a Log out's first save the session ends
+    and the same user signs in:
+    Log out then ends that new session,
+    another request's `401` opens a card
+    which takes the key that Log out added back,
+    and `forgetSession` finds nothing waiting and says nothing,
+    so that the change is lost without a word
+    (reached only by a sign-in inside a Log out);
+  - a page left while a save waits for the read of who is in
+    keeps the change in the browser only;
+  - a card closed before the sign-in has begun to read who it is
+    (while the app keeps a key or a login):
+    that change and every later one wait
+    until the page reads who is in;
+  - `/me` refused with something that does not pass
+    (`403`, or `clock_off` twice in the app) while the token stays:
+    a waiting change waits until another read of who is in,
+    and a Log out then drops it and says so;
+  - a card closed, the same user signed in, and `/me` answered `500`:
+    the change is dropped and said not saved.
+- Tests, `tools/ui-test/test_preferences.py`, the read of who is in held:
+  - a card closed before another user is read: nothing is sent,
+    also as the page is hidden, at a Log out,
+    and where the closed read of who is in ends with nobody known;
+    once read, the first user's changes are dropped;
+  - a save due where nobody was known before: the same,
+    a rule's too, also at a Log out once the next user is read;
+    the same user's rule is saved;
+  - the same user: saved once read, and a later change too;
+  - a sign-in during a Log out's save: nothing more goes,
+    and the page says so;
+  - a Log out says a rule it could not send,
+    a line that stays for the rule's owner and goes for another;
+  - the card's first read out as the page comes to know nobody:
+    the card comes on, for the same user and for another;
+  - another user's rules: the card off until they are read,
+    also where that read fails,
+    then a change goes over their own,
+    and a late answer of the first user's is dropped.
+  All fail without the fix.
+- Docs: `docs/ui.md`, the saves at the sign-in.
+- CHANGELOG:
+  `CHANGELOG.d/0.19/Fixed/claude-pageleftovers-one-send-rule.md`.
+- **Verification:**
+  `tools/ui-test/run.sh smoke test_preferences.py` and
+  `tools/ui-test/run.sh smoke test_sign_in_resend.py` in the four cases;
+  `make ui-check`; the `TestUI` run and the guards of Block 1;
+  `gofmt -l .`; `go vet` for linux, windows and darwin.
+  The whole suite is CI's.
+- **Upward:** 0.19 into 0.20, then into `main`,
+  where this revision replaces `main`'s v1.5 of the plan.
+
+### Block 11: A request keeps its sign-in, and who is in is taken with its token
+
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
+- Two rules (D14-A).
+  A request keeps the token it was first sent with across its own
+  sendings: where the page holds another by then, or none,
+  it is not sent again and fails as not sent,
+  or, where the server has answered that the first sending still runs,
+  as no answer: it may have been done all the same.
+  An answer of `/me` is taken only as the user of the token
+  the read was sent with: else it is not taken and the page reads again.
+- `ui/app.js`:
+  - `apiRequest` takes the token of the first sending (`first`);
+    its retries (a clock found off, a first sending still running)
+    and `api`'s after the unlock and the password's dialogs pass it on,
+    and a request whose bearer differs fails (`lateNotSent`, status 401),
+    one first sent without a token among them;
+    after `idempotency_running` it fails by `noAnswer` instead,
+    since the server has the change and doing it again would do it twice;
+  - `apiRaw` does the same for what is not a read, over its own retries;
+    a read of it goes on as a read sent again after a sign-in does;
+  - `apiRequest` notes beside every answer the token it went with
+    (`readWith`), a weak map, so that no caller changes.
+- `ui/login.js`:
+  - `takeMe` takes an answer only where it was read with the token held,
+    and says whether it did;
+  - `loadMe` reads again where an answer or a refusal is not the held
+    token's: each further read needs the token to have changed while the
+    one before was out, so that it settles;
+  - the card's read is kept with its own token (`meAfterSignIn`).
+- What changes for the user:
+  - a change that had to be sent again after another sign-in,
+    or after a sign-out, is said not sent and not stored for the newer
+    user; after a dismissed dialog or a sign-in of the same user
+    under a new session it is to be made again;
+  - a slow read of who is in never shows the user before as signed in
+    under the new one.
+- What stays:
+  - a read sent again takes the token held, as a read refused with `401`
+    already does: it stores nothing;
+  - a read of who is in that fails without an answer (no network)
+    keeps what was known only where that was read with the token held,
+    as before;
+    a `500` is an answer to a token: one of another token than the held
+    is not taken and the page reads again, one of the held token keeps
+    what was known as before;
+  - the same user under a new session inside the wait for a running
+    write no longer learns its real outcome, which the sending again
+    with the same key told them before:
+    they read that it may have been done all the same;
+  - where the session ends inside the wait for a running write and nothing
+    else has noticed, the page still holds the token: it is asked for again,
+    meets a plain `401` and is said not sent, though the first sending may
+    have been done, as on `maint/0.19` before.
+- Tests, in `tools/ui-test/test_sign_in_resend.py`,
+  with the kit's held requests:
+  - a preference `PUT` and a write of another kind answered
+    `409 idempotency_running`, another user signed in meanwhile:
+    no second sending, the write fails as may have been done;
+  - the same for `clock_off` on the app's signed requests: not sent,
+    but as may have been done where a sending was found running before;
+  - the unlock and password dialogs' sending again after another
+    sign-in: not sent;
+  - a read of who is in held across another user's sign-in:
+    not taken, one further read, and the new user shown;
+  - an answer of `/me` that is no object: read once.
+  All fail without the fix.
+- Docs: `docs/ui.md`, the requests sent again and who is signed in.
+- CHANGELOG:
+  `CHANGELOG.d/0.19/Fixed/claude-pageleftovers-sent-again.md`,
+  "- A change sent again after another user signed in is no longer stored for
+  them, and a late answer of who is in no longer names the user before."
+- **Verification:**
+  `tools/ui-test/run.sh smoke test_sign_in_resend.py`,
+  `test_preferences.py` and `test_key_proof.py` in the four cases;
+  `make ui-check`; the `TestUI` run and the guards of Block 1;
+  `gofmt -l .`; `go vet` for linux, windows and darwin.
+  The whole suite is CI's.
+- **Upward:** 0.19 into 0.20, then into `main`;
+  `ui/app.js` differs between the lines: take each line's neighbours.
+
 ## Proposed commit message
 
 Registration, made:
@@ -1009,9 +1216,18 @@ Revision v1.2, made:
 Revision v1.3, made:
 `chore(aps): PageLeftovers v1.3` -
 "What the sign-in card holds beside a read, and D10's options."
-This revision:
+Revision v1.4, made:
 `chore(aps): +PageLeftovers v1.4` -
 "D11-B, D12-D and Block 9."
+Revision v1.5, made:
+`chore(aps): +PageLeftovers v1.5` -
+"Block 7 keeps the preview ids, and Block 9 names one more hole."
+Revision v1.6, made:
+`chore(aps): +PageLeftovers v1.6` -
+"D13-D and Block 10."
+This revision:
+`chore(aps): +PageLeftovers v1.7` -
+"D14-A and Block 11."
 
 One per block:
 
@@ -1026,9 +1242,21 @@ One per block:
      `fix(ui): The virtual WT's address field stays in its row`
 8. `fix(ui): The personal page's title is not cut beside Forget key`
 9. `fix(ui): A scheme waiting behind the settings' save is kept`
+10. `fix(ui/prefs): No save before the page has read who signed in`
+11. `fix(ui): A request keeps its sign-in, and who is in is taken with its token`
 
 ## Change History
 
+- v1.7 (2026-12-26): the owner's decision D14-A and the new Block 11,
+  which closes the retried request and the slow read of who is in
+  that Block 10's "What stays" named.
+- v1.6 (2026-12-26): the owner's decision D13-D and the new Block 10,
+  which closes the two orderings that Block 9's "What stays" named.
+  The preview ids are read by a UI test: the Analysis says so.
+- v1.5 (2026-12-26): Block 7 does not drop the two preview ids,
+  which a UI test reads through a composed name.
+  Block 9's "What stays" gains the sign-in card closed
+  before the page has read who signed in.
 - v1.4 (2026-12-26): the owner's decisions D11-B and D12-D.
   New Block 9: a colour scheme waiting behind the settings' save is kept;
   the window between the two `PUT`s leaves "Not in this plan".
