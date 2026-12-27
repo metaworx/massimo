@@ -236,3 +236,24 @@ func TestMailTestPerDay(t *testing.T) {
 		t.Errorf("a day on: %d %s", code, answer)
 	}
 }
+
+// A read-only store counts no test mail, so it sends none.
+func TestMailTestOnAReadOnlyStoreIsRefused(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	rw, err := store.Open(dir, store.Options{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rw.Close()
+	ro, err := store.OpenReadOnly(dir, store.Options{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	s := &Server{opts: Options{Store: ro}}
+	row, err := s.admitTestMail(t.Context(), store.DefaultMail(), "<test@example.org>")
+	if err == nil || row != 0 {
+		t.Errorf("admitted: %d %v", row, err)
+	}
+}

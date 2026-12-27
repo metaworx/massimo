@@ -116,8 +116,8 @@ func (s *Store) putMailRestore(ctx context.Context, tx *sql.Tx, m MailRestore, b
 // mailOff switches mail off after a restore and marks the hold, also where
 // mail is not set up: a later restore of the settings, or a set-up, meets it.
 // before is the mail settings as the box had them (resetSwitch): a restore of
-// the settings alone holds mail only where the server's identity (serverMark)
-// or the notices' switch is another now. After a restore of the users the
+// the settings alone holds mail only where it goes elsewhere or in another
+// name now (Redirected), was switched off, or the notices' switch is another. After a restore of the users the
 // mails that wait with a link are cancelled: it removed their links.
 func (r *restorer) mailOff(ctx context.Context, before Mail) error {
 	users := r.scopes[ScopeUsers]
@@ -135,11 +135,13 @@ func (r *restorer) mailOff(ctx context.Context, before Mail) error {
 		if err := readSettingIn(ctx, r.tx, MailRestoreKey, &held); err != nil {
 			return failed(err)
 		}
-		if held.Off || before.sameServer(m) && before.NoticesOff == m.NoticesOff {
+		if held.Off || !m.Redirected(before) && before.NoticesOff == m.NoticesOff && !(before.On && !m.On) {
 			return nil
 		}
 	}
 	switched := m.On && m.Ready()
+	// settings that came switched off stop the mail that was on, and say so
+	stopped := !users && before.Enabled() && !m.On
 	if switched {
 		m.On = false
 		raw, err := json.Marshal(m)
@@ -159,7 +161,7 @@ func (r *restorer) mailOff(ctx context.Context, before Mail) error {
 			return failed(err)
 		}
 	}
-	if switched {
+	if switched || stopped {
 		var off RestoreMailOff
 		if err := r.tx.QueryRowContext(ctx, `SELECT count(*) FROM main.mail_outbox WHERE state IN (?, ?)`, MailQueued, MailSending).Scan(&off.Waiting); err != nil {
 			return failed(err)

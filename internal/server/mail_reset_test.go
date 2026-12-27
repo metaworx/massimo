@@ -813,7 +813,7 @@ func TestResetNeedsAPassword(t *testing.T) {
 			t.Errorf("%s: %d %s, want %d %s", body, code, got, status, why)
 		}
 	}
-	put(`{"per_day":50}`, 200, "") // the mark is live
+	put(`{"per_day":250}`, 200, "") // the mark is live
 	put(`{"reset":true}`, 403, "mail_needs_password")
 	put(`{"host":"mail.example.org"}`, 403, "mail_needs_password")
 	put(`{"on":false}`, 403, "mail_needs_password")

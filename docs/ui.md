@@ -4493,8 +4493,9 @@ connection, user name, password, CA certificate (PEM text),
 sender name and address, reply-to address and the two limits, and **Save**,
 which sends the changed fields and, as every change that gives access,
 may ask for the password.
-A change of where mail goes or in whose name, and switching **Send mail**
-or **Security notices** off, asks for it every time,
+A change of where mail goes or in whose name, a password typed,
+a limit per hour or day lowered, and switching **Send mail**
+or **Security notices** off, ask for it every time,
 and a user without a password is told to set one first
 (`mail_needs_password`).
 The switch **Password reset by mail** shows, while on, its warning

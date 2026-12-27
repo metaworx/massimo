@@ -1550,7 +1550,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_alone` | 400 | – | `email` in a `PUT` of a user beside another field than `current_password`, `code` and `proof` |
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
-| `mail_needs_password` | 403 | – | where mail goes or in whose name changed, mail or its notices switched off, a restore's hold ended, or the reset turned on or widened, by a user without a password |
+| `mail_needs_password` | 403 | – | where mail goes or in whose name changed, mail or its notices switched off, a restore's hold ended, a limit lowered, or the reset turned on or widened, by a user without a password |
 | `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
@@ -3728,7 +3728,8 @@ an address that waits receives the mail with its link and nothing else.
   The user itself, and a caller that may set it: `may.email` says so.
   For anyone else the three fields are absent;
   a scoped user is shown its own alone,
-  and a session that has given no second factor none, its own among them.
+  and a session that has given no second factor none, its own among them,
+  an identity's `email` and `addresses` included.
   The audit row of a change says that an address waits, was confirmed or was removed,
   never the address; the log shows it masked (`a***@example.org`),
   a linked account's too.
@@ -5603,8 +5604,10 @@ The password is never answered.
 `PUT /api/v1/mail` changes the fields given and leaves the others,
 `"password": ""` removes the stored password,
 and asks for the password ("The password asked again").
-A change of `host`, `port`, `mode`, `user`, `ca`, the password,
-`from`, `from_name` or `reply_to`, switching mail or the security notices off,
+A change of `host`, `port`, `mode`, `user`, `ca`,
+`from`, `from_name` or `reply_to`, a `password` field sent at all
+(the stored password too, so that no guess of it is tried on a mark),
+`per_hour` or `per_day` lowered, switching mail or the security notices off,
 switching mail on over a restore's hold, and the reset turned on or widened
 ask for the password itself or a proof of it, never a session's mark,
 and a user without a password does none of them
@@ -5657,7 +5660,8 @@ once mail is on again or none waits.
 **After a restore of the users** (the route, a new box's and
 `massimo store restore`; not a plan), and after one of the settings
 that brings another smarthost, port, mode, user or CA certificate,
-or another `security_notices`, mail is held off:
+another `from`, `from_name` or `reply_to`, mail switched off
+where it was on, or another `security_notices`, mail is held off:
 `on` is false, and where a smarthost and a sender are set up
 `off_by_restore` true and `waiting` the number of mails that wait.
 The hold is marked also where mail is not set up,
@@ -5672,7 +5676,7 @@ and the owners are told:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
 as any mail switched off; the owner's settle of the log's warning
-does the same.
+does the same and asks the same.
 Either way the 24 and 72 hours of the waiting mails run from that moment.
 A mail with a link that waited is cancelled by the restore,
 which removes its link,

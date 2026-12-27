@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"reflect"
 	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -40,6 +42,7 @@ func TestMailRedirectAndSilenceAskThePasswordItself(t *testing.T) {
 		`{"host":"mail.example.org"}`, `{"port":2525}`, `{"mode":"tls"}`, `{"user":"other"}`, `{"ca":` + string(ca) + `}`,
 		`{"password":"placeholder-other"}`, `{"password":""}`, `{"from":"other@example.org"}`, `{"from_name":"Other"}`,
 		`{"reply_to":"other@example.org"}`, `{"on":false}`, `{"security_notices":false}`,
+		`{"per_hour":49}`, `{"per_day":1}`,
 	} {
 		got := n.call(t, "PUT", mailRoute, n.olgaSession, body, "")
 		if got.status != 403 || got.code != "password_needed" {
@@ -50,7 +53,7 @@ func TestMailRedirectAndSilenceAskThePasswordItself(t *testing.T) {
 		t.Errorf("written unasked: %+v", now)
 	}
 	// the mark is enough for the rest, and for a field sent as it is
-	for _, body := range []string{`{"per_hour":60}`, `{"per_day":90,"on":true}`, `{"security_notices":true,"host":"localhost"}`} {
+	for _, body := range []string{`{"per_hour":60}`, `{"per_day":900,"on":true}`, `{"security_notices":true,"host":"localhost"}`} {
 		if got := n.call(t, "PUT", mailRoute, n.olgaSession, body, ""); got.status != 200 {
 			t.Errorf("%s: %d %s", body, got.status, got.text)
 		}
@@ -142,6 +145,10 @@ func TestMailOffByARestoreOfTheSettings(t *testing.T) {
 	}{
 		"another smarthost":    {func(m *store.Mail) { m.Host = "mail.example.org" }, true},
 		"the notices switched": {func(m *store.Mail) { m.NoticesOff = true }, true},
+		"switched off":         {func(m *store.Mail) { m.On = false }, true},
+		"another sender":       {func(m *store.Mail) { m.From = "other@example.org" }, true},
+		"another sender name":  {func(m *store.Mail) { m.FromName = "Other" }, true},
+		"another reply adress": {func(m *store.Mail) { m.ReplyTo = "other@example.org" }, true},
 		"another limit":        {func(m *store.Mail) { m.PerHour = 5 }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -177,5 +184,106 @@ func TestMailOffByARestoreOfTheSettings(t *testing.T) {
 				t.Errorf("held %v, on %v, reported %+v", got.Off, now.On, rep.MailOff)
 			}
 		})
+	}
+}
+
+// A password sent asks the password itself also where it is the one stored,
+// so that a mark tries no guess of it; so does a limit lowered, whose notice
+// goes past the day's bound.
+func TestMailStoredPasswordAndLimitsAskThePasswordItself(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.confirmed(t, n.olga, "olga@example.org")
+	put := func(body string) {
+		t.Helper()
+		cardOf(t, n, "PUT", mailRoute, body, n.olgaProof(t))
+		n.s.notices.Wait()
+	}
+	unasked := func(body string) {
+		t.Helper()
+		if got := n.call(t, "PUT", mailRoute, n.olgaSession, body, ""); got.status != 403 || got.code != "password_needed" {
+			t.Errorf("%s: %d %s", body, got.status, got.text)
+		}
+	}
+	_, secret, err := n.st.Mail(t.Context())
+	if err != nil || secret.Password == "" {
+		t.Fatal("no password stored", err)
+	}
+	put(`{"per_hour":40}`) // the session is marked
+	unasked(`{"password":"` + secret.Password + `"}`)
+	for i := range ownerNoticesPerDay {
+		put(`{"per_hour":` + strconv.Itoa(100+i) + `}`)
+	}
+	sent := changedNotices(t, n.fake, "olga@example.org")
+	unasked(`{"per_hour":1}`)
+	put(`{"per_hour":1}`)
+	put(`{"per_day":1}`)
+	if k := changedNotices(t, n.fake, "olga@example.org"); k != sent+2 {
+		t.Errorf("%d notices of the lowered limits, want %d", k, sent+2)
+	}
+}
+
+// What the write finds is judged again: a change made between the read and
+// the write does not let a mark widen the reset, lower a limit or lift a
+// hold.
+func TestMailWriteAsksOfWhatItFinds(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		body   string
+		meets  func(*store.Mail)
+		status int
+		stays  func(store.Mail) bool
+	}{
+		"the reset switched off meanwhile": {`{"reset":true}`, func(m *store.Mail) { m.Reset = false }, 403, func(m store.Mail) bool { return !m.Reset }},
+		"a role left out meanwhile": {`{"reset_excluded":[]}`, func(m *store.Mail) { m.ResetExcluded = []string{store.RoleViewer} }, 403,
+			func(m store.Mail) bool { return len(m.ResetExcluded) == 1 }},
+		"a limit raised meanwhile": {`{"per_hour":30}`, func(m *store.Mail) { m.PerHour = 90 }, 403, func(m store.Mail) bool { return m.PerHour == 90 }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			n := startNotices(t)
+			cardOf(t, n, "PUT", mailRoute, `{"reset":true,"per_hour":30}`, n.olgaProof(t))
+			n.meanwhile(t, func() {
+				if _, _, err := n.st.SetMail(t.Context(), func(m *store.Mail) error { c.meets(m); return nil }, nil, 0); err != nil {
+					t.Error(err)
+				}
+			})
+			got := n.call(t, "PUT", mailRoute, n.olgaSession, c.body, "")
+			m, _, err := n.st.Mail(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.status != c.status || !c.stays(m) {
+				t.Errorf("%d %s, stored %+v", got.status, got.text, m)
+			}
+		})
+	}
+	t.Run("a hold that came meanwhile", func(t *testing.T) {
+		t.Parallel()
+		n := startNotices(t)
+		cardOf(t, n, "PUT", mailRoute, `{"per_hour":30}`, n.olgaProof(t))
+		dir := backupDir(t, n.addressRig)
+		n.meanwhile(t, func() {
+			if _, err := n.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir}); err != nil {
+				t.Error(err)
+			}
+		})
+		n.call(t, "PUT", mailRoute, n.olgaSession, `{"on":true}`, "")
+		held, err := n.st.MailRestore(t.Context())
+		if err != nil || !held.Off {
+			t.Errorf("the hold lifted on a mark: %+v %v", held, err)
+		}
+	})
+}
+
+// meanwhile does do once, at the next ask of the password: after the request
+// has read the settings, before it writes them.
+func (n *noticeRig) meanwhile(t *testing.T, do func()) {
+	t.Helper()
+	var once sync.Once
+	now := n.s.opts.askClock
+	n.s.opts.askClock = func() time.Time {
+		once.Do(do)
+		return now()
 	}
 }

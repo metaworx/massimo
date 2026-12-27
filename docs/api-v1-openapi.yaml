@@ -3743,11 +3743,12 @@ paths:
         The fields given; a field left out stays, the password too, and ""
         removes it. A change of host, port, mode, user or ca removes the
         stored password unless the request sends one. A change of host,
-        port, mode, user, ca, password, from, from_name or reply_to,
-        switching mail or the security notices off, lifting a restore's hold
-        and the reset turned on or widened ask the password itself or a proof
-        of it, never a session's mark (403 password_needed, or
-        mail_needs_password for a user without one).
+        port, mode, user, ca, from, from_name or reply_to, a password field
+        sent at all, per_hour or per_day lowered, switching mail or the
+        security notices off, lifting a restore's hold and the reset turned
+        on or widened ask the password itself or a proof of it, never a
+        session's mark (403 password_needed, or mail_needs_password for a
+        user without one).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}

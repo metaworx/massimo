@@ -4746,7 +4746,8 @@ none is brought over either, and the line counts them as left.
 ##### Mail off by a restore
 
 A restore of `users`, and one of `settings` that brings another mail server
-(host, port, mode, user or CA certificate) or another switch of the security
+(host, port, mode, user or CA certificate), another sender or reply address,
+mail switched off where it was on, or another switch of the security
 notices (`internal/store/mail_off.go`), writes in its own
 transaction, whether or not mail is set up:
 

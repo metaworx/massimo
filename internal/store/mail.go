@@ -85,6 +85,14 @@ type mailPassword struct {
 // (serverMark).
 func (m Mail) sameServer(o Mail) bool { return m.serverMark() == o.serverMark() }
 
+// Redirected reports whether m sends mail elsewhere or in another name than
+// old does: the server, the account, the certificate's authorities, or the
+// sender and where replies go.
+func (m Mail) Redirected(old Mail) bool {
+	return m.Host != old.Host || m.Port != old.Port || m.Mode != old.Mode || m.User != old.User || m.CA != old.CA ||
+		m.From != old.From || m.FromName != old.FromName || m.ReplyTo != old.ReplyTo
+}
+
 // MailSecret is what the store holds of the smarthost's password.
 type MailSecret struct {
 	Set      bool   // one is stored

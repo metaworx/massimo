@@ -1,2 +1,2 @@
-- **Mail settings ask the password**: sending mail elsewhere, silencing
-  it or widening the reset needs the password itself, not a recent entry.
+- **Mail settings ask the password**: redirecting or silencing mail, a
+  lower limit and a wider reset need the password, not a recent entry.

@@ -769,9 +769,9 @@ which passes it on and signs it with DKIM.
   Changing the smarthost, port, connection, user name or CA certificate
   forgets it, so enter it again with the change.
 - A change of the smarthost, port, connection, user name, password,
-  CA certificate, sender or reply-to address, and switching mail
-  or the security notices off, asks for your password every time:
-  an owner without one sets one first.
+  CA certificate, sender or reply-to address, a lower limit per hour
+  or day, and switching mail or the security notices off,
+  asks for your password every time: an owner without one sets one first.
 - For a smarthost with its own **CA certificate**: whoever holds that authority
   and can answer for the server's name reads the password and every link.
 - **Send test mail** sends one message by the saved settings,
@@ -782,8 +782,9 @@ which passes it on and signs it with DKIM.
   the one chosen under **My settings**,
   else the browser's at their last sign-in, else English.
 - To switch mail off, use **Send mail**, or `massimo mail off` on the box.
-- **After a restore of the users**, or of settings with another mail server
-  or another **Security notices** switch, mail is off, so that you can look
+- **After a restore of the users**, or of settings with another mail server,
+  sender or reply-to address, with mail switched off
+  or with another **Security notices** switch, mail is off, so that you can look
   before anything is mailed.
   The card says so and how many mails wait, and the log holds a warning.
   Switch **Send mail** on and save to send them,
