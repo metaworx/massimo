@@ -1,4 +1,4 @@
-# AP AlertsStored v1.9: Open alerts kept on the row
+# AP AlertsStored v1.10: Open alerts kept on the row
 
 ## TL;DR
 
@@ -20,8 +20,8 @@ and the list reads only the open rows.
   a backfill runs the current rules once, in the background after the start
 - release 0.21; pull requests into `main`, which is 0.21 now;
   merging them is the owner's
-- the migration: 0302, `min_reader` 302, after `0301_config_runs`
-  (AP HouseSettings), which `main` took first
+- the migration: 0303, `min_reader` 303, after
+  `0302_guest_without_configure` (#1078), which `main` took first
 - during the backfill the list answers `pending` (D7-A)
 - pruning keeps open alerts a person must settle (D8-A),
   but failed sign-ins and the two proxy kinds age out again (D9-A)
@@ -149,6 +149,22 @@ Two changes of `main` reach the blocks:
   before it settles by that row.
   The equivalence test's logs hold count lines,
   and a test writes counted lines through the writer.
+
+### The number and `main` at v1.10
+
+`main` holds `0302_guest_without_configure.sql` (#1078) after
+`0301_config_runs.sql`, so D5-B gives this plan **0303**, `min_reader` 303.
+Where this document says 0301 or, in "The number and `main` at v1.9", 0302 for
+this plan's migration, it means 0303, and "the version before it" is 302.
+The measurements dated before v1.10 were taken under the number they name.
+
+`0302_guest_without_configure` deletes one row of `role_capabilities` and
+keeps `min_reader` 202.
+It touches neither the log nor `settings`, and who may see or settle an alert
+is asked of other capabilities than `configure`,
+so the column, the backfill and the down part stay as they were.
+This plan's down part takes a file back to 302;
+the guest's `configure` stays gone there, as 0302's down part gives nothing back.
 
 ### Asked at v1.3, taken at v1.4
 
@@ -790,8 +806,8 @@ merging it is the owner's (Discussion, "The run").
   one bullet of at most 3 lines wrapped at 73,
   so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
   `packaging/line` on `main` says 0.21 since #934.
-- **The migration's number** is `<N>` below: 0302, `min_reader` 302
-  ("The number and `main` at v1.9").
+- **The migration's number** is `<N>` below: 0303, `min_reader` 303
+  ("The number and `main` at v1.10").
 - **What is built.**
   Blocks 1 to 3 are built and committed locally (`claude/alertsstored-b1`,
   `-b2`, `-b3`), with 0301 and with D9-A:
@@ -1046,7 +1062,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.9`
+The plan: `chore(aps): +AlertsStored v1.10`
 
 Block 1:
 
@@ -1138,3 +1154,6 @@ Assisted-by: claude-code:claude-opus-5-6
   `config_run` is a timed kind; AP ProxyLimits' count lines are settled as
   their kind, and the tests hold that.
   The Pi 1 mark measured again: 28.7 to 34.1 s, not clearly met.
+- v1.10 (2026-12-27): `main` merged into the blocks' branches.
+  The migration is 0303, `min_reader` 303, `main` holding
+  `0302_guest_without_configure` (#1078), which changes nothing of this plan's.
