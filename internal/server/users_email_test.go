@@ -815,6 +815,24 @@ func TestEmailOfEveryStateInNoRow(t *testing.T) {
 	if got := a.call(t, "PUT", one, a.olgaSession, `{"email":"changed.private@example.org"}`, proofFor(t, a.s, a.olga.ID)); got.status != 200 {
 		t.Fatalf("change: %d %s", got.status, got.text)
 	}
+	// refused writes name the address neither: its refusal is in the audit
+	own := "/api/v1/me/profile/identities"
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"POST", own, `{"provider":"cloud","email":"mine.private@example.org"}`, 201},
+		{"POST", "/api/v1/users/ann/identities", `{"provider":"cloud","email":"changed.private@example.org"}`, 409},
+		{"POST", own, `{"provider":"cloud","email":"mine.private@example.org"}`, 409},
+		{"PUT", one, `{"email":"mine.private@example.org"}`, 409},
+		{"POST", "/api/v1/users/ann/identities", `{"provider":"cloud","email":"bad.private@"}`, 400},
+		{"POST", own, `{"provider":"cloud","email":"bad.private@"}`, 400},
+		{"PUT", one, `{"email":"bad.private@"}`, 400},
+	} {
+		if got := a.call(t, c.method, c.path, a.olgaSession, c.body, proofFor(t, a.s, a.olga.ID)); got.status != c.status || c.status >= 400 && strings.Contains(got.text, "private@") {
+			t.Errorf("%s %s %s: %d %s", c.method, c.path, c.body, got.status, got.text)
+		}
+	}
 	a.noAddressKept(t, "private@")
 }
 
