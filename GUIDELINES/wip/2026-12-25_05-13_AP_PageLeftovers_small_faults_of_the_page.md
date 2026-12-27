@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.6: small faults of the page
+# AP PageLeftovers v1.7: small faults of the page
 
 ## TL;DR
 
@@ -17,7 +17,10 @@ each with the test that shows it.
   writes over it → kept
 - save between a sign-in and the read of who it is: can go under the new
   user → nothing is saved until the page has read who signed in
-- Blocks 1 to 6 and 8 to 10 on `maint/0.19` → `maint/0.20` → `main`;
+- request sent again after another sign-in, under the newer one → keeps
+  the token it was first sent with, else not sent
+- a late `/me` answer paired with a newer token → not taken, read again
+- Blocks 1 to 6 and 8 to 11 on `maint/0.19` → `maint/0.20` → `main`;
   Block 7 on `main`
 
 ### Blocks
@@ -32,6 +35,7 @@ each with the test that shows it.
 8. The personal page's title is not cut
 9. A scheme waiting behind the settings' save is kept
 10. No preference is saved before the page has read who signed in
+11. A request keeps its sign-in, and who is in is taken with its token
 
 ## Discussion
 
@@ -158,6 +162,15 @@ In this plan `ui/` is `internal/server/ui/`.
     it rewrites settled code, and leaves 0.19 and 0.20 with the fault.
   - E (not taken): a check at the server alone:
     it adds to the API on a maintenance line.
+- **D14-A.** Two faults older than Block 10, which its "What stays" named:
+  a request sent again reads the page's token anew,
+  and `takeMe` notes the token held when `/me` answers,
+  not the one the read was sent with
+  (the owner, 2026-12-26, asked as "PageLeftovers.D14").
+  A taken by the owner, 2026-12-26.
+  - A (taken): a new Block 11 closes both.
+  - B (not taken): both are left, named in the plan.
+  - C (not taken): a Block 11 for the retries only.
 
 ### Not in this plan
 
@@ -1050,17 +1063,9 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
 - What changes for the user: after a card closed early, the same user's
   held changes are saved once the page has read who is in,
   not at once.
-- What stays:
-  - `takeMe` notes the token held when the answer of `/me` is taken,
-    not the one the read was sent with: a read sent before a sign-in
-    and answered after it, before the sign-in has read who it is,
-    pairs the user before with the new token;
-  - a request sent once more reads the token anew:
-    `apiRequest`'s two retries (a clock found off,
-    a first sending still running), and `api`'s after the unlock
-    and the password's dialogs,
-    so that a save begun under one sign-in can be sent again
-    under a newer one;
+- What stays (two orderings more are closed by Block 11:
+  an answer of `/me` taken with another token than its read's,
+  and a request sent once more under a newer sign-in):
   - three preferences are saved without asking the rule:
     `log.seen` (`ui/src/log/alerts.ts`),
     `signins.hidden` and `factor_resets.hidden`
@@ -1118,6 +1123,87 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
 - **Upward:** 0.19 into 0.20, then into `main`,
   where this revision replaces `main`'s v1.5 of the plan.
 
+### Block 11: A request keeps its sign-in, and who is in is taken with its token
+
+- Line: `maint/0.19`, merged into `maint/0.20`, then into `main`.
+- Two rules (D14-A).
+  A request keeps the token it was first sent with across its own
+  sendings: where the page holds another by then, or none,
+  it is not sent again and fails as not sent,
+  or, where the server has answered that the first sending still runs,
+  as no answer: it may have been done all the same.
+  An answer of `/me` is taken only as the user of the token
+  the read was sent with: else it is not taken and the page reads again.
+- `ui/app.js`:
+  - `apiRequest` takes the token of the first sending (`first`);
+    its retries (a clock found off, a first sending still running)
+    and `api`'s after the unlock and the password's dialogs pass it on,
+    and a request whose bearer differs fails (`lateNotSent`, status 401),
+    one first sent without a token among them;
+    after `idempotency_running` it fails by `noAnswer` instead,
+    since the server has the change and doing it again would do it twice;
+  - `apiRaw` does the same for what is not a read, over its own retries;
+    a read of it goes on as a read sent again after a sign-in does;
+  - `apiRequest` notes beside every answer the token it went with
+    (`readWith`), a weak map, so that no caller changes.
+- `ui/login.js`:
+  - `takeMe` takes an answer only where it was read with the token held,
+    and says whether it did;
+  - `loadMe` reads again where an answer or a refusal is not the held
+    token's: each further read needs the token to have changed while the
+    one before was out, so that it settles;
+  - the card's read is kept with its own token (`meAfterSignIn`).
+- What changes for the user:
+  - a change that had to be sent again after another sign-in,
+    or after a sign-out, is said not sent and not stored for the newer
+    user; after a dismissed dialog or a sign-in of the same user
+    under a new session it is to be made again;
+  - a slow read of who is in never shows the user before as signed in
+    under the new one.
+- What stays:
+  - a read sent again takes the token held, as a read refused with `401`
+    already does: it stores nothing;
+  - a read of who is in that fails without an answer (no network)
+    keeps what was known only where that was read with the token held,
+    as before;
+    a `500` is an answer to a token: one of another token than the held
+    is not taken and the page reads again, one of the held token keeps
+    what was known as before;
+  - the same user under a new session inside the wait for a running
+    write no longer learns its real outcome, which the sending again
+    with the same key told them before:
+    they read that it may have been done all the same;
+  - where the session ends inside the wait for a running write and nothing
+    else has noticed, the page still holds the token: it is asked for again,
+    meets a plain `401` and is said not sent, though the first sending may
+    have been done, as on `maint/0.19` before.
+- Tests, in `tools/ui-test/test_sign_in_resend.py`,
+  with the kit's held requests:
+  - a preference `PUT` and a write of another kind answered
+    `409 idempotency_running`, another user signed in meanwhile:
+    no second sending, the write fails as may have been done;
+  - the same for `clock_off` on the app's signed requests: not sent,
+    but as may have been done where a sending was found running before;
+  - the unlock and password dialogs' sending again after another
+    sign-in: not sent;
+  - a read of who is in held across another user's sign-in:
+    not taken, one further read, and the new user shown;
+  - an answer of `/me` that is no object: read once.
+  All fail without the fix.
+- Docs: `docs/ui.md`, the requests sent again and who is signed in.
+- CHANGELOG:
+  `CHANGELOG.d/0.19/Fixed/claude-pageleftovers-sent-again.md`,
+  "- A change sent again after another user signed in is no longer stored for
+  them, and a late answer of who is in no longer names the user before."
+- **Verification:**
+  `tools/ui-test/run.sh smoke test_sign_in_resend.py`,
+  `test_preferences.py` and `test_key_proof.py` in the four cases;
+  `make ui-check`; the `TestUI` run and the guards of Block 1;
+  `gofmt -l .`; `go vet` for linux, windows and darwin.
+  The whole suite is CI's.
+- **Upward:** 0.19 into 0.20, then into `main`;
+  `ui/app.js` differs between the lines: take each line's neighbours.
+
 ## Proposed commit message
 
 Registration, made:
@@ -1136,9 +1222,12 @@ Revision v1.4, made:
 Revision v1.5, made:
 `chore(aps): +PageLeftovers v1.5` -
 "Block 7 keeps the preview ids, and Block 9 names one more hole."
-This revision:
+Revision v1.6, made:
 `chore(aps): +PageLeftovers v1.6` -
 "D13-D and Block 10."
+This revision:
+`chore(aps): +PageLeftovers v1.7` -
+"D14-A and Block 11."
 
 One per block:
 
@@ -1154,9 +1243,13 @@ One per block:
 8. `fix(ui): The personal page's title is not cut beside Forget key`
 9. `fix(ui): A scheme waiting behind the settings' save is kept`
 10. `fix(ui/prefs): No save before the page has read who signed in`
+11. `fix(ui): A request keeps its sign-in, and who is in is taken with its token`
 
 ## Change History
 
+- v1.7 (2026-12-26): the owner's decision D14-A and the new Block 11,
+  which closes the retried request and the slow read of who is in
+  that Block 10's "What stays" named.
 - v1.6 (2026-12-26): the owner's decision D13-D and the new Block 10,
   which closes the two orderings that Block 9's "What stays" named.
   The preview ids are read by a UI test: the Analysis says so.
