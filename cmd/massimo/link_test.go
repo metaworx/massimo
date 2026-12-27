@@ -14,8 +14,10 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +95,37 @@ func TestLinkCommand(t *testing.T) {
 	}
 }
 
+// linkAddresses are the addresses of a link as the app reads them, the "a" of
+// its fragment, in order. The "name" of a link is the machine's host name and
+// its "n" a random node id, which a test cannot know and which can hold any
+// digits or word: a test that says what a link does not hold looks at the
+// addresses, never at the text of the whole link.
+func linkAddresses(t *testing.T, link string) []string {
+	t.Helper()
+	u, err := url.Parse(strings.TrimSuffix(link, "\n"))
+	if err != nil {
+		t.Fatalf("the link %q: %v", link, err)
+	}
+	q, err := url.ParseQuery(u.EscapedFragment())
+	if err != nil {
+		t.Fatalf("the fragment of the link %q: %v", link, err)
+	}
+	return q["a"]
+}
+
+// The addresses of a link are those of its "a" alone: a host name that holds a
+// port or a word of an address does not make it one of them.
+func TestLinkAddressesLeaveTheHostName(t *testing.T) {
+	t.Parallel()
+	const link = "https://app.massimo.metaworx.ch/add#v=1&n=0191-8443-heating&a=https://set.example.invalid/&a=https://%5B2001:db8::7%5D:62910/&name=runner-8443-heating-7f3a\n"
+	if got, want := linkAddresses(t, link), []string{"https://set.example.invalid/", "https://[2001:db8::7]:62910/"}; !slices.Equal(got, want) {
+		t.Errorf("addresses %q, want %q", got, want)
+	}
+	if linkAddresses(t, "https://app.massimo.metaworx.ch/add#v=1&n=x&name=heating-8443\n") != nil {
+		t.Error("an address in a link that has none")
+	}
+}
+
 // proxyCertFile writes a proxy's certificate naming the hosts, made now, to
 // a file of dir.
 func proxyCertFile(t *testing.T, dir, name string, hosts ...string) string {
@@ -158,14 +191,18 @@ func TestLinkCommandProxyCertHost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// the link's name is the machine's host name, which can hold any four digits or word: the addresses are judged, never the whole text
+	addressWith := func(out, part string) bool {
+		return slices.ContainsFunc(linkAddresses(t, out), func(a string) bool { return strings.Contains(a, part) })
+	}
 	for _, seen := range []string{"https://heating.example.invalid:8443", "https://foreign.example.invalid:8443"} {
 		proxied(seen)
-		if out, err = run(); err != nil || !strings.Contains(out, "&a=https://heating.example.invalid/&") || strings.Contains(out, "8443") {
+		if out, err = run(); err != nil || !strings.Contains(out, "&a=https://heating.example.invalid/&") || addressWith(out, "8443") {
 			t.Fatalf("a proxied request at %s: %v %q", seen, err, out)
 		}
 	}
 	t.Setenv(env.PublicURL, "https://set.example.invalid")
-	if out, err = run(); err != nil || !strings.Contains(out, "&a=https://set.example.invalid/&") || strings.Contains(out, "heating") {
+	if out, err = run(); err != nil || !strings.Contains(out, "&a=https://set.example.invalid/&") || addressWith(out, "heating") {
 		t.Fatalf("MASSIMO_PUBLIC_URL wins: %v %q", err, out)
 	}
 	t.Setenv(env.PublicURL, "")
