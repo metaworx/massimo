@@ -55,10 +55,56 @@ func (a askRig) ask(t *testing.T, pending string) (int, string) {
 	return callAPI(t, a.ts, "POST", askManagerRoute, "", `{"pending":"`+pending+`"}`)
 }
 
+// ends waits until done holds, a wait for each row of the outbox that ends
+// meanwhile.
+func (a askRig) ends(t *testing.T, what string, done func([]store.OutboxMail) bool) {
+	t.Helper()
+	ended := func() (n int) {
+		for _, m := range a.rows(t) {
+			if m.State != store.MailQueued && m.State != store.MailSending {
+				n++
+			}
+		}
+		return n
+	}
+	for {
+		had := ended()
+		if done(a.rows(t)) {
+			return
+		}
+		testkit.Eventually(t, what, func() bool { return ended() > had })
+	}
+}
+
+// drained waits until what was to be queued is, and nothing waits to be
+// sent: told counts what comes after as what was told.
+func (a askRig) drained(t *testing.T) {
+	t.Helper()
+	a.s.notices.Wait()
+	a.ends(t, "the outbox empty", func(rows []store.OutboxMail) bool {
+		return !slices.ContainsFunc(rows, func(m store.OutboxMail) bool {
+			return m.State == store.MailQueued || m.State == store.MailSending
+		})
+	})
+}
+
+// askMails counts the rows a request makes, and no other: the worker and the
+// notices of other changes queue theirs when they get to it.
+func (a askRig) askMails(t *testing.T) (n int) {
+	t.Helper()
+	for _, m := range a.rows(t) {
+		if m.Kind == kindFactorAsk || m.Kind == kindFactorAskMore || m.Kind == noticeFactorAsked {
+			n++
+		}
+	}
+	return n
+}
+
 // asked asks, wants the answer of a request taken, waits for what it mails
 // and returns it.
 func (a askRig) asked(t *testing.T, pending string) []noticed {
 	t.Helper()
+	a.drained(t)
 	return a.told(t, func() {
 		if status, text := a.ask(t, pending); status != 200 || strings.Join(strings.Fields(text), "") != `{"ok":true}` {
 			t.Fatalf("ask: %d %q", status, text)
@@ -336,13 +382,13 @@ func TestAskManagerAnswerAlike(t *testing.T) {
 	if offered(off) {
 		t.Errorf("mail off, still offered: %s", off.text)
 	}
-	before := len(a.rows(t))
+	before := a.askMails(t)
 	if status, text := a.ask(t, off.Pending); status != 409 || answerCode(text) != "mail_off" {
 		t.Errorf("mail off: %d %s", status, text)
 	}
 	a.s.notices.Wait()
-	if len(a.rows(t)) != before {
-		t.Error("mail off queued a mail")
+	if got := a.askMails(t); got != before {
+		t.Errorf("mail off queued %d mails of the request", got-before)
 	}
 }
 

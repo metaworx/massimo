@@ -404,6 +404,7 @@ func TestMailNoticeUserDeleted(t *testing.T) {
 	n.s.notices.Wait()
 	n.ok(t, 200, "DELETE", "/api/v1/users/ann", n.olgaSession, "", n.olgaProof(t))
 	n.s.notices.Wait()
+	n.refused(t)
 	n.fake.SetReply(smtpfake.MAIL, "")
 	n.clock.Add(time.Hour)
 	n.s.wakeMail()

@@ -56,24 +56,12 @@ func (a askRig) resume(t *testing.T) (string, int) {
 	t.Helper()
 	a.fake.SetReply(smtpfake.AUTH, "")
 	a.s.mailChanged()
-	// other mails go before it: a wait for each that ends
-	ended := func() (n int) {
-		for _, m := range a.rows(t) {
-			if m.State != store.MailQueued && m.State != store.MailSending {
-				n++
-			}
-		}
-		return n
-	}
+	// other mails go before it
 	var state string
-	for {
-		had := ended()
+	a.ends(t, "the request ended", func([]store.OutboxMail) bool {
 		state = a.askRows(t, kindFactorAsk)[0].State
-		if state != store.MailQueued && state != store.MailSending {
-			break
-		}
-		testkit.Eventually(t, "the request ended", func() bool { return ended() > had })
-	}
+		return state != store.MailQueued && state != store.MailSending
+	})
 	subject := mailTables(t)["en"]["mail."+kindFactorAsk+".subject"]
 	taken := 0
 	for _, m := range a.fake.Messages() {
@@ -572,12 +560,12 @@ func TestAskManagerHeldByRestore(t *testing.T) {
 	if strings.Contains(step.text, "ask_manager") {
 		t.Errorf("the request is offered while mail is held: %s", step.text)
 	}
-	before := len(a.rows(t))
+	before := a.askMails(t)
 	if status, text := a.ask(t, step.Pending); status != 409 || !strings.Contains(text, `"mail_off"`) {
 		t.Errorf("ask while held: %d %s", status, text)
 	}
 	a.s.notices.Wait()
-	if got := len(a.rows(t)); got != before {
+	if got := a.askMails(t); got != before {
 		t.Errorf("a held request queued %d mails", got-before)
 	}
 
