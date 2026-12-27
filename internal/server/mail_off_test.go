@@ -163,6 +163,9 @@ func TestMailOffByRestoreDismissed(t *testing.T) {
 				_, ids := mailAlerts(t, n)
 				path = "/api/v1/log/alerts/" + strconv.FormatInt(ids[0], 10) + "/settle"
 			}
+			// nor does the mark of one just entered: a change that a mark
+			// passes leaves the session marked
+			cardOf(t, n, "PUT", "/api/v1/mail", `{"per_hour":100}`, n.olgaProof(t))
 			if got := n.call(t, "POST", path, n.olgaSession, "", ""); got.status != 403 || !strings.Contains(got.text, `"password_needed"`) {
 				t.Fatalf("unasked: %d %s", got.status, got.text)
 			}
