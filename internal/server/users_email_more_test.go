@@ -311,6 +311,14 @@ func TestEmailWriteKeepsNoCommandRow(t *testing.T) {
 	if n := count(); n != 0 {
 		t.Errorf("%d command rows of address writes", n)
 	}
+	// giving up the address that waits names it too
+	a.own(t, "ann@example.org")
+	if got := a.call(t, "PUT", ownRoute, a.annSession, `{"drop_pending":"ann@example.org","current_password":"`+annPassword+`"}`, ""); got.status != 200 {
+		t.Fatalf("drop: %d %s", got.status, got.text)
+	}
+	if n := count(); n != 0 {
+		t.Errorf("%d command rows with the address given up", n)
+	}
 	a.call(t, "PUT", ownRoute, a.annSession, `{"display_name":"Ann"}`, "")
 	if n := count(); n != 1 {
 		t.Errorf("%d command rows after a change of the name", n)

@@ -120,3 +120,28 @@ func TestKeptAddressWaitsAnew(t *testing.T) {
 		t.Errorf("restored %+v, kept %+v", got, kept)
 	}
 }
+
+// A change of the account's address takes the release link mailed before it.
+// Its callers delete links of their own besides, so moved is asked alone.
+func TestMovedDropsTheReleaseLinkBefore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b, bob := resetBox(t)
+	if err := b.s.NewMailLink(ctx, "release-before", LinkRelease, bob.ID, "old@example.org", b.s.Now().Add(time.Hour), b.s.Now()); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := b.s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := b.s.moved(ctx, tx, bob.ID, &UserEmail{}, b.s.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n := releaseLinks(t, b.s); n != 0 {
+		t.Errorf("%d release links", n)
+	}
+}
