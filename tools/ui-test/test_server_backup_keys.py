@@ -3,7 +3,8 @@
 """Maintenance → Server backups, the keys' labels and kinds (AP
 ServerBackup, Block 14), against the server run.sh starts: a key's label
 changed in its row, Save off until it differs, an empty one naming the
-key by its fingerprint; Make a key with the kind the box's keys no
+key by its fingerprint; a key made, a label saved and a key removed
+whose read of the keys fails after them; Make a key with the kind the box's keys no
 longer take off, the choice's line saying why, and both on again once
 no key is set; an ssh-ed25519 line pasted without a label named by its
 comment, the fingerprint in it left out. As test_server_backups.py,
@@ -11,8 +12,8 @@ each test starts from nothing and takes away what it made (backups_cleaned)."""
 import pytest
 
 from conftest import api_call, backup_key_made, backups_cleaned
-from helpers import (named_buttons, scaled_ms, show_view, wait_until, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
-                     maintenance_shown, page_text)
+from helpers import (assert_saved_but_not_read, choose_dots, frames, hold, named_buttons, refuse_the_read, scaled_ms, show_view, unhold, wait_held, wait_until,
+                     BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API, maintenance_shown, page_text)
 
 
 def ssh_line(case):
@@ -84,6 +85,135 @@ def test_key_label_changed_in_place(page, case, watch):
         assert keys_msg_is(page, refused), page.locator("#sb-keys-msg").inner_text()
         assert field.input_value() == "x" * 101, "the draft kept"
     finally:
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+# The read of the keys, and what a refused one answers.
+KEYS_READ, KEYS_URL = "**/api/v1/server-backup-keys", "/api/v1/server-backup-keys"
+UNREAD = "the keys are not to be read now"
+
+
+def key_row(page):
+    """The one key the server has, and its row, Maintenance shown."""
+    key = api_call("GET", BACKUP_KEYS_API)[0]
+    show_view(page, "maint")
+    row = page.locator(f".sb-key[data-uuid='{key['uuid']}']")
+    row.wait_for(timeout=scaled_ms(10))
+    row.scroll_into_view_if_needed()
+    return key["uuid"], row
+
+
+@pytest.mark.fresh_session
+def test_a_key_made_shows_its_secret_though_the_read_after_it_fails(page, case, watch):
+    """A key made and the read of the keys that follows refused (503): the
+    key has its row all the same, with its secret part, which the server
+    gives once. Its last six characters typed confirm it, and with that
+    read refused too the row asks no more and the secret part goes. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked."""
+    backups_cleaned()
+    try:
+        show_view(page, "maint")
+        page.locator(BACKUPS_CARD).scroll_into_view_if_needed()
+        page.locator(".sb-keys-none").wait_for(timeout=scaled_ms(10))
+        page.locator("#sb-key-add").click()
+        page.fill("#sb-key-label", "made")
+        refused = refuse_the_read(page, watch, KEYS_READ, KEYS_URL, UNREAD)
+        page.locator("#sb-key-new button[type=submit]").click()
+        assert wait_held(page, refused), "the keys are read again after the key"
+        assert_saved_but_not_read(page, "sb-keys-msg", page_text(page, "serverbackup.key.madeSaid", label="made"), UNREAD)
+        key = api_call("GET", BACKUP_KEYS_API)[0]
+        row = page.locator(f".sb-key[data-uuid='{key['uuid']}']")
+        assert row.count() == 1 and page.locator(".sb-key").count() == 1, "one row, the key made"
+        secret = row.locator(".sb-identity").inner_text().strip()
+        row.locator(f"#sb-key-{key['uuid']}-six").fill(secret[-6:])
+        del refused[:]
+        row.locator(".sb-key-confirm-btn").click()
+        assert wait_held(page, refused), "the keys are read again after the confirmation"
+        assert_saved_but_not_read(page, "sb-keys-msg", page_text(page, "serverbackup.key.confirmed", label="made"), UNREAD)
+        assert row.locator(".sb-key-confirm").count() == 0 and row.locator(".sb-key-pending").count() == 0, "a key, asking no more"
+        assert row.locator(".sb-identity").count() == 0, "its secret part gone"
+    finally:
+        page.unroute(KEYS_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_an_older_read_does_not_take_a_made_key_away(page, case):
+    """The read of the keys that Maintenance's showing sends held, a key
+    made meanwhile and read: the first read's answer, from before the key,
+    is dropped, and the row and its secret part stay. The page holds a
+    session of the owner's, its password just entered (fresh_session)."""
+    backups_cleaned()
+    held = []
+    try:
+        show_view(page, "tiles")
+        hold(page, KEYS_READ, "GET", held, [])
+        show_view(page, "maint")
+        page.locator(BACKUPS_CARD).scroll_into_view_if_needed()
+        assert wait_held(page, held), "the keys are read as Maintenance is shown"
+        page.locator("#sb-key-add").click()
+        page.fill("#sb-key-label", "made")
+        page.locator("#sb-key-new button[type=submit]").click()
+        assert wait_held(page, held, n=2), "and again after the key"
+        held[1].continue_()
+        assert keys_msg_is(page, page_text(page, "serverbackup.key.madeSaid", label="made"))
+        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(KEYS_URL)):
+            held[0].fulfill(status=200, content_type="application/json", body="[]")
+        frames(page)
+        assert page.locator(".sb-key").count() == 1 and page.locator(".sb-identity").is_visible(), "the key and its secret part stay"
+    finally:
+        unhold(page, KEYS_READ, held)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_key_label_saved_stays_though_the_read_after_it_fails(page, case, watch):
+    """A key's label saved and the read of the keys that follows refused
+    (503): the row and the field have the new label, Save off, and the line
+    says saved and why the list cannot be loaded."""
+    backups_cleaned()
+    backup_key_made()
+    try:
+        uuid, row = key_row(page)
+        field = page.locator(f"#sb-key-{uuid}-label")
+        save = row.locator(".sb-key-label-form button[type=submit]")
+        field.fill("desk")
+        refused = refuse_the_read(page, watch, KEYS_READ, KEYS_URL, UNREAD)
+        save.click()
+        assert wait_held(page, refused), "the keys are read again after the save"
+        assert_saved_but_not_read(page, "sb-keys-msg", page_text(page, "serverbackup.key.labelSaved", name="desk"), UNREAD)
+        assert row.locator(".panel-name").inner_text() == "desk", "the row named as saved"
+        assert field.input_value() == "desk" and save.is_disabled(), "the field as saved, Save off"
+    finally:
+        page.unroute(KEYS_READ)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_key_removal_says_that_the_list_is_old(page, case, watch):
+    """A key removed and the read of the keys that follows refused (503):
+    the row stays with the list not read again, its question closed and the
+    focus back on ⋯, and the line says removed and why the list cannot
+    be loaded."""
+    backups_cleaned()
+    backup_key_made()
+    try:
+        uuid, row = key_row(page)
+        choose_dots(row, ".sb-key-remove")
+        box = row.locator(".confirm-box")
+        box.wait_for()
+        refused = refuse_the_read(page, watch, KEYS_READ, KEYS_URL, UNREAD)
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, refused), "the keys are read again after the removal"
+        assert_saved_but_not_read(page, "sb-keys-msg", page_text(page, "serverbackup.key.removed", label="test"), UNREAD)
+        assert wait_until(page, f"!document.querySelector(\".sb-key[data-uuid='{uuid}'] .confirm-box\")", 5), "the question is closed"
+        assert wait_until(page, "document.activeElement?.classList.contains('sb-key-menu-sum')", 5), "the focus back on ⋯"
+        assert api_call("GET", BACKUP_KEYS_API) == [], "the server removed the key"
+    finally:
+        page.unroute(KEYS_READ)
         backups_cleaned()
     show_view(page, "tiles")
 
