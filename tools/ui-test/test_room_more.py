@@ -317,11 +317,11 @@ HOLIDAY_ROW = """(sel) => {
   const box = (el) => el.getBoundingClientRect();
   const first = box(tile.querySelector('.mode-row .mode-group > button'));
   const rows = [...tile.querySelectorAll('.devices .device')].flatMap((row) => {
-    const cells = [...row.querySelectorAll('.device-vals > .cell:not(.wide)')];
-    const right = cells.filter((c, i) => i % 2 === 1 && c.querySelector('.num').textContent !== '');
+    const right = [...row.querySelectorAll('.device-vals .cell.end')].filter((c) => c.querySelector('.num').textContent !== '');
     if (!right.length || !box(row).width) return [];
     const ends = [...right[right.length - 1].querySelectorAll('*')].map(box).filter((b) => b.width > 0).map((b) => b.right);
-    return [{ end: Math.round(Math.max(...ends) * 10) / 10, edge: Math.round(box(row).right * 10) / 10 }];
+    const cols = row.querySelector('.device-vals').children;
+    return [{ beside: Math.abs(box(cols[0]).top - box(cols[1]).top) <= 1, end: Math.round(Math.max(...ends) * 10) / 10, edge: Math.round(box(row).right * 10) / 10 }];
   });
   return { first: first.top, tools: box(tile.querySelector('.tile-tools .tool-btn')).top,
            wrapped: box(tile.querySelector('.mode-row .more-sum')).top >= first.bottom, rows,
@@ -336,7 +336,8 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
     when, wraps under AUTO and MANU, and the tile's tools stay at the top
     of the modes' row, level with AUTO, not centred on its two lines; in
     the open device list, each row's right column, Set and Actual, ends
-    at the row's right edge, at 390 px and at 1100 px. Measured in a look
+    at the row's right edge, at 390 px and at 1100 px, where the font
+    leaves room for both columns beside each other. Measured in a look
     in which More says the holiday, and the values are as old as a
     server's are all day, two digits (Reads.age), not as old as the run:
     once a run had lasted ten minutes, an age widened its cell (AP
@@ -355,7 +356,8 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
         assert geo["wrapped"] or case.width > 480, f"on a phone More wraps under AUTO: {geo}"
         assert abs(geo["tools"] - geo["first"]) <= 1, f"the tools level with AUTO: {geo}"
         assert geo["rows"], f"a device row with Set and Actual: {geo}"
-        assert all(abs(r["edge"] - r["end"]) <= 2 for r in geo["rows"]), f"the values end at the row's edge: {geo['rows']}"
+        assert all(abs(r["edge"] - r["end"]) <= 2 if r["beside"] else r["end"] <= r["edge"] for r in geo["rows"]), \
+            f"the values end at the row's edge, inside it where the font puts the right column under the left: {geo['rows']}"
     finally:
         tile.locator(".tile-info").click()
 
