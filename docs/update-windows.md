@@ -1,5 +1,7 @@
 # Updates from the web UI on Windows
 
+> A record of 2026-11-06: it may not describe the current state.
+
 The design for starting a software update of the Windows service from
 the web UI (☰ → Maintenance → Software update, the Update button)
 and from the API (`POST /api/v1/update`), the way it works on Linux and macOS.

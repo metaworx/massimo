@@ -21,13 +21,20 @@
  * trusted well clearing the line under the targets; an event of the
  * stream that a job of the server sent reads the list again while
  * Maintenance is shown, but not
- * while one of this page's own runs, whose reading follows anyway. An
- * answer after a sign-out is dropped (shared/session.ts).
+ * while one of this page's own runs, whose reading follows anyway. A
+ * read that fails is said where its list is drawn; one that follows a
+ * write the server took, in the action's line, after how it went. A
+ * target or a key added, a target or a key's label saved and a key
+ * confirmed is put into its list as the write answers it: no form sends back what was, and a
+ * key made has its row, where its secret part shows; a read of the
+ * targets or of the keys that a newer read or such an answer overtook is
+ * dropped. An answer after a sign-out is
+ * dropped (shared/session.ts).
  */
 
 import type { ServerBackup, ServerBackupCopy, ServerBackupKey, ServerBackupKind, ServerBackupList, ServerBackupResult, ServerBackupStep, ServerBackupTarget, ServerBackupTargetState } from "../api";
 import type { ServerEvent } from "../model/event";
-import { actionRunner, type Outcome } from "../shared/action";
+import { actionRunner, type Outcome, taken } from "../shared/action";
 import { burstReader, sharedReader } from "../shared/burst";
 import { forgetForms } from "../shared/forms";
 import { can } from "../shared/me";
@@ -80,67 +87,120 @@ const BACKUPS = "api/v1/server-backups";
 const TARGETS = "api/v1/server-backup-targets";
 const KEYS = "api/v1/server-backup-keys";
 
-/** loadList reads the backups, the targets' states, the keys set and the daily time, for a holder of backup.retry; a backup gone forgets its fold. */
-export async function loadList(): Promise<void> {
-  if (!can("backup.retry")) return;
+/**
+ * The number of the newest read of the targets and of the keys asked for,
+ * raised too as a write's answer is put into the list: a read overtaken by
+ * either writes nothing and says nothing, as of loadUsers (admin/sendUsers.ts).
+ */
+const newest = { targets: 0, keys: 0 };
+
+/**
+ * latest sends a read of what and resolves to its answer, or to null where
+ * it was overtaken meanwhile or asked for before a sign-out: nothing of it
+ * is shown then, and its failure is none of the caller's.
+ */
+async function latest<T>(what: keyof typeof newest, send: () => Promise<T>): Promise<{ answer: T } | null> {
   const n = session();
+  const read = ++newest[what];
+  const counts = () => stillSession(n) && read === newest[what];
   try {
-    const list = (await api<ServerBackupList>("GET", BACKUPS)) || {};
-    if (!stillSession(n)) return;
-    const now = new Set((list.backups || []).map((b) => b.uuid));
-    for (const b of sb.list?.backups || []) if (!now.has(b.uuid)) backupUI.forget(b.uuid || "");
-    sb.list = list;
-    sb.failed = "";
+    const answer = await send();
+    return counts() ? { answer } : null;
   } catch (e) {
-    if (stillSession(n)) sb.failed = (e as Error).message;
+    if (counts()) throw e;
+    return null;
   }
 }
 
 /**
- * loadTargets reads the targets with their fields, for a holder of
+ * kept runs a read that follows no write the server took: its failure
+ * goes to keep, where the list it reads is drawn. A read that follows one
+ * is run as it is, and its failure said in the action's line (act).
+ */
+async function kept(read: () => Promise<void>, keep: (why: string) => void): Promise<void> {
+  const n = session();
+  try {
+    await read();
+  } catch (e) {
+    if (stillSession(n)) keep((e as Error).message);
+  }
+}
+
+/** readFailed is the line under the targets or the keys where a read of them failed. */
+function readFailed(why: string): Outcome {
+  return { text: t("serverbackup.readFailed", { error: why }), ok: false };
+}
+
+/** readList reads the backups, the targets' states, the keys set and the daily time, for a holder of backup.retry; a backup gone forgets its fold. */
+async function readList(): Promise<void> {
+  if (!can("backup.retry")) return;
+  const n = session();
+  const list = (await api<ServerBackupList>("GET", BACKUPS)) || {};
+  if (!stillSession(n)) return;
+  const now = new Set((list.backups || []).map((b) => b.uuid));
+  for (const b of sb.list?.backups || []) if (!now.has(b.uuid)) backupUI.forget(b.uuid || "");
+  sb.list = list;
+  sb.failed = "";
+}
+
+/** loadList is readList, its failure said at the card's top. */
+export function loadList(): Promise<void> {
+  return kept(readList, (why) => {
+    sb.failed = why;
+  });
+}
+
+/**
+ * readTargets reads the targets with their fields, for a holder of
  * backup.server; a target gone forgets its form and its panel, and one
  * that names another host or port than the one its test reached forgets
  * the host's key met there, which is not the new host's.
  */
-export async function loadTargets(): Promise<void> {
+async function readTargets(): Promise<void> {
   if (!can("backup.server")) return;
-  const n = session();
-  try {
-    const list = (await api<ServerBackupTarget[]>("GET", TARGETS)) || [];
-    if (!stillSession(n)) return;
-    const now = new Set(list.map((tg) => tg.uuid));
-    for (const tg of sb.targets) {
-      if (now.has(tg.uuid)) continue;
-      forgetForms(targetFormKey(tg.uuid || ""));
-      targetUI.forget(tg.uuid || "");
-    }
-    for (const tg of list) {
-      const ui = targetUI.of(tg.uuid || "");
-      if (ui.host && ui.host.at !== hostAt(tg.config)) ui.host = null;
-    }
-    sb.targets = list;
-    sb.targetsLoaded = true;
-  } catch (e) {
-    if (stillSession(n)) card.targets = { text: t("serverbackup.readFailed", { error: (e as Error).message }), ok: false };
+  const got = await latest("targets", () => api<ServerBackupTarget[]>("GET", TARGETS));
+  if (!got) return;
+  const list = got.answer || [];
+  const now = new Set(list.map((tg) => tg.uuid));
+  for (const tg of sb.targets) {
+    if (now.has(tg.uuid)) continue;
+    forgetForms(targetFormKey(tg.uuid || ""));
+    targetUI.forget(tg.uuid || "");
   }
+  for (const tg of list) {
+    const ui = targetUI.of(tg.uuid || "");
+    if (ui.host && ui.host.at !== hostAt(tg.config)) ui.host = null;
+  }
+  sb.targets = list;
+  sb.targetsLoaded = true;
 }
 
-/** loadKeys reads the keys, for a holder of backup.server; the key made is forgotten once it is no longer pending, and a key gone forgets its label's form. */
-export async function loadKeys(): Promise<void> {
+/** loadTargets is readTargets, its failure said under the targets. */
+export function loadTargets(): Promise<void> {
+  return kept(readTargets, (why) => {
+    card.targets = readFailed(why);
+  });
+}
+
+/** readKeys reads the keys, for a holder of backup.server; the key made is forgotten once it is no longer pending, and a key gone forgets its label's form. */
+async function readKeys(): Promise<void> {
   if (!can("backup.server")) return;
-  const n = session();
-  try {
-    const list = (await api<ServerBackupKey[]>("GET", KEYS)) || [];
-    if (!stillSession(n)) return;
-    const made = card.made;
-    if (made && !list.some((k) => k.uuid === made.uuid && k.pending)) dropMade(); // confirmed, removed or its hour over: its secret part goes
-    const now = new Set(list.map((k) => k.uuid));
-    for (const k of sb.keys) if (!now.has(k.uuid)) forgetForms(keyFormKey(k.uuid || ""));
-    sb.keys = list;
-    sb.keysLoaded = true;
-  } catch (e) {
-    if (stillSession(n)) card.keys = { text: t("serverbackup.readFailed", { error: (e as Error).message }), ok: false };
-  }
+  const got = await latest("keys", () => api<ServerBackupKey[]>("GET", KEYS));
+  if (!got) return;
+  const list = got.answer || [];
+  const made = card.made;
+  if (made && !list.some((k) => k.uuid === made.uuid && k.pending)) dropMade(); // confirmed, removed or its hour over: its secret part goes
+  const now = new Set(list.map((k) => k.uuid));
+  for (const k of sb.keys) if (!now.has(k.uuid)) forgetForms(keyFormKey(k.uuid || ""));
+  sb.keys = list;
+  sb.keysLoaded = true;
+}
+
+/** loadKeys is readKeys, its failure said under the keys. */
+export function loadKeys(): Promise<void> {
+  return kept(readKeys, (why) => {
+    card.keys = readFailed(why);
+  });
 }
 
 /** readKinds reads the kinds of target and their fields; a failure is said under the targets. */
@@ -150,7 +210,7 @@ async function readKinds(): Promise<void> {
     const kinds = (await api<ServerBackupKind[]>("GET", TARGETS + "/kinds")) || [];
     if (stillSession(n)) sb.kinds = kinds;
   } catch (e) {
-    if (stillSession(n)) card.targets = { text: t("serverbackup.readFailed", { error: (e as Error).message }), ok: false };
+    if (stillSession(n)) card.targets = readFailed((e as Error).message);
   }
 }
 
@@ -167,31 +227,50 @@ export function loadShown(): Promise<unknown> {
   return Promise.all([loadList(), loadTargets(), loadKeys(), loadKinds()]);
 }
 
+/** both waits for two reads, whatever either does, and fails with the first failure: its reason is said once. */
+async function both(a: Promise<void>, b: Promise<void>): Promise<void> {
+  for (const r of await Promise.allSettled([a, b])) if (r.status === "rejected") throw r.reason;
+}
+
 /** reloadJob reads again what a backup's action changes: the list, and the targets, whose last copy it moves. */
 function reloadJob(): Promise<unknown> {
-  return Promise.all([loadList(), loadTargets()]);
+  return both(readList(), readTargets());
 }
 
 /** reloadKeys reads again what a key's action changes: the keys, and the list, which counts them. */
 function reloadKeys(): Promise<unknown> {
-  return Promise.all([loadKeys(), loadList()]);
+  return both(readKeys(), readList());
 }
 
 /**
  * act sends fn's request as this page's own, reads again (reload), and
  * says through set how it went: what said makes of the answer, or what
- * fail makes of the error, a text key with {error}. It resolves to
- * whether the request was taken.
+ * fail makes of the error, a text key with {error}. A read that fails
+ * after a request taken leaves said's text and colour, why the list
+ * cannot be loaded after it (actionRunner). It resolves to whether the
+ * request was taken.
  */
 async function act<T>(set: (res: Outcome | null) => void, reload: () => Promise<unknown>, fn: () => Promise<T>, said: (r: T) => Outcome, fail: string): Promise<boolean> {
   let answer: T | undefined;
   own.n++;
   try {
-    const runner = actionRunner({ set, reload, bound: true });
+    // the runner's success, run with no text of its own, says only why the reload failed
+    let unread = "";
+    const runner = actionRunner({
+      set: (res) => {
+        if (res?.ok) unread = res.text;
+        else set(res);
+      },
+      reload,
+      bound: true,
+    });
     const ok = await runner.run(async () => {
       answer = await fn();
     }, "", (error) => t(fail, { error }));
-    if (ok) set(said(answer as T));
+    if (ok) {
+      const res = said(answer as T);
+      set({ ...res, text: res.text + unread });
+    }
     return ok;
   } finally {
     own.n--;
@@ -335,7 +414,7 @@ const sayTargets = (res: Outcome | null) => {
 /** addTarget adds a target and has it scanned for the backups it holds (POST /api/v1/server-backup-targets); added, its panel is open, with the host's key the scan stopped at to trust. */
 export function addTarget(body: Record<string, unknown>): Promise<boolean> {
   const name = String(body.name || "");
-  return act(sayTargets, reloadJob, () => api<TargetAdded>("POST", TARGETS, body), (r) => {
+  return act(sayTargets, reloadJob, () => taken(api<TargetAdded>("POST", TARGETS, body), storeTarget), (r) => {
     if (r.target?.uuid) {
       const ui = targetUI.of(r.target.uuid);
       ui.open = true;
@@ -362,6 +441,30 @@ function sayTarget(uuid: string): (res: Outcome | null) => void {
   };
 }
 
+/** putIn is list with now, an entry as a write answered it: in its place, a new one last, as the server lists them, by their age. */
+function putIn<T extends { uuid?: string }>(list: T[], now: T): T[] {
+  return list.some((x) => x.uuid === now.uuid) ? list.map((x) => (x.uuid === now.uuid ? now : x)) : [...list, now];
+}
+
+/** storeTarget puts the target a write answered, the list's entry as it is now, into the list. */
+function storeTarget(r?: { target?: ServerBackupTarget }): void {
+  if (!r?.target) return;
+  newest.targets++; // a read asked for before this answer does not put the old entry back
+  sb.targets = putIn(sb.targets, r.target);
+}
+
+/** storeKey puts the key a write answered into the list; the secret part of one made stands beside it in the answer, and never in the list. */
+function storeKey(r?: { key?: ServerBackupKey }): void {
+  if (!r?.key) return;
+  newest.keys++;
+  sb.keys = putIn(sb.keys, r.key);
+}
+
+/** putTarget sends a change of a target (PUT …/{uuid}). */
+function putTarget(tg: ServerBackupTarget, body: Record<string, unknown>): Promise<unknown> {
+  return taken(api<{ target?: ServerBackupTarget }>("PUT", targetPath(tg), body), storeTarget);
+}
+
 /**
  * saveTarget sends a target's fields (PUT …/{uuid}), the secret only
  * where one is typed; saved, the host's key a test met goes, to be met
@@ -372,7 +475,7 @@ function sayTarget(uuid: string): (res: Outcome | null) => void {
 export function saveTarget(tg: ServerBackupTarget, body: Record<string, unknown>): Promise<boolean> {
   const name = String(body.name || tg.name || "");
   const ui = targetUI.of(tg.uuid || "");
-  return act(sayTarget(tg.uuid || ""), reloadJob, () => api("PUT", targetPath(tg), body).catch((e: Error & { code?: string }) => {
+  return act(sayTarget(tg.uuid || ""), reloadJob, () => putTarget(tg, body).catch((e: Error & { code?: string }) => {
     if (e.code === "backup_target_secret_again") ui.refused = (body.config as Record<string, string> | undefined) || null;
     throw e;
   }), () => {
@@ -402,7 +505,7 @@ export function testTarget(tg: ServerBackupTarget): Promise<boolean> {
 export function trustHostKey(tg: ServerBackupTarget, key: string): Promise<boolean> {
   const name = tg.name || "";
   const uuid = tg.uuid || "";
-  return act(sayTarget(uuid), reloadJob, () => api("PUT", targetPath(tg), { config: { ...(tg.config || {}), host_key: key } }), () => {
+  return act(sayTarget(uuid), reloadJob, () => putTarget(tg, { config: { ...(tg.config || {}), host_key: key } }), () => {
     targetUI.of(uuid).host = null;
     return { text: t("serverbackup.target.hostKeyTrusted", { name }), ok: true };
   }, "serverbackup.target.failed");
@@ -437,7 +540,7 @@ function keyKinds(): string {
  */
 export function addKey(label: string, way: string, recipient: string): Promise<boolean> {
   const body = way === "paste" ? { label, recipient } : { label, make: way };
-  return act(sayKeys, reloadKeys, () => api<KeyAdded>("POST", KEYS, body).catch((e: Error & { data?: { code?: string } }) => {
+  return act(sayKeys, reloadKeys, () => taken(api<KeyAdded>("POST", KEYS, body), storeKey).catch((e: Error & { data?: { code?: string } }) => {
     if (e.data?.code === "server_backup_key_mixed_kinds") throw new Error(t("serverbackup.key.mixed", { kinds: keyKinds() }));
     throw e;
   }), (r) => {
@@ -453,7 +556,7 @@ export function addKey(label: string, way: string, recipient: string): Promise<b
 
 /** saveKeyLabel names a key anew (PUT …/{uuid}, the owner's, Block 14), "" for no label, and says it by the label saved, else its fingerprint; the backups made later carry it. */
 export function saveKeyLabel(k: ServerBackupKey, label: string): Promise<boolean> {
-  return act(sayKeys, reloadKeys, () => api<{ key?: ServerBackupKey }>("PUT", KEYS + "/" + encodeURIComponent(k.uuid || ""), { label }),
+  return act(sayKeys, reloadKeys, () => taken(api<{ key?: ServerBackupKey }>("PUT", KEYS + "/" + encodeURIComponent(k.uuid || ""), { label }), storeKey),
     (r) => ({ text: t("serverbackup.key.labelSaved", { name: r?.key?.label || r?.key?.fingerprint || k.fingerprint || "" }), ok: true }), "serverbackup.key.refused");
 }
 
@@ -465,10 +568,10 @@ export function saveKeyLabel(k: ServerBackupKey, label: string): Promise<boolean
  */
 export function confirmKey(k: ServerBackupKey, lastSix: string): Promise<boolean> {
   const n = session();
-  return act(sayKeys, reloadKeys, () => api("POST", KEYS + "/" + encodeURIComponent(k.uuid || "") + "/confirm", { last_six: lastSix }).catch(async (e: Error & { status?: number }) => {
+  return act(sayKeys, reloadKeys, () => taken(api<{ key?: ServerBackupKey }>("POST", KEYS + "/" + encodeURIComponent(k.uuid || "") + "/confirm", { last_six: lastSix }), storeKey).catch(async (e: Error & { status?: number }) => {
     if (e.status === 422) throw new Error(t("serverbackup.key.wrongSix"));
     if (e.status === 404) {
-      if (stillSession(n)) await reloadKeys();
+      if (stillSession(n)) await Promise.all([loadKeys(), loadList()]); // no write was taken: a failed read of the list is said at the card's top, one of the keys is overwritten at once by "its hour is over"
       throw new Error(t("serverbackup.key.expired"));
     }
     throw e;

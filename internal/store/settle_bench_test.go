@@ -42,10 +42,10 @@ func fillSettling(t testing.TB, db *sql.DB, cube int64, n int, start time.Time, 
 	}
 }
 
-// What migration 0302 and what follows it cost on a log of
+// What migration 0303 and what follows it cost on a log of
 // MASSIMO_STORE_BENCH_ROWS rows (90,000), a third of them warnings, at
-// 204, the version before 0300: 0302's statements alone, the open that
-// takes 0300 to 0302, its copy of the file included, the backfill, and
+// 204, the version before 0300: 0303's statements alone, the open that
+// takes 0300 to 0303, its copy of the file included, the backfill, and
 // the downgrade to 204, its copy included (docs/store.md section 5,
 // "Migrations").
 // MASSIMO_STORE_BENCH_COPY is not read: the rows are its own.
@@ -67,7 +67,7 @@ func BenchmarkLogSettled(b *testing.B) {
 		}
 		return string(up)
 	}
-	before, up := statements("0300_log_setpoints.sql"), statements("0302_log_settled.sql")
+	before, up := statements("0300_log_setpoints.sql"), statements("0303_log_settled.sql")
 	took := func(name string, f func()) {
 		b.Helper()
 		began := time.Now()

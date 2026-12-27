@@ -795,7 +795,7 @@ func TestSecondFactorChangesTold(t *testing.T) {
 	}
 	secrets := append([]string{start.Secret, strings.ReplaceAll(start.Secret, " ", ""), code}, on.RecoveryCodes...)
 	for _, secret := range append(secrets, renewed.RecoveryCodes...) {
-		if strings.Contains(kept, secret) {
+		if testkit.HoldsSecret(kept, secret) {
 			t.Errorf("the audit or the log keeps %q", secret)
 		}
 	}
