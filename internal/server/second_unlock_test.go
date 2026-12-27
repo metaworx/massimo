@@ -393,7 +393,27 @@ func TestLimitedSessionReadsNoAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// and a linked account, on which an address stands
+	if _, err := r.st.AddProvider(t.Context(), store.AuthProvider{Key: "cloud", Name: "Cloud", Issuer: "https://idp.example.com", ClientID: "massimo"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := r.st.AddIdentity(t.Context(), u.ID, "cloud", "linked.anna@example.org", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took, err := r.st.ProviderEmail(t.Context(), u.ID, linked.ID, "anna@example.org", time.Now()); err != nil {
+		t.Fatal(took, err)
+	}
 	sess := r.session(t, u, false)
+	for _, path := range []string{"/api/v1/me/profile/identities", "/api/v1/users/anna/identities"} {
+		code, text := callAPI(t, r.ts, "GET", path, sess, "")
+		if code != 200 || strings.Contains(text, "anna@example.org") {
+			t.Errorf("%s of a limited session: %d %s", path, code, text)
+		}
+		if code, text := callAPI(t, r.ts, "GET", path, key, ""); code != 200 || !strings.Contains(text, "linked.anna@example.org") || !strings.Contains(compact(text), `"addresses":["anna@example.org"]`) {
+			t.Errorf("%s with the user's key: %d %s", path, code, text)
+		}
+	}
 	for _, path := range []string{"/api/v1/me/profile", "/api/v1/users/anna"} {
 		code, text := callAPI(t, r.ts, "GET", path, sess, "")
 		if code != 200 || strings.Contains(text, "anna@example.org") || strings.Contains(text, `"email":true`) {

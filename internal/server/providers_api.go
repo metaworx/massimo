@@ -435,6 +435,10 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	for _, i := range list {
 		v := viewIdentity(i)
 		v.Addresses = stands[i.ID]
+		// a limited session is shown no address (seesEmail)
+		if a.p.limited {
+			v.Email = ""
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -611,7 +615,7 @@ func addressFate(r *http.Request, name string, absent store.AddressFate) (store.
 // remove, by the identity's id, for a caller that is shown them: the
 // account's alone, the one before keeping its time whatever is asked.
 func (s *Server) standingAddresses(ctx context.Context, st *store.Store, u store.User, a access) (map[int64][]string, error) {
-	if !a.self && !a.mayEmail(u, false) {
+	if a.p != nil && a.p.limited || !a.self && !a.mayEmail(u, false) {
 		return nil, nil
 	}
 	e, _, err := st.UserEmail(ctx, u.ID)
