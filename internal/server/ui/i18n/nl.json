@@ -2258,7 +2258,7 @@
   "integrations.name": "Naam",
   "integrations.nameHint": "Haar gebruikers verschijnen onder deze naam: Naam › gebruiker.",
   "integrations.saveName": "Naam opslaan",
-  "integrations.nameSaved": "Integratie hernoemd tot {name}",
+  "integrations.nameSaved": "Integratie hernoemd tot {name}.",
   "integrations.nameFormName": "Integratie {name}, de naam",
   "integrations.reportedName": "Naam in Home Assistant",
   "integrations.uuid": "Id",
