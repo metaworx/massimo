@@ -2055,7 +2055,8 @@ Every room has a tile:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
   its values (valve and offset on the left,
-  set and measured temperature on the right, ending at the row's right edge),
+  set and measured temperature on the right, ending at the row's right edge,
+  or under them where the row is too narrow for both, as in a window of 320 px),
   its problems as icons that list them, the set temperature OFF at 4.5 °C,
   without a unit, and with the moon,
   the sun or both in the place of its gauge where it is the device's own eco
@@ -2090,10 +2091,9 @@ Every room has a tile:
   and when the device was last heard from.
   An age never widens its value's cell, however long it has grown ("≥ 17 min",
   "≥ 999 days"): it takes the width the value's line gives it.
-  In expert mode, beside the exact time, it takes room the row has to spare,
-  never the values', and wraps between its words where there is none;
-  the exact time itself wraps between date and time in a row too narrow for it,
-  so that the values end at the row's edge in any font (AP SteadyTests v2.3, Block 12).
+  In expert mode, beside the exact time, it takes the width of the value's name
+  and wraps between its words where it is longer;
+  the exact time itself wraps between date and time in a row too narrow for it.
   Expert mode lists the room's virtual wall thermostat after the devices,
   a house with a thermometer its icon,
   with the devices its temperature comes from, by serial, and its two settings:
