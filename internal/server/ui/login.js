@@ -182,18 +182,25 @@ let sawOpen = false;
 // sending its own again (meAfterSignIn). A read that failed on the way, or
 // at the server, tells nothing new: who was in with the token held stays,
 // so that nothing drawn for them goes, as the recovery codes My profile
-// shows once would (AP SecondFactor, Block 7).
+// shows once would (AP SecondFactor, Block 7). An answer or a refusal of
+// another token than the page holds by then is not taken (takeMe): who is
+// in is read again, each further read needing the token to have changed
+// while the one before was out (AP PageLeftovers, Block 11).
 async function loadMe(asks = true) {
   const n = MassimoParts.session();
-  let me = null;
-  try {
-    me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
-  } catch (e) {
-    const passing = !e.status || e.status >= 500 || e.status === 429;
-    me = passing && meToken === (state.token || "") ? state.me : null;
+  for (;;) {
+    let me = null;
+    let overtaken = false;
+    try {
+      me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
+    } catch (e) {
+      overtaken = e.sentWith !== undefined && e.sentWith !== (state.token || "");
+      const passing = !e.status || e.status >= 500 || e.status === 429;
+      me = passing && meToken === (state.token || "") ? state.me : null;
+    }
+    if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
+    if (!overtaken && takeMe(me)) break;
   }
-  if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
-  takeMe(me);
   if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
   if (!$("login-dialog").open) document.body.classList.remove("signed-out");
   endLoading(); // in the turn the next state is set: the card is open, or the page shows
@@ -233,25 +240,30 @@ document.addEventListener("DOMContentLoaded", () => $("boot-retry").addEventList
 
 // takeMe applies who is in, /me's answer or null for not known, as loadMe
 // read it or a sign-in before its card closed (finishSignIn): the token it
-// was read with, the server seen open, and what the user may do.
+// was read with, the server seen open, and what the user may do. An answer
+// read with another token than the page holds (readWith, app.js) is nobody's
+// here and is not taken; it says whether it took it. An answer that is no
+// object has no note and is taken, so that loadMe does not read it for ever.
+// What loadMe kept of who was in is of the token held (meToken).
 function takeMe(me) {
-  meToken = state.token || ""; // a read sent again after a sign-in carried the token held now (api, app.js)
+  if (me && typeof me === "object" && me !== state.me && readWith.get(me) !== (state.token || "")) return false;
+  meToken = state.token || "";
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
   sendWaiting(); // a save may have waited for who is in (userRead)
+  return true;
 }
 
 // signInMe is who is in as the card's last sign-in read it before the
-// card closed, with the token it was read with: {token, me}; null where
-// that read failed. meAfterSignIn answers it to a read of who is in that
-// waited for the sign-in (loadMe, the page's start and Log out's), in
-// place of a second read, while the page holds that token; else it reads
-// who is in again (api, app.js).
+// card closed; null where that read failed. meAfterSignIn answers it to a
+// read of who is in that waited for the sign-in (loadMe, the page's start
+// and Log out's), in place of a second read, while the page holds the token
+// it was read with; else it reads who is in again (api, app.js).
 let signInMe = null;
 
 function meAfterSignIn() {
-  if (signInMe && signInMe.token === state.token) return Promise.resolve(signInMe.me);
+  if (signInMe && readWith.get(signInMe) === (state.token || "")) return Promise.resolve(signInMe);
   return api("GET", "api/v1/me");
 }
 
@@ -771,7 +783,7 @@ async function finishSignIn(ask, me) {
   }
   if (ask.closed) return false;
   if (who && !ask.owner) takeMe(who);
-  signInMe = who ? { token: state.token, me: who } : null;
+  signInMe = who;
   ask.done(true);
   if (!startWaits) {
     afterLogin(!who && !ask.owner);

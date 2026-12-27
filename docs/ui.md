@@ -42,6 +42,9 @@ so that the page never shows nobody known after a sign-in,
 when a "Mark seen" of the log's problems would go to the browser alone and a
 page for another user's rights would open; where that read fails,
 the card closes as before and the page reads who is in again.
+Who is in is taken only as the user of the sign-in the read was sent with:
+an answer that comes once another has signed in is not taken,
+and the page reads again (AP PageLeftovers, Block 11).
 An answer of any way of the card, the password's, the key's,
 the fingerprint's in the app or a provider's start (below),
 that comes after another way has signed in,
@@ -778,6 +781,15 @@ whose 401 comes once the sign-in is done,
 as a read the card's slow link held back, opens no sign-in again (AP MobileApp,
 D68-A): a read is sent again with the new session,
 a write so answered fails as not sent, as any other, and is not sent again.
+A change that the page sends once more by itself,
+after a wait, a corrected clock
+or a dialog that asked for the password or the second factor,
+goes under the sign-in it was first sent under, or not at all:
+where the page holds another sign-in by then, the same user's too, or none,
+it fails as not sent;
+where the server had answered that the change was still running,
+it says instead that there was no answer
+and it may have been done all the same (AP PageLeftovers, Block 11).
 A sign-in that replaces the session the page holds,
 the card opened on a running page,
 ends that session at the server (`POST /api/v1/logout`),

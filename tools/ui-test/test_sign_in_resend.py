@@ -35,6 +35,7 @@ from conftest import (URL, api_call, clear_preferences, server_holds_settings, t
                       wait_server)
 from helpers import (AUTO_TILE, HIDE_PAGE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
+                     held_proof_window, me_route,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
@@ -1212,3 +1213,165 @@ def test_a_scheme_the_sign_in_holds_is_sent_after_it(new_context, case, watch, g
     finally:
         page.context.close()
         clear_preferences()
+
+
+# --- a request keeps its sign-in, and who is in its token (AP PageLeftovers, Block 11)
+
+# A write of the page's own, by api and by apiRaw: the route's pattern, the method, and the page's call.
+WRITES = {
+    "preference": ("**/api/v1/me/preferences/ui?late=1", "PUT", "api('PUT', 'api/v1/me/preferences/ui?late=1', { poll: 77 })"),
+    "upload": ("**/api/v1/cubes/*/restore/plan?late=1", "POST",
+               "apiRaw('POST', 'api/v1/cubes/%s/restore/plan?late=1', '{}', 'application/json')" % SERIAL),
+}
+# Why the request would be sent once more: its status and body, and the stub of the dialog that answers it, if any.
+AGAIN = {
+    "running": (409, {"error": "running", "code": "idempotency_running"}, None),
+    "password": (403, {"error": "password", "code": "password_needed", "params": {}}, "askPassword"),
+    "unlock": (403, {"error": "second factor", "code": "capability_needs_2fa", "params": {}}, "askUnlock"),
+}
+SAID = "window.got = null; %s.then(() => { window.got = 'made'; }, (e) => { window.got = e.status + ' ' + e.message; });"
+
+
+def refused_unsent(page, case, held, sent, running=False, count=1):
+    """The held write's end: never sent again after its count sendings, and
+    refused as not sent, or, running (the server had it and was doing it),
+    as maybe done all the same."""
+    ok, got = settled(page, lambda: (len(sent), page.evaluate("window.got")), lambda got: got[0] > count or got[1] is not None, 10)
+    assert ok and got[0] == count, f"not sent again, then refused: {got}"
+    if running:
+        assert got[1] == "0 " + page.evaluate("t('api.noAnswerWrite')"), f"said that it may have been done: {got[1]!r}"
+    else:
+        assert got[1].startswith("401 ") and NOT_SENT[case.lang] in got[1], f"said not sent: {got[1]!r}"
+
+
+@pytest.mark.parametrize("why", list(AGAIN))
+@pytest.mark.parametrize("write", list(WRITES))
+def test_a_request_is_not_sent_again_under_another_sign_in(new_context, case, watch, guard, write, why):
+    """A write of the operator's, a preference or a backup's upload, is out
+    when another request's 401 opens the sign-in and another user signs in;
+    then the server answers that its first sending still runs, or asks for
+    the password or the second factor, whose dialog is answered: the write
+    is not sent again under the new user's token. It fails as not sent, but
+    as maybe done where the server said that it was still running."""
+    pattern, method, call = WRITES[write]
+    status, body, dialog = AGAIN[why]
+    watch.expected.append((pattern.rsplit("/", 1)[1].split("?")[0], status))
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    held, sent = [], []
+    hold(page, pattern, method, held, sent)
+    page.evaluate("() => { %s }" % (SAID % call))
+    assert wait_held(page, held), "the operator's write is out"
+    expire(page)
+    sign_in(page, "guest1", "visit-pass")
+    if dialog:
+        page.evaluate("(d) => { MassimoParts[d] = () => new Promise((done) => { window.answer = done; }); }", dialog)
+    released(page, held[0], status=status, content_type="application/json", body=json.dumps(body))
+    if dialog:
+        assert wait_until(page, "!!window.answer", 5), "the dialog is asked"
+        page.evaluate("() => { window.answer({ proof: 'p' }); }")
+    refused_unsent(page, case, held, sent, running=why == "running")
+
+
+def test_a_request_sent_without_a_token_does_not_take_one(new_context, case, watch, guard):
+    """A write sent while the page held no token is not sent again with the
+    token of the sign-in since; found still running, it may have been done."""
+    pattern, method, call = WRITES["preference"]
+    watch.expected.append(("ui", 409))
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    held, sent = [], []
+    hold(page, pattern, method, held, sent)
+    page.evaluate("() => { const token = state.token; setToken(null); %s setToken(token); }" % (SAID % call))
+    assert wait_held(page, held), "sent without a token"
+    assert "authorization" not in held[0].request.headers, "without one"
+    released(page, held[0], status=409, content_type="application/json", body=json.dumps(AGAIN["running"][1]))
+    refused_unsent(page, case, held, sent, running=True)
+
+
+@pytest.mark.parametrize("before", ["first", "after-running", "sent-on"])
+@pytest.mark.parametrize("write", list(WRITES))
+def test_a_clock_off_write_is_not_sent_again_under_another_token(new_context, case, watch, guard, write, before):
+    """A write of a login the app keeps bound to its phone, signed by it, is
+    out when the page's token changes; then the server finds the clock off:
+    the write is not signed and sent again with the new token. It fails as
+    not sent, but as maybe done where a sending before was found still
+    running. Sent on, a clock found off while the token is still the same
+    sends the write again, every sending under one Idempotency-Key."""
+    pattern, method, call = WRITES[write]
+    status = {"can": True, "user": "", "ask": "start", "plain": False}
+    page = own_page(new_context, guard, watch, app={"status": status}, more={"proofs": [{"w": "now", "s": "c2ln", "off": 0}]},
+                    fresh_preferences=True)
+    page.reload()
+    wait_rooms(page)
+    held, sent = [], []
+    hold(page, pattern, method, held, sent)
+    with held_proof_window(page):
+        page.evaluate("() => { %s }" % (SAID % call))
+        assert wait_held(page, held), "the write is out"
+        assert "x-massimo-key-proof" in held[0].request.headers, "signed by the phone"
+        running = {"status": 409, "content_type": "application/json", "body": json.dumps(AGAIN["running"][1])}
+        off = {"status": 401, "headers": {"Date": "Wed, 09 Dec 2026 12:00:00 GMT"}, "content_type": "application/json",
+               "body": '{"error": "off", "code": "clock_off", "params": {"offset": 90}}'}
+        if before != "first":
+            released(page, held[0], **running)
+            assert wait_held(page, held, n=2), "asked for again"
+        if before == "sent-on":
+            released(page, held[1], **off)
+            assert wait_held(page, held, n=3), "sent again with the clock corrected"
+            keys = [route.request.headers.get("idempotency-key") for route in held]
+            assert keys[0] and keys == keys[:1] * 3, f"one write, one key: {keys}"
+        page.evaluate("() => { setToken('another-session'); }")
+        released(page, held[-1], **(running if before == "sent-on" else off))
+        refused_unsent(page, case, held, sent, running=before != "first", count={"first": 1, "after-running": 2, "sent-on": 3}[before])
+
+
+def test_an_answer_of_who_is_in_that_is_no_object_is_read_once(new_context, case, watch, guard):
+    """An answer of who is in that is JSON but no object is taken as any
+    other, and not read for ever."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    me_route(page, lambda: "odd")
+    sent = sent_requests(page, "GET", "**/api/v1/me")
+    page.evaluate("() => { window.read = false; loadMe().then(() => { window.read = true; }); }")
+    assert wait_until(page, "window.read", 5), f"the read ends: {len(sent)} sent"
+    assert len(sent) == 1, f"read once: {len(sent)}"
+
+
+@pytest.mark.parametrize("answer", ["answered", "refused"])
+def test_a_late_read_of_who_is_in_is_not_taken_for_the_new_token(new_context, case, watch, guard, answer):
+    """The operator's read of who is in is still out when another request's
+    401 opens the sign-in and another user signs in; it answers, or is
+    refused, while the sign-in's own read is out: it is not taken for the new
+    token, the page reads again, once, and shows the new user."""
+    watch.expected.append(("/api/v1/me", 403))
+    watch.expected.append(("/preferences/ui", 401))
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    operators = page.evaluate("state.me")
+    Refusal(page, "**/api/v1/me/preferences/ui?late=1", "PUT")
+    held, sent = [], []
+    hold(page, "**/api/v1/me", "GET", held, sent)
+    page.evaluate("() => { loadMe(); }")
+    assert wait_held(page, held), "the operator's read of who is in is out"
+    page.evaluate("() => { %s }" % (SAID % WRITES["preference"][2]))  # its 401 asks for the sign-in
+    sign_in(page, "guest1", "visit-pass", wait=None)
+    assert wait_held(page, held, n=2), "the sign-in reads who is in"
+    token = page.evaluate("state.token")
+    if answer == "answered":
+        released(page, held[0], status=200, content_type="application/json", body=json.dumps(operators))
+    else:
+        released(page, held[0], status=403, content_type="application/json", body='{"error": "refused"}')
+    assert wait_held(page, held, n=3), "the page reads again"
+    assert not page.evaluate("userRead()"), "the operator is not taken for the new token"
+    assert held[2].request.headers["authorization"] == "Bearer " + token, "read with the new one"
+    released(page, held[2])
+    assert page.evaluate("[state.me.user.name, userRead()]") == ["guest1", True], "the new user, with their token"
+    released(page, held[1])
+    assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
+    ok, got = settled(page, lambda: (page.evaluate("state.me && state.me.user.name"), len(sent)), lambda got: got == ("guest1", 3))
+    assert ok, f"the new user, and no further read: {got}"
