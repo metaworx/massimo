@@ -377,6 +377,19 @@ owner_password() {
 	fi
 }
 
+# The owner is a user of the token, which has no password until the one set
+# above: a first password, which the mail settings take only 24 hours later
+# (AP Mail v1.0, Block 11). The suite changes them from its start, so the
+# time of it goes from the store of the server whose directory is $1, as if
+# the password had been set long ago.
+settled_password() {
+	"$py" -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=30)
+with db:
+    db.execute("UPDATE users SET password_first_set_at = NULL WHERE name = ?", ("owner",))
+db.close()' "$1/massimo.db"
+}
+
 # An operator and a guest with passwords in every set, for the sign-in
 # and the preferences tests, and viewer1, a viewer with a password, the
 # user whose /me helpers.py's stub_me answers, so that the personal page
@@ -388,6 +401,8 @@ while [ $n -lt "$workers" ]; do
 	d="$work/set$n"
 	owner_password "127.0.0.1:$((api_port + 2 * n))" "$d/serve.log"
 	owner_password "127.0.0.1:$((down_port + 2 * n))" "$d/serve-down.log"
+	settled_password "$d"
+	settled_password "$d/down"
 	cd "$d"
 	printf 'op-password\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add operator -role operator -password-stdin >/dev/null 2>>serve.log
 	printf 'visit-pass\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add guest1 -role guest -password-stdin >/dev/null 2>>serve.log

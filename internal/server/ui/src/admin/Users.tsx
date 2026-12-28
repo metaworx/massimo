@@ -431,6 +431,7 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
       <form {...form.props} class="reset-password" noValidate onSubmit={submit}>
         <p id={id + "-reset-title"} class="reset-password-title">{t("users.resetPasswordTitle", { name: userName(u) })}</p>
         <CreatePassword state={pw} id={id} variant="reset" name={userName(u)} hasPassword={!!u.has_password} provider={!!u.has_provider} context={words} reset={open} />
+        {!u.has_password && u.role === "owner" && !pw.keysOnly && <p class="small first-password-waits">{t("users.firstPasswordMail")}</p>}
         {listWait.question}
         <FormFooter submit={t("action.save")} submitRef={keys.ref} look={form.look} off={!ready} held={saving} cancel={() => {
           form.reset();

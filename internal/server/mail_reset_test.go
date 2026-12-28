@@ -37,6 +37,7 @@ func ownPassword(t *testing.T, a *addressRig) {
 	if err := a.st.SetPassword(t.Context(), store.BootstrapUser, "the server's password 1", 0); err != nil {
 		t.Fatal(err)
 	}
+	settlePassword(t, a.st, store.BootstrapUser)
 }
 
 // mailResetRig is a server with the reset on, ann's address confirmed and a day

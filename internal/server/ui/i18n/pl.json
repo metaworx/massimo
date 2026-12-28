@@ -188,6 +188,7 @@
   "err.email_alone": "adres e-mail zmienia się w osobnym żądaniu",
   "err.email_needs_password": "najpierw ustaw hasło: adres e-mail zmienia się tylko z Twoim hasłem",
   "err.mail_needs_password": "najpierw ustaw hasło: to, dokąd trafia poczta, wyłączenie poczty lub powiadomień o bezpieczeństwie, resetowanie hasła przez e-mail i ostrzeżenie po przywróceniu kopii zmienia się tylko z Twoim hasłem",
+  "err.mail_password_too_new": "Twoje pierwsze hasło ma mniej niż 24 godziny: dla tych zmian ustawień poczty obowiązuje od {until}",
   "err.email_integration_user": "{user} jest użytkownikiem integracji, który nie ma adresu e-mail",
   "err.email_pending_changed": "na potwierdzenie czeka już inny adres e-mail albo żaden; nic nie odrzucono",
   "err.email_none_pending": "żaden adres e-mail nie czeka na potwierdzenie",
@@ -2702,7 +2703,7 @@
   "mail.notice_factor_asked.subject": "Poproszono o zresetowanie twojego drugiego składnika w Massimo",
   "mail.notice_factor_asked.intro": "Po wpisaniu twojego hasła poproszono w twoim imieniu o zresetowanie twojego drugiego składnika.",
   "mail.notice_password_set.subject": "Ustawiono hasło dla twojego konta Massimo",
-  "mail.notice_password_set.intro": "Dla twojego konta ustawiono hasło.",
+  "mail.notice_password_set.intro": "Dla twojego konta ustawiono hasło. Jeśli konto może zmieniać ustawienia poczty serwera, to hasło obowiązuje dla nich dopiero za 24 godziny.",
   "mail.notice_password_changed.subject": "Zmieniono twoje hasło do Massimo",
   "mail.notice_password_changed.intro": "Hasło twojego konta zostało zmienione.",
   "mail.notice_password_removed.subject": "Usunięto hasło twojego konta Massimo",
@@ -3181,6 +3182,7 @@
   "users.identityRemoveAsk": "Usunąć {email} u {provider}? Nikt nie będzie już mógł się tym tutaj zalogować.",
   "users.identityRemoveAddress": "Usuń także adres {address} potwierdzony przez to konto",
   "users.keptAddressWaits": "Zachowanego adresu nigdy nie potwierdzono linkiem wysłanym e-mailem: zresetowanie hasła e-mailem na ten adres będzie możliwe dopiero po upływie doby.",
+  "users.firstPasswordMail": "Pierwsze hasło obowiązuje dla ustawień poczty dopiero 24 godziny po ustawieniu.",
 
   "users.identityBound": "powiązana",
 

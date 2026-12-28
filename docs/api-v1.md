@@ -1564,6 +1564,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
 | `mail_needs_password` | 403 | – | where mail goes or in whose name changed, mail or its notices switched off, a restore's hold ended, a limit lowered, or the reset turned on or widened, by a user without a password |
+| `mail_password_too_new` | 403 | `until` (an instant, RFC 3339) | a change that `mail_needs_password` refuses, by a user whose first password is less than 24 hours old |
 | `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
@@ -5647,6 +5648,15 @@ switching mail on over a restore's hold, and the reset turned on or widened
 ask for the password itself or a proof of it, never a session's mark,
 and a user without a password does none of them
 (`403 mail_needs_password`).
+A first password, one given to a user who had none,
+whoever gave it and however (by the user, by another, with a one-time code),
+does none of them for 24 hours either
+(`403 mail_password_too_new`, `params.until` the time from which it does;
+refused before any password or proof is looked at).
+A change of the password within those hours leaves the time as it is;
+a password removed and given again starts them anew.
+A user added with a password waits for none,
+and `massimo mail off` on the box needs no password at all.
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
 so a password is never sent to a server it was not entered for.
@@ -5706,7 +5716,8 @@ Nothing is sent and no waiting mail ages
 whatever a later restore of the settings brings.
 The log holds a `mail` warning of state `restored`.
 Two requests alone end the hold, each with the password itself or a proof
-(`403 mail_needs_password` for a user without one),
+(`403 mail_needs_password` for a user without one,
+`403 mail_password_too_new` within 24 hours of a first one),
 and the owners are told:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
@@ -5915,7 +5926,9 @@ Turning it on, or taking a role out of `reset_excluded`,
 asks for the password itself or a proof of it:
 a session that gave it a moment ago is not enough,
 and a user without a password, as one who signs in through a provider alone,
-does neither (`403 mail_needs_password`).
+does neither (`403 mail_needs_password`),
+nor one whose first password is less than 24 hours old
+(`403 mail_password_too_new`).
 Turning it off and leaving more roles out ask as any mail setting.
 Turning it on or off, or changing the roles left out,
 is told every owner (`notice_mail_changed`, a text of its own).

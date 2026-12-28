@@ -182,6 +182,7 @@
   "err.email_alone": "het e-mailadres wordt in een eigen verzoek gewijzigd",
   "err.email_needs_password": "stel eerst een wachtwoord in: je e-mailadres wordt alleen met je wachtwoord gewijzigd",
   "err.mail_needs_password": "stel eerst een wachtwoord in: waar e-mail heen gaat, het uitzetten van e-mail of van de beveiligingsmeldingen, het opnieuw instellen van het wachtwoord per e-mail en de waarschuwing na het terugzetten van een back-up worden alleen met je wachtwoord gewijzigd",
+  "err.mail_password_too_new": "je eerste wachtwoord is nog geen 24 uur oud: voor deze wijzigingen van de e-mailinstellingen geldt het vanaf {until}",
   "err.email_integration_user": "{user} is de gebruiker van een integratie en heeft geen e-mailadres",
   "err.email_pending_changed": "inmiddels wacht er een ander e-mailadres, of geen; er is niets verworpen",
   "err.email_none_pending": "er wacht geen e-mailadres op bevestiging",
@@ -2620,7 +2621,7 @@
   "mail.notice_factor_asked.subject": "Er is gevraagd je tweede factor van Massimo te resetten",
   "mail.notice_factor_asked.intro": "Nadat je wachtwoord was ingevoerd, is in jouw naam gevraagd je tweede factor te resetten.",
   "mail.notice_password_set.subject": "Voor je Massimo-account is een wachtwoord ingesteld",
-  "mail.notice_password_set.intro": "Voor je account is een wachtwoord ingesteld.",
+  "mail.notice_password_set.intro": "Voor je account is een wachtwoord ingesteld. Mag het account de e-mailinstellingen van de server wijzigen, dan geldt dit wachtwoord daarvoor pas over 24 uur.",
   "mail.notice_password_changed.subject": "Je wachtwoord van Massimo is gewijzigd",
   "mail.notice_password_changed.intro": "Het wachtwoord van je account is gewijzigd.",
   "mail.notice_password_removed.subject": "Het wachtwoord van je Massimo-account is verwijderd",
@@ -3089,6 +3090,7 @@
   "users.identityRemoveAsk": "{email} bij {provider} verwijderen? Niemand kan zich er hier nog mee aanmelden.",
   "users.identityRemoveAddress": "Ook het adres {address} verwijderen dat dit account heeft bevestigd",
   "users.keptAddressWaits": "Een behouden adres is nooit met een gemailde link bewezen: je wachtwoord per e-mail naar dat adres opnieuw instellen kan pas na een dag.",
+  "users.firstPasswordMail": "Een eerste wachtwoord geldt voor de e-mailinstellingen pas 24 uur nadat het is ingesteld.",
 
   "users.identityBound": "gekoppeld",
 

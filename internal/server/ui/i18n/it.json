@@ -183,6 +183,7 @@
   "err.email_alone": "l'indirizzo e-mail si cambia con una richiesta a sé",
   "err.email_needs_password": "imposta prima una password: il tuo indirizzo e-mail si cambia solo con la tua password",
   "err.mail_needs_password": "imposta prima una password: la destinazione delle e-mail, la loro disattivazione o quella degli avvisi di sicurezza, la reimpostazione della password tramite e-mail e l'avviso dopo un ripristino si modificano solo con la tua password",
+  "err.mail_password_too_new": "la tua prima password ha meno di 24 ore: vale per queste modifiche delle impostazioni e-mail a partire da {until}",
   "err.email_integration_user": "{user} è l'utente di un'integrazione, che non ha un indirizzo e-mail",
   "err.email_pending_changed": "ora è in attesa un altro indirizzo e-mail, o nessuno; non è stato scartato nulla",
   "err.email_none_pending": "nessun indirizzo e-mail attende la conferma",
@@ -2621,7 +2622,7 @@
   "mail.notice_factor_asked.subject": "È stata chiesta la reimpostazione del tuo secondo fattore di Massimo",
   "mail.notice_factor_asked.intro": "Dopo l'inserimento della tua password è stata chiesta a tuo nome la reimpostazione del tuo secondo fattore.",
   "mail.notice_password_set.subject": "È stata impostata una password per il tuo account Massimo",
-  "mail.notice_password_set.intro": "È stata impostata una password per il tuo account.",
+  "mail.notice_password_set.intro": "È stata impostata una password per il tuo account. Se l'account può modificare le impostazioni e-mail del server, questa password vale per esse solo fra 24 ore.",
   "mail.notice_password_changed.subject": "La tua password di Massimo è stata cambiata",
   "mail.notice_password_changed.intro": "La password del tuo account è stata cambiata.",
   "mail.notice_password_removed.subject": "La password del tuo account Massimo è stata rimossa",
@@ -3090,6 +3091,7 @@
   "users.identityRemoveAsk": "Rimuovere {email} presso {provider}? Nessuno potrà più accedere qui con questo account.",
   "users.identityRemoveAddress": "Rimuovi anche l’indirizzo {address} confermato da questo account",
   "users.keptAddressWaits": "Un indirizzo mantenuto non è mai stato provato da un link inviato per e-mail: la reimpostazione della password via e-mail a quell’indirizzo è possibile solo dopo un giorno.",
+  "users.firstPasswordMail": "Una prima password vale per le impostazioni e-mail solo 24 ore dopo essere stata impostata.",
 
   "users.identityBound": "collegata",
 

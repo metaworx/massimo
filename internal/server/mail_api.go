@@ -256,9 +256,15 @@ func (s *Server) dismissRestore(r *http.Request) error {
 	return nil
 }
 
+// firstPasswordHold is how long a user who had no password waits before
+// the one it got counts for the changes that the password itself makes.
+const firstPasswordHold = 24 * time.Hour
+
 // asksItself is asks for a change that the password itself, or a proof of
-// it, has to make: a session's mark is not enough, and a user without a
-// password makes none.
+// it, has to make: a session's mark is not enough, a user without a
+// password makes none, and nor does one whose first password is newer than
+// firstPasswordHold, which is refused before the password is asked, so that
+// no proof is spent and no attempt counted.
 func (s *Server) asksItself(w http.ResponseWriter, r *http.Request, st *store.Store) error {
 	if s.unasked(r) {
 		return nil
@@ -267,7 +273,16 @@ func (s *Server) asksItself(w http.ResponseWriter, r *http.Request, st *store.St
 	if !p.user.HasPassword {
 		return refuse(http.StatusForbidden, codeMailNeedsPassword)
 	}
-	_, err := s.provesOwn(w, r, st, p.user, userRequest{})
+	first, err := st.PasswordFirstSetAt(r.Context(), p.user.ID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !first.IsZero() {
+		if from := first.Add(firstPasswordHold); s.askNow().Before(from) {
+			return refuse(http.StatusForbidden, codeMailPasswordTooNew, from.UTC().Format(time.RFC3339))
+		}
+	}
+	_, err = s.provesOwn(w, r, st, p.user, userRequest{})
 	return err
 }
 

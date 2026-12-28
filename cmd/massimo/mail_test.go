@@ -30,6 +30,14 @@ func TestMailOff(t *testing.T) {
 	}, &password, 0); err != nil {
 		t.Fatal(err)
 	}
+	// an owner whose first password is new, which the API's change of the
+	// mail settings waits for: the command on the box asks for none
+	if _, err := st.AddUser(ctx, store.User{Name: "root", Role: store.RoleOwner}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPassword(ctx, "root", "a placeholder 1", 0); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	if err := mailCommand([]string{"off"}, &out); err != nil || !strings.HasPrefix(out.String(), "mail is off") {
 		t.Fatalf("mail off: %q %v", out.String(), err)

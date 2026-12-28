@@ -183,6 +183,7 @@
   "err.email_alone": "l'adresse e-mail se modifie dans une requête à part",
   "err.email_needs_password": "définissez d'abord un mot de passe : votre adresse e-mail ne se modifie qu'avec votre mot de passe",
   "err.mail_needs_password": "définissez d'abord un mot de passe : la destination des e-mails, leur désactivation ou celle des avis de sécurité, la réinitialisation du mot de passe par e-mail et l'avertissement après une restauration ne se modifient qu'avec votre mot de passe",
+  "err.mail_password_too_new": "votre premier mot de passe a moins de 24 heures : il vaut pour ces modifications des réglages e-mail à partir de {until}",
   "err.email_integration_user": "{user} est l'utilisateur d'une intégration, qui n'a pas d'adresse e-mail",
   "err.email_pending_changed": "une autre adresse e-mail attend désormais, ou aucune ; rien n’a été abandonné",
   "err.email_none_pending": "aucune adresse e-mail n'attend sa confirmation",
@@ -2621,7 +2622,7 @@
   "mail.notice_factor_asked.subject": "La réinitialisation de votre second facteur Massimo a été demandée",
   "mail.notice_factor_asked.intro": "Après la saisie de votre mot de passe, la réinitialisation de votre second facteur a été demandée en votre nom.",
   "mail.notice_password_set.subject": "Un mot de passe a été défini pour votre compte Massimo",
-  "mail.notice_password_set.intro": "Un mot de passe a été défini pour votre compte.",
+  "mail.notice_password_set.intro": "Un mot de passe a été défini pour votre compte. Si le compte peut modifier les réglages e-mail du serveur, ce mot de passe ne vaut pour eux que dans 24 heures.",
   "mail.notice_password_changed.subject": "Votre mot de passe Massimo a été modifié",
   "mail.notice_password_changed.intro": "Le mot de passe de votre compte a été modifié.",
   "mail.notice_password_removed.subject": "Le mot de passe de votre compte Massimo a été supprimé",
@@ -3090,6 +3091,7 @@
   "users.identityRemoveAsk": "Supprimer {email} chez {provider} ? Plus personne ne pourra se connecter ici avec ce compte.",
   "users.identityRemoveAddress": "Supprimer aussi l’adresse {address} que ce compte a confirmée",
   "users.keptAddressWaits": "Une adresse conservée n’a jamais été prouvée par un lien envoyé par e-mail : la réinitialisation du mot de passe par e-mail à cette adresse n’est possible qu’après un jour.",
+  "users.firstPasswordMail": "Un premier mot de passe ne vaut pour les réglages e-mail que 24 heures après sa définition.",
 
   "users.identityBound": "liée",
 

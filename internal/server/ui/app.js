@@ -596,12 +596,18 @@ function cubeOfPath(path) {
 // shared/duration.ts; AP ServerLimits v1.1, Block 4).
 const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"], setting_error_not_above_warning: ["error", "warning"] };
 
+// REFUSAL_TIMES are, by a refusal's code, its params that are instants as
+// the API writes them (RFC 3339), which its text names as the page's date
+// and time (MassimoParts.fmtWhen of shared/time.ts).
+const REFUSAL_TIMES = { mail_password_too_new: ["until"] };
+
 // refusalText is the page's text of a refusal of the server (AP
 // ErrorCodes): an error answer's {error, code, params}, or one kept with
 // a result that was no thrown error. Where English has a text for its
 // code (err.<code>), that text in the page's language, its params
 // filled (refusalParams) for serial, the Cube it concerns, a duration
-// among them named as the lists name it (REFUSAL_DURATIONS); else the
+// among them named as the lists name it (REFUSAL_DURATIONS), an instant
+// as a date and time (REFUSAL_TIMES); else the
 // server's English error; else fallback. A text, never markup.
 function refusalText(obj, serial, fallback) {
   const o = obj && typeof obj === "object" ? obj : {};
@@ -612,6 +618,10 @@ function refusalText(obj, serial, fallback) {
       const durations = Object.prototype.hasOwnProperty.call(REFUSAL_DURATIONS, o.code) ? REFUSAL_DURATIONS[o.code] : [];
       for (const k of durations) {
         if (typeof params[k] === "string") params[k] = MassimoParts.apiDuration(params[k]);
+      }
+      const times = Object.prototype.hasOwnProperty.call(REFUSAL_TIMES, o.code) ? REFUSAL_TIMES[o.code] : [];
+      for (const k of times) {
+        if (typeof params[k] === "string") params[k] = MassimoParts.fmtWhen(params[k]);
       }
       return t(key, params);
     }

@@ -181,6 +181,7 @@
   "err.email_alone": "die E-Mail-Adresse wird in einer eigenen Anfrage geändert",
   "err.email_needs_password": "lege zuerst ein Passwort fest: deine E-Mail-Adresse wird nur mit deinem Passwort geändert",
   "err.mail_needs_password": "lege zuerst ein Passwort fest: wohin die E-Mail geht, das Ausschalten der E-Mail oder der Sicherheitsmeldungen, das Zurücksetzen des Passworts per E-Mail und die Warnung nach einer Wiederherstellung werden nur mit deinem Passwort geändert",
+  "err.mail_password_too_new": "dein erstes Passwort ist noch keine 24 Stunden alt: für diese Änderungen der E-Mail-Einstellungen gilt es ab {until}",
   "err.email_integration_user": "{user} ist der Benutzer einer Integration und hat keine E-Mail-Adresse",
   "err.email_pending_changed": "inzwischen wartet eine andere E-Mail-Adresse oder keine; nichts wurde verworfen",
   "err.email_none_pending": "keine E-Mail-Adresse wartet auf ihre Bestätigung",
@@ -2619,7 +2620,7 @@
   "mail.notice_factor_asked.subject": "Um das Zurücksetzen deines zweiten Faktors bei Massimo wurde gebeten",
   "mail.notice_factor_asked.intro": "Nach der Eingabe deines Passworts wurde in deinem Namen darum gebeten, deinen zweiten Faktor zurückzusetzen.",
   "mail.notice_password_set.subject": "Für dein Massimo-Konto wurde ein Passwort gesetzt",
-  "mail.notice_password_set.intro": "Für dein Konto wurde ein Passwort gesetzt.",
+  "mail.notice_password_set.intro": "Für dein Konto wurde ein Passwort gesetzt. Darf das Konto die E-Mail-Einstellungen des Servers ändern, gilt dieses Passwort dafür erst in 24 Stunden.",
   "mail.notice_password_changed.subject": "Dein Massimo-Passwort wurde geändert",
   "mail.notice_password_changed.intro": "Das Passwort deines Kontos wurde geändert.",
   "mail.notice_password_removed.subject": "Das Passwort deines Massimo-Kontos wurde entfernt",
@@ -3088,6 +3089,7 @@
   "users.identityRemoveAsk": "{email} bei {provider} entfernen? Damit kann sich hier niemand mehr anmelden.",
   "users.identityRemoveAddress": "Auch die Adresse {address} entfernen, die dieses Konto bestätigt hat",
   "users.keptAddressWaits": "Eine behaltene Adresse wurde nie durch einen zugesandten Link bestätigt: Ein Zurücksetzen des Passworts per E-Mail an sie ist erst nach einem Tag möglich.",
+  "users.firstPasswordMail": "Ein erstes Passwort gilt für die E-Mail-Einstellungen erst 24 Stunden, nachdem es gesetzt wurde.",
 
   "users.identityBound": "verknüpft",
 

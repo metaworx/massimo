@@ -11,7 +11,7 @@ import socket
 import pytest
 
 from conftest import OWNER_PASSWORD, api_call
-from helpers import answer_ask, named_buttons, safe_route, scroll_width, show_view, wait_until
+from helpers import answer_ask, choose_dots, named_buttons, open_fold, own_page, remove_user, safe_route, scroll_width, show_view, wait_until
 
 PASSWORD = "smtp-password-of-the-ui-test"
 DEFAULTS = {"on": False, "host": "", "port": 587, "mode": "starttls", "user": "", "ca": "", "from_name": "", "from": "",
@@ -161,3 +161,46 @@ def test_mail_dismiss_asks_for_the_password(page, watch):
     answer_ask(page, "owner", OWNER_PASSWORD)
     assert wait_until(page, "!document.querySelector('#sys-mail .mail-restored')", 5), "dismissed"
     assert len(asked) == 2, "sent again once the password was taken"
+
+
+@pytest.mark.fresh_session
+def test_a_first_password_waits(page, new_context, case, watch, guard, after_pages):
+    """A first password counts for the mail settings only 24 hours later:
+    an owner without one is told so where it is set, by itself and by
+    another owner, and the card then says from when it counts."""
+    name = f"mfp-{case.width}-{case.lang}"
+    try:
+        api_call("POST", "api/v1/users", {"name": name, "role": "owner"})
+        key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui test"})["token"]
+
+        show_view(page, "system")
+        panel = page.locator(f".user-panel[data-name='{name}']")
+        panel.wait_for()
+        choose_dots(panel, ".reset-password", own=True)
+        told = panel.locator("form.reset-password .first-password-waits")
+        told.wait_for()
+        assert told.inner_text() == page.evaluate("t('users.firstPasswordMail')"), "another owner's dialog says it"
+
+        own = own_page(new_context, guard, watch, token=key, ready="started")
+        show_view(own, "profile")
+        open_fold(own, "#me-password")
+        told = own.locator("#me-password .first-password-waits")
+        told.wait_for()
+        assert told.inner_text() == own.evaluate("t('users.firstPasswordMail')"), "its own form says it"
+        assert scroll_width(own) <= case.width, "no horizontal scroll in My profile"
+
+        api_call("PUT", f"api/v1/users/{name}", {"password": "a first password of the ui test"})
+        show_view(own, "system")
+        card = own.locator("#sys-mail")
+        card.locator("label.switch:has(#mail-reset)").click()
+        watch.expected.append(("/api/v1/mail", 403))  # the refusal is the test's
+        with own.expect_response(lambda r: r.url.endswith("/api/v1/mail") and r.request.method == "PUT") as sent:
+            card.locator(".mail-form button[type=submit]").click()
+        until = sent.value.json()["params"]["until"]
+        want = own.evaluate("(u) => t('err.mail_password_too_new', {until: MassimoParts.fmtWhen(u)})", until)
+        assert until not in want, "the time is named as the page names one"
+        assert wait_until(own, f"(document.querySelector('#mail-msg')?.textContent || '').includes({want!r})", 10), "from when it counts"
+        assert own.locator("dialog.password-ask[open]").count() == 0, "no password asked"
+        assert scroll_width(own) <= case.width, "no horizontal scroll"
+    finally:
+        after_pages(lambda: remove_user(name))

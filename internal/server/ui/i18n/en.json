@@ -181,6 +181,7 @@
   "err.email_alone": "the e-mail address is changed in a request of its own",
   "err.email_needs_password": "set a password first: your e-mail address is changed with your password alone",
   "err.mail_needs_password": "set a password first: where e-mail goes, switching it or its security notices off, the password reset by mail and the warning after a restore are changed with your password alone",
+  "err.mail_password_too_new": "your first password is less than 24 hours old: it counts for these changes of the e-mail settings from {until} on",
   "err.email_integration_user": "{user} is an integration's user, which has no e-mail address",
   "err.email_pending_changed": "another e-mail address waits by now, or none; nothing was dropped",
   "err.email_none_pending": "no e-mail address waits to be confirmed",
@@ -2619,7 +2620,7 @@
   "mail.notice_factor_asked.subject": "A reset of your Massimo second factor was asked for",
   "mail.notice_factor_asked.intro": "A reset of your second factor was asked for in your name, after your password was entered.",
   "mail.notice_password_set.subject": "A password was set for your Massimo account",
-  "mail.notice_password_set.intro": "A password was set for your account.",
+  "mail.notice_password_set.intro": "A password was set for your account. Where the account may change the server's e-mail settings, this password counts for them only 24 hours from now.",
   "mail.notice_password_changed.subject": "Your Massimo password was changed",
   "mail.notice_password_changed.intro": "The password of your account was changed.",
   "mail.notice_password_removed.subject": "The password of your Massimo account was removed",
@@ -3088,6 +3089,7 @@
   "users.identityRemoveAsk": "Remove {email} at {provider}? Nobody can sign in here with it any more.",
   "users.identityRemoveAddress": "Also remove the address {address} that this account confirmed",
   "users.keptAddressWaits": "An address that is kept was never proved by a mailed link: a password reset by mail to it waits a day.",
+  "users.firstPasswordMail": "A first password counts for the e-mail settings only 24 hours after it is set.",
 
   "users.identityBound": "bound",
 

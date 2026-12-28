@@ -74,7 +74,7 @@ import { askHandover } from "./signin/Handover";
 import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
-import { fmtShortTime, speedHost } from "./shared/time";
+import { fmtShortTime, speedHost, fmtWhen } from "./shared/time";
 import { type ToastPart, toastParts } from "./shared/toast";
 import { mountToasts } from "./shared/toasts";
 import { shownHost, stayHost } from "./shared/toaststore";
@@ -170,6 +170,8 @@ export interface MassimoParts {
   askHandover: typeof askHandover;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
+  /** An API time as date and time, in the page's language (shared/time.ts fmtWhen): a refusal's instants (app.js refusalText). */
+  fmtWhen: typeof fmtWhen;
   /** An instant (ms) as day, month and time, in the page's language (shared/time.ts fmtShortTime): app.js' linkText. */
   fmtShortTime: typeof fmtShortTime;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
@@ -275,6 +277,7 @@ register("sha1Hex", sha1Hex);
 register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
+register("fmtWhen", fmtWhen);
 register("fmtShortTime", fmtShortTime);
 register("toast", toastParts);
 register("result", resultIn);
