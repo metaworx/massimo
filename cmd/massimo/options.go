@@ -36,6 +36,16 @@ var (
 	envGiven, noEnv bool
 )
 
+// noLeftover refuses what the flags of fs leave over, for a command
+// that takes none: the flag package stops at the first argument that is
+// no flag, so that the flags after it would be left unread.
+func noLeftover(fs *flag.FlagSet) error {
+	if fs.NArg() > 0 {
+		return fmt.Errorf("%s: unexpected argument %q", fs.Name(), fs.Arg(0))
+	}
+	return nil
+}
+
 // useDeviceSerial switches to the Cube that answered on the LAN. When a
 // different Cube was selected with -sn, the device wins and a warning is
 // printed.
