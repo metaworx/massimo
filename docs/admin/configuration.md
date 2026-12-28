@@ -71,7 +71,7 @@ secrets redacted, as is the value of a name it does not know.
 or `MASSIMO_DATA`; else the current directory,
 so a terminal run puts it next to `.env`, or the service user's;
 the installed services pass the state directory,
-see [packaging/README.md](../../packaging/README.md#the-store)).
+see [docs/admin/updates.md](updates.md#the-store)).
 At every start `serve` adds to the store each Cube of the file it does not know yet,
 logged as `cube added from the settings file`;
 that is how the first start after the update takes the file over,

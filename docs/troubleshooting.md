@@ -73,7 +73,7 @@ and where none answers it adds hints about the firewall.
 - A Cube the server already holds by an address that no longer fits:
   change or empty the address under System settings → Cubes;
   an empty one makes the Cube follow its discovery answers
-  ([Moving to another network](../packaging/README.md#moving-to-another-network)).
+  ([Moving to another network](admin/server.md#moving-to-another-network)).
 
 ## The Cube takes one client at a time
 

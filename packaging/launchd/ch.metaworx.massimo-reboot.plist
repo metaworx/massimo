@@ -8,7 +8,7 @@
   alone. It reads nothing, not even the request: it removes it, and only
   then reboots, so that a reboot never starts the next one; where the
   request cannot be removed, nothing is rebooted. `massimo install
-  -reboot-helper` installs it (packaging/README.md, "Rebooting from the
+  -reboot-helper` installs it (docs/admin/updates.md, "Rebooting from the
   web UI"). Its log is outside /var/log/massimo, which _massimo owns.
 -->
 <plist version="1.0">

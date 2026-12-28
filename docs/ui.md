@@ -4804,7 +4804,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   Under the version lines the automatic update's question, as under the header,
   with the same three answers, Install now asking first there too
   while the next start refuses the settings file.
-  On a box with the update helper installed (packaging/README.md, "Updating"),
+  On a box with the update helper installed (docs/admin/updates.md, "From the web UI"),
   **Update** (with `update`) asks first, then installs it and restarts the server.
   If the new version does not come up, the old one is put back.
   Before it installs, the server takes a backup of itself, kept 30 days,
@@ -4832,10 +4832,10 @@ The server's sign, when it says an update is out, opens it at Software update.
   On a box the Debian package installed it says "Installed by apt",
   the channel is the suite of the apt source,
   and **Update** has the package's helper run apt; nothing is put back there,
-  and the last update says how to go back (packaging/README.md,
+  and the last update says how to go back (docs/install/debian.md,
   "Debian package").
   Under Homebrew's service it says "Installed by brew",
-  and **Update** runs `brew upgrade` as the service's user (packaging/README.md,
+  and **Update** runs `brew upgrade` as the service's user (docs/install/macos.md,
   "Homebrew").
   There a release is offered once apt's index or brew's tap has it:
   one out on GitHub that the source has not yet, without **Update**,
@@ -5034,7 +5034,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   Where the computer cannot be rebooted from here
   the delay and the button are missing and the server's reason is shown:
   the switch is off, the helper is not installed, a server in a terminal
-  (`packaging/README.md`, "Rebooting from the web UI").
+  (`docs/admin/updates.md`, "Rebooting from the web UI").
   **Factory reset of a Cube** (with `factory.reset`, the owner's)
   has the Cube to choose and **Factory reset …**,
   off for a Cube the server is not connected to.

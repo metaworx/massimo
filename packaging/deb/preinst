@@ -3,7 +3,7 @@
 # unit in /etc/systemd/system, the binary in /usr/local/bin) keeps its
 # own updater, and two owners of one service would fight; the hand
 # install is removed first, which keeps the settings, the store, the logs
-# and the user (packaging/README.md, "Debian package").
+# and the user (docs/install/debian.md, "Debian package").
 set -e
 
 # logrotate's file of the releases before 0.14.0~alpha.2: serve rotates its
