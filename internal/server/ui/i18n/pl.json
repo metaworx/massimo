@@ -469,6 +469,7 @@
   "err.server_restore_accounts_unconfirmed": "ta kopia pochodzi sprzed klucza tego urządzenia: użytkownicy, logowanie i integracje wracają z niej tylko bez danych logowania, po potwierdzeniu listy",
   "err.server_restore_accounts_changed": "to, co by wróciło, nie jest już potwierdzoną listą; przeczytaj ją ponownie",
   "err.server_restore_accounts_no_users": "konta wróciłyby bez hasła, a ten serwer nie ma użytkownika: żądałby logowania, którego nikt nie ma; najpierw dodaj właściciela",
+  "err.server_restore_accounts_role": "rola w tej kopii to rola, którą to urządzenie ma pod innym kluczem roli: jej konta zmieniłyby tę rolę, więc użytkownicy i logowanie z niej nie wracają",
   "err.server_restore_restricted": "ta kopia pochodzi sprzed klucza tego urządzenia, więc nic z niej, co daje dostęp, nie jest przywracane: plik środowiska, pliki TLS i tożsamość pozostają pominięte",
   "err.server_identity_key_bad": "to nie wygląda na plik klucza: podaj tekst identity.key",
   "err.server_restore_no_owner": "kopia nie ma właściciela: przywrócenie jej użytkowników i logowania zostawiłoby ten serwer bez właściciela",

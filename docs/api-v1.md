@@ -1192,6 +1192,7 @@ answers its code with `502`:
 | `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_accounts_role` | 409 | – | a restricted backup's role, missing here by its key, is one this box holds under another role key |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
@@ -9435,6 +9436,8 @@ without `accounts_confirm`, the `hash` of the list its plan showed,
 and `server_restore_accounts_changed` where the list is another now;
 `server_restore_accounts_no_users` where the server has no user
 and the accounts would be its only ones, without a password.
+`server_restore_accounts_role` refuses `users`, in the plan too,
+where a role the backup would add is one this server holds under another role key.
 
 #### A new box from a backup
 

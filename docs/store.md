@@ -3880,6 +3880,9 @@ Of a restricted backup nothing that lets someone in is restored:
   without a password record, second factor, recovery code, one-time code,
   identity, API key or session,
   and a role of theirs that is missing comes without capabilities.
+  A missing role whose uuid a role here has, under another role key,
+  refuses the restore of users and sign-in:
+  no role keeps its uuid and changes its key, so the backup was altered.
   Sign-in providers that are missing come disabled, without their client secret,
   creating no accounts.
 - **Integrations** that are missing come disabled, without keys,

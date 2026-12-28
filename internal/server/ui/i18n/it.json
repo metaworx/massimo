@@ -464,6 +464,7 @@
   "err.server_restore_accounts_unconfirmed": "questo backup è precedente alla chiave di questa box: utenti, accesso e integrazioni ne tornano solo senza alcuna credenziale, dopo la conferma dell'elenco",
   "err.server_restore_accounts_changed": "ciò che tornerebbe non è più l'elenco confermato; rileggilo",
   "err.server_restore_accounts_no_users": "gli account tornerebbero senza password e questo server non ha utenti: chiederebbe un accesso che nessuno ha; aggiungi prima il proprietario",
+  "err.server_restore_accounts_role": "un ruolo di questo backup è un ruolo che questo box ha con un'altra chiave di ruolo: i suoi account modificherebbero quel ruolo, quindi utenti e accesso non tornano da questo backup",
   "err.server_restore_restricted": "questo backup è precedente alla chiave di questa box, quindi nulla di ciò che dà accesso viene ripristinato: il file d'ambiente, i file TLS e l'identità restano fuori",
   "err.server_identity_key_bad": "non si legge come file di chiave: indica il testo di identity.key",
   "err.server_restore_no_owner": "il backup non ha un proprietario: ripristinarne utenti e accesso lascerebbe questo server senza",
