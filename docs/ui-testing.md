@@ -882,6 +882,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `page_text`:
   a text of the page's language, with its arguments.
   ("The helpers the test files shared")
+- `maintenance`:
+  `massimo maintenance on|off` against the set's store.
 - `maintenance_shown`:
   Maintenance shown again, so that the card reads what the API changed.
   ("The helpers the test files shared")

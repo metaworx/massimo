@@ -471,6 +471,12 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.loginPending", { user: s.user || "–", remote: s.remote || "–", step: signInWord("log.step.", s.step) });
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
+    case "maintenance":
+      if (s.on) return t("log.sum.maintenanceOn");
+      if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.maintenanceOff") });
+      return t("log.sum.maintenanceOffBy", { by: s.by || "–" });
+    case "invalidated":
+      return t("log.viaCli", { text: t("log.sum.invalidated." + s.step, { sessions: num(s.sessions), passwords: num(s.passwords), keys: num(s.keys) }) });
     case "second_factor_reset":
       if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.factorResetCli", { user: s.user || "–" }) });
       return t("log.sum.factorReset", { user: s.user || "–", by: s.by || "–" });

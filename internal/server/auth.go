@@ -1210,6 +1210,18 @@ func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, er
 	return id, exp, nil
 }
 
+// peek is redeem's answer without using the ticket up, for the check
+// before authorize (streamToken).
+func (s *ticketStore) peek(id, cubeKey string) (*principal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tickets[id]
+	if !ok || !t.expires.After(s.now()) || t.cube != cubeKey {
+		return nil, false
+	}
+	return t.p, true
+}
+
 // redeem uses up a ticket and returns its principal when it was valid
 // for the Cube, or for the stream of all Cubes (allCubesTicket).
 func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {

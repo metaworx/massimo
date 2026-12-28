@@ -160,6 +160,12 @@ var settleRules = map[string]settleRule{
 	// audit (factorResetSettles; AP SecondFactor v1.20, Block 32); the
 	// user's setting a factor up settles nothing
 	"second_factor_reset": {},
+	// everybody's sessions, passwords or keys ended on the command line
+	// (invalidate.go of cmd/massimo): a person's settle
+	"invalidated": {},
+	// the maintenance mode on at a start: the line that says it went off,
+	// or the next start's, which is the alert then
+	"maintenance": {by: []string{"maintenance"}, any: true},
 	// the server's own: an update failed or rolled back, the log's file
 	// not rotated, an address locked out, a restart, a reboot or an
 	// update not started; a settings file read again whose

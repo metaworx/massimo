@@ -31,6 +31,7 @@ paths:
                   version: {type: string}
                   started_at: {type: string, format: date-time, description: When the server process started.}
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
+                  maintenance: {type: boolean, description: "true while the maintenance mode is on, absent otherwise (docs/api-v1.md, Maintenance mode)."}
                   features:
                     type: object
                     description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, log_setpoints, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."
@@ -428,6 +429,13 @@ paths:
       responses:
         "200":
           description: The providers
+          headers:
+            X-Massimo-Passwords-Removed:
+              description: |
+                The day, on the server's clock, every password was last
+                removed by the server's command line, for 14 days after
+                it; the same for every caller.
+              schema: {type: string, format: date}
           content:
             application/json:
               schema:
@@ -543,6 +551,68 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409":
           description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/enter:
+    post:
+      summary: A session by the maintenance key
+      x-capability: none
+      description: |
+        The way into a server in maintenance mode (docs/api-v1.md,
+        "Maintenance mode"): the body holds the key massimo maintenance on
+        printed, and the answer is a session of the key's user as POST
+        /api/v1/login answers. A wrong key, and any key while the mode is
+        off, is 401 and counts toward the address's lockout.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: {type: string}
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Session"}
+        "400":
+          description: The body holds no key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/off:
+    post:
+      summary: Switch the maintenance mode off
+      x-capability: any
+      description: |
+        For a session POST /api/v1/maintenance/enter opened, and no other
+        caller: the mode goes off and every session the key opened ends,
+        the caller's with them.
+      responses:
+        "200":
+          description: The mode is off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503":
+          description: The mode is on and the request is none it lets in
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -9663,6 +9733,12 @@ components:
           description: Live rows outside the scopes that went with a row the restore removed
           items: {$ref: "#/components/schemas/ServerRestoreCount"}
         secrets_lost: {type: integer, description: 'Sealed secrets that did not open, each to be entered again'}
+        invalidated:
+          type: object
+          description: 'What of the backup stays out since it was removed for everybody after the backup was made (docs/store.md, "A backup older than an invalidation"); absent for nothing'
+          properties:
+            passwords: {type: string, format: date-time, description: 'When every password was removed: none comes back from this backup, a password set here since stays'}
+            keys: {type: string, format: date-time, description: 'When every API key was ended: none comes back from this backup'}
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}

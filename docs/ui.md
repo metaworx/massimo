@@ -5430,6 +5430,40 @@ before this check ignores the field at its list, and the page still says it.
 The field only shows the message: the unsigned `/healthz` allows, loosens and
 hides nothing.
 
+## Maintenance mode
+
+While the server is in maintenance mode (docs/server.md, "Maintenance mode";
+AP IncidentTools v1.0, Block 3),
+the page shows one card in place of the sign-in card
+(`ui/src/signin/Maintenance.tsx`, the logic in `ui/app.js`,
+"the maintenance mode"):
+it comes at the first `503` `maintenance`,
+or a `/healthz` that says `maintenance: true`,
+so within seconds on a page whose stream is open.
+It says what the mode is, not since when,
+since nothing tells that without a sign-in,
+and holds a field for the **Maintenance key**, the card's ☰
+and, in the app, **Cancel** back to the servers.
+A wrong key or a lockout is said in the server's words.
+The page reads nothing behind the card but `/healthz`, every 5 s,
+and loads itself again once the mode has ended:
+the session it kept, or the sign-in card.
+A sign-in card that is open and untouched when the mode goes on
+turns into this card at its next request.
+
+A right key loads the page as the key's user.
+That session is kept in the tab alone (`sessionStorage`,
+`massimo.maintenance`);
+the token the page kept, in the browser or the app, is not written over,
+and is used again once the mode has ended or the session is refused.
+A banner above the page says **Maintenance mode.**,
+with **Switch off**, which asks first;
+it ends the mode and the key's sessions.
+
+The apps' connect page lists a server whose probe says `maintenance` as
+**in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
+a tap opens it, to the card.
+
 ## In the apps
 
 The Android app (docs/app.md) opens on a page of its own,

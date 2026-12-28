@@ -822,6 +822,41 @@ the command line on the box asks nothing either.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
+### Maintenance mode
+
+`massimo maintenance on` on the server (docs/server.md, "Maintenance mode")
+shuts the API while the server goes on with its own work.
+While it is on, every `/api` route answers `503` with the code `maintenance`,
+in every one of the three modes above.
+Sessions and API keys are refused, not ended:
+they work again once the mode is off.
+Let in are:
+
+- `GET /api/v1/key-statements`, `POST /api/v1/server-proof`
+  and `POST /api/v1/tokens/revoke`;
+- `POST /api/v1/maintenance/enter`, with the maintenance key;
+- a session that key opened;
+- the settings file's `MASSIMO_API_TOKEN` as the bearer, from the box itself alone:
+  the TCP peer is a loopback address
+  and the request carries no header a proxy adds
+  (`Forwarded`, `X-Forwarded-For`, `X-Real-IP` and the other forwarding headers).
+  A reverse proxy on the same machine that adds none of them
+  makes every request look local:
+  such a set-up must not rely on the settings file's key being held to the box.
+
+An event stream opened by `?ticket=` or `?token=` is refused too,
+unless its ticket or token is that of a session the maintenance key opened.
+Within a few seconds of the switch every other event stream ends,
+one opened with the settings file's key among them,
+and none of those opens while the mode is on.
+The Cube proxies and their discovery replies close too,
+unless `maintenance on` was given `-proxies keep`
+(docs/server.md, "Maintenance mode").
+`GET /healthz` says `maintenance: true` while the mode is on;
+the page's files and `GET /ca.crt` are answered as ever.
+At each start with the mode on the log has a `maintenance` warning,
+an alert for a holder of `audit`, which the mode going off settles.
+
 ## Identifiers
 
 - `{sn}` is a Cube's serial number, as printed on it (`KEQ0000100`);
@@ -851,7 +886,7 @@ Errors are `{"error": "<message>"}` with a matching status: `400` bad input,
 for a restore, a guard rail: see POST /restore),
 `413` a body over the limit (a backup of more than 1 MB),
 `502` the Cube discarded the command or the connection failed,
-`503` the Cube has not sent its greeting yet.
+`503` the Cube has not sent its greeting yet, or the server is in maintenance mode.
 
 A refusal a client may meet carries a `code` beside `error`,
 which says what was refused,
@@ -961,6 +996,14 @@ replace a dead battery, or remove the device from the Cube:
 The codes a client may branch on, by area,
 each with the statuses it comes with and its `params`;
 `TestErrorCodes` holds the table to the server's codes and to the web UI's texts.
+
+**The maintenance mode** ("Maintenance mode"), on any `/api` route:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `maintenance` | 503 | – | the server is in maintenance mode, and the request is none it lets in |
+| `maintenance_off_key_only` | 403 | – | `POST /api/v1/maintenance/off` without a session the maintenance key opened |
+| `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -1449,6 +1492,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `password_proof_wrong` | 403 | – | the proof of the current password is wrong, used or too old |
 | `password_current_wrong` | 403 | – | `current_password` is wrong |
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
+| `token_label_reserved` | 400 | `label` | a new key's label is `MASSIMO_API_TOKEN`, which is kept for the settings file's key |
 | `token_unknown` | 404 | `user`, `token` | the user has no live token of that id |
 | `token_settings_key` | 409 | – | a revoke of the settings file's `MASSIMO_API_TOKEN`, a change of its life (`PUT …/tokens/{id}`) or a new secret for it (`POST …/tokens/{id}/rekey`) |
 | `user_not_found` | 404 | – | the store has no such user, where the path's name is no longer there |
@@ -1685,6 +1729,8 @@ without a store (`serve -addr`) the features that need one are left out.
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
 
 What a key may do is not here but in `GET /api/v1/me`.
+`maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
+and absent otherwise.
 `node_id` is the box's identifier from its store (`node.id`,
 a UUID made at the first start, see docs/store.md);
 it stays the same across restarts and updates.
@@ -2327,6 +2373,39 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
+### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
+
+The maintenance mode's two doors ("Maintenance mode").
+
+`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed,
+without a token, and answers a session of the key's user
+as `POST /api/v1/login` answers a sign-in.
+The key works as often as it is entered while the mode is on.
+A wrong key is `401` `token_wrong` and counts toward the address's lockout,
+as is any key while the mode is off.
+A user who needs a second factor gets a limited session,
+which `POST /api/v1/me/second-factor` unlocks.
+A disabled user or one past its end is `403`,
+a body without a key `400`, and a server without a store has no key (`401`).
+No row and no line carries the key.
+
+`off`, with a session that `enter` opened, switches the mode off
+and ends every session the key opened, the caller's own with them:
+`200` `{"ok": true}`.
+Any other caller the mode lets in is `403` `maintenance_off_key_only`,
+and so is every caller while the mode is off.
+
+A session that `enter` opened makes nothing that outlives the mode:
+it is `403` `maintenance_session` on
+`POST /api/v1/me/handover`, `/api/v1/login/handover`,
+`/api/v1/login/key`, `/api/v1/login/code`,
+`/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
+and `/api/v1/integrations/{uuid}/approve`,
+and on any sign-in that would answer a session.
+A password's proof it gets as any session does.
+User administration stays open to it,
+one-time codes for other users included.
+
 ### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
@@ -2815,6 +2894,11 @@ None of the four routes needs a token.
 
 `GET /api/v1/login/providers` lists the enabled providers for the sign-in's buttons,
 `[{"key": "cloud", "name": "Nextcloud"}]`, empty on a server without users.
+For 14 days after every password was removed
+(`massimo user remove-passwords -all` or `end-keys -all`)
+the answer has the header `X-Massimo-Passwords-Removed`,
+its day on the server's clock (`2026-01-02`), the same for every caller.
+The answer is `Cache-Control: no-store`.
 
 `POST /api/v1/login/oidc/{key}` with `{"redirect": "https://massimo.example.com/"}`,
 the page's own address, starts a sign-in:
@@ -8310,6 +8394,7 @@ of the same Cube, or of the server for the server's own:
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
+| `maintenance`, the maintenance mode on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
@@ -8697,6 +8782,9 @@ sign-in, written when the step is held, none for a proof of the password and
 none for the move from one step to the next; at `info`, no alert, and it counts
 nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
+`maintenance`, the maintenance mode:
+at `warn` at each start while it is on (`on` true, `since`, `proxies_kept`),
+at `info` where it goes off (`on` false, and `by` with `remote`, or `via`: `cli`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
@@ -10107,6 +10195,22 @@ the rows `missing`, each with its `table`, `uuid`,
 the references `cleared` and the rows `removed` with a row the restore removed;
 and the sealed secrets that did not open (`secrets_lost`),
 each to be entered again.
+
+#### A backup older than an invalidation
+
+Where this server removed every password or API key after the backup was made
+(docs/store.md, "A backup older than an invalidation"),
+the plan's and the answer's `report` hold `invalidated`,
+with the time of each step whose credentials stay out:
+
+```json
+{"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z"}
+```
+
+A password set on this server since the step stays
+(docs/store.md, "A backup older than an invalidation").
+Each member is absent where the backup's come back as ever,
+and `invalidated` where both do.
 
 #### A backup from before the box's key
 
