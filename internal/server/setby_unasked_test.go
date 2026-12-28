@@ -404,6 +404,39 @@ func TestSetByAfterARestart(t *testing.T) {
 	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 18), setByDevice)
 }
 
+// A Cube that restarted shows a WT in manual as auto first, and its mode
+// up to 290 s later: neither row is a press at the device. One after the
+// time for it is.
+func TestSetByTheModeAfterACubesRestart(t *testing.T) {
+	t.Parallel()
+	first := byRig(t, sbDevices)
+	wts := []cube.RFAddress{0x0a0205, 0x0a0206}
+	for _, rf := range wts {
+		stateOf(t, first, "", rf, "manual", 17)
+	}
+	first.stop()
+	auto := "auto"
+	for _, rf := range wts {
+		if err := first.fc.SetState(rf, fakecube.State{Mode: &auto}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := testkit.NewClock(time.Now())
+	r := startServer(t, confirming(time.Hour, 0), again(first), editOptions(func(o *Options) { o.clock = kitClock{clock} }))
+	for _, rf := range wts {
+		ev := newestState(t, r, rf)
+		isUnsent(t, ev, setByUnseen)
+		if len(ev.Changes) != 1 || ev.Changes["mode"].To != "auto" {
+			t.Errorf("%s after the restart: %+v", rf, ev.Changes)
+		}
+	}
+	clock.Add(290 * time.Second)
+	isUnsent(t, stateOf(t, r, "", wts[0], "manual", 0), setByUnseen)
+	isUnsent(t, stateOf(t, r, "", wts[0], "auto", 0), setByDevice)
+	clock.Add(unseenSecondRowWithin)
+	isUnsent(t, stateOf(t, r, "", wts[1], "manual", 0), setByDevice)
+}
+
 // What differs after a disconnect was not seen; a routine reconnect is no
 // gap, and a request sent before the loss still says who asked.
 func TestSetByAfterADisconnect(t *testing.T) {
