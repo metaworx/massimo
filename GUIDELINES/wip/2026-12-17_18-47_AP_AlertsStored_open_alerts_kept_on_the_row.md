@@ -1,4 +1,4 @@
-# AP AlertsStored v1.14: Open alerts kept on the row
+# AP AlertsStored v1.15: Open alerts kept on the row
 
 ## TL;DR
 
@@ -28,7 +28,7 @@ and the list reads only the open rows.
   and so do failed and unconfirmed commands (D13-A)
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
-- Block 1 merged (#1082); Block 2's pull request open (#1092); Block 3 built
+- Blocks 1 and 2 merged (#1082, #1092); Block 3 built, its pull request next
 - open, a follow-up: a proxy client's repeated failed `command` rows counted
   in one row (D14-A); the plan does not retire without it done or carried over
 - `massimo maintenance off` settles the maintenance warning too
@@ -897,14 +897,14 @@ merging it is the owner's (Discussion, "The run").
 - **The migration's number** is `<N>` below: 0303, `min_reader` 303
   ("The number and `main` at v1.10").
 - **What is built.**
-  Blocks 1 to 3 are built and committed locally (`claude/alertsstored-b1`,
-  `-b2`, `-b3`), with 0301 and with D9-A:
+  Blocks 1 and 2 are merged (#1082, #1092);
+  Block 3 is built and committed locally (`claude/alertsstored-b3`).
+  D9-A is built with
   the one index above, and `byAge` on the rules of `login_failed`,
   `proxy_discarded` and `proxy_delete_refused` (`settleRules`),
   which the prune reads;
   since v1.12 on `proxy_reset_refused`,
   and since v1.13 on `command` and `unconfirmed` (D13-A).
-  Block 1 is merged.
   The plan's text follows them where it says "as built".
   The Fable review's check of the last state ("merge:
   The alert store's smaller plan test into the documents' branch") found nothing
@@ -1167,7 +1167,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.14`
+The plan: `chore(aps): +AlertsStored v1.15`
 
 Block 1:
 
@@ -1277,3 +1277,6 @@ Assisted-by: claude-code:claude-opus-5-6
   Block 2 merges as it is, and a follow-up counts a proxy client's repeated
   failed `command` rows in one row; it is an open point that the retirement
   waits for. Block 3's documents say which kinds go by their age.
+- v1.15 (2026-12-28): Block 2 is merged (#1092), and `main` into Block 3,
+  whose pull request is next.
+  The follow-up of D14-A stays open ("Open points").
