@@ -2989,7 +2989,11 @@ migration 0201).
   kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
   made for the user, or a password of theirs removed,
-  and nothing sets it back.
+  and nothing sets it back:
+  a restore of users keeps it for a user who is here before it
+  and in the backup under the same uuid,
+  and sets it where that user had a password here and ends without one;
+  a user new from the backup has the backup's value.
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.
@@ -3882,6 +3886,9 @@ Of a restricted backup nothing that lets someone in is restored:
   without a password record, second factor, recovery code, one-time code,
   identity, API key or session,
   and a role of theirs that is missing comes without capabilities.
+  Who had a password, in the backup or in the row removed here
+  that the account takes, has it recorded as removed (`users.factor_begun`),
+  as has who had it recorded in that row or in the backup.
   A missing role whose uuid a role here has, under another role key,
   refuses the restore of users and sign-in:
   no role keeps its uuid and changes its key, so the backup was altered.

@@ -877,6 +877,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.expireCodes(ctx); err != nil {
 		return err
 	}
+	if err := r.keepBegun(ctx); err != nil {
+		return err
+	}
 	if err := r.repair(ctx, baseline); err != nil {
 		return err
 	}
