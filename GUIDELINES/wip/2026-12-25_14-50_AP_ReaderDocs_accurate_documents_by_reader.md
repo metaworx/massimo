@@ -1,4 +1,4 @@
-# AP ReaderDocs v1.3: Accurate documents by reader
+# AP ReaderDocs v1.4: Accurate documents by reader
 
 ## TL;DR
 
@@ -20,7 +20,7 @@ and orders the names of the commands they describe.
 - Cube commands → `massimo cube …` in 0.21; the rest noun first in 0.22,
   the server's backups → `massimo server …`
 - Blocks 1 to 10 merged; next: Blocks 17, 11, 18, 16
-- open: D29
+- open: none of the decisions since v1.0
 
 ### Blocks
 
@@ -171,21 +171,15 @@ The options of D17 to D21, and D23, are set out in the analysis of the names
 - **D28-A. Two roadmap items for removing the old names,**
   0.23 for step one's and 0.24 for step two's,
   written when the plan retires (the owner, 2026-12-28).
+- **D29-B. The package's `preinst` names `massimo service remove` alone**
+  (the owner, 2026-12-28; Block 19).
+  On a hand-installed binary older than 0.22
+  the hinted line fails as an unknown command.
+  Not taken: A, the message names `install -remove` too, for such a binary.
 
 ### Open points
 
-Not answered yet; the plan is built on option A.
-
-- **D29. The message of the package's `preinst` (Block 19).**
-  The Debian package refuses to install over a hand install
-  and tells the user `sudo massimo install -remove`.
-  That command runs the hand-installed binary,
-  which may be older than 0.22 and then has no `service remove`;
-  D27-B moves the package's texts to the new name.
-  - **A (recommended).** The message names `massimo service remove`,
-    and `massimo install -remove` for a binary that does not know it.
-  - **B.** It names `service remove` alone:
-    shorter, and wrong on a box whose binary is older.
+None.
 
 The owner's, outside any block: D3-A's step,
 publishing the app host, and whether the default of S5
@@ -508,7 +502,7 @@ Read again for this revision, on `main`:
   | 3 | Block 18, renaming step one, for 0.21 | Block 17 in `main`; Block 11, so that moved text is changed once |
   | 4 | Block 16, the command reference | Blocks 11 and 18 |
   | 5 | Block 15, the checks | Block 16 |
-  | 6 | Block 19, renaming step two, for 0.22 | `main` on 0.22, D29, Block 16 |
+  | 6 | Block 19, renaming step two, for 0.22 | `main` on 0.22, Block 16 |
 
   Blocks 12 to 14 run in that order among themselves,
   and neither wait for Blocks 15 to 19 nor hold them.
@@ -1288,7 +1282,7 @@ the draft pull request's CI is green.
 
 Into `main`, for 0.22 (D17-E, D24-D).
 It waits until `make freeze 0.21` has moved `main` to 0.22,
-so that no 0.21 release carries half of it, and for D29.
+so that no 0.21 release carries half of it.
 
 | Old | New | Old name |
 |---|---|---|
@@ -1360,10 +1354,18 @@ Steps:
 3. Change the texts by the classes above, `make cli-docs` among them.
 4. Move what names `install -remove` to `service remove`:
    the CI workflows, `packaging/deb/` and its tests;
-   the `preinst` message by D29.
+   the `preinst` message names `sudo massimo service remove` alone (D29-B),
+   and `packaging/deb/test.sh` expects that line.
 5. Extend the frozen-names test where a caller was added since.
 6. A fragment under `CHANGELOG.d/0.22/Changed/`,
    with the old names and which release drops which.
+
+What breaks (D29-B): the package refuses to install over a hand install
+and hints `sudo massimo service remove`.
+That runs the hand-installed binary.
+Where it is older than 0.22, the user gets `unknown command "service"`
+and the list of its commands, and nothing is removed;
+`massimo install -remove` would work there, and the message does not say so.
 
 The removals are not this block's:
 the plan's retirement writes two roadmap items,
@@ -1383,19 +1385,15 @@ and the French, Italian, Dutch and Polish hints by a native speaker.
 For this revision:
 
 ```
-chore(aps): +ReaderDocs v1.3, +ANALYSIS ReaderDocs
+chore(aps): +ReaderDocs v1.4
 
-The owner took the open decisions, among them that the server's backups move to the server group, so the blocks are written to them.
+The owner took D29-B, so the package's hint names the new command alone.
 
 Key changes:
-- D24-D, D25-B, D26-A, D27-B and D28-A recorded; D29 open.
-- Block 17: one pull request from the 0.17 line, and what its build found.
-- Block 18: the label of the network line.
-- Block 19: the full table with the moved backup commands, and what names install -remove moves.
-- The analysis of the command names has a second version with the decisions.
+- D29-B recorded; no decision since v1.0 is open.
+- Block 19: the preinst message, its test, and what breaks for a hand-installed binary older than 0.22.
 
-File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.3::2026-12-28::TL;DR, Discussion, Analysis, Blocks 16 to 19::Blocks 17 and 19, D29
-File-revision-v1: GUIDELINES/wip/2026-12-28_18-57_ANALYSIS_ReaderDocs_command_names_v2.md::v2::2026-12-28::5.5, 8::The decisions on D24 to D28
+File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.4::2026-12-28::TL;DR, Discussion, Analysis, Block 19::D29-B
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1428,3 +1426,7 @@ Assisted-by: claude-code:claude-sonnet-5-6
   and moves what names `install -remove`;
   Block 16 says that Block 19 regenerates its page.
   The analysis has a second version, `_v2`, with the decisions.
+- **v1.4** (2026-12-28): the owner's D29-B:
+  the `preinst` message names `massimo service remove` alone;
+  Block 19 says what breaks by it.
+  The analysis does not list D29 and is left as it is.
