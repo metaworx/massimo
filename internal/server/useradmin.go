@@ -149,11 +149,22 @@ func (a UserAdmin) logChange(ctx context.Context, action, target string, detail 
 			summary["subject"] = map[string]any{"id": us.ID, "uuid": us.UUID, "name": us.Name, "display_name": us.DisplayName, "role": us.Role}
 		}
 	}
-	now := time.Now()
-	data, _ := json.Marshal(map[string]any{"kind": "change", "source": "config", "level": "info", "summary": summary, "time": now})
-	if err := a.Store.InsertEvent(ctx, store.Event{Kind: "change", Source: "config", Level: store.LevelInfo, Time: now, Data: data}); err != nil {
+	if err := a.Store.InsertEvent(ctx, changeEvent(summary)); err != nil {
 		a.warn("log line not written", err)
 	}
+}
+
+// CommandLineChange is the change's line of the log for an action of the
+// command line that concerns no one user, for a command that writes it in
+// the change's own transaction.
+func CommandLineChange(action, target string, detail map[string]any) store.Event {
+	return changeEvent(map[string]any{"action": action, "target": target, "via": "cli", "set": detail})
+}
+
+func changeEvent(summary map[string]any) store.Event {
+	now := time.Now()
+	data, _ := json.Marshal(map[string]any{"kind": "change", "source": "config", "level": "info", "summary": summary, "time": now})
+	return store.Event{Kind: "change", Source: "config", Level: store.LevelInfo, Time: now, Data: data}
 }
 
 func (a UserAdmin) warn(what string, err error) {

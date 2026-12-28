@@ -407,6 +407,13 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	p.mu.Lock()
 	p.conns[s] = struct{}{}
 	p.mu.Unlock()
+	// The Cube is connected even where the listener has stopped
+	// meanwhile: a client accepted at the stop gets no greeting, and
+	// none is counted among its address's reads. A later stop finds the
+	// client listed and closes it.
+	if ctx.Err() != nil {
+		return
+	}
 	if !p.opts.Limits.delay(sctx, addr, 'H', greetingReads) {
 		return
 	}
@@ -418,6 +425,13 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	}
 
 	for line := range lines {
+		// Once the listener has stopped, nothing more of the client's is
+		// passed on or counted: a line can be on its way before the
+		// connection closed, and a stop before the client was listed
+		// closed none.
+		if ctx.Err() != nil {
+			return
+		}
 		m, err := cube.ParseLine(line)
 		if err != nil {
 			p.log.Debug("proxy: ignoring malformed line", "remote", remote, "error", err)
@@ -643,8 +657,10 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 	// A metadata write is mirrored into the snapshot, which the Cube
 	// does not echo it to. The C line of a c: is in the snapshot when Do
 	// returns, a device the server did not know yet, such as one just
-	// paired, included: the Cube client's Send applied it.
-	w := cubeio.Writer{Client: p.opts.Client, Queue: p.opts.Queue}
+	// paired, included: the Cube client's Send applied it. A command that
+	// runs as the listener stops is waited for (Stopped), so that its row
+	// and its follow-up are those of the Cube's answer.
+	w := cubeio.Writer{Client: p.opts.Client, Queue: p.opts.Queue, Stopped: ctx}
 	cmd := engine.Command{Priority: engine.PriorityNormal, Passthrough: true, Lines: lines}
 	if m.Type == 's' {
 		// The device the line is for: the step's, and its new state's.

@@ -34,6 +34,8 @@ const state = {
   newVersion: false,
   serverDown: false, // the last poll got no answer (renderServerSign)
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
+  maint: false, // the page's token is a session the maintenance key opened, kept for this tab alone
+  maintShown: false, // the maintenance card stands in place of the page (showMaintenance)
   homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
@@ -74,6 +76,12 @@ function appBridge() {
 // readToken is the token the page starts with: the app's, else the one
 // the browser kept. In the app the browser keeps none.
 async function readToken() {
+  // a session the maintenance key opened goes first, the kept token staying where it is
+  const maint = maintKept();
+  if (maint) {
+    state.maint = true;
+    return maint;
+  }
   const b = appBridge();
   if (!b) return readStored("massimo.token");
   store("massimo.token", null);
@@ -82,6 +90,100 @@ async function readToken() {
   } catch (e) {
     return null;
   }
+}
+
+// --- the maintenance mode ---------------------------------------------
+
+// While the server is in maintenance mode it answers 503 maintenance
+// (docs/api-v1.md, "Maintenance mode"). The page then shows one card
+// (ui/src/signin/Maintenance.tsx) and asks /healthz until the mode has
+// ended, when it loads itself again. A session the maintenance key opened
+// is kept in this tab's storage alone, MAINT_KEY, and takes the place of the
+// page's token until the mode ends: the kept token, in the browser's or the
+// app's storage, is never written over (setToken, login.js).
+const MAINT_KEY = "massimo.maintenance";
+const MAINT_POLL_MS = 5000;
+
+// maintKept is the maintenance session of this tab, "" for none.
+function maintKept() {
+  try {
+    return sessionStorage.getItem(MAINT_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// maintKeep keeps the maintenance session for this tab, or forgets it with
+// null; false where the browser does not let the page keep it.
+function maintKeep(token) {
+  try {
+    if (token) sessionStorage.setItem(MAINT_KEY, token);
+    else sessionStorage.removeItem(MAINT_KEY);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// enterMaintenance takes the session the maintenance key opened and loads
+// the page with it; false where it cannot be kept over the load.
+function enterMaintenance(token) {
+  if (!maintKeep(token)) return false;
+  location.reload();
+  return true;
+}
+
+// leaveMaintenance drops the maintenance session and loads the page anew,
+// with the token it kept meanwhile, or signed out.
+function leaveMaintenance() {
+  maintKeep(null);
+  state.token = null;
+  location.reload();
+}
+
+// maintenanceShut follows a 503 maintenance, or a /healthz that says so, of
+// a request that carried bearer: a maintenance session that is refused is
+// over; else the card takes the page's place.
+function maintenanceShut(bearer) {
+  if (state.maint) {
+    if (bearer && bearer === state.token) leaveMaintenance();
+    return;
+  }
+  showMaintenance();
+}
+
+// showMaintenance puts the maintenance card in place of the page and of the
+// sign-in card: the poll and the stream stop, and the token stays.
+function showMaintenance() {
+  if (state.maintShown) return;
+  state.maintShown = true;
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
+  closeEvents();
+  dropPendingSetpoints(); // rooms.js
+  const dlg = $("login-dialog");
+  dlg.onclose = null; // a sign-in card open before is gone, its asks with it
+  MassimoParts.signIn.maintenance("card");
+  document.body.classList.add("signed-out");
+  endLoading(); // login.js
+  if (!dlg.open) dlg.show();
+  setTimeout(watchMaintenance, MAINT_POLL_MS);
+}
+
+// watchMaintenance asks /healthz while the card stands, and loads the page
+// anew once the mode has ended.
+async function watchMaintenance() {
+  let h = null;
+  try {
+    h = await apiRequest("GET", "healthz", undefined, { auth: false });
+  } catch (e) {
+    // out of reach: asked again
+  }
+  if (h && !h.maintenance) {
+    location.reload();
+    return;
+  }
+  setTimeout(watchMaintenance, MAINT_POLL_MS);
 }
 
 // --- the phone's signature of a bound login ---------------------------
@@ -515,14 +617,14 @@ const readWith = new WeakMap();
 // is never made under another (AP PageLeftovers, Block 11). Where the first
 // sending was found still running (running), the server has the change: it
 // fails as no answer (noAnswer), which says it may have been done.
-async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0, first } = {}) {
+async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0, answered = null, first } = {}) {
   const headers = { ...extra };
   if (method !== "GET" && !headers[IDEMPOTENCY_HEADER]) headers[IDEMPOTENCY_HEADER] = idempotencyKey();
   const bearer = token || (auth && state.token);
   if (first !== undefined && (bearer || "") !== first) throw running ? noAnswer(method) : Object.assign(lateNotSent(), { sentWith: first });
   if (bearer) headers.Authorization = "Bearer " + bearer;
   // the phone's signature, for the page's own session alone, with the retry's corrected clock
-  if (bearer && bearer === state.token) {
+  if (bearer && bearer === state.token && !state.maint) {
     // a keepalive request, as the page hides, cannot wait for the bridge: it goes with a proof the server still takes, else
     // not at all, never unsigned where the login may be bound
     const proof = keepalive ? keyProofHide() : await keyProofHeader(retried);
@@ -543,6 +645,7 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     if (timer) clearTimeout(timer);
   }
   noteServerClock(resp);
+  if (answered) answered(resp); // for a caller that reads a header
   state.repliedAt = Date.now();
   let data = null;
   if (text) {
@@ -560,6 +663,7 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
   if (!resp.ok) {
     const err = refusalError(resp, data, path);
     err.sentWith = bearer || ""; // the token it carried, for dropToken
+    if (resp.status === 503 && err.code === "maintenance") maintenanceShut(err.sentWith);
     throw err;
   }
   // a password set (by OPAQUE's record, or plain) empties the handover tokens: the kept one is dead (header.js)
@@ -668,6 +772,10 @@ function refusalParams(params, serial) {
 // says whether the page held the token and dropped it.
 function dropToken(sentWith) {
   if (!sentWith || sentWith !== state.token) return false;
+  if (state.maint) {
+    leaveMaintenance(); // the mode ended its session: the kept token takes over again
+    return true;
+  }
   if (!appBridge() && readStored("massimo.token") !== sentWith) {
     state.token = null;
     return true;
@@ -851,7 +959,7 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
   const first = sentWith || "";
   if (sentWith) {
     headers.Authorization = "Bearer " + sentWith;
-    const keyed = await keyProofHeader(retried);
+    const keyed = state.maint ? "" : await keyProofHeader(retried);
     if (keyed) headers[KEY_PROOF_HEADER] = keyed;
   }
   if (body !== undefined) headers["Content-Type"] = contentType || "application/octet-stream";
@@ -906,6 +1014,7 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       // not JSON: the status says it
     }
     const err = refusalError(resp, data, path);
+    if (resp.status === 503 && err.code === "maintenance") maintenanceShut(sentWith || "");
     if (!unlocked && unlockAsked(err, method, path)) return unlockedAgain(err, () => apiRaw(method, path, body, contentType, proof, false, true, { key: "", tries: 0, first }));
     if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p, false, unlocked, { key: "", tries: 0, first }));
     throw err;
@@ -1470,6 +1579,7 @@ function clearCubeData() {
 // start waits for, a sign-out's start and a card left that the running
 // page stood still behind (login.js).
 function startPolling() {
+  if (state.maintShown) return; // the maintenance card stands: nothing is read behind it
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(() => poll(false), state.settings.poll * 1000);
 }
@@ -1540,7 +1650,7 @@ function retryEvents(gen) {
 async function connectEvents() {
   // a page standing still behind the first owner's card opens no stream: the card opens it again where it is left
   // (askLogin, login.js; AP FirstOwner, D35), whatever asks meanwhile (a restart's end, serverBack)
-  if (loginPromise && loginPromise.ask && loginPromise.ask.still) return;
+  if (state.maintShown || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
   closeEvents();
   const gen = eventsGen;
   // A ticket opens the stream of the Cube it was asked for alone: where
@@ -1744,6 +1854,7 @@ function applyLanguage() {
 // init starts the page once English and the chosen language are loaded.
 async function init() {
   state.token = await readToken();
+  if (state.maint) MassimoParts.signIn.maintenance("session");
   await oidcReturn(); // login.js: back from a provider's sign-in, before the page reads its address
   state.serial = readStored("massimo.serial");
   loadSettings();
@@ -1756,6 +1867,7 @@ async function init() {
   await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
+  if (state.maintShown) return; // the page loads anew once the mode has ended
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it

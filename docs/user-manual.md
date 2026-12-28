@@ -644,6 +644,40 @@ A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
 Submitted so, the form says it there only and puts you in the second field.
 
+## Maintenance mode
+
+Whoever runs the server can put it into maintenance mode,
+for example after an incident.
+The page then shows a **Maintenance mode** card instead of the sign-in:
+nobody can sign in, and no change is taken.
+The heating goes on by its programmes.
+Wait; the page returns by itself once the mode has ended,
+and you do not have to sign in again.
+
+The card takes the **maintenance key**,
+which the person who switched the mode on was shown once.
+With it you are in as the user it was made for,
+under a banner **Maintenance mode.**;
+**Switch off** on the banner ends the mode.
+
+## When all passwords were removed
+
+After an incident whoever runs the server can remove every password.
+For 14 days the sign-in says so:
+**All passwords were removed on <day>. Ask for a one-time code.**
+Ask an owner or a manager for one,
+sign in with it under **OTP** and choose a new password.
+A second factor you had stays.
+An account linked at a sign-in provider signs in as before.
+They make it on the page once the server is open again;
+it is good for seven days.
+An owner who has no other owner to ask, and no linked account,
+asks whoever runs the server.
+Where every API key was ended too, an app's login by fingerprint
+and an integration stop working:
+sign in again in the app, and have the integration connected again.
+Your RTs and WTs go on by their week programmes meanwhile.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

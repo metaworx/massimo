@@ -166,6 +166,7 @@ var (
 	codePasswordProofWrong         = errorCode("password_proof_wrong", "proof is wrong, used or too old: sign in again to prove the current password")
 	codePasswordCurrentWrong       = errorCode("password_current_wrong", "current_password is wrong")
 	codeTokenLabelLength           = errorCode("token_label_length", "label: 1 to %d bytes", "max")
+	codeTokenLabelReserved         = errorCode("token_label_reserved", "the label %s is kept for the settings file's key", "label")
 	codeTokenUnknown               = errorCode("token_unknown", "user %s has no token %d", "user", "token")
 	codeTokenSettingsKey           = errorCode("token_settings_key", "the token is the settings file's MASSIMO_API_TOKEN: change or remove it in the settings file")
 )
