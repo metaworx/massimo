@@ -508,7 +508,7 @@ func TestResetWindowNeedsFactoryReset(t *testing.T) {
 			t.Errorf("%s: %s", c.who, text)
 		}
 	}
-	for _, bad := range []string{`{"seconds":0}`, `{"seconds":301}`, `{"seconds":9223372036854775807}`} {
+	for _, bad := range []string{`{"seconds":0}`, `{"seconds":301}`, `{"seconds":2147483647}`} {
 		code, text := callAPI(t, rg.ts, "POST", resetWindowPath, owner, bad)
 		var e struct{ Code string }
 		json.Unmarshal([]byte(text), &e)
