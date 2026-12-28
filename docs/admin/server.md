@@ -103,7 +103,7 @@ that `sudo massimo install -reboot-helper` installs
 (and `-no-reboot-helper` takes out again),
 as the Windows service by itself,
 and never in a terminal, in Docker or as Homebrew's service
-([packaging/README.md](../../packaging/README.md), "Rebooting from the web UI").
+([Rebooting from the web UI](updates.md#rebooting-from-the-web-ui)).
 The switch is the owner's, off by default:
 `on`, `true`, `yes`, `1` or `enabled` switch it on,
 `off`, `false`, `no`, `0`, `disabled` or nothing off, in any case;
@@ -282,6 +282,50 @@ as IPv4 by DHCP after the Wi-Fi's own IPv6 address:
 `serve` looks for one more every ten seconds in the first five minutes
 and every two minutes after that,
 and announces itself on it at once.
+
+## Moving to another network
+
+- Cubes ship with DHCP on (factory fallback 192.168.0.222/16),
+  so a Cube gets an address from the new router.
+  Reserve it there, because a configured address is fixed.
+  A Cube configured by serial only follows its discovery answers by itself;
+  for one with an address,
+  change it under System settings → Cubes in the web UI,
+  or empty it there so that the Cube follows its discovery answers.
+- The fixed proxy addresses added with `nmcli` stay on the interface when the box moves.
+  On the new network they must be free and outside the router's DHCP range:
+  remove them with `-ipv4.addresses` and add new ones as in
+[Install by hand](../install/linux.md#install-by-hand).
+  The address from DHCP itself follows the new router.
+- A Cube that was moved may still answer ping but not TCP 62910 or UDP
+  23272 until it is power-cycled.
+- A Cube that already has a client (for example this server) accepts no second
+  one and drops the connection attempt silently,
+  so a test connection from elsewhere times out instead of being refused.
+  Test through the proxy instead: `massimo status -addr <proxy address>`.
+
+## Resource use
+
+Measured on a Raspberry Pi 1 Model B (BCM2835, 700 MHz,
+512 MB of which 426 MB are left to Linux) with Raspberry Pi OS Lite 32-bit (trixie),
+serving two Cubes with about 30 devices, the API,
+the web UI and two proxy listeners:
+
+- `massimo` resident memory: 7 MB after start,
+  9 MB after five minutes (`VmRSS` in `/proc/<pid>/status`;
+  the Pi kernel has memory accounting off,
+  so `systemctl status` shows no memory line).
+- CPU: under 1 % on average, about 1 s of CPU time for the first five minutes;
+  both Cubes connected within a second of starting.
+- The whole system uses about 110 MB (`free -m`), leaving over 300 MB available;
+  the root filesystem needs 2.1 GB.
+- The web UI's page loads in about 0.25 s over the 100 Mbit Ethernet.
+- Wrong passwords, ten in a row (measured on 2026-12-12): each check hashes
+  19 MiB for a few seconds, one at a time on this board,
+  and the server collects the garbage after every hash, about 50 ms,
+  so `massimo` peaks at 66 MB (`VmHWM`) where it reached 175 to 214 MB
+  while the 32-bit collector kept the dead states;
+  `docs/store.md`, "The lockout", says why.
 
 ## Common passwords
 
