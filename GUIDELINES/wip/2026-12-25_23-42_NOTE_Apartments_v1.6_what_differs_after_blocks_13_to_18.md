@@ -35,8 +35,9 @@ D73-A and D74-A on 2026-12-26.
   A development store that ran our old 0300 to 0305 does not open any more
   ("table devices already exists"), and a downgrade does not help:
   it is made anew, or replaced by a copy from before them. No release had them.
-  The same holds for a store this branch made before main's `0303_log_settled`:
-  its 04xx ran without it, and the store refuses a gap in the numbers.
+  The same holds for a store this branch made before main's `0303_log_settled`,
+  though it opens: the store skips every number below the one the file is at,
+  so that the columns of 0303 are missing and no line of the log can be written.
 - **A restore can limit a user** (Block 13):
   one whose role was a guest role before the restore, or in the backup, and is none after it,
   comes back with `users.scoped` set, owners excepted (as D56-A).
@@ -71,6 +72,18 @@ D73-A and D74-A on 2026-12-26.
   `massimo maintenance on` makes no key for a user limited to apartments.
   An open invitation, or a provider's step, outlives the mode with the page's own reload,
   but not the sign-in with the maintenance key.
+- **A guest's alerts come from the open rows of AP AlertsStored,**
+  each read filtered by its rooms and stays in the store: the list, its level and its next page
+  speak of its own alerts alone.
+  Of the failed sign-ins the newest 1000 open ones of all names are read,
+  so that a flood on other names can hide an older one of its own.
+  The rooms of a Cube that is not served list no alerts, as for an owner.
+- **An alert of a device's flag goes with the device:**
+  a guest no longer reads it once the device is in another apartment's room.
+- **The shared-LAN and the time zone alert settle once their cause is gone, recorded or not:**
+  a restore can bring an open line back without the box's record of it.
+- **The panel for all rooms offers "until the next switch" in an apartment's view too,**
+  by the programme of each of the apartment's rooms, for a guest with `setpoint` as well.
 - `user added -since` lists `apartment.update`, `apartment.room_add`,
   `apartment.stay_add` and `apartment.stay_update` too: each can widen what a user reaches.
 - **A settings run stops where its starter is limited to apartments meanwhile,**
@@ -90,9 +103,6 @@ D73-A and D74-A on 2026-12-26.
   no code in the device's log on Android 8 to 12; the camera's scan;
   "Open in the browser" on an iPhone, its certificate warning included.
 - **D50-D's hardware test** waits for the owner's word.
-- **AP AlertsStored Block 2** settles an alert as it is written:
-  its rules need our kinds `proxy_apartments` and `device_returned`,
-  whichever of the two reaches main second.
 - **An invitation's link to the server on the phone itself loses the invitation in the app:**
   the app offers to open its own server instead of adding it (`openOwn`, `connect/core.ts`)
   and does not hand the code on.
