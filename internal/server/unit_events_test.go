@@ -141,6 +141,32 @@ func TestUnitStreamResume(t *testing.T) {
 	beyond(ev.ID, "an id the ring dropped")
 }
 
+// The maintenance mode ends the units' stream as every other one, and
+// leaves that of a session the maintenance key opened, which goes on to
+// deliver.
+func TestUnitStreamInMaintenance(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	o.maintenanceEvery = quickMaintenance
+	r := startServer(t, withOptions(o), quiet())
+	_, key := registerHA(t, r.st, integrationCeiling)
+	u := writtenUnit(t, r, "PUT", unitPath, key, unitDesc)
+	anna := userToken(t, r.st, "anna", store.RoleOwner)
+	r.keepAliveByTest() // no stream ends at a keep-alive of its own
+	before := openUnits(t, r, "", anna, nil)
+	unitEventOf(t, before, testkit.Cursor(0), "unit", u.ID)
+
+	maintenanceOn(t, r.st, "anna")
+	testkit.Eventually(t, "the end of the units' stream", before.Ended)
+
+	_, session, _ := enterMaintenance(t, r.ts, theMaintenanceKey)
+	held := openUnits(t, r, "", session, nil)
+	_, _, at := unitEventOf(t, held, testkit.Cursor(0), "unit", u.ID)
+	r.keepAlive("in the mode", []eventStream{held}, nil)
+	r.s.unitChanged(t.Context(), u.ID)
+	unitEventOf(t, held, at, "unit", u.ID)
+}
+
 // A caller with units.read and no read opens the stream with a ticket,
 // keeps it past a keep-alive, and loses it with units.read.
 func TestUnitStreamOfUnitsReadAlone(t *testing.T) {
