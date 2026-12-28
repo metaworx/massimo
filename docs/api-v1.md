@@ -2401,7 +2401,9 @@ it is `403` `maintenance_session` on
 `/api/v1/login/key`, `/api/v1/login/code`,
 `/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
 and `/api/v1/integrations/{uuid}/approve`,
-and on any sign-in that would answer a session.
+and on any sign-in that would answer a session,
+refused before a step of `/api/v1/login/second` writes anything
+(no password, linked account or recovery code is spent).
 A password's proof it gets as any session does.
 User administration stays open to it,
 one-time codes for other users included.
