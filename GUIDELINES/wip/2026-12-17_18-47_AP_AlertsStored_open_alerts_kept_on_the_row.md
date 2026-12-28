@@ -169,7 +169,7 @@ the guest's `configure` stays gone there, as 0302's down part gives nothing back
 
 ### The command line and `main` at v1.12
 
-Block 1 is merged (#1082). Two changes of `main` reach Block 2:
+Block 1 is merged (#1082). Three changes of `main` reach Block 2:
 
 - **The maintenance mode** (`maintenance`) is a warning that the mode's next
   line settles, and `massimo maintenance off` writes that line itself.
@@ -187,6 +187,12 @@ Block 1 is merged (#1082). Two changes of `main` reach Block 2:
   it means this one too.
   `TestOldAlertsAnybodyCausesArePruned` asks it of every `proxy_` kind in the
   rules that a person settles.
+
+- **The server backups' card** (AP IncidentTools, Block 11)
+  reads the alert list for its warning after all passwords were removed.
+  It reads page after page until it finds the removal,
+  and on `pending` it keeps what it showed and asks again every 5 seconds
+  while Maintenance is shown, since no event says that the backfill is through.
 
 The rules' version stays 1, since no released server has had it.
 

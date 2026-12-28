@@ -5115,6 +5115,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   (`GET /api/v1/log/alerts`, with its lines, which name the step,
   page after page until one is found; the newest one's day),
   stays as it was while the server answers `pending`,
+  which the card asks again every 5 seconds while it is shown,
   and goes once it is settled under **Log**;
   ending the sessions alone brings none.
   The card reads the alerts each time Maintenance is shown,

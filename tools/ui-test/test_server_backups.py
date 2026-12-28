@@ -13,7 +13,8 @@ kinds: a field's note while its value matches the warn its kind gives
 it, a switch's default, a secret that goes with another kind; a target
 of a kind the page does not know keeping its fields; the warning of a
 removal of all passwords, by the log's open alerts stubbed, on any page
-of them and while they are pending, until it is settled; Delete of the one
+of them and while they are pending, asked again until they are there,
+until it is settled; Delete of the one
 copy there; a copy that failed, retried by a user with backup.retry
 alone, who sees the state and Retry and nothing else. The four cases
 share the server, so each test starts from nothing and takes away what
@@ -711,4 +712,49 @@ def test_warning_after_all_passwords_removed(page, case):
         page.evaluate("loadMe()")
         stub.off()
     assert wait_until(page, "!document.body.classList.contains('no-backup-server')", 5), "the owner again"
+    show_view(page, "tiles")
+
+
+@pytest.mark.clock
+def test_warning_once_the_alerts_are_worked_out(page, case):
+    """The server still works the alerts out as Maintenance is shown (AP
+    AlertsStored, D7-A): no warning yet; the card asks again on its own
+    while it is told pending, and warns once the alerts are there, with
+    no event and no new showing. It asks no more after an answer, nor
+    once another page is shown."""
+    when = "2026-11-20T12:00:00Z"
+    stub = AlertsStub(page, [{"id": 900501, "kind": "invalidated", "level": "warn", "time": when, "settle": True,
+                              "line": {"id": 900501, "kind": "invalidated", "level": "warn", "time": when, "source": "server",
+                                       "summary": {"step": "passwords", "via": "cli", "sessions": 1, "passwords": 1, "keys": 1}}}])
+    stub.pending = True
+    warning = page.locator("#sb-passwords-removed")
+
+    def asks():
+        """How often the card asked, which alone asks with the lines here; the poll's sign asks without."""
+        answered(page)
+        return sum("lines=true" in url for url in stub.asked)
+
+    def later():
+        page.clock.fast_forward(5100)
+        return asks()
+
+    try:
+        maintenance_shown(page)
+        first = asks()
+        assert first >= 1 and warning.count() == 0, "asked, the alerts pending: no warning yet"
+        second = later()
+        assert second > first and warning.count() == 0, f"asked again, still pending: {stub.asked}"
+        stub.pending = False
+        third = later()
+        assert third > second, f"asked again after the second pending: {stub.asked}"
+        warning.wait_for(state="visible", timeout=scaled_ms(10))
+        assert later() == third, "answered: asked no more"
+        stub.pending = True
+        maintenance_shown(page)
+        asks()
+        show_view(page, "tiles")
+        left = asks()
+        assert later() == left, "another page shown: asked no more"
+    finally:
+        stub.off()
     show_view(page, "tiles")
