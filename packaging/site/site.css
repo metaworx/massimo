@@ -9,6 +9,11 @@ a { color: var(--link); }
 pre { overflow-x: auto; padding: .75rem; border-radius: 6px; background: var(--code); font-size: .875rem; line-height: 1.4; }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; }
 p code, li code, td code { overflow-wrap: anywhere; }
+/* A table's first column holds names, a flag's or a setting's, which stay
+   whole; its second the values, broken between words alone. The table
+   scrolls where it is wider than the page. */
+td:nth-child(-n+2) code { overflow-wrap: normal; }
+td:first-child code { white-space: nowrap; }
 section + section { margin-top: 3rem; }
 footer { margin-top: 2rem; color: var(--muted); font-size: .875rem; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; overflow-wrap: anywhere; }
