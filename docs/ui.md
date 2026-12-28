@@ -3706,6 +3706,9 @@ While a factory reset is on its way to the Cube the row says so,
 as **Stop allowing** is too late for it.
 The row follows the server each second, so that it goes back
 when the Cube has answered a reset or the time is over.
+The panel is shown only with `cubes` or `pair`,
+so that a role with `factory.reset` and neither of them
+has no such row and allows the reset through the API.
 
 Under the panel the Cube's **Backup and restore** (with `backup`),
 as Maintenance → Cube backups shows it for each Cube.

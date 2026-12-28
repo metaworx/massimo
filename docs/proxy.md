@@ -346,7 +346,8 @@ is dropped as not a protocol line,
 so that no `a:` hides behind another command.
 
 A holder of `factory.reset` can allow it for a short time:
-"Allow factory reset" in the Cube's settings, in expert mode,
+"Allow factory reset" in the Cube's settings, in expert mode
+(shown with `cubes` or `pair`, which the panel needs),
 or `POST /api/v1/cubes/{sn}/proxy/reset-window`
 (docs/api-v1.md), 60 s by default, 300 s at most.
 The window closes when the Cube answers a passed `a:` with `A:`;
