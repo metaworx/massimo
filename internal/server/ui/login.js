@@ -19,7 +19,7 @@
 // capabilities in internal/server/auth.go); each hides, as a class
 // needs-<capability> in the markup, what it alone allows.
 const CAPABILITIES = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup",
-  "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update",
+  "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset", "settings", "update",
   "restart", "reboot", "audit", "auth", "integrations", "apartments", "backup.server", "backup.retry"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
@@ -53,7 +53,7 @@ function canManageUsers() {
 // card's settings (AP ServerLimits, D6-A) and the server's backups.
 function hasSystem() {
   return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server",
-    "backup.retry"].some(hasCap) || canManageUsers();
+    "backup.retry", "factory.reset"].some(hasCap) || canManageUsers();
 }
 
 // hasSettingsPage reports whether the signed-in user may open System
@@ -434,7 +434,8 @@ async function startProvider(key) {
 function takeProviderBack() {
   const back = providerBack;
   providerBack = null;
-  if (back) carried.back = back;
+  // a confirm code is sent as the card takes it: such a way back is not carried on
+  if (back) carried.back = back.confirm ? null : back;
   return back;
 }
 
@@ -458,30 +459,24 @@ function takeInvited() {
 // from a provider and has signed nobody in with yet, in memory alone.
 let carried = {};
 
-// resumeAfterMaintenance goes on without a new load once the maintenance
-// mode has ended, where the page holds an invitation or a way back from a
-// provider: their code and step are in memory alone, the address stripped
-// (boot.js), so a load would lose them. False: nothing of the kind, the
-// page loads anew.
-function resumeAfterMaintenance() {
+// keepForReload puts an invitation or a way back from a provider that the
+// page holds in memory alone back where the next load reads it, right before
+// the page loads anew at the end of the maintenance mode: the link's fragment
+// into the address, in the history entry it came in, which the load reads and
+// strips at once (boot.js readInvite); of a way back the step's id where this
+// tab keeps it across a load (keepStep), with the address's word, unless its
+// confirm code has been sent already. Nothing held: the address is left.
+function keepForReload() {
   const inv = invited || carried.invited;
   const back = providerBack || carried.back;
-  if ((!inv && !back) || (!maintEnded && !loginPromise && !pageStarted)) return false;
-  invited = inv || null;
-  providerBack = back || null;
-  const dlg = $("login-dialog");
-  state.maintShown = false;
-  dlg.close();
-  MassimoParts.signIn.maintenance("");
-  document.body.classList.remove("signed-out");
-  if (maintEnded) maintEnded(); // app.js: the page's start waits, and reads who is in
-  else if (loginPromise) loginPromise.ask.show(); // the card that stood under the maintenance card
-  else {
-    startPolling(); // app.js
-    connectEvents();
-    takeInvitation();
+  let fragment = "";
+  if (inv) {
+    fragment = new URLSearchParams(inv.code === null ? { user: inv.user } : { invite: inv.code, user: inv.user }).toString();
+  } else if (back && back.pending && keepStep(back.pending)) {
+    if (back.confirm) fragment = "invite-back=" + back.confirm;
+    else if (back.error) fragment = "invite-back-error=" + back.error;
   }
-  return true;
+  if (fragment) history.replaceState(history.state, "", location.pathname + location.search + "#" + fragment);
 }
 
 // invitationArrived acts on a link opened on a page that runs already (boot.js
@@ -835,32 +830,28 @@ function askLogin(on) {
     };
     const ask = { was, held, done, owner, still, dismiss, closed: false };
     made = ask;
-    const show = () => {
-      MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
-      MassimoParts.closeInvitation(); // its question was of the session that has ended: the card just opened took the invitation
-      if (!owner) renderLoginProviders();
-      if (!owner && oidcStep) {
-        MassimoParts.signIn.providerStep(oidcStep);
-        oidcStep = null;
-      }
-      const back = owner ? null : takeProviderBack();
-      if (back) MassimoParts.signIn.providerBack(back);
-      MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
-      // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
-      // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
-      dlg.onclose = () => {
-        if (!dlg.open) dismiss();
-      };
-      document.body.classList.add("signed-out");
-      endLoading(); // the card is the next state, shown in this turn
-      // Not modal: the page behind is empty, and a modal dialog makes the
-      // rest of the document inert, where a password manager draws its
-      // choices, which then take no click. The card gives the focus to the
-      // first field of the form shown in the drawing that follows.
-      dlg.show();
+    MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
+    MassimoParts.closeInvitation(); // its question was of the session that has ended: the card just opened took the invitation
+    if (!owner) renderLoginProviders();
+    if (!owner && oidcStep) {
+      MassimoParts.signIn.providerStep(oidcStep);
+      oidcStep = null;
+    }
+    const back = owner ? null : takeProviderBack();
+    if (back) MassimoParts.signIn.providerBack(back);
+    MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
+    // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
+    // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
+    dlg.onclose = () => {
+      if (!dlg.open) dismiss();
     };
-    ask.show = show;
-    show();
+    document.body.classList.add("signed-out");
+    endLoading(); // the card is the next state, shown in this turn
+    // Not modal: the page behind is empty, and a modal dialog makes the
+    // rest of the document inert, where a password manager draws its
+    // choices, which then take no click. The card gives the focus to the
+    // first field of the form shown in the drawing that follows.
+    dlg.show();
   });
   loginPromise.ask = made; // the opening a later refusal turns
   return loginPromise;

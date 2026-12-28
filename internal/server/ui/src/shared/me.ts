@@ -137,7 +137,7 @@ export function canManageUsersOf(m: Me | null = me.value): boolean {
  * backup.retry) and the Cubes' (backup) (hasSystem of login.js).
  */
 export function systemOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server", "backup.retry"]
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server", "backup.retry", "factory.reset"]
     .some((c) => can(c, m)) || canManageUsersOf(m);
 }
 

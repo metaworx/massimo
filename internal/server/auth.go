@@ -77,7 +77,7 @@ const (
 // IntegrationLeftovers, D7-C): neither includes the other.
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
-	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
+	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset", "settings", "update", "restart", "reboot", "audit",
 	"auth", "integrations", "apartments", "backup.server", "backup.retry",
 }
 
@@ -85,7 +85,8 @@ var capabilities = []string{
 // repair by 0022, notifications by 0105): every capability but those that
 // manage people, sign-in and the integrations themselves, and the
 // server's backups, which hold all that (AP ServerBackup, D15-A), so that
-// an integration can never widen its own users. It bounds every call
+// an integration can never widen its own users, and factory.reset, which
+// wipes a Cube (AP ProxyLimits, D13-A). It bounds every call
 // through an integration (docs/api-v1.md, "Integrations"); guests is an
 // integration's for its own users stored as guest (users_api.go,
 // guestOf). The page's copy is INTEGRATION_CEILING

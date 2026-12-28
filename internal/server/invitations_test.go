@@ -773,7 +773,7 @@ func TestInvitationRaisesTheProxyAlert(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	olga, err := r.st.AddUser(t.Context(), store.User{Name: "olga", Role: store.RoleOwner}, secondPassword, 0)
 	if err != nil {
 		t.Fatal(err)

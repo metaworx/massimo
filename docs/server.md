@@ -220,6 +220,18 @@ It takes `-data` as `massimo user` does,
 and needs serve's store:
 a server without one is shut by stopping its service.
 
+An owner signed in on the page switches the mode on too,
+under **☰** → **Maintenance**, or by `POST /api/v1/maintenance/on`
+(docs/api-v1.md):
+with the password entered in the last 5 minutes,
+and with no API key, the settings file's among them.
+The maintenance key is then the owner's own, shown once on that page;
+the owner's session is shut out like every other.
+**keep the Cube proxies open** does what `-proxies keep` does.
+The page's switch changes nothing while the mode is on
+and switches nothing off.
+The server an app carries on a phone has no switch.
+
 While it is on, every API request is answered `503` `maintenance`
 (docs/api-v1.md, "Maintenance mode", lists what is let in).
 Nobody signs in, and sessions and API keys are refused, not ended.
@@ -369,6 +381,12 @@ beside the running server unless a step says otherwise.
 
     sudo -u _massimo massimo maintenance on
 
+Without a shell on the box, an owner does it on the page
+(**☰** → **Maintenance** → **Switch on**, the password asked),
+and gets the maintenance key there; step 3 needs the box all the same.
+Where the owner's password may be known to someone else,
+use the command: the page's switch gives its key to whoever has that password.
+
 - **Closes:** the API and with it the page, the apps and integrations,
   the event streams, the Cube proxies with their clients, and discovery.
   `-proxies keep` leaves the proxies and discovery open.
@@ -422,6 +440,10 @@ The mode stays on across the restart.
 `remove-passwords` and `end-keys` print a one-time code for each enabled owner,
 once.
 A step ends the maintenance key's sessions too; the key enters again.
+After the steps that remove passwords,
+the server backups' card on the **Maintenance** page warns, for `audit`,
+that a backup made before restores no password,
+until the step's alert is settled in the log.
 
 ### 4. Change the settings file's key
 
@@ -447,6 +469,17 @@ once it is off, or on the box:
 
 ### 6. Open the server again
 
+End the sessions **before** you switch the mode off:
+
+    sudo -u _massimo massimo user end-sessions -all
+
+A session the mode refused is not ended:
+one that somebody else holds works again as soon as the mode is off.
+Where a step of 3 has run since the mode went on,
+the sessions of before it are gone already.
+
+Then:
+
     sudo -u _massimo massimo maintenance off
 
 It ends the maintenance key and its sessions.
@@ -465,9 +498,8 @@ The proxies and discovery open again.
 - A restore onto a box that never knew of the invalidation,
   and files put back by hand after `massimo store decrypt`,
   bring old passwords back.
-- The phone's own server has no maintenance mode.
-- The app's connect page on a real phone does not yet show a server
-  as "in maintenance".
+- The phone's own server has no maintenance mode:
+  neither the command nor the page's switch is there.
 
 ## One name at home and away
 

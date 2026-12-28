@@ -70,6 +70,7 @@
 //	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
 //	GET  /api/v1/me/stays                            the caller's own stays, of any date
+//	POST /api/v1/maintenance/on  an owner switches the maintenance mode on (maintenance.go)
 //	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
@@ -334,6 +335,12 @@ type Options struct {
 	// view.StaleAfter, view.StaleAfterWall); SetStaleAfter and
 	// SetStaleAfterWall change them while the server runs.
 	StaleAfter, StaleAfterWall time.Duration
+	// NoMaintenanceSwitch says that the maintenance mode cannot be
+	// switched on from the page: the server an app carries on a phone,
+	// which has no command line to switch it off (POST
+	// /api/v1/maintenance/on is maintenance_not_here; AP IncidentTools
+	// v1.1, P2).
+	NoMaintenanceSwitch bool
 	// maintenanceEvery is how often the running server reads the
 	// maintenance mode to close or open its proxies and end its event
 	// streams, for the tests; 0 takes maintenanceTick.
@@ -741,6 +748,9 @@ type runtime struct {
 	// proxyLines counts the repeated lines of the proxy's clients
 	// (proxycount.go).
 	proxyLines *proxyCounter
+	// reset is the Cube's factory reset and its window for the proxy's
+	// clients (reset_window.go).
+	reset resetGate
 	// proxyLimits are what the proxy's client addresses have asked of the
 	// Cube (AP ProxyLimits, Block 2).
 	proxyLimits *proxy.Limits
@@ -749,6 +759,7 @@ type runtime struct {
 	runMu      sync.Mutex
 	cancel     context.CancelFunc
 	done       chan struct{}
+	life       <-chan struct{} // closed as its context ends (stopped)
 	client     *cubelan.Client
 	queue      *engine.Queue
 	serialMu   sync.Mutex
@@ -998,7 +1009,7 @@ type event struct {
 	Command int64 `json:"command,omitempty"`
 	// SetBy says who or what changed a setpoint, on the event of a setpoint
 	// change (setby.go): "user", "proxy" or "server" for a request,
-	// "end", "window", "program", "device" or "unseen" for what nobody
+	// "end", "window", "program", "linked", "device" or "unseen" for what nobody
 	// sent; absent for any other. It names nobody: By does.
 	SetBy string `json:"set_by,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of
@@ -1016,6 +1027,10 @@ type event struct {
 	// (S3), so that what it says of the room the device went to is left out
 	// (nameRule.row).
 	moved bool
+	// cubeRow and roomRow are the rows (cubes.id, rooms.id) of the Cube and
+	// the room the line is of, 0 where it has none or nothing set them: a
+	// scoped reader's linked line is held against them (partnerInRoom).
+	cubeRow, roomRow int64
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
@@ -2186,6 +2201,7 @@ func (s *Server) routes() {
 	apiSelf("GET /api/v1/me/stays", "any", s.meStays)
 	apiSelf("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("POST /api/v1/maintenance/enter", "none", s.maintenanceEnter)
+	api("POST /api/v1/maintenance/on", "owner", s.maintenanceOn)
 	api("POST /api/v1/maintenance/off", "any", s.maintenanceOff)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
@@ -2353,6 +2369,10 @@ func (s *Server) routes() {
 	apiFiltered("GET /api/v1/log", "read", s.getAllLog)
 	apiFiltered("GET /api/v1/log/alerts", "read", s.getLogAlerts)
 	apiFiltered("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
+	api("POST /api/v1/cubes/{sn}/factory-reset", "factory.reset", s.factoryReset)
+	api("POST /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.openResetWindow)
+	api("GET /api/v1/cubes/{sn}/proxy/reset-window", "read", s.getResetWindow)
+	api("DELETE /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.closeResetWindow)
 	api("POST /api/v1/cubes/{sn}/pairing", "pair", s.startPairing)
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)

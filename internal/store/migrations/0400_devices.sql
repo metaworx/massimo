@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 202
+-- min_reader: 303
 --
 -- The devices table and the log's device column (AP Apartments v1.1,
 -- Block 1; docs/store.md section 5): one row per device life, a physical
@@ -39,9 +39,9 @@
 -- other side.
 --
 -- Additive: it adds a table and a nullable column, and drops nothing. A
--- binary for 202 to 302 reads the file and ignores the table and the
+-- binary for 303 reads the file and ignores the table and the
 -- column it does not know, which none of its routes asks. A raise of
--- min_reader would make every rollback to an earlier release or to 202 a
+-- min_reader would make every rollback to an earlier release or to 303 a
 -- downgrade and keep nothing out: the down part drops the table and the
 -- column, and that binary keeps no devices on the log either way.
 CREATE TABLE devices (

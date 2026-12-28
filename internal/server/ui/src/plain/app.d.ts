@@ -107,6 +107,10 @@ declare global {
   function enterMaintenance(token: string): boolean;
   /** Drops the maintenance session and loads the page anew. */
   function leaveMaintenance(): void;
+  /** Keeps the maintenance card back while the page switches the mode on and shows the key. */
+  function holdMaintenance(): void;
+  /** Shows the maintenance card where it waited behind holdMaintenance. */
+  function releaseMaintenance(): void;
   /** Opens the chosen Cube's event stream again. */
   function connectEvents(): Promise<void>;
   /** Closes the page's event stream; connectEvents opens it again. */

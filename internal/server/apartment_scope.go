@@ -26,6 +26,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -178,11 +179,30 @@ func scopedChanges(ch map[string]view.Change) map[string]view.Change {
 // (ownLine's guard). An alert has no name of its own.
 type nameRule struct {
 	ids map[int64]bool // the users it may be told by name: itself and those it made
+	// partner reports whether a radio address is a device of the room of a
+	// Cube (partnerInRoom); a rule without one tells no partner.
+	partner func(cubeRow, roomRow int64, rf string) bool
+}
+
+// partnerInRoom reports whether rf is a device of the room roomRow on the
+// Cube cubeRow as the store has it now, read from the rows the runtime
+// keeps (devices.go), so that no line costs a query; false for a Cube that
+// is not served and for no room.
+func (s *Server) partnerInRoom(cubeRow, roomRow int64, rf string) bool {
+	if cubeRow == 0 || roomRow == 0 {
+		return false
+	}
+	rt := s.runtimeOfRow(cubeRow)
+	if rt == nil {
+		return false
+	}
+	d, ok := rt.deviceOf(rf)
+	return ok && d.RoomID == roomRow
 }
 
 // scopedNames is the nameRule of a scoped principal.
 func (s *Server) scopedNames(ctx context.Context, st *store.Store, p *principal) (nameRule, error) {
-	r := nameRule{ids: map[int64]bool{}}
+	r := nameRule{ids: map[int64]bool{}, partner: s.partnerInRoom}
 	if !p.named() || p.integration != nil || p.user.IntegrationID != 0 {
 		return r, nil // no name at all: an integration's call has none to be told
 	}
@@ -259,13 +279,28 @@ const setByOther = "other"
 // source as they are.
 func (r nameRule) told(ev event) event {
 	by, eff, real := r.users(ev)
-	setBy, userID := ev.SetBy, ev.userID
+	setBy, userID, partner := ev.SetBy, ev.userID, ev.Summary["partner"]
 	ev = scopedEvent(ev)
 	ev.By, ev.EffectiveUser, ev.RealUser, ev.SetBy = by, eff, real, setBy
 	if setBy == setByProxy || setBy == setByUser && !r.ids[userID] {
 		ev.SetBy = setByOther
 		ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil
 		ev.Command, ev.Params, ev.Code = 0, nil, ""
+	}
+	// A linked change names another device by radio address
+	// (summary.partner), which the reader reads only where that is a device
+	// of the line's own room: setby.go compares the rooms of the C lines, a
+	// line's room is the metadata's, and the two differ for a while after a
+	// move and while a room's members disagree; a device moves later too. A
+	// row of a move is read by the room the device left, while its partner
+	// is of the room it went to: neither it nor "linked" is told then.
+	if setBy == setByLinked {
+		switch {
+		case ev.moved:
+			ev.SetBy = setByOther
+		case r.partner != nil && r.partner(ev.cubeRow, ev.roomRow, fmt.Sprint(partner)):
+			ev.Summary = map[string]any{"partner": partner}
+		}
 	}
 	return ev
 }

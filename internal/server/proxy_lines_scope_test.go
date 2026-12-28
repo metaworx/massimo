@@ -4,7 +4,7 @@
 package server
 
 // The proxy's lines that name a client's address (AP ProxyLimits v1.0: a
-// refused connection, a discarded command) over a scoped user (AP Apartments
+// refused connection, a discarded command, a factory reset not passed on) over a scoped user (AP Apartments
 // v1.5, Blocks 10d, 11 and 12): they are the Cube's, of no room, and reach
 // none, in the log, its alerts, the apartment's stream or a notification.
 
@@ -29,13 +29,14 @@ func TestProxyLinesReachNoScopedUser(t *testing.T) {
 	for _, e := range []proxy.Event{
 		{Kind: proxy.EventRefused, Level: slog.LevelWarn, Remote: address + ":5000", Summary: map[string]any{"why": "connections"}},
 		{Kind: proxy.EventDiscarded, Level: slog.LevelWarn, Remote: address + ":5000", Summary: map[string]any{"line": "s", "why": "rate"}},
+		{Kind: proxy.EventResetRefused, Level: slog.LevelWarn, Remote: address + ":5000", Summary: map[string]any{"why": "closed"}},
 	} {
 		v.rt.proxyEvent(e)
 	}
 	// the house reads both, with the address
 	testkit.Eventually(t, "the house's log", func() bool {
 		_, text := callAPI(t, v.ts, "GET", "/api/v1/log?level=debug&limit=200", "secret", "")
-		return strings.Contains(text, "proxy_refused") && strings.Contains(text, "proxy_discarded") && strings.Contains(text, address)
+		return strings.Contains(text, "proxy_refused") && strings.Contains(text, "proxy_discarded") && strings.Contains(text, "proxy_reset_refused") && strings.Contains(text, address)
 	})
 	for _, path := range []string{"/api/v1/log?level=debug&limit=200", "/api/v1/log/alerts?lines=true&seen=true"} {
 		code, text := callAPI(t, v.ts, "GET", path, key, "")
@@ -56,7 +57,7 @@ func TestProxyLinesReachNoScopedUser(t *testing.T) {
 	if err != nil || sc == nil {
 		t.Fatalf("gina's scope: %v %v", sc, err)
 	}
-	for _, kind := range []string{"proxy_refused", "proxy_discarded"} {
+	for _, kind := range []string{"proxy_refused", "proxy_discarded", "proxy_reset_refused"} {
 		if v.s.scopeTold(sc, notify.Notification{Kind: kind, Cube: "KEQ0000100"}) {
 			t.Errorf("%s is told to a scoped user", kind)
 		}

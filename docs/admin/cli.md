@@ -305,6 +305,21 @@ the web UI's, the night's and `massimo update`'s, which `-no-backup` skips.
 The details are in docs/store.md, "Server backups",
 and the API's in docs/api-v1.md, "Server backups".
 
+## Maintenance mode: `massimo maintenance`
+
+`massimo maintenance on` shuts the running server's API and keeps its Cubes,
+for when somebody may hold a way in;
+`massimo maintenance off` opens it again,
+and `massimo maintenance status` says whether the mode is on,
+since when and by whom.
+`on` prints a maintenance key, this once, for one user
+(`-user <name>`, else the first enabled owner),
+and `-proxies keep` leaves the Cube proxies and discovery open.
+The mode is kept in `serve`'s store:
+a server without one is shut by stopping its service.
+What is refused and who still gets in is in
+["Maintenance mode"](../server.md#maintenance-mode).
+
 ## Users: `massimo user`
 
 `massimo user` manages the users of the store from the box (docs/api-v1.md,
@@ -370,6 +385,16 @@ since a store of its own would be nobody's and `serve` would never see the chang
 `store migrate` refuses the same.
 Each change ends its line with the store it was written to,
 and a store other than the service's draws a warning on the box that runs the service.
+`massimo user end-sessions -all`, `remove-passwords -all` and `end-keys -all`
+end credentials for every user, each with what the ones before it end:
+every session, then every password and open one-time code,
+then every API key but the settings file's.
+Each says what stops working and asks once (`-yes` skips the question),
+and the last two print a one-time code for each enabled owner
+(["Invalidating for all"](../server.md#invalidating-for-all)).
+`massimo user added -since <date or RFC 3339 time>` lists
+what was added or changed since then, and removes nothing;
+["An incident"](../server.md#an-incident) says in which order to use these.
 The audit records what it did with the remote `cli`,
 and the log a change line of each, by the command line (docs/ui.md, "Log").
 With `MASSIMO_API_TOKEN` set, the first start of `serve` creates the user

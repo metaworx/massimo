@@ -39,6 +39,8 @@ const state = {
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
   maint: false, // the page's token is a session the maintenance key opened, kept for this tab alone
   maintShown: false, // the maintenance card stands in place of the page (showMaintenance)
+  maintHold: false, // a maintenance key is being asked for or is on the screen: the card waits (holdMaintenance)
+  maintWaiting: false, // a 503 maintenance came meanwhile
   homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
@@ -152,7 +154,36 @@ function maintenanceShut(bearer) {
     if (bearer && bearer === state.token) leaveMaintenance();
     return;
   }
+  if (state.maintHold) {
+    state.maintWaiting = true;
+    stopReading();
+    return;
+  }
   showMaintenance();
+}
+
+// holdMaintenance keeps the maintenance card back while the page switches
+// the mode on and shows the key it was answered, which is shown once
+// (ui/src/maintenance/): from before the request, since the server ends the
+// stream and refuses the reads at once. What it reads stops at the first
+// refusal; releaseMaintenance, for a switch that failed, shows the card
+// then. A load of the page forgets the hold and the key with it.
+function holdMaintenance() {
+  state.maintHold = true;
+}
+
+function releaseMaintenance() {
+  state.maintHold = false;
+  if (state.maintWaiting) showMaintenance();
+}
+
+// stopReading stops the poll and the stream, and drops what waits to be
+// sent: the server takes none of it in the mode.
+function stopReading() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
+  closeEvents();
+  dropPendingSetpoints(); // rooms.js
 }
 
 // showMaintenance puts the maintenance card in place of the page and of the
@@ -160,10 +191,7 @@ function maintenanceShut(bearer) {
 function showMaintenance() {
   if (state.maintShown) return;
   state.maintShown = true;
-  if (state.pollTimer) clearInterval(state.pollTimer);
-  state.pollTimer = null;
-  closeEvents();
-  dropPendingSetpoints(); // rooms.js
+  stopReading();
   const dlg = $("login-dialog");
   dlg.onclose = null; // a sign-in card open before is gone, its asks with it
   MassimoParts.signIn.maintenance("card");
@@ -173,13 +201,8 @@ function showMaintenance() {
   setTimeout(watchMaintenance, MAINT_POLL_MS);
 }
 
-// maintEnded is the page's start waiting for the end of the mode, where the
-// page goes on without a new load (resumeAfterMaintenance, login.js).
-let maintEnded = null;
-
-// watchMaintenance asks /healthz while the card stands, and once the mode
-// has ended loads the page anew, or goes on where a load would lose what
-// the page alone holds (resumeAfterMaintenance).
+// watchMaintenance asks /healthz while the card stands, and loads the page
+// anew once the mode has ended.
 async function watchMaintenance() {
   let h = null;
   try {
@@ -188,7 +211,8 @@ async function watchMaintenance() {
     // out of reach: asked again
   }
   if (h && !h.maintenance) {
-    if (!resumeAfterMaintenance()) location.reload(); // login.js
+    keepForReload(); // login.js
+    location.reload();
     return;
   }
   setTimeout(watchMaintenance, MAINT_POLL_MS);
@@ -668,9 +692,9 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     }
   }
   // a clock found off: the proof made again from the answer's Date, the request sent once more (D161-C)
-  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running, first: bearer || "" });
+  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running, answered, first: bearer || "" });
   if (method !== "GET" && await firstStillRuns(resp.status, data, running)) {
-    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1, first: bearer || "" });
+    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1, answered, first: bearer || "" });
   }
   if (!resp.ok) {
     const err = refusalError(resp, data, path);
@@ -1921,7 +1945,7 @@ function clearCubeData() {
 // start waits for, a sign-out's start and a card left that the running
 // page stood still behind (login.js).
 function startPolling() {
-  if (state.maintShown) return; // the maintenance card stands: nothing is read behind it
+  if (state.maintShown || state.maintWaiting) return; // the mode shut the page out: nothing is read behind it
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(() => poll(false), state.settings.poll * 1000);
 }
@@ -2026,7 +2050,7 @@ function ensureCubeEvents() {
 async function connectEvents() {
   // a page standing still behind the first owner's card opens no stream: the card opens it again where it is left
   // (askLogin, login.js; AP FirstOwner, D35), whatever asks meanwhile (a restart's end, serverBack)
-  if (state.maintShown || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
+  if (state.maintShown || state.maintWaiting || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
   closeEvents();
   await Promise.all([connectCubeEvents(), state.apt ? connectAptEvents() : undefined]);
 }
@@ -2350,14 +2374,7 @@ async function init() {
   await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
-  while (state.maintShown) {
-    // the page loads anew once the mode has ended, or goes on here
-    await new Promise((resolve) => {
-      maintEnded = resolve;
-    });
-    maintEnded = null;
-    await loadMeAndPreferences();
-  }
+  if (state.maintShown) return; // the page loads anew once the mode has ended
   settleApartment(); // the apartment chosen last, as the Cube is, for a holder of apartments: its name stored with it, and a read that finds it gone leaves it (apartmentGone)
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar

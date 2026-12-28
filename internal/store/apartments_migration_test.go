@@ -13,7 +13,7 @@ import (
 
 // Migration 0402 is additive, and its down part drops the three tables of
 // the apartments, the Cubes' column tz_rules and the capability, taking the
-// file back to 401; a binary for 202 to 401 reads the file. The check on
+// file back to 401; a binary for 303 to 401 reads the file. The check on
 // the stay's dates is the schema's.
 func TestAdditiveMigration0402Apartments(t *testing.T) {
 	t.Parallel()
@@ -35,7 +35,7 @@ func TestAdditiveMigration0402Apartments(t *testing.T) {
 		if err == nil {
 			t.Error("a stay whose start is not before its end was written")
 		}
-	}, []string{"apartments", "apartment_rooms", "apartment_users"}, 202)
+	}, []string{"apartments", "apartment_rooms", "apartment_users"}, 303)
 }
 
 // The down part of 0402 takes the capability apartments out of every

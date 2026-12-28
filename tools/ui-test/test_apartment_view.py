@@ -26,11 +26,12 @@ real room and the writes to it answered by the test, nothing of it reaches
 a Cube."""
 import copy
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (own_page, TOAST, close_toasts, make_apartment, pause_clock, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
+from helpers import (own_page, TOAST, close_toasts, make_apartment, pause_clock, expert, log_event, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
                      held_poll, held_stream, in_tile, first_thermostat_room, named_buttons, open_by_key, page_text, safe_route, scroll_width, sent_requests, settled,
                      show_view, stub_me, undo, wait_held, wait_log_live, wait_until, LEAVING_DIALOG)
 
@@ -790,3 +791,51 @@ def test_an_apartments_tile_has_a_menu_only_with_an_item(page, case, after_pages
     menu.locator(".menu-items button:visible").first.wait_for()
     named = [b.get_attribute("class") for b in menu.locator(".menu-items button:visible").all()]
     assert named, "⋯ holds an item"
+
+
+def test_a_linked_change_of_an_apartments_room_names_its_partner(page, case, after_pages):
+    """The apartment's view of setpoint changes names the other device of a
+    linked change by the room's devices, and says a linked one where the
+    line names none, as a scoped reader's may not."""
+    view = View(page, case, after_pages)
+    view.open()
+    # a room with two real devices: the view keeps a virtual WT apart from them
+    room = page.evaluate("state.rooms.find((r) => r.room_uid && r.devices.length > 1 && !r.cube?.startsWith('5ec'))")
+    thermostat, other = room["devices"][:2]
+    now = datetime.now(timezone.utc)
+    lines = [log_event(n, "state", source="device", time=(now - timedelta(minutes=10 - n * 5)).isoformat().replace("+00:00", "Z"),
+                       device=thermostat["rf_address"], set_by="linked", summary=summary,
+                       changes={"setpoint": {"from": 17.0, "to": 21.0 + n}},
+                       state={"name": thermostat["name"], "type": thermostat["type"], "state": {"setpoint": 21.0 + n, "mode": "auto"}})
+             for n, summary in ((0, {"partner": other["rf_address"]}), (1, None))]
+    safe_route(page, "**/api/v1/log?setpoints=*", lambda route: route.fulfill(
+        status=200, content_type=JSON, body=json.dumps([] if "before=" in route.request.url else lines)))
+    page.evaluate("(uid) => { location.hash = '#log?setpoints=all&room=' + uid; }", room["room_uid"])
+    assert wait_until(page, "document.querySelectorAll('#sp-lines .sp-entry').length === 2", 10), "the two changes"
+    kind = {"wall_thermostat": "WT ", "radiator_thermostat": "RT "}.get(other["type"], "")
+    said = page.locator("#sp-lines .sp-entry").all_inner_texts()
+    assert page_text(page, "setpoints.by.linkedUnknown") in said[0], said
+    assert page_text(page, "setpoints.by.linked", device=kind + other["name"]) in said[1], said
+
+
+def test_an_apartment_offers_no_factory_reset(page, case, after_pages):
+    """A factory reset is a Cube's: with an apartment chosen neither
+    Maintenance's reset nor the Cube panel's window is drawn, and a Cube
+    chosen has both again."""
+    view = View(page, case, after_pages)
+    view.open()
+    row, window = "#sys-maint .factory-reset", "#cube-page .cube-reset"
+    try:
+        show_view(page, "maint")
+        page.locator("#sys-maint-body .action-title").first.wait_for()
+        assert page.locator(row).count() == 0, "no reset on Maintenance"
+        expert(page)
+        show_view(page, "cube")
+        page.locator("#cube-page .cube-panel").wait_for(state="visible")
+        assert page.locator(window).count() == 0, "no window on the Cube's panel"
+        choose_cube(page, CUBE)
+        page.locator(window).wait_for(state="attached")
+        show_view(page, "maint")
+        page.locator(row).wait_for(state="attached")
+    finally:
+        expert(page, False)

@@ -273,7 +273,7 @@ func (s *Server) startRuntime(rt *runtime) {
 		s.wg.Done() // trackRuntime's
 		return
 	}
-	rt.cancel, rt.done = cancel, done
+	rt.cancel, rt.done, rt.life = cancel, done, ctx.Done()
 	rt.runMu.Unlock()
 	rt.runs.open(ctx)
 	var wg sync.WaitGroup
@@ -294,6 +294,14 @@ func (s *Server) startRuntime(rt *runtime) {
 	// A settings run starts later, by a request: its goroutine is waited
 	// for with the runtime's own.
 	go func() { defer s.wg.Done(); wg.Wait(); rt.runs.close(); close(done) }()
+}
+
+// stopped is closed once the runtime's context has ended, at the Cube's
+// removal or the server's stop; nil, which never is, before its start.
+func (rt *runtime) stopped() <-chan struct{} {
+	rt.runMu.Lock()
+	defer rt.runMu.Unlock()
+	return rt.life
 }
 
 // stopRuntime stops a runtime's goroutines and waits for them.
@@ -396,7 +404,7 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 func (s *Server) newProxyRun(parent context.Context, rt *runtime, pl ProxyListener) (*proxyRun, context.Context) {
 	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
 		ShowHidden: rt.showHidden, Limits: rt.proxyLimits, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
-		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
+		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Reset: s.proxyReset(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
 	ctx, cancel := context.WithCancel(parent)
 	return &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}, ctx
 }

@@ -103,6 +103,11 @@ type Options struct {
 	// header, so that the server can follow the write up as it does
 	// its own.
 	OnWrite func(cube.RadioCommand)
+	// Reset is asked whether a client's a:, the Cube's factory reset, may
+	// be passed on, before it is (AP ProxyLimits, Block 3): the Reset is nil
+	// where it may not, why then saying why ("" for no open window, else one
+	// of the Reset… reasons). A nil func refuses every a:.
+	Reset func(remote string) (r *Reset, why string)
 	// OnEvent, when set, is told of what the proxy's clients do and of
 	// its warnings (Event), so that the server keeps them in its log;
 	// the proxy's own lines of them go to debug then.
@@ -137,7 +142,27 @@ const (
 	EventDeleteRefused = "proxy_delete_refused" // a client's delete of hidden devices refused
 	EventPairing       = "proxy_pairing"        // pairing for a client, or a client joining it
 	EventWarning       = "proxy_warning"        // a warning of the proxy's: a pairing not started, a metadata write passed unchanged
+	EventResetRefused  = "proxy_reset_refused"  // a client's a:, a factory reset, not passed on
 )
+
+// Why a factory reset is refused beyond that no window is open.
+const (
+	ResetWaiting   = "waiting" // another one waits for the Cube's answer
+	ResetBusy      = "busy"    // a restore, a settings run or a change of the Cube is going
+	ResetWrongCube = "cube"    // the Cube connected is not the listener's
+	ResetDropped   = "dropped" // it was not sent when its turn came
+	ResetOffline   = "offline" // the Cube is not connected
+)
+
+// Reset is a client's a: that may be passed on.
+type Reset struct {
+	// Wanted is asked when the command's turn has come, while the client
+	// is still there: false drops it, nothing sent.
+	Wanted func() bool
+	// Done is told the command's result once the queue is done with it,
+	// however long after the client's wait that is.
+	Done func(engine.Result)
+}
 
 // note tells OnEvent of an event and writes the proxy's line of it, at
 // debug where OnEvent takes it.
@@ -427,7 +452,18 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 		}
 	}
 
-	for line := range lines {
+	// The lines read ahead while an a: waited for its turn come first.
+	var pending []string
+	for {
+		var line string
+		if len(pending) > 0 {
+			line, pending = pending[0], pending[1:]
+		} else {
+			var ok bool
+			if line, ok = <-lines; !ok {
+				break
+			}
+		}
 		// Once the listener has stopped, nothing more of the client's is
 		// passed on or counted: a line can be on its way before the
 		// connection closed, and a stop before the client was listed
@@ -436,6 +472,12 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			return
 		}
 		m, err := cube.ParseLine(line)
+		if err == nil && strings.IndexFunc(m.Data, isControl) >= 0 {
+			// A CR, a NUL or another control character inside a line could
+			// end it for the Cube, and what follows it, an a: among it,
+			// would pass unseen.
+			err = errors.New("a control character inside the line")
+		}
 		if err != nil {
 			p.log.Debug("proxy: ignoring malformed line", "remote", remote, "error", err)
 			continue
@@ -460,6 +502,12 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 		} else if !p.opts.Limits.delay(sctx, addr, m.Type, 1) {
 			return
 		}
+		if m.Type == 'a' || m.Type == 'A' {
+			if !p.factoryReset(ctx, sctx, s, m, remote, lines, &pending) {
+				return
+			}
+			continue
+		}
 		if m.Type == 'n' || m.Type == 'x' {
 			p.pairing(ctx, s, m, remote)
 			continue
@@ -478,6 +526,91 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			}
 		}
 	}
+}
+
+// isControl reports whether r is a control character, which no line of
+// the protocol holds.
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
+// resetAhead is how many of a client's lines are read ahead while its a:
+// waits, so that the client's leaving is seen.
+const resetAhead = 100
+
+// factoryReset passes a client's a: on where Reset lets it, and writes
+// the Cube's answer to the client; false where the client is gone. A
+// refused one gets no reply, since an invented A: would claim a reset.
+// sctx ends with the client's connection.
+func (p *Proxy) factoryReset(ctx, sctx context.Context, s *session, m cube.Message, remote string, lines <-chan string, pending *[]string) bool {
+	refused := func(why string) {
+		summary := map[string]any{}
+		if why != "" {
+			summary["why"] = why
+		}
+		p.note(Event{Kind: EventResetRefused, Level: slog.LevelWarn, Remote: remote, Summary: summary},
+			"proxy: factory reset refused", "remote", remote, "why", why)
+	}
+	var reset *Reset
+	why := ""
+	if p.opts.Reset != nil {
+		reset, why = p.opts.Reset(remote)
+	}
+	if reset == nil {
+		refused(why)
+		return true
+	}
+	m.Type = 'a'
+	cmd := engine.Command{Priority: engine.PriorityNormal, Passthrough: true, Lines: []cube.Message{m},
+		Wanted: func() bool { return sctx.Err() == nil && reset.Wanted() }}
+	var done func(engine.Result)
+	if p.opts.Command != nil {
+		cmd.ID, cmd.Asked, done = p.opts.Command(remote, m, 0)
+	}
+	t := p.opts.Queue.Enqueue(cmd)
+	limit := time.NewTimer(p.opts.ReplyTimeout)
+	defer limit.Stop()
+	var res engine.Result
+	for waiting, ahead, expired := true, lines, limit.C; waiting; {
+		select {
+		case res = <-t.Done():
+			waiting = false
+		case <-expired:
+			// Still waiting for its turn: not sent. Being sent: its result
+			// is waited for, so that no second a: goes beside it.
+			expired = nil
+			p.opts.Queue.Withdraw(t, context.DeadlineExceeded)
+		case <-sctx.Done():
+			p.opts.Queue.Withdraw(t, sctx.Err())
+			res, waiting = <-t.Done(), false
+		case line, ok := <-ahead:
+			if !ok {
+				ahead = nil
+				continue
+			}
+			if *pending = append(*pending, line); len(*pending) >= resetAhead {
+				ahead = nil
+			}
+		}
+	}
+	if done != nil {
+		done(res)
+	}
+	reset.Done(res)
+	if res.Err != nil {
+		p.cmdLog(cmd).Warn("proxy: command failed", "remote", remote, "command", m.String(), "error", res.Err)
+	}
+	if res.Sent == 0 || cubelan.Unsent(res.Err) {
+		if p.opts.Client.Connected() {
+			refused(ResetDropped)
+		} else {
+			refused(ResetOffline)
+		}
+	}
+	for _, reply := range res.Replies {
+		if err := s.write(reply); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // readLines hands the client's lines to lines, which it closes once the

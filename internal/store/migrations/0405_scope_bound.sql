@@ -37,7 +37,7 @@
 --                         absent copy is the empty set. In restore scope
 --                         users, with the users it names.
 --
--- It raises min_reader (D57-A): a binary for 202 to 404 knows no scope, and
+-- It raises min_reader (D57-A): a binary for 303 to 404 knows no scope, and
 -- reading this file it would give every guest and every scoped user its
 -- role's whole house. It refuses the file instead, naming massimo store
 -- downgrade -to <its version>, which the rollback of massimo update runs

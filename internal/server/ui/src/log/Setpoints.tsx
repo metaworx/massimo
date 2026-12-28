@@ -15,7 +15,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Select, Switch } from "../shared/field";
 import { useLook } from "../shared/look";
 import { setAddress } from "../shared/pages";
-import { deviceSeen, SetpointLine } from "../shared/setpointline";
+import { devicePartner, deviceSeen, SetpointLine } from "../shared/setpointline";
 import { type SetpointEntry, type SetpointRow } from "../shared/setpoints";
 import { roomName } from "../model/device";
 import { logHash } from "./address";
@@ -45,8 +45,11 @@ function entryDevice(r: SetpointRow): string {
 function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
   useLook();
   const r = entry.first;
-  const seen = deviceSeen(r, state.apt ? shownDevice(r.rf)?.d : logDevice(r.rf));
-  return <SetpointLine entry={entry} device={seen} name={named ? entryDevice(r) : undefined} />;
+  // an apartment's partner is a device of the change's own room, whose radio address another Cube's device may have too
+  const own = state.apt ? shownDevice(r.rf) : undefined;
+  const seen = deviceSeen(r, state.apt ? own?.d : logDevice(r.rf));
+  const partner = state.apt ? own?.room?.devices.find((d) => d.rf_address === r.partner) : logDevice(r.partner);
+  return <SetpointLine entry={entry} device={seen} partner={devicePartner(partner)} name={named ? entryDevice(r) : undefined} />;
 }
 
 /** title names the view's room or device, where the page knows it. */

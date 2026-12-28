@@ -28,12 +28,17 @@ func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 	if md == nil {
 		return
 	}
+	s.keepDevices(ctx, rt, deviceInputs(md, rt.hidden()))
+}
+
+// keepDevices is syncDevices for the devices of in.
+func (s *Server) keepDevices(ctx context.Context, rt *runtime, in []store.DeviceInput) {
 	st, id := rt.store, rt.storeID.Load()
 	if st == nil || id == 0 {
 		return
 	}
 	rt.livesMu.Lock()
-	rows, back, err := st.SyncDevicesReturns(ctx, id, rt.cubeSerial(), deviceInputs(md, rt.hidden()))
+	rows, back, err := st.SyncDevicesReturns(ctx, id, rt.cubeSerial(), in)
 	if err != nil {
 		rt.livesMu.Unlock()
 		s.log.Error("devices not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)

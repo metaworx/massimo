@@ -53,7 +53,7 @@ func binaryMinReader(t *testing.T) int {
 
 // migrationsUpTo is the embedded migrations up to version, their down
 // parts with them: a binary built for version.
-func migrationsUpTo(t *testing.T, version int) fstest.MapFS {
+func migrationsUpTo(t testing.TB, version int) fstest.MapFS {
 	t.Helper()
 	m := fstest.MapFS{}
 	names, err := fs.Glob(embeddedMigrations(), "[0-9]*.sql")
@@ -78,7 +78,7 @@ func migrationsUpTo(t *testing.T, version int) fstest.MapFS {
 // the store in dir and closes it, with nothing else of Open: no node
 // identity, no OPAQUE keys, no sealing of secrets, which a binary for
 // another version would do its own way.
-func migrateOnly(t *testing.T, dir string, fsys fs.FS, now func() time.Time) {
+func migrateOnly(t testing.TB, dir string, fsys fs.FS, now func() time.Time) {
 	t.Helper()
 	s := newStore(dir, Options{Version: "test", Logger: quiet(), Now: now})
 	if err := s.open(false); err != nil {

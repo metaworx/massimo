@@ -51,6 +51,8 @@ export interface SetpointRow {
   /** A proxy client's address. */
   remote: string;
   via: string;
+  /** A linked change's other device, by its radio address. */
+  partner: string;
   /** The setpoint after the row, null where not known. */
   setpoint: number | null;
   /** Whether the row changed the setpoint, and the one before. */
@@ -102,6 +104,7 @@ export function setpointRow(ev: SetpointEvent): SetpointRow | null {
     who: ev.real_user?.display || ev.by?.display_name || ev.by?.name || "",
     remote: ev.summary?.remote || "",
     via: ev.summary?.via || "",
+    partner: ev.summary?.partner || "",
     setpoint: num(ch.setpoint ? ch.setpoint.to : now.setpoint),
     moved: !!ch.setpoint,
     from: num(ch.setpoint?.from),
@@ -257,15 +260,17 @@ export function setpointUntil(e: SetpointEntry): string {
 
 /**
  * setpointSource is who or what made an entry, device the device seen
- * first as it is to be named (for "At the device"); a request that names
- * nobody reads "By Massimo".
+ * first as it is to be named (for "At the device"), partner a linked
+ * change's other device as it is to be named, "" where not known; a
+ * request that names nobody reads "By Massimo".
  */
-export function setpointSource(e: SetpointEntry, device: string): string {
+export function setpointSource(e: SetpointEntry, device: string, partner = ""): string {
   const r = e.first;
   let text: string;
   if (r.setBy === "user") text = r.who || t("setpoints.byMassimo");
   else if (r.setBy === "proxy") text = r.remote ? t("setpoints.proxy", { remote: r.remote }) : t("setpoints.proxyUnknown");
   else if (r.setBy === "device") text = t("setpoints.by.device", { device });
+  else if (r.setBy === "linked") text = partner ? t("setpoints.by.linked", { device: partner }) : t("setpoints.by.linkedUnknown");
   else {
     const key = "setpoints.by." + r.setBy;
     text = t(key) === key ? r.setBy : t(key);

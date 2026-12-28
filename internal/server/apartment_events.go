@@ -247,7 +247,12 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 			}
 			ev = ls.labelEvent(c.rt, ev)
 			if p.scoped() {
-				// stripped, with the names and the set_by of the log
+				// stripped, with the names and the set_by of the log; a
+				// live line is of its device's room now
+				ev.cubeRow = c.rt.storeID.Load()
+				if d, ok := c.rt.deviceOf(ev.Device); ok {
+					ev.roomRow = d.RoomID
+				}
 				ev = names.told(ev)
 				ev = ls.scopedNotification(c.rt, ev)
 			}

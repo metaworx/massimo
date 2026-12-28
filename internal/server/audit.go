@@ -67,6 +67,7 @@ var actions = map[string]string{
 	"DELETE /api/v1/me/password-mark":                            "password.forget",
 	"POST /api/v1/tokens/revoke":                                 "token.revoke_code",
 	"POST /api/v1/maintenance/enter":                             "maintenance.enter",
+	"POST /api/v1/maintenance/on":                                "maintenance.on",
 	"POST /api/v1/maintenance/off":                               "maintenance.off",
 	"POST /api/v1/cubes":                                         "cube.add",
 	"PUT /api/v1/cubes/{sn}":                                     "cube.update",
@@ -114,6 +115,9 @@ var actions = map[string]string{
 	"POST /api/v1/apartments/{id}/events/ticket":                 "", // a read in disguise
 	"POST /api/v1/events/ticket":                                 "", // a read in disguise
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
+	"POST /api/v1/cubes/{sn}/factory-reset":                      "cube.factory_reset",
+	"POST /api/v1/cubes/{sn}/proxy/reset-window":                 "cube.reset_window.open",
+	"DELETE /api/v1/cubes/{sn}/proxy/reset-window":               "cube.reset_window.close",
 	"POST /api/v1/cubes/{sn}/pairing":                            "pairing.start",
 	"DELETE /api/v1/cubes/{sn}/pairing":                          "pairing.stop",
 	"POST /api/v1/update":                                        "update.start",
@@ -256,10 +260,11 @@ var changeLines = map[string]string{
 	"login": "", "login.start": "", "login.key": "", "session.handover": "", "session.handover_check": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "", "config.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	// the sign-in's line, and the mode's own (maintenance.go)
-	"maintenance.enter": "", "maintenance.off": "system",
+	"maintenance.enter": "", "maintenance.on": "system", "maintenance.off": "system",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
+	"cube.factory_reset": "change", "cube.reset_window.open": "change", "cube.reset_window.close": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
@@ -299,7 +304,7 @@ var changeLines = map[string]string{
 // is the same 204.
 var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
-	"identity.link.cancel": true, "maintenance.enter": true, "maintenance.off": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
+	"identity.link.cancel": true, "maintenance.enter": true, "maintenance.on": true, "maintenance.off": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
 	// check with the key send nothing
 	"serverbackup.restore": true, "serverbackup.restore_plan": true, "serverbackup.check_key": true,

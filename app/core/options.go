@@ -103,7 +103,8 @@ const fixedByApp = "the app"
 // store's settings and the server's defaults for what they leave out. The
 // certificate is renewed for a new address of the LAN, at a start and while
 // the server runs (serve.TLS's RenewForAddress), which no option turns
-// off: no command makes one on a phone. parseOptions has checked the
+// off: no command makes one on a phone. The page offers no switch for the
+// maintenance mode, which no command of a phone would end. parseOptions has checked the
 // options, so none of its parses fails.
 func (o options) config(dataDir, listen string) serve.Config {
 	cfg := serve.Config{
@@ -121,6 +122,8 @@ func (o options) config(dataDir, listen string) serve.Config {
 			FixedBy: fixedByApp,
 		},
 		TLS: serve.TLS{RenewForAddress: true},
+		// a phone has no command line to switch the maintenance mode off
+		NoMaintenanceSwitch: true,
 	}
 	if len(cfg.Proxies) == 0 {
 		cfg.Proxies = []string{"off"}

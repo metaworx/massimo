@@ -8,7 +8,9 @@
  * for a holder of backup.retry, which backup.server includes: drawn once
  * into its card's body the first time Maintenance is shown to one, and
  * updated in place; read each time Maintenance is shown (the list; the
- * targets, the keys and, once, the kinds for a holder of backup.server),
+ * targets, the keys and, once, the kinds for a holder of backup.server;
+ * the open alerts for a holder of audit, for the warning of a removal of
+ * all passwords),
  * after each of its actions and for the stream's events while it is
  * shown (serverEvent, MassimoParts.serverEvent). A key made's secret
  * part goes as another page is shown or the card is folded; the restore's

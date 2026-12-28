@@ -82,7 +82,7 @@ func TestGuestSetUpTo405AndBack(t *testing.T) {
 				}
 			}
 			check("at 405")
-			d, err := Downgrade(dir, 302, Options{Logger: quiet(), Now: clock})
+			d, err := Downgrade(dir, 303, Options{Logger: quiet(), Now: clock})
 			if err != nil || d.To != 404 {
 				t.Fatalf("downgrade: %+v %v", d, err)
 			}
@@ -100,7 +100,7 @@ func TestGuestSetUpTo405AndBack(t *testing.T) {
 			// this build's record of the keys is the box's own, which an
 			// older build ignores
 			dropRecord(t, dir)
-			old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 302), readerVersion: 302})
+			old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 303), readerVersion: 303})
 			if err != nil {
 				t.Fatalf("main's binary after the downgrade: %v", err)
 			}

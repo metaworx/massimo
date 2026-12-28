@@ -10,7 +10,7 @@ import (
 )
 
 // Migration 0401 is additive, and its down part drops devices.replaced_as,
-// taking the file back to 400; a binary for 202 and 400 reads the file.
+// taking the file back to 400; a binary for 303 and 400 reads the file.
 func TestAdditiveMigration0401DevicesReplaced(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
@@ -25,5 +25,5 @@ func TestAdditiveMigration0401DevicesReplaced(t *testing.T) {
 		exec(`INSERT INTO devices (uuid, device_key, key_tenant, life, serial, rf_address, type, cube_name, cube_id, started_at, ended_at, replaced_as, created_at, updated_at, origin)
 			SELECT ?, x'0000000000000000', '', 0, 'JEQ0000502', '0a0102', 'radiator_thermostat', 'Bad', id, ?, ?, 'room0', ?, ?, '' FROM cubes WHERE serial = 'KEQ0000100'`,
 			newUUID(), at, at, at, at)
-	}, nil, 202)
+	}, nil, 303)
 }

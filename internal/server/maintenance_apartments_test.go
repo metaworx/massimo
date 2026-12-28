@@ -142,25 +142,25 @@ func TestMaintenanceHoldsTheSharedLANAlert(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, func(o *Options) { o.maintenanceEvery = quickMaintenance }))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	maintenanceOn(t, r.st, "")
-	noneListening(t, r.switchRig, "KEQ0000100")
+	noneListening(t, r.proxySwitchRig, "KEQ0000100")
 	r.stay("bob", -1, nil)
 	r.read(proxyAlertClock)
 	if got := r.raised(); len(got) != 0 {
 		t.Fatalf("raised over closed listeners: %+v", got)
 	}
 	maintenanceEnds(t, r.st)
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.read(proxyAlertClock)
 	if got := r.raised(); len(got) != 1 {
 		t.Fatalf("after the mode: %d lines", len(got))
 	}
 	maintenanceOn(t, r.st, "")
-	noneListening(t, r.switchRig, "KEQ0000100")
+	noneListening(t, r.proxySwitchRig, "KEQ0000100")
 	r.read(proxyAlertClock)
 	maintenanceEnds(t, r.st)
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.read(proxyAlertClock)
 	if len(r.raised()) != 1 || len(r.lines("settled")) != 0 {
 		t.Errorf("over a mode: %d lines, %d settled", len(r.raised()), len(r.lines("settled")))

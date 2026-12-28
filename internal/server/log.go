@@ -43,7 +43,7 @@ var eventKinds = []string{
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
 	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
-	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments",
+	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments", "proxy_reset_refused",
 }
 
 // Limits of a page of the log.
@@ -113,7 +113,8 @@ type logQuery struct {
 	userID   int64  // its row, once resolved
 	command  int64  // a command's id
 	// setpoints keeps the setpoint changes alone, the events with a
-	// set_by; noProgram those of them that are not the week programme's.
+	// set_by; noProgram those of them that are not the week programme's,
+	// its own or passed on by a linked device.
 	setpoints, noProgram bool
 	room                 string // a room's uid
 	audit                bool   // the rows of the audit visibility too: the caller holds audit
@@ -629,6 +630,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}
+		ev.cubeRow, ev.roomRow = rows[i].CubeID, rows[i].RoomID
 		if id := rows[i].CubeID; id != 0 {
 			ev.CubeSerial = cubes[id]
 		}
@@ -679,7 +681,7 @@ func filterEvents(all []event, lq logQuery) []event {
 			lq.kind != "" && ev.Kind != lq.kind || lq.source != "" && ev.Source != lq.source ||
 			lq.serial != "" && ev.Serial != lq.serial || lq.device != "" && ev.Device != lq.device ||
 			lq.userID != 0 && ev.userID != lq.userID && ev.realUserID != lq.userID || lq.command != 0 && ev.Command != lq.command ||
-			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && ev.SetBy == "program" ||
+			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && (ev.SetBy == setByProgram || ev.SetBy == setByLinked) ||
 			ev.audit && !lq.audit || level < lq.minLevel {
 			continue
 		}

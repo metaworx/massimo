@@ -24,9 +24,9 @@ import (
 // only where both are on; a stopped listener is kept as a plan and
 // starts again at its address, with its discovery serial.
 
-// switchRig is a server with a stored Cube whose proxy is planned at addr,
+// proxySwitchRig is a server with a stored Cube whose proxy is planned at addr,
 // answering discovery with the serial KEQ0000999 at disc.
-type switchRig struct {
+type proxySwitchRig struct {
 	*rig
 	ports *testkit.Ports
 	addr  string // the proxy of KEQ0000100
@@ -46,15 +46,15 @@ func switchedOptions(t *testing.T, o Options) (Options, *testkit.Ports, string, 
 	return o, ports, addr, disc
 }
 
-func startSwitched(t *testing.T, o Options, extra ...startOpt) switchRig {
+func startSwitched(t *testing.T, o Options, extra ...startOpt) proxySwitchRig {
 	t.Helper()
 	o, ports, addr, disc := switchedOptions(t, o)
 	opts := append([]startOpt{stored(), withOptions(o), listenOn(ports)}, extra...)
-	return switchRig{rig: startServer(t, opts...), ports: ports, addr: addr, disc: disc}
+	return proxySwitchRig{rig: startServer(t, opts...), ports: ports, addr: addr, disc: disc}
 }
 
 // listeningOf is the addresses the Cube serial's proxies listen on.
-func (r switchRig) listeningOf(serial string) []string {
+func (r proxySwitchRig) listeningOf(serial string) []string {
 	r.t.Helper()
 	rt := r.s.runtimeOfSerial(serial)
 	if rt == nil {
@@ -64,7 +64,7 @@ func (r switchRig) listeningOf(serial string) []string {
 }
 
 // setting puts proxy.enabled, a JSON value.
-func (r switchRig) setting(value string) {
+func (r proxySwitchRig) setting(value string) {
 	r.t.Helper()
 	if code, out := do(r.t, r.ts, "PUT", "/api/v1/settings", `{"proxy.enabled":`+value+`}`); code != 200 {
 		r.t.Fatalf("put proxy.enabled %s: %d %v", value, code, out)
@@ -73,7 +73,7 @@ func (r switchRig) setting(value string) {
 
 // cubeSwitch puts a Cube's proxy_enabled and returns the Cube as the PUT
 // answers it.
-func (r switchRig) cubeSwitch(serial string, on bool) map[string]any {
+func (r proxySwitchRig) cubeSwitch(serial string, on bool) map[string]any {
 	r.t.Helper()
 	body := `{"proxy_enabled":false}`
 	if on {
@@ -87,7 +87,7 @@ func (r switchRig) cubeSwitch(serial string, on bool) map[string]any {
 }
 
 // proxies is GET /api/v1/system's cube_proxies by address.
-func (r switchRig) proxies() map[string]proxyStatus {
+func (r proxySwitchRig) proxies() map[string]proxyStatus {
 	r.t.Helper()
 	var sys systemView
 	getJSON(r.t, r.ts, "", "/api/v1/system", &sys)
@@ -100,7 +100,7 @@ func (r switchRig) proxies() map[string]proxyStatus {
 
 // answersDiscovery reports whether the server's discovery socket answers
 // a search with the serial of the proxy.
-func (r switchRig) answersDiscovery() bool {
+func (r proxySwitchRig) answersDiscovery() bool {
 	r.t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
@@ -125,12 +125,12 @@ func (r switchRig) answersDiscovery() bool {
 	return false
 }
 
-func noneListening(t *testing.T, r switchRig, serial string) {
+func noneListening(t *testing.T, r proxySwitchRig, serial string) {
 	t.Helper()
 	testkit.Eventually(t, serial+"'s proxy to stop", func() bool { return len(r.listeningOf(serial)) == 0 })
 }
 
-func listeningAt(t *testing.T, r switchRig, serial string, addr string) {
+func listeningAt(t *testing.T, r proxySwitchRig, serial string, addr string) {
 	t.Helper()
 	testkit.Eventually(t, serial+"'s proxy to listen at "+addr, func() bool {
 		l := r.listeningOf(serial)
@@ -268,7 +268,7 @@ func TestProxySwitchTwoCubes(t *testing.T) {
 	_, addr2 := cubewatch.Start(t, cubewatch.WithGreeting(g2))
 	ports := &testkit.Ports{}
 	a1, a3 := ports.Keep(t), ports.Keep(t)
-	r := switchRig{rig: startServer(t, stored(), listenOn(ports), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2}),
+	r := proxySwitchRig{rig: startServer(t, stored(), listenOn(ports), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2}),
 		withOptions(Options{proxyRetry: quickRetry, Proxy: []ProxyListener{{Serial: "KEQ0000100", Addr: a1}, {Serial: "KEQ0000300", Addr: a3}}})),
 		ports: ports, addr: a1}
 	testkit.Eventually(t, "the second Cube's runtime", func() bool { return r.s.runtimeOfSerial("KEQ0000300") != nil })
@@ -372,7 +372,7 @@ func TestProxySwitchPortTakenWhileStopped(t *testing.T) {
 		}
 		return ports.Listen(a)
 	}
-	r := switchRig{rig: startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry, ProxyListen: listen,
+	r := proxySwitchRig{rig: startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry, ProxyListen: listen,
 		Proxy: []ProxyListener{{Serial: "KEQ0000100", Addr: addr}}})), ports: ports, addr: addr}
 	listeningAt(t, r, "KEQ0000100", addr)
 	r.cubeSwitch("KEQ0000100", false)

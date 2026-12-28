@@ -897,27 +897,21 @@ func TestEventsStartAfterKeepDays(t *testing.T) {
 func TestEventsPrunePlan(t *testing.T) {
 	t.Parallel()
 	s, a, _ := eventsStore(t, t.TempDir())
-	for _, cube := range []int64{a.ID, 0} {
-		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+pruneWalk(cube), cubeArgs(cube, formatTime(time.Now()), pruneChunk)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var plan []string
-		for rows.Next() {
-			var id, parent, unused int
-			var detail string
-			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-				t.Fatal(err)
+	by := testSettler()
+	for name, by := range map[string]*Settler{"without a settler": nil, "with the settler": &by} {
+		for _, cube := range []int64{a.ID, 0} {
+			query, args := pruneWalk(cube, "", formatTime(time.Now()), by)
+			plan := queryPlan(t, s, query, args...)
+			walk := "USING COVERING INDEX log_cube_time (cube_id=? AND time>? AND time<?)"
+			if by != nil { // whether a row is spared is on the row
+				walk = "USING INDEX log_cube_time (cube_id=? AND time>? AND time<?)"
 			}
-			plan = append(plan, detail)
-		}
-		rows.Close()
-		joined := strings.Join(plan, "; ")
-		if !strings.Contains(joined, "USING COVERING INDEX log_cube_time (cube_id=? AND time<?)") ||
-			strings.Contains(joined, "SCAN") || strings.Contains(joined, "TEMP B-TREE") {
-			t.Errorf("cube %d: %s", cube, joined)
-		} else {
-			t.Logf("cube %d: %s", cube, joined)
+			if !strings.Contains(plan, walk) || strings.Contains(plan, "log_open") ||
+				strings.Contains(plan, "SCAN") || strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "CORRELATED") {
+				t.Errorf("%s, cube %d: %s", name, cube, plan)
+			} else {
+				t.Logf("%s, cube %d: %s", name, cube, plan)
+			}
 		}
 	}
 }
@@ -1179,7 +1173,7 @@ func TestEventsPageQuery(t *testing.T) {
 			if !slices.Contains(walks, e.CubeID) || (q.Kind != "" && e.Kind != q.Kind) || (q.Serial != "" && e.Serial != q.Serial) ||
 				(q.Device != "" && e.Device != q.Device) || (q.CommandID != 0 && e.CommandID != q.CommandID) ||
 				(q.Source != "" && e.Source != q.Source) || (q.UserID != 0 && e.EffectiveUserID != q.UserID && e.RealUserID != q.UserID) || (q.MinLevel != nil && e.Level < *q.MinLevel) ||
-				(q.RoomID != 0 && e.RoomID != q.RoomID) || (q.Setpoints && e.SetBy == "") || (q.NoProgram && e.SetBy == "program") ||
+				(q.RoomID != 0 && e.RoomID != q.RoomID) || (q.Setpoints && e.SetBy == "") || (q.NoProgram && (e.SetBy == "program" || e.SetBy == "linked")) ||
 				(q.BeforeID > 0 && e.ID >= q.BeforeID) || (!q.Before.IsZero() && !e.Time.Before(q.Before)) ||
 				(!q.Since.IsZero() && e.Time.Before(q.Since)) || (q.AfterID > 0 && e.ID <= q.AfterID) ||
 				(i > 0 && !q.Forward && e.ID >= page[i-1].ID) || (i > 0 && q.Forward && e.ID <= page[i-1].ID) {

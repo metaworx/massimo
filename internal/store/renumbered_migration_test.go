@@ -86,7 +86,7 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 			if _, err := Downgrade(dir, 404, up); err != nil {
 				t.Fatal(err)
 			}
-			downs := []string{"0404_cubes_proxy_enabled", "0403_labels", "0402_apartments", "0401_devices_replaced", "0400_devices"}
+			downs := []string{"0404_cubes_proxy_enabled", "0403_labels", "0402_apartments", "0401_devices_replaced", "0400_devices", "0303_log_settled"}
 			if from < 301 {
 				downs = append(downs, "0301_config_runs")
 			}

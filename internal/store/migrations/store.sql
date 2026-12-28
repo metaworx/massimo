@@ -362,7 +362,7 @@ CREATE TABLE log (
     data       TEXT    NOT NULL,                  -- JSON: the event object as GET …/log returns it
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL, -- the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit'))
-, real_user_id INTEGER REFERENCES users (id), room_id INTEGER REFERENCES rooms (id) ON DELETE SET NULL, set_by TEXT, device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL);
+, real_user_id INTEGER REFERENCES users (id), room_id INTEGER REFERENCES rooms (id) ON DELETE SET NULL, set_by TEXT, settled_by_id INTEGER, device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL);
 
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 
@@ -377,6 +377,8 @@ CREATE INDEX log_cube_source ON log (cube_id, source);
 CREATE INDEX log_cube_time ON log (cube_id, time);
 
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
+
+CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 
 CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 
