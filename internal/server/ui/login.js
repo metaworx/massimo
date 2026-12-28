@@ -106,6 +106,12 @@ function tokenAnswer() {
 // what reads the session from the app next (login.keep, which the bridge
 // answers from the session it holds) waits for it to be kept there.
 function setToken(token) {
+  if (state.maint) {
+    // a maintenance session's: kept for this tab alone, the page's own token untouched
+    if (!token) leaveMaintenance(); // app.js
+    else maintKeep((state.token = token));
+    return Promise.resolve(null);
+  }
   const old = state.token;
   state.token = token;
   const b = appBridge();
@@ -403,8 +409,8 @@ async function takeHandover() {
 // a button each (ui/src/signin/Card.tsx); none in the app, whose WebView
 // the providers refuse.
 async function renderLoginProviders() {
-  const list = appBridge() ? [] : await loadLoginProviders(); // providers.js
-  MassimoParts.signIn.providers(list);
+  const list = await loadLoginProviders(); // providers.js
+  MassimoParts.signIn.providers(appBridge() ? [] : list, providersUI.removed);
 }
 
 // startProvider starts a sign-in through a provider and answers the
@@ -658,6 +664,7 @@ function appAppSettings() {
 // for an ask that was closed already, a late way's answer after the card
 // was dismissed or opened anew.
 function askLogin(on) {
+  if (state.maintShown) return Promise.resolve(false); // the maintenance card stands in the sign-in's place
   if (loginPromise) {
     if (on !== "owner" && MassimoParts.signIn.toSignIn()) {
       const ask = loginPromise.ask;

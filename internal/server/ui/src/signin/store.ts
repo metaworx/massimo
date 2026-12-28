@@ -69,6 +69,7 @@ export const card = live({
   byUser: false,
   bannerHidden: readStored(BANNER) === "hidden",
   providers: [] as LoginProvider[],
+  removed: "",
   providersSaid: null as Outcome | null,
   selfSigned: false,
   keepFailed: null as Outcome | null,

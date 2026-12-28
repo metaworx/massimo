@@ -2078,7 +2078,8 @@ Every room has a tile:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
   its values (valve and offset on the left,
-  set and measured temperature on the right, ending at the row's right edge),
+  set and measured temperature on the right, ending at the row's right edge,
+  or under them where the row is too narrow for both, as in a window of 320 px),
   its problems as icons that list them, the set temperature OFF at 4.5 °C,
   without a unit, and with the moon,
   the sun or both in the place of its gauge where it is the device's own eco
@@ -2113,10 +2114,9 @@ Every room has a tile:
   and when the device was last heard from.
   An age never widens its value's cell, however long it has grown ("≥ 17 min",
   "≥ 999 days"): it takes the width the value's line gives it.
-  In expert mode, beside the exact time, it takes room the row has to spare,
-  never the values', and wraps between its words where there is none;
-  the exact time itself wraps between date and time in a row too narrow for it,
-  so that the values end at the row's edge in any font (AP SteadyTests v2.3, Block 12).
+  In expert mode, beside the exact time, it takes the width of the value's name
+  and wraps between its words where it is longer;
+  the exact time itself wraps between date and time in a row too narrow for it.
   Expert mode lists the room's virtual wall thermostat after the devices,
   a house with a thermometer its icon,
   with the devices its temperature comes from, by serial, and its two settings:
@@ -5419,6 +5419,40 @@ The page is hidden while signed out, so the sign-in card draws the same note
 before this check ignores the field at its list, and the page still says it.
 The field only shows the message: the unsigned `/healthz` allows, loosens and
 hides nothing.
+
+## Maintenance mode
+
+While the server is in maintenance mode (docs/server.md, "Maintenance mode";
+AP IncidentTools v1.0, Block 3),
+the page shows one card in place of the sign-in card
+(`ui/src/signin/Maintenance.tsx`, the logic in `ui/app.js`,
+"the maintenance mode"):
+it comes at the first `503` `maintenance`,
+or a `/healthz` that says `maintenance: true`,
+so within seconds on a page whose stream is open.
+It says what the mode is, not since when,
+since nothing tells that without a sign-in,
+and holds a field for the **Maintenance key**, the card's ☰
+and, in the app, **Cancel** back to the servers.
+A wrong key or a lockout is said in the server's words.
+The page reads nothing behind the card but `/healthz`, every 5 s,
+and loads itself again once the mode has ended:
+the session it kept, or the sign-in card.
+A sign-in card that is open and untouched when the mode goes on
+turns into this card at its next request.
+
+A right key loads the page as the key's user.
+That session is kept in the tab alone (`sessionStorage`,
+`massimo.maintenance`);
+the token the page kept, in the browser or the app, is not written over,
+and is used again once the mode has ended or the session is refused.
+A banner above the page says **Maintenance mode.**,
+with **Switch off**, which asks first;
+it ends the mode and the key's sessions.
+
+The apps' connect page lists a server whose probe says `maintenance` as
+**in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
+a tap opens it, to the card.
 
 ## In the apps
 

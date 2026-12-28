@@ -327,7 +327,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "e91eae7e3938c2b5"
+	const version, sum = 1, "dc01602f891c3fc2"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
@@ -341,12 +341,13 @@ func TestSettleVersion(t *testing.T) {
 }
 
 // What the command line writes without a settler settles nothing, so
-// that nothing is lost by it: its kinds are nobody's counterpart. A
+// that nothing is lost by it: its kinds are nobody's counterpart. The
+// maintenance mode's off is, and is written with one (SettleAlertsIn). A
 // sign-in that waits for its second step is no alert and settles none.
 func TestLinesThatSettleNothing(t *testing.T) {
 	t.Parallel()
 	by := alertSettler()
-	for _, kind := range []string{"change", "open_setup", "second_factor_reset", "login_pending"} {
+	for _, kind := range []string{"change", "open_setup", "second_factor_reset", "invalidated", "login_pending"} {
 		if slices.Contains(by.Kinds, kind) {
 			t.Errorf("%s settles an alert", kind)
 		}

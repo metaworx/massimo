@@ -507,7 +507,7 @@
 
   // a config without password_reveal stands for a server with the setting off, which the answer says as false; the real probe reads a /healthz
   // without the field as on (ProberTest), the default here is off so that the other tests' dialogs keep no eye (AP AppPages v1.4, Block 18)
-  const healthzFields = (a) => ({ password_reveal: a.password_reveal === true, app_min: a.app_min || 0, features: copy(a.features || {}) });
+  const healthzFields = (a) => ({ password_reveal: a.password_reveal === true, app_min: a.app_min || 0, features: copy(a.features || {}), ...(a.maintenance ? { maintenance: true } : {}) });
   const answer = (url, fp, id) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };

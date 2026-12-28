@@ -69,6 +69,8 @@ export interface ServerHeadState {
   forget: boolean;
   /** What the checked session may do, as the app kept it; null for none held or not checked yet, which draws no server page (D32-A). */
   capabilities: string[] | null;
+  /** The server is in maintenance mode: no sign-in is offered and no page of its ☰; a tap opens it, to its card. */
+  maintenance: boolean;
 }
 
 /** What its items do; each is told the handle's run where it shows work, through the page's modules. */
@@ -123,12 +125,12 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
   useHandover(row, { dots: ":scope > .server-head > .list-row-head > details.dots > summary", fallback: act.leaveTo });
   const s = state.value;
   const icon = (symbol: string) => <Icon symbol={symbol} cls="ni" />;
-  const pages = menuPagesOf(s.capabilities);
+  const pages = s.maintenance ? [] : menuPagesOf(s.capabilities);
   // while an action of the ⋯ runs, what would start a second one is off: run() would send nothing (D52-A, D54-A)
   const turning = work.value > 0;
   const items = (
     <>
-      {s.as ? (
+      {s.maintenance ? null : s.as ? (
         <>
           <MenuItem cls="server-menu-open" disabled={turning} icon={s.how ? icon(ICON[s.how]) : undefined} blank={!s.how} label={t("connect.openAs", { user: shortUser(s.user) })} title={[...s.user].length > LONGEST ? s.user : undefined} onClick={act.open} />
           <MenuItem cls="server-menu-signin" disabled={turning} icon={icon("icon-signin")} label={t("connect.signInOther")} onClick={act.signIn} />
@@ -173,7 +175,7 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
 
 /** serverHead draws a row's head into host, which stays where it is in the row, and returns the handle that says what it holds. */
 function serverHead(host: HTMLElement, act: ServerHeadActions): ServerHeadHandle {
-  const state = signal<ServerHeadState>({ name: "", where: "", badges: [], as: false, user: "", how: "", signOut: false, forget: false, capabilities: null });
+  const state = signal<ServerHeadState>({ name: "", where: "", badges: [], as: false, user: "", how: "", signOut: false, forget: false, capabilities: null, maintenance: false });
   const work = signal(0);
   render(<ServerHead host={host} state={state} work={work} act={act} />, host);
   const button = () => host.querySelector<HTMLElement>(":scope > .list-row-head > details > summary");
