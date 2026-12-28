@@ -90,7 +90,9 @@ func OpenAt(t testing.TB, dir string, now func() time.Time) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	// Not t.Cleanup: a finished test keeps the closures it ran, and with
+	// them the store and its event buffer of half a megabyte (testkit.Cleanup).
+	testkit.Cleanup(t, func() { st.Close() })
 	return st
 }
 

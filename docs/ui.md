@@ -2078,7 +2078,8 @@ Every room has a tile:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
   its values (valve and offset on the left,
-  set and measured temperature on the right, ending at the row's right edge),
+  set and measured temperature on the right, ending at the row's right edge,
+  or under them where the row is too narrow for both, as in a window of 320 px),
   its problems as icons that list them, the set temperature OFF at 4.5 °C,
   without a unit, and with the moon,
   the sun or both in the place of its gauge where it is the device's own eco
@@ -2113,10 +2114,9 @@ Every room has a tile:
   and when the device was last heard from.
   An age never widens its value's cell, however long it has grown ("≥ 17 min",
   "≥ 999 days"): it takes the width the value's line gives it.
-  In expert mode, beside the exact time, it takes room the row has to spare,
-  never the values', and wraps between its words where there is none;
-  the exact time itself wraps between date and time in a row too narrow for it,
-  so that the values end at the row's edge in any font (AP SteadyTests v2.3, Block 12).
+  In expert mode, beside the exact time, it takes the width of the value's name
+  and wraps between its words where it is longer;
+  the exact time itself wraps between date and time in a row too narrow for it.
   Expert mode lists the room's virtual wall thermostat after the devices,
   a house with a thermometer its icon,
   with the devices its temperature comes from, by serial, and its two settings:
@@ -3717,7 +3717,7 @@ says that, as an exception to that mode, the server uses SHA-1
 for the codes of authenticator apps, which compute them with HMAC-SHA-1,
 and to check new passwords against the list of common ones (if enabled),
 a public list made of SHA-1 hashes, where SHA-1 protects nothing
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 It has no badge, and is shown with the list off too, for the codes.
 The page is a table of the server's version and what it was built with,
 when it started, as the server's clock read it, to the second in its zone,
@@ -3871,7 +3871,7 @@ and a try that fails again gives it back to **Try again**;
 an answer that comes after a sign-out, or after the page has left System info,
 changes nothing,
 and a fold left open fetches the list when the page is shown again.
-`massimo credits` prints the same list (`README.md`, "Command line").
+`massimo credits` prints the same list (`docs/admin/cli.md`, "Command line").
 The page is drawn in place as its facts are read again,
 while a certificate is being read and each time the page is shown,
 and as its clock ticks:
@@ -4145,8 +4145,8 @@ settings forms and have none of it.
   the server serves a Cube once its `MASSIMO_CUBE_<SERIAL>_ADDRESS`,
   or only a `_NAME`, is there and the server has been restarted;
   with a name alone it takes the address from discovery and follows it.
-  With several Cubes each also needs a `_PROXY` address (README.md,
-  "Cube variables").
+  With several Cubes each also needs a `_PROXY` address (docs/admin/configuration.md,
+  "Every variable").
   A Cube served for this run only (`serve -addr` or `-sn`) cannot be changed here.
 
   A Cube's panel has two groups under its head: its facts,

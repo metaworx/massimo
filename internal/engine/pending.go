@@ -3,6 +3,8 @@
 
 package engine
 
+import "time"
+
 // Pending reports whether a command that match accepts waits in the
 // queue or runs now. The server's room checks ask it, so that an
 // automatic correction never joins a command to the same room that is
@@ -28,6 +30,10 @@ func (q *Queue) Pending(match func(Command) bool) bool {
 // applied: the server shows the room left below it next to what "Set the
 // clocks" is expected to cost (AP ClockWakeup v1.2, D16-A).
 func (q *Queue) MaxDutyPct() int { return q.opts.MaxDutyPct }
+
+// DutyWait is how long radio commands wait at a full duty cycle before
+// the budget is read again (Options.DutyWait).
+func (q *Queue) DutyWait() time.Duration { return q.opts.DutyWait }
 
 // Holding reports whether a radio command would wait now, as
 // waitForBudget holds it: the Cube's duty cycle at MaxDutyPct, or its

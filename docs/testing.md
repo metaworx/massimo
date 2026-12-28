@@ -570,7 +570,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | Go | `TestNoFailingRequestOffTheTest` of `tools/helpers` (`go test ./tools/helpers`) | a request that fails the test from another goroutine: a call of `testkit.Request`, or of a function or method of the package's test files that reaches it, in a `go` statement, a `.Go(func…)`, `time.AfterFunc`, `context.AfterFunc` or a function handed to a runner of the package's tests (`atOnce`); no list and no comment excuses a place; it does not see a callback that the product, a server or a fake Cube runs, nor a helper reached through a struct field or an interface, and it takes two methods of one name for one | "The requests of a server test" |
 | Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`, `time.NewTicker`, `time.Tick`, `context.WithTimeout` and `WithDeadline` with their `Cause` forms, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d` or `time.Now().Sub(start) > d`, also through a variable assigned from either, of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (a variable or a function of which every value is), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
-| Documents | `tools/doccheck/links.py`, `headings.py` (`python3 tools/doccheck/links.py`, `…/headings.py`; `--self-test` tests each); CI's Guidelines job | a relative link or anchor of a document or of the site's pages that resolves to nothing, a link to `main` in the landing page or `docs/fragments/`, and a cited heading or document that is not there, a released migration's excused by exact citation in `headings.py` | each script's description; `GUIDELINES/project/CI.md`, section 4 |
+| Documents | `tools/doccheck/links.py`, `headings.py`, `settings.py` (`python3 tools/doccheck/links.py`, `…/headings.py`, `…/settings.py`; `--self-test` tests each); CI's Guidelines job | a `MASSIMO_*` setting the program reads without a row in `docs/admin/configuration.md`, or a row for one it does not read; a relative link or anchor of a document or of the site's pages that resolves to nothing, a link to `main` in the landing page or `docs/fragments/`, and a cited heading or document that is not there, a released migration's excused by exact citation in `headings.py` | each script's description; `GUIDELINES/project/CI.md`, section 4 |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
 ## How a Go test waits
@@ -624,6 +624,7 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.HoldsSecret(text, secret)` | whether `secret` stands in `text`, for a test that a log, an audit or a store keeps no secret: `strings.Contains`, except for a secret that is only digits, a one-time code, which is found only where no digit stands directly before or after it, since six digits taken at random are in the numbers of a log now and then (the fraction of a time, an id); an empty secret is found in every text, so that a test that was not given its secret fails ("The server's own traffic, or an earlier test's leftovers") |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
+| `testkit.Cleanup(t, f)` | `t.Cleanup(f)` that lets go of `f` as it runs, so that a finished test keeps no store or server that `f` closes ("A cleanup that holds something big") |
 
 The rest of `internal/testkit`,
 a row for each exported name that the table above does not hold
@@ -683,7 +684,7 @@ The fake Cube's helpers, `internal/testkit/cubewatch`:
 |------|--------------|
 | `cubewatch.Lines(fc)` | the watch of every line the fake Cube receives, from its first on, shown as the Cube received it |
 | `cubewatch.Type(types...)`, `cubewatch.Except(types...)` | matches for a line of one of the types, or of none: `Type('s')` for the radio commands, `Except('l')` without the polls |
-| `cubewatch.Start(t, opts...)`, `cubewatch.Address(t, opts...)` | a fake Cube with the recorded greeting on a loopback port, closed at the test's end; the fake and its address, or the address alone. The greeting file is found from the kit (from its source file, else from the `go.mod` above the working directory, as in a test binary run in a copy of the tree) and read once, only where no option gave other lines; no test passes a path |
+| `cubewatch.Start(t, opts...)`, `cubewatch.Address(t, opts...)` | a fake Cube with the recorded greeting on a loopback port, closed at the test's end (through `testkit.Cleanup`); the fake and its address, or the address alone. The greeting file is found from the kit (from its source file, else from the `go.mod` above the working directory, as in a test binary run in a copy of the tree) and read once, only where no option gave other lines; no test passes a path |
 | `cubewatch.WithGreeting(lines)`, `cubewatch.SingleClient(hold)` | options for `Start`: other lines in place of the greeting; one client at a time, a lost session held for `hold`. Any other change is a `func(*fakecube.Server)` of the test's own |
 | `cubewatch.Greeting(t)` | the recorded greeting's lines, read once for the test binary: a copy the test may change |
 | `cubewatch.WithFlags(t, lines, rf, change)` | the lines with the state byte of rf's entry in each `L` line changed (valid 0x10, initialized 0x02): a device that fell silent, or one without values |
@@ -876,6 +877,40 @@ and the test then fails with no change to the code
 (`TestUserCommands` gave a guest an end date written out).
 The test takes the day from the clock, as `time.Now().UTC().Add(48 * time.Hour)`,
 or pins the code's clock.
+
+## A cleanup that holds something big
+
+A cleanup that closes a store, a server or another thing of megabytes
+is registered with `testkit.Cleanup(t, f)`, not `t.Cleanup(f)`.
+It runs `f` at the test's end as `t.Cleanup(f)` does,
+in the same order among the test's cleanups,
+and lets go of `f` as it runs:
+the closure the test keeps is a cell that `f` has left empty.
+The testing package takes a cleanup off the end of the test's list
+without clearing its place there,
+so that a finished test keeps the closure of every cleanup it ran,
+and the closure what it captured,
+and the test binary's root test keeps each finished parallel test until the binary ends.
+A store's event buffer is 4096 events, half a megabyte and more,
+and each of `internal/server`'s tests that opened a store
+kept its own to the end of the run:
+in a subset of 119 tests 91 buffers were alive after the last of them,
+68 MiB of the 105 MiB the heap held,
+and the whole package's run, a 32-bit process in the armv6 job,
+ran out of memory.
+
+`storekit.Open` and `OpenAt` close their store through it,
+and so do the start of `internal/server`'s rig
+(the server's stop and the fake Cube's close) and `keepStore`.
+A test that registers a cleanup over a store, a server, a fake Cube
+or a client of its own takes it too.
+A cleanup of a socket or a small value needs no such care.
+What stays alive after it is held by a timer of the runtime:
+a stopped one stays in a processor's heap
+until the stopped ones are a quarter of it (the notify sink's scan),
+a running one until it fires (the timer of a pairing that a test left running),
+and each holds the closure it was made with, and what the closure captured:
+a few servers of a run, not one of each test.
 
 ## The scale
 
@@ -1716,7 +1751,8 @@ unless it needs a fresh store (below).
 
 `storekit.Open(t, dir)` (`internal/testkit/storekit`) opens the store of `dir`,
 of a new temporary directory where `dir` is `""`,
-and closes it at the test's end;
+and closes it at the test's end (through `testkit.Cleanup`,
+"A cleanup that holds something big");
 where `dir` has no `massimo.db`, its file is first a copy of the template,
 and a file already there is opened as it is, as a restart's is.
 The start's `stored()` in `internal/server`,

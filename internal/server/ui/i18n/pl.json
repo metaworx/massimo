@@ -1336,7 +1336,7 @@
   "discover.failed": "Wyszukiwanie nie powiodło się: {error}",
   "discover.show": "Pokaż",
   "discover.hint": "„Dodaj” od razu obsługuje Cube, tutaj. Proxy Massimo należy do innego serwera: jest na liście, aby jego Cube nie został dodany dwa razy. Inną drogą jest plik ustawień serwera, z ponownym uruchomieniem:",
-  "discover.hintFile": "Plik ustawień to /etc/massimo/env dla serwera zainstalowanego poleceniem „massimo install” lub z pakietu Debiana (w systemie Windows C:\\ProgramData\\Massimo\\env), w przeciwnym razie .env w katalogu roboczym serwera lub plik podany przez -env. Przy kilku Cube każdy potrzebuje też adresu _PROXY; zmienne opisuje https://massimo.metaworx.ch/docs/, w README pod nagłówkiem „Cube variables”.",
+  "discover.hintFile": "Plik ustawień to /etc/massimo/env dla serwera zainstalowanego poleceniem „massimo install” lub z pakietu Debiana (w systemie Windows C:\\ProgramData\\Massimo\\env), w przeciwnym razie .env w katalogu roboczym serwera lub plik podany przez -env. Przy kilku Cube każdy potrzebuje też adresu _PROXY; zmienne opisuje https://massimo.metaworx.ch/docs/, w dokumencie „Configuration” (docs/admin/configuration.md).",
   "discover.log": "Cube {serial} pod adresem {address}, nieskonfigurowany",
 
   "cubes.title": "Cube",
@@ -1926,7 +1926,9 @@
   "log.sum.proxyConnected": "klient {remote} połączony",
   "log.sum.proxyDisconnected": "klient {remote} rozłączony",
   "log.sum.proxyRefused": "klient {remote} odrzucony: Cube nie jest połączony",
+  "log.sum.proxyRefusedConnections": "klient {remote} odrzucony: zbyt wiele połączeń z jego adresu",
   "log.sum.proxyDiscarded": "polecenie radiowe od {remote} odpowiedziane jako odrzucone, nie wysłane: cykl pracy {duty} %",
+  "log.sum.proxyDiscardedRate": "polecenie radiowe od {remote} potwierdzone jako odrzucone, niewysłane: zbyt wiele poleceń radiowych na minutę",
   "log.sum.proxyLocked": "{remote}: ustawienia zablokowane podczas wysyłania ustawień, odpowiedziano jako odrzucone",
   "log.sum.proxyDeleted": "{remote} usunął {devices}",
   "log.sum.proxyDeleteHidden": "{remote} nie może usunąć ukrytych urządzeń {devices}",

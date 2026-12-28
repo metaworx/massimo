@@ -2,7 +2,8 @@
 
 The server signs the certificate it serves
 with a certificate authority (CA) of its own
-([README, "Server"](../README.md#server)),
+([HTTPS,
+"The box's certificate and its CA"](admin/https.md#the-boxs-certificate-and-its-ca)),
 so a browser warns about it once per device.
 There are two ways on:
 

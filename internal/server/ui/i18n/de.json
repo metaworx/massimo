@@ -1309,7 +1309,7 @@
   "discover.failed": "Suche fehlgeschlagen: {error}",
   "discover.show": "Anzeigen",
   "discover.hint": "„Hinzufügen“ bedient einen Cube sofort, hier. Ein Massimo-Proxy gehört einem anderen Server: Er steht hier, damit sein Cube nicht zweimal hinzugefügt wird. Der andere Weg ist die Einstellungsdatei des Servers, mit einem Neustart:",
-  "discover.hintFile": "Die Einstellungsdatei ist /etc/massimo/env bei einem mit „massimo install“ oder dem Debian-Paket installierten Server (unter Windows C:\\ProgramData\\Massimo\\env), sonst .env im Arbeitsverzeichnis des Servers oder die mit -env angegebene Datei. Bei mehreren Cubes braucht jeder auch eine _PROXY-Adresse; die Variablen sind unter https://massimo.metaworx.ch/docs/ beschrieben, im README unter „Cube variables“.",
+  "discover.hintFile": "Die Einstellungsdatei ist /etc/massimo/env bei einem mit „massimo install“ oder dem Debian-Paket installierten Server (unter Windows C:\\ProgramData\\Massimo\\env), sonst .env im Arbeitsverzeichnis des Servers oder die mit -env angegebene Datei. Bei mehreren Cubes braucht jeder auch eine _PROXY-Adresse; die Variablen sind unter https://massimo.metaworx.ch/docs/ beschrieben, in „Configuration“ (docs/admin/configuration.md).",
   "discover.log": "Cube {serial} unter {address}, nicht eingerichtet",
 
   "cubes.title": "Cubes",
@@ -1861,7 +1861,9 @@
   "log.sum.proxyConnected": "Client {remote} verbunden",
   "log.sum.proxyDisconnected": "Client {remote} gegangen",
   "log.sum.proxyRefused": "Client {remote} abgewiesen: der Cube ist nicht verbunden",
+  "log.sum.proxyRefusedConnections": "Client {remote} abgewiesen: zu viele Verbindungen von seiner Adresse",
   "log.sum.proxyDiscarded": "ein Funkbefehl von {remote} als verworfen beantwortet, nicht gesendet: Duty Cycle {duty} %",
+  "log.sum.proxyDiscardedRate": "ein Funkbefehl von {remote} als verworfen beantwortet, nicht gesendet: zu viele Funkbefehle pro Minute",
   "log.sum.proxyLocked": "{remote}: Einstellungen während eines Einstellungslaufs gesperrt, als verworfen beantwortet",
   "log.sum.proxyDeleted": "{remote} hat {devices} gelöscht",
   "log.sum.proxyDeleteHidden": "{remote} darf die ausgeblendeten Geräte {devices} nicht löschen",

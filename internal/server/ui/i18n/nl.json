@@ -1310,7 +1310,7 @@
   "discover.failed": "Zoeken mislukt: {error}",
   "discover.show": "Tonen",
   "discover.hint": "„Toevoegen” bedient een Cube meteen, hier. Een Massimo-proxy hoort bij een andere server: hij staat hier zodat zijn Cube niet twee keer wordt toegevoegd. De andere weg is het instellingenbestand van de server, met een herstart:",
-  "discover.hintFile": "Het instellingenbestand is /etc/massimo/env voor een server die met „massimo install” of het Debian-pakket is geïnstalleerd (op Windows C:\\ProgramData\\Massimo\\env), anders .env in de werkmap van de server of het bestand dat met -env is opgegeven. Bij meerdere Cubes heeft elke ook een _PROXY-adres nodig; de variabelen staan beschreven op https://massimo.metaworx.ch/docs/, in de README onder „Cube variables”.",
+  "discover.hintFile": "Het instellingenbestand is /etc/massimo/env voor een server die met „massimo install” of het Debian-pakket is geïnstalleerd (op Windows C:\\ProgramData\\Massimo\\env), anders .env in de werkmap van de server of het bestand dat met -env is opgegeven. Bij meerdere Cubes heeft elke ook een _PROXY-adres nodig; de variabelen staan beschreven op https://massimo.metaworx.ch/docs/, in „Configuration” (docs/admin/configuration.md).",
   "discover.log": "Cube {serial} op {address}, niet ingesteld",
 
   "cubes.title": "Cubes",
@@ -1862,7 +1862,9 @@
   "log.sum.proxyConnected": "client {remote} verbonden",
   "log.sum.proxyDisconnected": "client {remote} vertrokken",
   "log.sum.proxyRefused": "client {remote} geweigerd: de Cube is niet verbonden",
+  "log.sum.proxyRefusedConnections": "client {remote} geweigerd: te veel verbindingen vanaf zijn adres",
   "log.sum.proxyDiscarded": "een radio-opdracht van {remote} beantwoord als verworpen, niet verzonden: duty cycle {duty} %",
+  "log.sum.proxyDiscardedRate": "een radio-opdracht van {remote} beantwoord als verworpen, niet verzonden: te veel radio-opdrachten per minuut",
   "log.sum.proxyLocked": "{remote}: instellingen vergrendeld tijdens een instellingenronde, als verworpen beantwoord",
   "log.sum.proxyDeleted": "{remote} heeft {devices} verwijderd",
   "log.sum.proxyDeleteHidden": "{remote} mag de verborgen apparaten {devices} niet verwijderen",
