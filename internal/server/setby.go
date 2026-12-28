@@ -103,6 +103,10 @@ type lastKnown struct {
 	// the work of was seen: its own, or for a device that follows another
 	// one that one's; zero for every other change, a set-back one too.
 	switchedAt time.Time
+	// point is the switch point of the device's own programme that this
+	// change arrived at, in its time; zero where there is none, or it was
+	// still ahead (switched).
+	point time.Time
 	// room is the room that by to since are of.
 	room uint8
 	// since is from when on the server has watched the device hold its
@@ -113,7 +117,7 @@ type lastKnown struct {
 // changed keeps a setpoint change from left, made by by at at; switchedAt
 // as in lastKnown.
 func (k *lastKnown) changed(by string, at time.Time, left *float64, switchedAt time.Time) {
-	k.by, k.at, k.left, k.since, k.switchedAt = by, at, left, at, switchedAt
+	k.by, k.at, k.left, k.since, k.switchedAt, k.point = by, at, left, at, switchedAt, time.Time{}
 }
 
 // placed forgets the last setpoint change of a device that is in another
@@ -349,6 +353,9 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	}
 	if setpoint {
 		k.changed(by, s.now(), before.Setpoint, switchedAt)
+		if by == setByProgram {
+			k.point = point
+		}
 	}
 	return askedBy{by: by, partner: partner}, true
 }
@@ -360,11 +367,13 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 // change. Both are in auto, and the other is watched and holds to:
 //
 //   - rf follows it: it came to to by its own programme, or by following
-//     another one's, whose switch is at most linkedWithin ago, and nobody
-//     turned rf away since;
+//     another one's, whose switch is at most linkedWithin ago, nobody
+//     turned rf away since, and rf's own programme did not switch to to
+//     about now: that switch is used (lastKnown.switched), so that the
+//     change is a hand's turn back to it;
 //   - rf is set back: rf's own programme switched it away from to at most
 //     linkedWithin ago, the other held to all the time, and its own
-//     programme says to. One that holds to only because it has not
+//     programme says to, at that switch point too. One that holds to only because it has not
 //     switched yet does not count: the devices of a room with one
 //     programme switch minutes apart, and a hand turns one back.
 //
@@ -376,6 +385,7 @@ func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 	}
 	now := s.now()
 	back := k.by == setByProgram && now.Sub(k.at) <= linkedWithin && k.left != nil && *k.left == to
+	_, own := s.switched(rt, snap, rf, snap.Config(rf), to, time.Time{})
 	hidden := rt.hidden()
 	var first cube.RFAddress
 	var firstAt time.Time
@@ -393,12 +403,12 @@ func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 		var fits bool
 		switch {
 		case o.state.Setpoint == nil || *o.state.Setpoint != to:
-			at, fits = now, s.programBrings(rt, snap, other, c, o, to)
+			at, fits = now, !own && s.programBrings(rt, snap, other, c, o, to)
 		case o.room != k.room:
-		case !o.switchedAt.IsZero() && now.Sub(o.switchedAt) <= linkedWithin && (!k.switchedAt.IsZero() || k.at.Before(o.at)):
+		case !own && !o.switchedAt.IsZero() && now.Sub(o.switchedAt) <= linkedWithin && (!k.switchedAt.IsZero() || k.at.Before(o.at)):
 			at, fits = o.switchedAt, true
 		default:
-			fits = back && o.since.Before(k.at) && programStays(snap, other, to)
+			fits = back && o.since.Before(k.at) && programStays(snap, other, k.point, to)
 		}
 		switch {
 		case !fits:
@@ -413,8 +423,15 @@ func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 
 // programStays reports whether rf's week programme says to still
 // switchWithin from now, by when a device whose clock is ahead of the
-// Cube's, or that is late, has switched.
-func programStays(snap *cubelan.Snapshot, rf cube.RFAddress, to float64) bool {
+// Cube's, or that is late, has switched, and at point, another device's
+// switch point, which its clock may have reached long before; zero for
+// none.
+func programStays(snap *cubelan.Snapshot, rf cube.RFAddress, point time.Time, to float64) bool {
+	if !point.IsZero() {
+		if temp, ok := programTemp(snap, rf, point); !ok || temp != to {
+			return false
+		}
+	}
 	at, ok := snap.CubeClock(time.Now().Add(switchWithin))
 	if !ok {
 		return false

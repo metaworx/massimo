@@ -1038,6 +1038,44 @@ func TestSetByAHandTurnWithOneProgramme(t *testing.T) {
 			isDevice(t, stateOf(t, r, "", linkedRT, "", temp))
 		}
 	})
+	t.Run("away, one switches late, and back", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one)
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		clock.Add(time.Minute)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 23))
+		clock.Add(30 * time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT2, "", 21), setByProgram)
+		clock.Add(30 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 21))
+	})
+	t.Run("away, and back as one switches late, in one reading", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one, quiet())
+		for _, temp := range []float64{21, 23} {
+			clock.Add(time.Minute)
+			reading(t, r, "", map[cube.RFAddress]float64{linkedWT: temp})
+		}
+		clock.Add(30 * time.Second)
+		reading(t, r, "", map[cube.RFAddress]float64{linkedWT: 21, linkedRT: 21, linkedRT2: 21})
+		isDevice(t, newestState(t, r, linkedWT))
+	})
+	t.Run("back at a device whose clock is far ahead", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one, cubeAt(19, 11))
+		// Two days on which the WT switched at 19:10 by the Cube's clock.
+		for _, day := range []int{1, 2} {
+			for minute, temp := range []float64{17, 21} {
+				r.rt.devClocks.Report(linkedWT.String(), time.Date(2026, 1, day, 19, 9+minute, 0, 0, time.UTC),
+					devclock.Report{Initialized: true, Valid: true, Auto: true, Setpoint: &temp, AutoDST: true})
+			}
+		}
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		clock.Add(20 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 17))
+	})
 	t.Run("back as another switches, in one reading", func(t *testing.T) {
 		t.Parallel()
 		r, clock := linkedRig(t, one, quiet())

@@ -136,7 +136,7 @@ It takes the first that fits, but after a gap `unseen` comes before
 | 6 | `program` | auto, the value at a switch point | good |
 | 7 | `linked` | another device's programme passed on (Block 8) | good |
 | 8 | `device` | none of these, while watching | by elimination |
-| 8 | `unseen` | differs after a gap | not known |
+| 9 | `unseen` | differs after a gap | not known |
 
 A hand change to the same value in the same minutes looks like 1, 2 or 6.
 
@@ -547,11 +547,12 @@ Both read `device`, a hand nobody had there.
    and one of these holds:
    - **it follows:** that device came to this setpoint by its own `program`,
      or by following another one's, whose switch is at most 5 minutes ago,
-     and nobody turned this device away since;
+     nobody turned this device away since, and its own programme
+     has no switch to this setpoint about then;
    - **it is set back:** this device's own last setpoint change was `program`,
      at most 5 minutes before, away from the setpoint it returns to,
      which the other device held all the time and its own programme
-     still says 5 minutes from now.
+     says too, at that switch point and still 5 minutes from now.
      Devices with one programme switch minutes apart: one that is only late
      sets nothing back, and the hand that turns another back stays `device`.
 2. "Known to hold" is the pump's own record (`rt.known`), not the snapshot,

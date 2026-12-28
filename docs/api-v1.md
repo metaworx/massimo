@@ -8266,7 +8266,7 @@ The server takes the first that fits:
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
 | `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
 | `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
-| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches: both in auto: that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
+| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
 Two window cases read `device`: an RT that finds an open window by itself,
@@ -8277,9 +8277,10 @@ Where the devices of a room hold different week programmes,
 one takes the setpoint that another's switch point set, or is set back to it:
 that mostly reads `linked`, and `summary.partner` is the radio address of the
 other device, the wall thermostat's where more than one fits.
-It reads `device` after an edit of the programme, within 5 minutes after a
-start of the server or a loss of the connection, and where a device
-that only followed is set back.
+It reads `device` after an edit of the programme,
+within 5 minutes after a start of the server,
+and where a device that only followed is set back,
+or is set back after a loss of the connection.
 A turn by hand shows at both devices, and each of their rows reads `device`,
 but for the turn that looks the same.
 The mode of a change can arrive after its setpoint:
