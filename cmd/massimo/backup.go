@@ -55,7 +55,7 @@ func runBackup(args []string) error {
 	yamlOut := fs.Bool("yaml", false, "write YAML instead of JSON when -out is not given")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo cube backup -addr <ip> [-out file]\n\nSave the Cube's rooms, device names, thermostat settings, week programs,\nNTP servers and time zone rules, together with the raw protocol lines.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo cube backup [-addr <ip>] [-out file]\n\nSave the Cube's rooms, device names, thermostat settings, week programs,\nNTP servers and time zone rules, together with the raw protocol lines.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
@@ -145,7 +145,7 @@ func runRestore(args []string) error {
 	gap := fs.Duration("gap", 200*time.Millisecond, "pause between commands")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo cube restore -addr <ip> -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]\n\nWrite a backup back to the Cube. Only settings that differ are sent.\nDevices in the backup that are not paired with the Cube are reported;\npairing cannot be restored over the LAN.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo cube restore [-addr <ip>] -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]\n\nWrite a backup back to the Cube. Only settings that differ are sent.\nDevices in the backup that are not paired with the Cube are reported;\npairing cannot be restored over the LAN.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {

@@ -23,7 +23,7 @@ func runWatch(args []string) error {
 	poll := fs.Duration("poll", server.DefaultPollInterval, "device list poll interval, as serve's default (0 = never)")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo cube watch -addr <ip> [-poll 10s]\n\nStay connected to a Cube and print state changes.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo cube watch [-addr <ip>] [-poll 10s]\n\nStay connected to a Cube and print state changes.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {

@@ -59,6 +59,9 @@ type command struct {
 	// purpose is its one line, acts what it acts on, and doc the link to
 	// the page that describes it, "" for the command line's page itself.
 	purpose, acts, doc string
+	// section is the group of the page's overview a command of the top
+	// level stands in; its subcommands stand with it.
+	section string
 	// defaultText replaces a flag's default in the page, by the flag's
 	// name, where the default comes from a setting or from the platform:
 	// the page is the same wherever it is made.
@@ -75,11 +78,36 @@ const (
 	actsNothing = "nothing"
 )
 
+// The groups of the command line page's overview.
+const (
+	sectionCube        = "For a Cube"
+	sectionStore       = "The server's store"
+	sectionUsers       = "Users"
+	sectionMaintenance = "Maintenance mode"
+	sectionServer      = "The server and its service"
+	sectionOther       = "Other commands"
+	sectionDev         = "For development"
+)
+
+// section is one group of the overview.
+type section struct {
+	title string
+	// acts says whether its table says what each command acts on: where
+	// the title does not.
+	acts bool
+}
+
+// sections are the overview's groups, in the page's order.
+func sections() []section {
+	return []section{{sectionCube, false}, {sectionStore, false}, {sectionUsers, false}, {sectionMaintenance, false},
+		{sectionServer, true}, {sectionOther, true}, {sectionDev, true}}
+}
+
 // The pages that describe the commands the command line's page only
 // lists.
 const (
-	docServer = "[Running the server](server.md)"
-	docHTTPS  = "[HTTPS and the listener](https.md)"
+	docServer = "server.md"
+	docHTTPS  = "https.md"
 )
 
 // newFlagSet is a command's set of flags. TestCommandReference reads the
@@ -98,30 +126,30 @@ var flagSetMade func(*flag.FlagSet)
 // commands is the table, in the order massimo help lists it.
 func commands() []command {
 	return []command{
-		{name: "decode", purpose: "Decode Cube protocol lines and print them as JSON.", acts: actsNothing, synopsis: "[file]", summary: "decode Cube protocol lines (a file, default: stdin) and print JSON", run: runDecode},
-		{name: cmdCube, purpose: "The commands for a Cube; without one of them, protocol lines sent to a Cube.", acts: actsCube, synopsis: "-addr <ip> [flags] [line ...]\n<command> [flags]", run: runCubeGroup},
-		{name: cmdCubeSend, purpose: "Send protocol lines to a Cube over the LAN and print the replies.", acts: actsCube, synopsis: "-addr <ip> [flags] [line ...]", summary: "send protocol lines to a Cube over the LAN; also as cube [line ...]", run: runCubeSend},
-		{name: cmdCubeStatus, purpose: "Show every device of a Cube, its state and which rooms accept commands.", acts: actsCube, synopsis: "[-addr <ip>] [-json]", old: []string{"status"}, removedIn: "0.23", summary: "show every device, its state and which rooms accept commands", run: runStatus},
-		{name: cmdCubeWatch, purpose: "Stay connected to a Cube and print state changes.", acts: actsCube, synopsis: "-addr <ip> [-poll 10s]", old: []string{"watch"}, removedIn: "0.23", summary: "stay connected to a Cube and print state changes", run: runWatch},
-		{name: cmdCubeBackup, purpose: "Save a Cube's configuration to a JSON or YAML file.", acts: actsCube, synopsis: "-addr <ip> [-out file]", old: []string{"backup"}, removedIn: "0.23", summary: "save the Cube's configuration to a JSON or YAML file", run: runBackup},
-		{name: cmdCubeRestore, purpose: "Write a backup back to a Cube, only the differences.", acts: actsCube, synopsis: "-addr <ip> -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]", old: []string{"restore"}, removedIn: "0.23", summary: "write a backup back to the Cube (only the differences)", run: runRestore},
-		{name: cmdCubeNetwork, purpose: "Show or set a Cube's network configuration, or restart the Cube.", acts: actsCube, synopsis: "-addr <cube-ip> [-json]\n-addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]] [-dry-run] [-yes]\n-addr <cube-ip> -dhcp [-dry-run] [-yes]\n-sn <serial> -broadcast (-dhcp [-encryption] | -static ...) [-dry-run] [-yes]\n(-addr <cube-ip> [-sn <serial>] | -sn <serial> -broadcast) -reboot [-dry-run] [-yes]", old: []string{"netconfig"}, removedIn: "0.23", summary: "show or set a Cube's network configuration (static or DHCP; see its -h)", run: runNetconfig},
-		{name: "fakecube", purpose: "Behave like a Cube on the LAN, with recorded data.", acts: actsHost, synopsis: "-greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]", summary: "serve a recorded greeting as if it were a Cube, for tests", run: runFakeCube},
-		{name: "discover", purpose: "List the Cubes and the Massimo servers on the local network.", acts: actsLAN, synopsis: "[-wait 3s] [-json] [-addr ip,ip]", summary: "list the Cubes on the local network (UDP broadcast)", run: runDiscover},
-		{name: "config", purpose: "Show the settings in effect, with secrets redacted.", acts: actsHost, doc: "[Configuration](configuration.md)", summary: "show the settings in effect, with secrets redacted", run: runConfig},
-		{name: "serve", purpose: "Keep the Cubes connected, serve the web UI and the API and answer as a Cube.", acts: actsCube + ", " + actsStore + ", " + actsLAN, doc: docServer, frozen: true, summary: "keep the Cubes connected, serve the JSON API and act as a Cube on the LAN", run: runServe},
-		{name: "legacy", purpose: "Run the original MAX! software with filtered output.", acts: actsHost, doc: "[Original software](server.md#original-software)", defaultText: map[string]string{"dir": "MAX in %ProgramData% on Windows, else the current directory"}, summary: "run the original MAX! software with filtered output", run: runLegacy},
-		{name: "store", purpose: "Back up, restore, migrate and describe the server's store.", acts: actsStore, synopsis: "<command> [options] [args]", summary: "back up, migrate or describe serve's store, massimo.db; the server's backups, their keys and files (see its usage)", run: runStore},
-		{name: "tls", purpose: "The certificates of the server: show them, or make new ones.", acts: actsHost, doc: docHTTPS, summary: "show the certificate serve presents and the box's CA, make a new server certificate, or write the CA's (see its usage)", run: runTLS},
-		{name: "link", purpose: "Print the link that adds this server to the Android app.", acts: actsStore, synopsis: "[-no-qr]", summary: "print the link that adds this server to the Android app, with its QR code (see its -h)", run: runLink},
-		{name: "user", purpose: "Manage the users of the server's store.", acts: actsStore, synopsis: "<command> [options] [args]", summary: "add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)", run: runUser},
-		{name: "maintenance", purpose: "Shut the running server's API and keep its Cubes, and open it again.", acts: actsStore + ", " + actsService, synopsis: "<command> [options]", summary: "shut serve's API but keep its Cubes (on), open it again (off), or say which (status) (see its usage)", run: runMaintenance},
-		{name: "install", purpose: "Install `massimo serve` as a service, update it or remove it.", acts: actsHost + ", " + actsService, doc: "[Linux: massimo install](../install/linux.md#install-with-massimo-install)", frozen: true, summary: "install massimo serve as a service (systemd), or update or -remove it", run: runInstall},
-		{name: "update", purpose: "Install the newest signed release.", acts: actsHost + ", " + actsService, doc: "[Updates](updates.md)", frozen: true, summary: "install the newest signed release from GitHub (-check only looks)", run: runUpdate},
-		{name: "restart", purpose: "Restart the installed server.", acts: actsService, doc: docServer, defaultText: map[string]string{"service": "massimo.service on Linux, the LaunchDaemon's label on macOS, massimo on Windows"}, frozen: true, summary: "restart the installed server (systemd, launchd, the Windows service)", run: runRestart},
-		{name: "credits", purpose: "List what a build includes with each licence.", acts: actsNothing, synopsis: "[<name>]", summary: "list what a build for any platform includes with each licence, or print one's licence (credits <name>)", run: runCredits},
-		{name: "version", purpose: "Print the version.", acts: actsNothing, frozen: true, summary: "print the version (also --version)", run: runVersion},
-		{name: "help", purpose: "List the commands, or print a command's usage.", acts: actsNothing, synopsis: "[<command>]", summary: "this list, or a command's usage (help <command>, or <command> -h)", run: runHelp},
+		{name: "decode", section: sectionOther, purpose: "Decode Cube protocol lines and print them as JSON.", acts: actsNothing, synopsis: "[file]", summary: "decode Cube protocol lines (a file, default: stdin) and print JSON", run: runDecode},
+		{name: cmdCube, section: sectionCube, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "The commands for a Cube; without one of them, protocol lines sent to a Cube.", acts: actsCube, synopsis: "[-addr <ip>] [flags] [line ...]\n<command> [flags]", run: runCubeGroup},
+		{name: cmdCubeSend, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Send protocol lines to a Cube over the LAN and print the replies.", acts: actsCube, synopsis: "[-addr <ip>] [flags] [line ...]", summary: "send protocol lines to a Cube over the LAN; also as cube [line ...]", run: runCubeSend},
+		{name: cmdCubeStatus, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Show every device of a Cube, its state and which rooms accept commands.", acts: actsCube, synopsis: "[-addr <ip>] [-json]", old: []string{"status"}, removedIn: "0.23", summary: "show every device, its state and which rooms accept commands", run: runStatus},
+		{name: cmdCubeWatch, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Stay connected to a Cube and print state changes.", acts: actsCube, synopsis: "[-addr <ip>] [-poll 10s]", old: []string{"watch"}, removedIn: "0.23", summary: "stay connected to a Cube and print state changes", run: runWatch},
+		{name: cmdCubeBackup, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN, "out": "`massimo-backup-<serial>-<time>.json`"}, purpose: "Save a Cube's configuration to a JSON or YAML file.", acts: actsCube, synopsis: "[-addr <ip>] [-out file]", old: []string{"backup"}, removedIn: "0.23", summary: "save the Cube's configuration to a JSON or YAML file", run: runBackup},
+		{name: cmdCubeRestore, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Write a backup back to a Cube, only the differences.", acts: actsCube, synopsis: "[-addr <ip>] -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]", old: []string{"restore"}, removedIn: "0.23", summary: "write a backup back to the Cube (only the differences)", run: runRestore},
+		{name: cmdCubeNetwork, defaultText: map[string]string{"addr": "with `-broadcast`, `255.255.255.255`", "dns": "as read from the Cube", "sn": defaultSN}, purpose: "Show or set a Cube's network configuration, or restart the Cube.", acts: actsCube, synopsis: "-addr <cube-ip> [-json]\n-addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]] [-dry-run] [-yes]\n-addr <cube-ip> -dhcp [-dry-run] [-yes]\n-sn <serial> -broadcast (-dhcp [-encryption] | -static ...) [-dry-run] [-yes]\n(-addr <cube-ip> [-sn <serial>] | -sn <serial> -broadcast) -reboot [-dry-run] [-yes]", old: []string{"netconfig"}, removedIn: "0.23", summary: "show or set a Cube's network configuration (static or DHCP; see its -h)", run: runNetconfig},
+		{name: "fakecube", section: sectionDev, defaultText: map[string]string{"free-slots": "`0x31` in S replies, the greeting's own in the H line"}, purpose: "Behave like a Cube on the LAN, with recorded data.", acts: actsHost, synopsis: "-greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]", summary: "serve a recorded greeting as if it were a Cube, for tests", run: runFakeCube},
+		{name: "discover", section: sectionCube, purpose: "List the Cubes and the Massimo servers on the local network.", acts: actsLAN, synopsis: "[-wait 3s] [-json] [-addr ip,ip]", summary: "list the Cubes on the local network (UDP broadcast)", run: runDiscover},
+		{name: "config", section: sectionServer, purpose: "Show the settings in effect, with secrets redacted.", acts: actsHost, doc: "configuration.md", summary: "show the settings in effect, with secrets redacted", run: runConfig},
+		{name: "serve", section: sectionServer, purpose: "Keep the Cubes connected, serve the web UI and the API and answer as a Cube.", acts: actsCube + ", " + actsStore + ", " + actsLAN, doc: docServer, frozen: true, summary: "keep the Cubes connected, serve the JSON API and act as a Cube on the LAN", run: runServe},
+		{name: "legacy", section: sectionOther, purpose: "Run the original MAX! software with filtered output.", acts: actsHost, doc: "server.md#original-software", defaultText: map[string]string{"dir": "MAX in %ProgramData% on Windows, else the current directory"}, summary: "run the original MAX! software with filtered output", run: runLegacy},
+		{name: "store", section: sectionStore, purpose: "Back up, restore, migrate and describe the server's store.", acts: actsStore, synopsis: "<command> [options] [args]", summary: "back up, migrate or describe serve's store, massimo.db; the server's backups, their keys and files (see its usage)", run: runStore},
+		{name: "tls", section: sectionServer, purpose: "The certificates of the server: show them, or make new ones.", acts: actsHost, doc: docHTTPS, summary: "show the certificate serve presents and the box's CA, make a new server certificate, or write the CA's (see its usage)", run: runTLS},
+		{name: "link", section: sectionServer, purpose: "Print the link that adds this server to the Android app.", acts: actsStore, synopsis: "[-no-qr]", summary: "print the link that adds this server to the Android app, with its QR code (see its -h)", run: runLink},
+		{name: "user", section: sectionUsers, purpose: "Manage the users of the server's store.", acts: actsStore, synopsis: "<command> [options] [args]", summary: "add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)", run: runUser},
+		{name: "maintenance", section: sectionMaintenance, purpose: "Shut the running server's API and keep its Cubes, and open it again.", acts: actsStore + ", " + actsService, synopsis: "<command> [options]", summary: "shut serve's API but keep its Cubes (on), open it again (off), or say which (status) (see its usage)", run: runMaintenance},
+		{name: "install", section: sectionServer, purpose: "Install `massimo serve` as a service, update it or remove it.", acts: actsHost + ", " + actsService, doc: "../install/linux.md#install-with-massimo-install", frozen: true, summary: "install massimo serve as a service (systemd), or update or -remove it", run: runInstall},
+		{name: "update", section: sectionServer, purpose: "Install the newest signed release.", acts: actsHost + ", " + actsService, doc: "updates.md", frozen: true, summary: "install the newest signed release from GitHub (-check only looks)", run: runUpdate},
+		{name: "restart", section: sectionServer, purpose: "Restart the installed server.", acts: actsService, doc: docServer, defaultText: map[string]string{"service": "massimo.service on Linux, the LaunchDaemon's label on macOS, massimo on Windows"}, frozen: true, summary: "restart the installed server (systemd, launchd, the Windows service)", run: runRestart},
+		{name: "credits", section: sectionOther, purpose: "List what a build includes with each licence.", acts: actsNothing, synopsis: "[<name>]", summary: "list what a build for any platform includes with each licence, or print one's licence (credits <name>)", run: runCredits},
+		{name: "version", section: sectionOther, purpose: "Print the version.", acts: actsNothing, frozen: true, summary: "print the version (also --version)", run: runVersion},
+		{name: "help", section: sectionOther, purpose: "List the commands, or print a command's usage.", acts: actsNothing, synopsis: "[<command>]", summary: "this list, or a command's usage (help <command>, or <command> -h)", run: runHelp},
 
 		{name: "store backup", purpose: "Write a plain copy of the store to a file, or make a server backup now.", acts: actsStore + ", " + actsService, more: "\n" + storeThroughServe, synopsis: "<file>\n[-target <name>] [-label <text>]", help: `  backup <file>  write a consistent copy of massimo.db, also while serve runs; plain, by hand
   backup [-target <name>] [-label <text>]
@@ -240,7 +268,7 @@ func commands() []command {
 		{name: "user token", purpose: "Create an API key for a user.", acts: actsStore, synopsis: "<name> -label <text>", help: `  token <name> -label <text>
                      create an API key for the user and print it once
 `},
-		{name: "user tokens", purpose: "List a user's sessions and API keys.", acts: actsStore, synopsis: "<name>", help: `  tokens <name>      the user's live sessions and keys with their ids
+		{name: "user tokens", purpose: "List a user's sessions and API keys, with their ids.", acts: actsStore, synopsis: "<name>", help: `  tokens <name>      the user's live sessions and keys with their ids
 `},
 		{name: "user revoke", purpose: "Revoke a user's sessions and API keys.", acts: actsStore, synopsis: "<name> [<token id>]", help: `  revoke <name> [<token id>]
                      revoke one session or key of the user (the id of tokens), or every one,
@@ -309,6 +337,13 @@ asks for one again: give a new one there where the old one is shorter or
 holds the new name, or -no-password, which leaves the user with its keys
 only.
 `
+)
+
+// The defaults the command line's page shows for flags whose default the
+// flag set does not hold: the setting and the search that fill them.
+const (
+	defaultSN   = "`MASSIMO_CUBE_SN`"
+	defaultCube = "see [Which Cube](#which-cube)"
 )
 
 // lookup is the command of that name; false where the table has none.

@@ -247,6 +247,9 @@ func checkDispatch(r reference) []string {
 				faults = append(faults, fmt.Sprintf("massimo %s: no dispatch switch is read for %s", c.name, group))
 			}
 		}
+		if !sub && !slices.ContainsFunc(sections(), func(x section) bool { return x.title == c.section }) {
+			faults = append(faults, fmt.Sprintf("massimo %s: in no section of the overview", c.name))
+		}
 		if c.purpose == "" || c.acts == "" {
 			faults = append(faults, fmt.Sprintf("massimo %s: no purpose, or not what it acts on", c.name))
 		}
@@ -259,13 +262,30 @@ func checkDispatch(r reference) []string {
 	return faults
 }
 
-// cell is s as the text of a table's cell.
+// cell is s as the text of a table's cell; a code span keeps its angle
+// brackets.
 func cell(s string) string {
-	return strings.NewReplacer("<", "&lt;", ">", "&gt;", "|", `\|`, "*", `\*`, "\n", " ").Replace(s)
+	parts := strings.Split(strings.ReplaceAll(s, "\n", " "), "`")
+	for i, p := range parts {
+		if i%2 == 0 {
+			p = strings.NewReplacer("<", "&lt;", ">", "&gt;", "*", `\*`).Replace(p)
+		}
+		parts[i] = strings.ReplaceAll(p, "|", `\|`)
+	}
+	return strings.Join(parts, "`")
 }
 
+// defaultNote is what a help text says of a default, which the table has a
+// column for.
+var defaultNote = regexp.MustCompile(` \(default:? [^()]*(\([^()]*\)[^()]*)?\)`)
+
+// none is a cell with nothing to say: a switch's value, no default.
+const none = "–"
+
 // flagRows are the rows of a command's flag table, by the flag's name; a
-// flag without a help text is hidden.
+// flag without a help text is hidden. The help text says neither the
+// value, which has a column, nor a default the table declares, nor that
+// the page describes the flag.
 func flagRows(c command, fs *flag.FlagSet) []string {
 	var rows []string
 	if fs == nil {
@@ -276,16 +296,21 @@ func flagRows(c command, fs *flag.FlagSet) []string {
 			return
 		}
 		value, help := flag.UnquoteUsage(f)
-		def := ""
+		help = strings.ReplaceAll(help, " (see docs/admin/cli.md)", "")
+		def := none
 		if text, ok := c.defaultText[f.Name]; ok {
 			def = cell(text)
+			help = defaultNote.ReplaceAllString(help, "")
 		} else if !slices.Contains([]string{"", "false", "0", "0s"}, f.DefValue) {
 			def = "`" + f.DefValue + "`"
 		}
-		if value != "" {
-			value = "`" + value + "`"
+		if value == "" {
+			value = none
+		} else {
+			help = strings.Replace(help, ", "+value, "", 1)
+			value = "`" + strings.ReplaceAll(value, "|", `\|`) + "`"
 		}
-		rows = append(rows, fmt.Sprintf("| `-%s` | %s | %s | %s |", f.Name, strings.ReplaceAll(value, "|", `\|`), def, cell(help)))
+		rows = append(rows, fmt.Sprintf("| `-%s` | %s | %s | %s |", f.Name, value, def, cell(help)))
 	})
 	return rows
 }
@@ -368,13 +393,35 @@ func region(r reference, id string, headings map[string]string) string {
 	var b strings.Builder
 	switch id {
 	case "overview":
-		b.WriteString("| Command | What it does | Acts on | Described |\n|---|---|---|---|\n")
-		for _, c := range ordered(r.cmds) {
-			where := c.doc
-			if onPage(c) {
-				where = "[below](" + anchor(c.name) + ")"
+		for _, sec := range sections() {
+			head, rule := "| "+sec.title+" | What it does |", "|---|---|"
+			if sec.acts {
+				head, rule = head+" Acts on |", rule+"---|"
 			}
-			fmt.Fprintf(&b, "| `massimo %s` | %s | %s | %s |\n", c.name, cell(c.purpose), c.acts, where)
+			fmt.Fprintf(&b, "%s\n%s\n", head, rule)
+			in := false
+			for _, c := range ordered(r.cmds) {
+				// A subcommand stands with its command; one of a
+				// command described elsewhere has no row of its own.
+				if !strings.Contains(c.name, " ") {
+					in = c.section == sec.title
+				} else if i := slices.IndexFunc(r.cmds, func(g command) bool { return strings.HasPrefix(c.name, g.name+" ") }); i >= 0 && !onPage(r.cmds[i]) {
+					continue
+				}
+				if !in {
+					continue
+				}
+				link := c.doc
+				if onPage(c) {
+					link = anchor(c.name)
+				}
+				fmt.Fprintf(&b, "| [`%s`](%s) | %s |", c.name, link, cell(c.purpose))
+				if sec.acts {
+					fmt.Fprintf(&b, " %s |", c.acts)
+				}
+				b.WriteString("\n")
+			}
+			b.WriteString("\n")
 		}
 	case "global options":
 		b.WriteString("| Option | Value | Default | Meaning |\n|---|---|---|---|\n")
@@ -386,7 +433,14 @@ func region(r reference, id string, headings map[string]string) string {
 			if o.value != "" {
 				value = "`" + o.value + "`"
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", name, value, o.def, cell(o.help))
+			def := o.def
+			if def == "" {
+				def = none
+			}
+			if value == "" {
+				value = none
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", name, value, def, cell(o.help))
 		}
 	case "older names":
 		b.WriteString("| Older name | Name | Removed in |\n|---|---|---|\n")
@@ -510,7 +564,8 @@ func checkPage(r reference, page string) []string {
 	}
 	for _, c := range r.cmds {
 		if !onPage(c) {
-			if !strings.Contains(regions["overview"], "| `massimo "+c.name+"` |") {
+			group, _, _ := strings.Cut(c.name, " ")
+			if !strings.Contains(regions["overview"], "| [`"+c.name+"`](") && !strings.Contains(regions["overview"], "| [`"+group+"`](") {
 				faults = append(faults, fmt.Sprintf("massimo %s has no row in the overview", c.name))
 			}
 		} else if !strings.Contains(headings[regionCommand+c.name], "massimo "+c.name+"`") {
@@ -930,6 +985,7 @@ func TestCommandReferenceFaults(t *testing.T) {
 		reports(t, checkPage(f, page), "massimo store shred is in the table and has no case")
 		reports(t, checkPage(f, page), `the region "command store shred" is missing`)
 		f.cmds = append(slices.Clone(r.cmds), command{name: "shred", purpose: "x", acts: actsStore, doc: docServer})
+		reports(t, checkPage(f, page), "massimo shred: in no section of the overview")
 		reports(t, checkPage(f, page), "massimo shred has no row in the overview")
 		reports(t, checkPage(f, page), "massimo shred is in the table and nothing runs it")
 	})
@@ -979,10 +1035,11 @@ func TestCommandReferenceFaults(t *testing.T) {
 		fs := flag.NewFlagSet("cube status", flag.ContinueOnError)
 		fs.String("addr", "cliprobe-massimo_cube_address", "Cube address")
 		f.sets["cube status"] = fs
-		reports(t, checkSettings(r, f, page, []string{"cliprobe-massimo_cube_address"}), "shows a setting's value")
-		// Declared, it is the declared text.
 		f.cmds = slices.Clone(r.cmds)
 		i := slices.IndexFunc(f.cmds, func(c command) bool { return c.name == "cube status" })
+		f.cmds[i].defaultText = nil
+		reports(t, checkSettings(f, f, page, []string{"cliprobe-massimo_cube_address"}), "shows a setting's value")
+		// Declared, it is the declared text.
 		f.cmds[i].defaultText = map[string]string{"addr": "MASSIMO_CUBE_ADDRESS"}
 		if got := checkSettings(f, f, page, []string{"cliprobe-massimo_cube_address"}); len(got) != 0 {
 			t.Errorf("declared: %v", got)
