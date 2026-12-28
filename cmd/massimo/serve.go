@@ -51,7 +51,7 @@ func runServe(args []string) error {
 	})
 	discoverListen := fs.String("discover-listen", "", "the local address of the discovery socket, for the searches and the proxy's answers, instead of :23272, the only port the Cubes answer to and the original software asks; for tests, with -discover-target (a fake Cube's -discovery answers to any port)")
 	backupCatchUp := fs.Bool("backup-catch-up", true, "make a scheduled server backup missed while the server was down five minutes after the start; false leaves it to the next daily time, for tests, whose fresh store has missed every run")
-	token := fs.String("token", os.Getenv("MASSIMO_API_TOKEN"), "API token required as Bearer token (default MASSIMO_API_TOKEN; empty = no authentication)")
+	token := fs.String("token", "", "API token required as Bearer token (default MASSIMO_API_TOKEN; empty = no authentication)")
 	logPath := fs.String("log", os.Getenv("MASSIMO_LOG"), "append the log (connections, commands, device state changes) to this file as well as stderr, made 0640 (default MASSIMO_LOG)")
 	logLevelFlag := fs.String("log-level", os.Getenv(env.LogLevel), "log at this level and above: "+logLevelNames+" (default "+env.LogLevel+", else info)")
 	var logFormats logFormatFlags
@@ -75,7 +75,7 @@ func runServe(args []string) error {
 	updateStatus := fs.String("update-status", defaultUpdateStatus(), "the update helper's status file (on Windows install passes it, and the helper's update.log goes next to it)")
 	tlsFlag := fs.String("tls", os.Getenv(tlsVar), "serve over TLS: off; files for the certificate of -tls-cert and -tls-key; self-signed for one the server makes for the box's names in the data directory's tls/; acme for one from Let's Encrypt for the names of -tls-names (default "+tlsVar+", else off; files when -tls-cert is given)")
 	tlsCert := fs.String("tls-cert", os.Getenv(tlsCertVar), "the certificate for -tls files, PEM, the chain after the server's certificate; re-read when it changes (default "+tlsCertVar+")")
-	tlsKey := fs.String("tls-key", os.Getenv(tlsKeyVar), "the certificate's private key, PEM (default "+tlsKeyVar+")")
+	tlsKey := fs.String("tls-key", "", "the certificate's private key, PEM (default "+tlsKeyVar+")")
 	tlsNames := fs.String("tls-names", os.Getenv(tlsNamesVar), "with -tls self-signed, names and addresses the certificate holds besides the box's own; with -tls acme, the DNS names to get a certificate for; comma-separated (default "+tlsNamesVar+")")
 	acmeEmail := fs.String("acme-email", os.Getenv(acmeEmailVar), "with -tls acme, the account's contact address, which the CA writes to about its certificates (default "+acmeEmailVar+")")
 	acmeDirectory := fs.String("acme-directory", os.Getenv(acmeDirectoryVar), "with -tls acme, the ACME directory URL (default "+acmeDirectoryVar+", else Let's Encrypt's; its staging directory for experiments)")
@@ -110,6 +110,15 @@ func runServe(args []string) error {
 	given := map[string]string{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = f.Value.String() })
 	fixed := fixedSettings(given)
+	// The token and the TLS key's path are secrets (server.SecretVariable),
+	// which -h would print as a flag's default: their flags get the
+	// variable's value here, and only where they were not given, so that
+	// -token "" still asks for none.
+	for name, v := range map[string]*string{"token": token, "tls-key": tlsKey} {
+		if _, ok := given[name]; !ok {
+			*v = os.Getenv(flagVars[name])
+		}
+	}
 	// What the start refuses of its settings, before it opens anything,
 	// in the order and the words a reload names it in (startchecks.go).
 	if errs := startRefusals(settingOf(fixed), os.Environ(), nil); len(errs) > 0 {
