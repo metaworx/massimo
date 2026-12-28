@@ -981,6 +981,9 @@ body.scrolled .nav .top-btn { display: inline-flex; }
    and the form; it is drawn only while one of them has something to show */
 .cube-cols > .cube-work { grid-area: actions; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
 .cube-cols > .cube-differs { grid-column: 1 / -1; }
+.cube-reset { padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
+.cube-reset-start, .cube-reset-open { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.cube-reset .field, .cube-reset-open > * { margin: 0; }
 @media (min-width: 760px) {
   .cube-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "info settings" "actions actions"; align-items: start; }
   .no-cubes .cube-cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "actions"; }
@@ -2712,10 +2715,10 @@ massimo-week-program { display: contents; }
 .no-rename .needs-rename, .no-structure .needs-structure, .no-pair .needs-pair, .no-discover .needs-discover,
 .no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
-.no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
+.no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot, .no-factory-reset .needs-factory-reset,
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
-.no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
+.no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot.no-factory-reset .needs-maintenance { display: none !important; }
 /* the room's or device's ⋯ alone: More and the problems pill are menus too.
    For such a role (a viewer, a guest) it is shown where it holds "Setpoint
    changes"; a guest has Boost there too */

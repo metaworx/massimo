@@ -327,7 +327,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "dc01602f891c3fc2"
+	const version, sum = 1, "86ea05e62c2985bb"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
@@ -409,25 +409,34 @@ func TestLinesThatCannotSettleAskForNoAlert(t *testing.T) {
 
 // An open alert that whoever reaches the server can have caused goes from
 // the log by its age, and so from the list; any other that a person
-// settles stays until then, a reset of a second factor among them.
+// settles stays until then, a reset of a second factor among them. Every
+// kind of the proxy's that a person settles is one a client on the LAN
+// causes: a new one without byAge fails here.
 func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored())
 	anna := userToken(t, r.st, "anna", store.RoleOwner)
 	old := time.Now().AddDate(0, 0, -store.DefaultLogKeepDays-1)
-	var stay []string
+	var stay, aged []string
 	for kind := range settleRules {
 		if !bySettle(kind) {
 			continue
 		}
 		insertLine(t, r.st, 0, event{Kind: kind, Source: "server", Level: "warn", Time: old, audit: ofName(kind), Summary: map[string]any{"user": "gast"}})
-		if !slices.Contains([]string{"login_failed", "proxy_discarded", "proxy_delete_refused"}, kind) {
+		if kind == "login_failed" || strings.HasPrefix(kind, "proxy_") {
+			aged = append(aged, kind)
+		} else {
 			stay = append(stay, kind)
 		}
 	}
 	insertLine(t, r.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", audit: true, Summary: map[string]any{"user": "gast"}})
-	if got, _ := alertsOf(t, r.ts, anna, ""); len(got) != len(stay)+4 {
-		t.Fatalf("%d alerts, want %d", len(got), len(stay)+4)
+	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused"} {
+		if !slices.Contains(aged, kind) {
+			t.Errorf("%s is not settled by a person", kind)
+		}
+	}
+	if got, _ := alertsOf(t, r.ts, anna, ""); len(got) != len(stay)+len(aged)+1 {
+		t.Fatalf("%d alerts, want %d", len(got), len(stay)+len(aged)+1)
 	}
 	if _, err := r.st.PruneEvents(t.Context(), time.Now()); err != nil {
 		t.Fatal(err)

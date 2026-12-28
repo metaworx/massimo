@@ -1980,6 +1980,7 @@ The default roles, as seeded.
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
+| `factory.reset` | | | | | |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server` | | | | | |
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
@@ -1997,6 +1998,10 @@ restarting the server is not rebooting a computer that may run other services to
 nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
+nor is `factory.reset` (2026-12-26, AP ProxyLimits, D13-A):
+a Cube's factory reset loses its rooms, devices and programmes,
+so that the owner alone holds it until giving it to a role,
+and the role integration never holds it;
 `operator` runs the heating, locks, configures, discovers and takes backups;
 `guest` reads and sets temperatures;
 it had `configure`, and with it the week programmes, the settings of rooms
@@ -4641,8 +4646,9 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are three kinds a person settles (D9-A):
-  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  Among these are four kinds a person settles (D9-A):
+  `login_failed`, `proxy_discarded`, `proxy_delete_refused`
+  and `proxy_reset_refused`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,

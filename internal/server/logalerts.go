@@ -111,9 +111,9 @@ type settleRule struct {
 
 // settleRules are the kinds the server writes at warn or error, with
 // what settles each; one with neither by nor ends, or missing, is
-// settled by a person (bySettle), as proxy_discarded and
-// proxy_delete_refused are, which say what was refused once, and those
-// of namedKinds, by who may (signInRights), and one with hand by a
+// settled by a person (bySettle), as proxy_discarded,
+// proxy_delete_refused and proxy_reset_refused are, which say what was
+// refused once, and those of namedKinds, by who may (signInRights), and one with hand by a
 // person too, beside its counterpart. TestSettleRulesKnowTheirKinds
 // holds them to eventKinds.
 var settleRules = map[string]settleRule{
@@ -157,6 +157,9 @@ var settleRules = map[string]settleRule{
 	"proxy_warning":        {by: []string{"pairing_ended", "pairing_started", "proxy_pairing"}, match: pairingSettles},
 	"proxy_discarded":      {byAge: true},
 	"proxy_delete_refused": {byAge: true},
+	// a client's factory reset not passed on: until a person settles it,
+	// or its age
+	"proxy_reset_refused": {byAge: true},
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},

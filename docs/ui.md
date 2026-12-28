@@ -3711,6 +3711,19 @@ the Cube's panel in System settings, else Cube settings with the Cube chosen,
 and puts the focus into them.
 A panel is drawn in one place at a time:
 while Cube settings is shown, System settings' list does not hold it.
+In expert mode the panel, here and in System settings, ends in a row
+for a role with `factory.reset`: whether a client of the LAN proxy
+may factory-reset the Cube (docs/proxy.md, "Factory reset").
+A time, 60 s to begin with and 300 at most, and **Allow factory reset**;
+while it is allowed, the countdown and **Stop allowing**.
+While a factory reset is on its way to the Cube the row says so,
+as **Stop allowing** is too late for it.
+The row follows the server each second, so that it goes back
+when the Cube has answered a reset or the time is over.
+The panel is shown only with `cubes` or `pair`,
+so that a role with `factory.reset` and neither of them
+has no such row and allows the reset through the API.
+
 Under the panel the Cube's **Backup and restore** (with `backup`),
 as Maintenance → Cube backups shows it for each Cube.
 
@@ -4647,7 +4660,8 @@ in five cards as wide as the page,
 under the page's row with **Sections** at its right end, as System settings has.
 It is for every role that has System settings,
 Software update being for all of them, and for one with `backup`, `update`,
-`restart`, `reboot`, `settings`, `backup.server` or `backup.retry` alone;
+`restart`, `reboot`, `settings`, `backup.server`, `backup.retry`
+or `factory.reset` alone;
 a viewer has no such entry in ☰.
 The server's sign, when it says an update is out, opens it at Software update.
 
@@ -4919,6 +4933,16 @@ The server's sign, when it says an update is out, opens it at Software update.
   the delay and the button are missing and the server's reason is shown:
   the switch is off, the helper is not installed, a server in a terminal
   (`packaging/README.md`, "Rebooting from the web UI").
+  **Factory reset of a Cube** (with `factory.reset`, the owner's)
+  has the Cube to choose and **Factory reset …**,
+  off for a Cube the server is not connected to.
+  It asks under the row, naming the Cube:
+  its rooms, devices and programmes are lost, make a backup first,
+  and type the Cube's serial, the button off until it is typed;
+  **Cancel** takes the question back.
+  The row says that the Cube answered that it accepts the reset,
+  which it says only where the Cube answered `A:`,
+  or why not (`docs/api-v1.md`, "Factory reset").
   The card is drawn in place each time Maintenance is shown and after each of its changes:
   the delay typed, a question and the focus stay.
   The announcement and the intervals are saved as they are chosen,
