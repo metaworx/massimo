@@ -25,7 +25,7 @@ func runFakeCube(args []string) error {
 	file := fs.String("greeting", "", "`file` with the protocol lines to send on connect (a capture, or a backup's lines)")
 	duty := fs.Int("duty", 0, "duty cycle `percent` to report in S replies")
 	freeSlots := freeSlotsFlag(fs)
-	clock := fs.Bool("clock", false, "keep the greeting's H line at this computer's time in the Cube's time zone, so that serve finds its clock right")
+	clock := fs.Bool("clock", false, "keep the greeting's H line at this computer's time in the Cube's time zone, so that serve finds its clock right (default: the greeting's own date and time)")
 	discovery := fs.String("discovery", "", "also answer UDP discovery on this `address`, such as 127.0.0.1:23273, as a Cube that is not configured (serve finds it with -discover-target <that address>)")
 	discoverySerial := fs.String("discovery-serial", "KEQ0000000", "`serial` of the Cube that answers -discovery")
 	fixture := fs.String("fixture", "", "serve a built-in house, by its `name`, instead of -greeting: rooms (a wall thermostat with two radiator thermostats, three radiator thermostats, a shutter contact alone)")
@@ -109,7 +109,7 @@ func runFakeCube(args []string) error {
 // write (internal/server/followup.go).
 func freeSlotsFlag(fs *flag.FlagSet) func(*fakecube.Server) {
 	var free *int
-	fs.Func("free-slots", "free memory `slots`, 0 to 255, for the S replies and the greeting's H line; 50 is a Cube that holds no radiogram", func(v string) error {
+	fs.Func("free-slots", "free memory `slots`, 0 to 255, for the S replies and the greeting's H line; 50 is a Cube that holds no radiogram (default: S replies say 0x31, the H line the greeting's own)", func(v string) error {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 0xff {
 			return fmt.Errorf("want 0 to 255, got %q", v)

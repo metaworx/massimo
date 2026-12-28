@@ -1427,7 +1427,7 @@ massimo fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]
 | `-apply` | – | `true` | carry out the acknowledged radio commands, which changes the devices' lines; false: acknowledge only |
 | `-apply-after` | `duration` | – | apply a command this long after acknowledging it, as a device confirms it after its wakeup |
 | `-boost-for` | `duration` | – | end a boost after this long instead of the device's boost time |
-| `-clock` | – | – | keep the greeting's H line at this computer's time in the Cube's time zone, so that serve finds its clock right |
+| `-clock` | – | the greeting's own date and time | keep the greeting's H line at this computer's time in the Cube's time zone, so that serve finds its clock right |
 | `-control` | `address` | – | serve a control over HTTP on this loopback address, such as 127.0.0.1:62911, for tests |
 | `-discovery` | `address` | – | also answer UDP discovery on this address, such as 127.0.0.1:23273, as a Cube that is not configured (serve finds it with -discover-target &lt;that address&gt;) |
 | `-discovery-serial` | `serial` | `KEQ0000000` | serial of the Cube that answers -discovery |
