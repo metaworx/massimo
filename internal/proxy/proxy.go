@@ -16,7 +16,8 @@
 // from each loss: the server's own reconnects are no loss, and a held
 // connection that resumes within the grace keeps them. The proxy also
 // answers the UDP discovery request while the server has the Cube, so
-// clients find it like a Cube, and see it go with the Cube.
+// clients find it like a Cube, and see it go with the Cube. Each client
+// address has limits on what it may ask (limits.go).
 package proxy
 
 import (
@@ -53,8 +54,11 @@ type Options struct {
 	// the proxy next to the real Cube.
 	DiscoverySerial string
 	// MaxDutyPct is the duty cycle at which radio commands from clients
-	// are answered as discarded without being sent (default 95).
+	// are answered as discarded without being sent (default 80).
 	MaxDutyPct int
+	// Limits holds what each client address has asked; the proxies of one
+	// Cube share one. Nil is one of the proxy's own.
+	Limits *Limits
 	// ReplyTimeout bounds how long a client waits for the Cube's answer
 	// to a passed-through command (default one minute).
 	ReplyTimeout time.Duration
@@ -127,8 +131,8 @@ type Event struct {
 const (
 	EventConnected     = "proxy_connected"      // a client connected
 	EventDisconnected  = "proxy_disconnected"   // a client went
-	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected
-	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, or locked settings
+	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected, or its address has too many connections
+	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, too many a minute, or locked settings
 	EventDeleted       = "proxy_deleted"        // devices a client deleted
 	EventDeleteRefused = "proxy_delete_refused" // a client's delete of hidden devices refused
 	EventPairing       = "proxy_pairing"        // pairing for a client, or a client joining it
@@ -201,7 +205,10 @@ func New(opts Options) *Proxy {
 		opts.Logger = slog.Default()
 	}
 	if opts.MaxDutyPct == 0 {
-		opts.MaxDutyPct = 95
+		opts.MaxDutyPct = DefaultDutyPct
+	}
+	if opts.Limits == nil {
+		opts.Limits = NewLimits()
 	}
 	if opts.ReplyTimeout == 0 {
 		opts.ReplyTimeout = time.Minute
@@ -350,10 +357,23 @@ func (s *session) write(m cube.Message) error {
 // connected to the Cube waits for the connection, ConnectWait at most,
 // which covers the server's start and its own reconnects (the refresh,
 // a follow-up after a write, a new address), and is refused without it:
-// its connection is closed without a greeting.
+// its connection is closed without a greeting. So is one of an address
+// that holds its connections already. The greeting and the lines are
+// delayed where their address is over its limits (limits.go).
 func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	s := &session{conn: conn}
 	remote := conn.RemoteAddr().String()
+	addr, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		addr = remote
+	}
+	if !p.opts.Limits.open(addr) {
+		conn.Close()
+		p.note(Event{Kind: EventRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"why": "connections"}},
+			"proxy: too many connections from the address, refusing client", "remote", remote)
+		return
+	}
+	defer p.opts.Limits.close(addr)
 	defer func() {
 		conn.Close()
 		s.watchPairing(nil)
@@ -369,12 +389,25 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 		}
 		p.note(ev, "proxy: client disconnected", attrs...)
 	}()
-	if !p.waitConnected(ctx) {
-		if ctx.Err() != nil {
+	// The client's lines are read by a goroutine of their own, so that
+	// the connection's end, by either side, ends a wait: sctx is done
+	// then.
+	sctx, ended := context.WithCancel(ctx)
+	lines, done := make(chan string), make(chan struct{})
+	defer close(done)
+	go readLines(conn, lines, done, ended)
+	if !p.waitConnected(sctx) {
+		if sctx.Err() != nil {
 			return
 		}
 		p.note(Event{Kind: EventRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"why": "cube not connected"}},
 			"proxy: cube not connected, refusing client", "remote", remote)
+		return
+	}
+	p.mu.Lock()
+	p.conns[s] = struct{}{}
+	p.mu.Unlock()
+	if !p.opts.Limits.delay(sctx, addr, 'H', greetingReads) {
 		return
 	}
 	p.note(Event{Kind: EventConnected, Level: slog.LevelInfo, Remote: remote}, "proxy: client connected", "remote", remote)
@@ -383,17 +416,8 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			return
 		}
 	}
-	p.mu.Lock()
-	p.conns[s] = struct{}{}
-	p.mu.Unlock()
 
-	r := cube.NewReader(conn)
-	for {
-		conn.SetReadDeadline(time.Now().Add(24 * time.Hour))
-		line, err := r.ReadRaw()
-		if err != nil {
-			return
-		}
+	for line := range lines {
 		m, err := cube.ParseLine(line)
 		if err != nil {
 			p.log.Debug("proxy: ignoring malformed line", "remote", remote, "error", err)
@@ -403,8 +427,20 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			// Let the client close first, as it expects from the Cube;
 			// a server-side close while it still reads shows up as an
 			// exception in the original software.
-			conn.SetReadDeadline(time.Now().Add(time.Second))
-			r.ReadRaw()
+			select {
+			case <-lines:
+			case <-time.After(time.Second):
+			}
+			return
+		}
+		if m.Type == 's' || m.Type == 'r' {
+			if reply, ok := p.discard(m, addr, remote); ok {
+				if err := s.write(reply); err != nil {
+					return
+				}
+				continue
+			}
+		} else if !p.opts.Limits.delay(sctx, addr, m.Type, 1) {
 			return
 		}
 		if m.Type == 'n' || m.Type == 'x' {
@@ -425,6 +461,52 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			}
 		}
 	}
+}
+
+// readLines hands the client's lines to lines, which it closes once the
+// connection ends, having called ended; done closed ends it too.
+func readLines(conn net.Conn, lines chan<- string, done <-chan struct{}, ended context.CancelFunc) {
+	defer close(lines)
+	defer ended()
+	r := cube.NewReader(conn)
+	for {
+		conn.SetReadDeadline(time.Now().Add(24 * time.Hour))
+		line, err := r.ReadRaw()
+		if err != nil {
+			return
+		}
+		select {
+		case lines <- line:
+		case <-done:
+			return
+		}
+	}
+}
+
+// discard is the answer to a radio command that is not to be sent: the
+// duty cycle at the proxy's limit, the settings locked, or the address
+// over its rate (limits.go), asked in this order, so that only a command
+// that goes on counts for the rate.
+func (p *Proxy) discard(m cube.Message, addr, remote string) (cube.Message, bool) {
+	b := p.opts.Client.Budget()
+	summary := map[string]any{"line": string(m.Type)}
+	msg := "proxy: duty cycle exhausted, answering client with a discard"
+	switch {
+	case !b.UpdatedAt.IsZero() && b.DutyCyclePct >= p.opts.MaxDutyPct:
+		summary["duty_pct"] = b.DutyCyclePct
+		p.refreshBudget(b)
+	case m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked():
+		summary["duty_pct"], summary["why"] = b.DutyCyclePct, "locked"
+		msg = "proxy: settings locked while the server sends a settings run, answering client with a discard"
+	case !p.opts.Limits.radio(addr):
+		summary["why"] = "rate"
+		msg = "proxy: too many radio commands a minute, answering client with a discard"
+	default:
+		return cube.Message{}, false
+	}
+	p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: summary},
+		msg, "remote", remote, "command", m.String(), "duty_pct", b.DutyCyclePct)
+	return cube.Message{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}, true
 }
 
 // waitConnected waits until the server is connected to the Cube,
@@ -527,19 +609,6 @@ func (p *Proxy) local(m cube.Message) (cube.Message, bool) {
 // passthrough sends one client command to the Cube through the queue and
 // returns the Cube's replies.
 func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) []cube.Message {
-	if m.Type == 's' || m.Type == 'r' {
-		if b := p.opts.Client.Budget(); !b.UpdatedAt.IsZero() && b.DutyCyclePct >= p.opts.MaxDutyPct {
-			p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "duty_pct": b.DutyCyclePct}},
-				"proxy: duty cycle exhausted, answering client with a discard", "remote", remote, "command", m.String(), "duty_pct", b.DutyCyclePct)
-			return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
-		}
-	}
-	if m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked() {
-		b := p.opts.Client.Budget()
-		p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "duty_pct": b.DutyCyclePct, "why": "locked"}},
-			"proxy: settings locked while the server sends a settings run, answering client with a discard", "remote", remote, "command", m.String())
-		return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
-	}
 	vs := p.virtuals()
 	if m.Type == 's' && len(vs) > 0 {
 		routed, send := p.routeVirtual(m, vs, remote)
@@ -630,6 +699,18 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 		return res.Replies[len(res.Replies)-1:]
 	}
 	return res.Replies
+}
+
+// refreshBudget has the queue read the Cube's budget again where the one
+// that discards is older than the queue's DutyWait: a discard sends
+// nothing, so no reply would tell that the duty cycle has fallen. The
+// reconnect takes no air time.
+func (p *Proxy) refreshBudget(b cubelan.Budget) {
+	wait := p.opts.Queue.DutyWait()
+	if time.Since(b.UpdatedAt) < wait || !p.opts.Limits.refreshDue(wait) {
+		return
+	}
+	p.opts.Queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true})
 }
 
 // writesSettings reports whether the s: command m writes a device's

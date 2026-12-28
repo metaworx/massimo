@@ -688,6 +688,9 @@ type runtime struct {
 	// proxyLines counts the repeated lines of the proxy's clients
 	// (proxycount.go).
 	proxyLines *proxyCounter
+	// proxyLimits are what the proxy's client addresses have asked of the
+	// Cube (AP ProxyLimits, Block 2).
+	proxyLimits *proxy.Limits
 	// runMu guards cancel and done, which stop the runtime's goroutines
 	// (runtimes.go).
 	runMu      sync.Mutex
@@ -1294,7 +1297,10 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.Unlock()
 	s.wg.Wait()
-	// The proxy's pending counts, the clients' going at the stop included.
+	// The proxy's pending counts, those of the lines that came by now. The
+	// clients' connections are not waited for: the line of one closed by
+	// this stop may come later, is then not counted, and is written only
+	// while the store's writer still runs.
 	for _, rt := range s.runtimes() {
 		rt.proxyLines.close()
 	}

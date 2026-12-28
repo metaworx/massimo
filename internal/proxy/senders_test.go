@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package proxy
+
+import (
+	"net"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
+)
+
+// A Massimo queue whose Cube is a Massimo proxy keeps to the proxy's
+// rate, so that none of its radio commands is discarded. The commands
+// past the burst wait two seconds each.
+func TestQueueBehindTheProxyIsNotCutOff(t *testing.T) {
+	t.Parallel()
+	_, p, _, ctx := setup(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(ctx, ln)
+	c := cubelan.New(cubelan.Options{Addr: ln.Addr().String()})
+	go c.Run(ctx)
+	testkit.Ready(t, c)
+	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
+	go q.Run(ctx)
+	m, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0202, RoomID: 2, Room: true}, 18, cube.ModeManual, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range engine.RadioBurst + 3 {
+		if res := q.Enqueue(engine.Command{Target: 0x0a0202, Lines: []cube.Message{m}}).Wait(ctx); res.Err != nil || res.Retried {
+			t.Fatalf("command %d: %+v", i+1, res)
+		}
+	}
+}
+
+// A command refused because the settings are locked takes nothing of its
+// address's rate: the setpoint after a minute's worth of them passes.
+func TestLockedDiscardsTakeNoRate(t *testing.T) {
+	t.Parallel()
+	_, p, _, ctx := setup(t)
+	p.opts.Locked = func() bool { return true }
+	l := limitedProxy(t, p, ctx)
+	conn, r := greetedClient(t, p, l.ln)
+	lock := cube.CmdLockControls(cube.Target{RFAddress: 0x0a0202}, true)
+	for range engine.RadioBurst {
+		sendLine(t, conn, r, lock)
+	}
+	setpoint, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0202, RoomID: 2, Room: true}, 18, cube.ModeManual, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := sendLine(t, conn, r, setpoint)
+	res, err := cube.ParseSendResult(got.Data)
+	if err != nil || res.Discarded {
+		t.Fatalf("the setpoint: %v %v", got, err)
+	}
+}

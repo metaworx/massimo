@@ -165,6 +165,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	rt.queue = engine.NewQueue(gw, qopts)
 	rt.store = opts.Store
 	rt.proxyLines = newProxyCounter(rt.write, opts.proxyAfter)
+	rt.proxyLimits = proxy.NewLimits()
 	rt.bk.look = make(chan struct{}, 1)
 	if opts.Store != nil {
 		rt.storeID.Store(c.StoreID)
@@ -348,7 +349,7 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 		return false
 	}
 	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
-		ShowHidden: rt.showHidden, MaxDutyPct: s.opts.Queue.MaxDutyPct, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
+		ShowHidden: rt.showHidden, Limits: rt.proxyLimits, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
 		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
 	ctx, cancel := context.WithCancel(parent)
 	pr := &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}
