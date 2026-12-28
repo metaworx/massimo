@@ -941,7 +941,7 @@ type event struct {
 	Command int64 `json:"command,omitempty"`
 	// SetBy says who or what changed a setpoint, on the event of a setpoint
 	// change (setby.go): "user", "proxy" or "server" for a request,
-	// "end", "window", "program", "device" or "unseen" for what nobody
+	// "end", "window", "program", "linked", "device" or "unseen" for what nobody
 	// sent; absent for any other. It names nobody: By does.
 	SetBy string `json:"set_by,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of

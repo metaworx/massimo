@@ -8197,7 +8197,8 @@ An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
 the events with `set_by` (below);
-`setpoints=no_program` those of them that are not the week programme's.
+`setpoints=no_program` those of them that are not the week programme's,
+`program` and `linked` left out.
 `room` keeps one room's events, by the room's uid
 (`GET /api/v1/cubes/{sn}/rooms`):
 a device's events are of the room it was in when the event was kept.
@@ -8265,6 +8266,7 @@ The server takes the first that fits:
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
 | `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
 | `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
+| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches: that one came to it by its own week programme, or as `linked`, within 5 minutes before (this device follows it); or this device's own programme switched it away from that setpoint within 5 minutes before, and the other held it all the time (it is set back) | good; a turn by hand to exactly the other device's setpoint within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
 Two window cases read `device`: an RT that finds an open window by itself,
@@ -8272,8 +8274,10 @@ without a contact, cannot be told;
 and where a device's lower setpoint arrives before its contact's report,
 the opening reads `device` and only the closing reads `window`.
 Where the devices of a room hold different week programmes,
-one takes the setpoint that another's switch point set, or is set back to it,
-and reads `device` too.
+one takes the setpoint that another's switch point set, or is set back to it:
+that reads `linked`, and `summary.partner` is the radio address of the other
+device, the WT's where more than one fits.
+A turn by hand shows at both devices, and each of their rows stays `device`.
 The mode of a change can arrive after its setpoint:
 a request's mode event has the request's `set_by`,
 an `unseen` change's, within 6 minutes and unless it is a boost, `unseen`

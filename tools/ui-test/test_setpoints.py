@@ -44,7 +44,8 @@ def row(n, device, seconds, to, set_by, frm=17.0, mode=None, **kw):
 
 class SetpointLog(StubLog):
     """The view's reads of the log, as the server answers them: without the
-    week programme's changes under setpoints=no_program."""
+    week programme's changes, its own and a linked device's, under
+    setpoints=no_program."""
 
     def __init__(self, page, rows):
         self.all = rows
@@ -57,7 +58,7 @@ class SetpointLog(StubLog):
             self.held.append(route)
             return
         quiet = parse_qs(urlparse(route.request.url).query).get("setpoints") == ["no_program"]
-        self.lines = [x for x in self.all if not (quiet and x["set_by"] == "program")]
+        self.lines = [x for x in self.all if not (quiet and x["set_by"] in ("program", "linked"))]
         super().answer(route)
 
 
@@ -228,6 +229,34 @@ def test_a_rooms_changes_by_the_address(page, case):
     show_view(page, "log")
     assert wait_until(page, "location.hash === '#log' && !!document.querySelector('#log-kind')", 5), "from another page: the plain log"
     log.off()
+
+
+def test_a_linked_change(page):
+    """A change that another device's week programme made names that device
+    by its kind and name, or a linked one where the page does not know it; the
+    programme's switch takes it out, a live line's too."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    log = SetpointLog(page, [row(1, a, 0, 21.0, "program"), row(2, b, 60, 21.0, "linked", summary={"partner": a["rf"]}),
+                             row(3, b, 3600, 17.0, "linked", frm=21.0, summary={"partner": "ffffff"})])
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    kind = "WT " if a["type"] == "wall_thermostat" else "RT "
+    assert [e[-1] for e in entries(page, 3)] == [
+        page_text(page, "setpoints.by.linkedUnknown"), page_text(page, "setpoints.by.linked", device=kind + a["name"]),
+        page_text(page, "setpoints.by.program")]
+    assert page.locator("#sp-lines .sp-help").count() == 0, "no help of \"At the device\""
+
+    page.locator("#logview label.switch").click()
+    assert wait_until(page, "location.hash.includes('setpoints=no_program')", 5), "the switch in the address"
+    entries(page, 0)
+    wait_log_live(page)
+    isolate_log(page)
+    now = since_base()
+    send(page, row(20, b, now, 16.0, "linked", summary={"partner": a["rf"]}))
+    send(page, row(21, a, now, 23.0, "user", by={"name": "anna"}))
+    assert entries(page, 1)[0][-1] == "anna", "the linked line left out"
+    log.off()
+    show_view(page, "tiles")
 
 
 def test_twenty_entries_over_more_rows(page):

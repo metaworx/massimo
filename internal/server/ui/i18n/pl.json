@@ -2100,6 +2100,8 @@
   "setpoints.by.end": "Koniec boostu lub urlopu",
   "setpoints.by.window": "Okno",
   "setpoints.by.program": "Program tygodniowy",
+  "setpoints.by.linked": "Podąża za {device}",
+  "setpoints.by.linkedUnknown": "Podąża za połączonym urządzeniem",
   "setpoints.by.unseen": "Zmieniono, gdy serwer nie obserwował",
   "setpoints.deviceHelp": "Ustalone przez wykluczenie: żadne polecenie, okno, program tygodniowy, boost ani urlop nie wyjaśnia tej zmiany. Podane urządzenie pokazało ją jako pierwsze; często nie da się stwierdzić, czy był to RT (termostat grzejnikowy), czy WT (termostat ścienny).",
   "setpoints.via": "{source} ({via})",

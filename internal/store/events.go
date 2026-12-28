@@ -219,8 +219,9 @@ type EventQuery struct {
 
 	RoomID int64 // 0: any room's and none's; else a room's rows (rooms.id)
 	// Setpoints keeps the setpoint changes alone, the rows with a SetBy.
-	// NoProgram leaves out the week programme's ("program"), and with or
-	// without Setpoints every row that is no setpoint change.
+	// NoProgram leaves out the week programme's ("program", and "linked",
+	// another device's passed on), and with or without Setpoints every row
+	// that is no setpoint change.
 	Setpoints bool
 	NoProgram bool
 }
@@ -1057,7 +1058,7 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 		where = append(where, "set_by IS NOT NULL")
 	}
 	if q.NoProgram {
-		where = append(where, "+set_by <> 'program'")
+		where = append(where, "+set_by NOT IN ('program', 'linked')")
 	}
 	if q.UserID != 0 {
 		if q.byReal {

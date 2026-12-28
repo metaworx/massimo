@@ -15,7 +15,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Select, Switch } from "../shared/field";
 import { useLook } from "../shared/look";
 import { setAddress } from "../shared/pages";
-import { deviceSeen, SetpointLine } from "../shared/setpointline";
+import { devicePartner, deviceSeen, SetpointLine } from "../shared/setpointline";
 import { type SetpointEntry, type SetpointRow } from "../shared/setpoints";
 import { roomName } from "../model/device";
 import { logHash } from "./address";
@@ -36,7 +36,8 @@ function lineOf(r: SetpointRow) {
 /** Entry is one change; named says that the view is of no room or device, so that each entry names its own. */
 function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
   useLook();
-  return <SetpointLine entry={entry} device={deviceSeen(entry.first, logDevice(entry.first.rf))} name={named ? logDeviceName(lineOf(entry.first)) : undefined} />;
+  return <SetpointLine entry={entry} device={deviceSeen(entry.first, logDevice(entry.first.rf))} partner={devicePartner(logDevice(entry.first.partner))}
+    name={named ? logDeviceName(lineOf(entry.first)) : undefined} />;
 }
 
 /** shownDevice is the header Cube's device the view's address names, and the room that holds it; undefined where the page knows none. */
