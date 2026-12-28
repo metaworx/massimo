@@ -210,6 +210,16 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 			defer tm.Stop()
 		}
 	}
+	// names is who a scoped reader is told by name on the stream, as the log
+	// tells it (nameRule); read again at each check, so that a user no longer
+	// its own loses its name there. One made while the stream is open is
+	// "other" until then.
+	var names nameRule
+	if p.scoped() {
+		if names, err = s.scopedNames(r.Context(), s.opts.Store, p); err != nil {
+			return err
+		}
+	}
 	var scopedIDs uint64
 	ls.reset()
 	return s.serveMerged(w, r, &mergedStream{
@@ -243,9 +253,13 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 			}
 			ev = ls.labelEvent(c.rt, ev)
 			if p.scoped() {
-				// stripped of serial, by, effective_user, real_user and
-				// set_by (scopedEvent)
-				ev = scopedEvent(ev)
+				// stripped, with the names and the set_by of the log; a
+				// live line is of its device's room now
+				ev.cubeRow = c.rt.storeID.Load()
+				if d, ok := c.rt.deviceOf(ev.Device); ok {
+					ev.roomRow = d.RoomID
+				}
+				ev = names.told(ev)
 				ev = ls.scopedNotification(c.rt, ev)
 			}
 			return aptEvent{event: ev, Cube: c.part}, id, true
@@ -262,6 +276,14 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 			if !s.aptStillHeld(r, q, a.UUID, members) {
 				s.log.Info("event stream ended: the apartment or the caller's right to it changed", "apartment", a.Key, "remote", s.clientIP(r))
 				return nil, false
+			}
+			if q.scoped() {
+				var err error
+				if names, err = s.scopedNames(r.Context(), s.opts.Store, q); err != nil {
+					// no name rather than one read before
+					s.log.Warn("event stream: the reader's users not read", "error", err)
+					names = nameRule{}
+				}
 			}
 			ls.refreshLanguage(q.userID())
 			ls.reset()

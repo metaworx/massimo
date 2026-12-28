@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 202
+-- min_reader: 303
 --
 -- Labels (AP Apartments v1.4, Block 5, D2-B, D17-A, D18-A, D19-A;
 -- docs/store.md section 5): a name for a room, a device, an apartment or a
@@ -29,7 +29,7 @@
 -- and a restore maps the ids by the foreign keys as it does for devices.
 --
 -- Additive: four tables and their unique indexes, nothing dropped. A binary
--- for 202 to 402 reads the file and ignores them, and shows the stored
+-- for 303 to 402 reads the file and ignores them, and shows the stored
 -- names. A raise of min_reader would make every rollback a downgrade and
 -- keep nothing out: the down part drops the four tables, and that binary
 -- keeps no labels either way.

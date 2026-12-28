@@ -6,7 +6,7 @@
 -- runs it to take a file back to schema 400. It drops devices.replaced_as;
 -- it loses how each replaced life was replaced, and only that: a replaced
 -- device that comes back then starts its new life without the alert.
--- The binary for 400 that reads the file then, as one for 202 to 400 reads
+-- The binary for 400 that reads the file then, as one for 303 to 400 reads
 -- a file of 401, offers the revival of a replaced life again, as Block 2
 -- did: replaces_id stays, but that binary does not read it there. A
 -- revival it takes leaves a live life that its successor's replaces_id

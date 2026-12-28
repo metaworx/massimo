@@ -1,5 +1,7 @@
 # Design: phases, target environments, architecture
 
+> A record of 2026-11-05: it may not describe the current state.
+
 The design proposal the project started from,
 kept here as the frame for docs/roadmap.md.
 Written before phase 0; the "Status" section says what had happened by its date.

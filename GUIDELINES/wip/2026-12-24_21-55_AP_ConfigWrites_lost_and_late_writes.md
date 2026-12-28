@@ -1,4 +1,4 @@
-# AP ConfigWrites v1.4: Lost and late configuration writes
+# AP ConfigWrites v1.5: Lost and late configuration writes
 
 ## TL;DR
 
@@ -18,9 +18,10 @@ or the restore of a backup.
   what it sent remembered (D6-A)
 - room checks: they run again once a write other than a setpoint
   is reported as not confirmed (D8-A)
+- `massimo restore`: says that a change of the last minutes may be missed;
+  through the server from 0.21 on, by AP HouseSettings (D9-D)
 - line: `maint/0.17`, then merged upward;
-  Blocks 1 to 4 are on 0.17, 0.18, 0.19 and `main`,
-  Block 5 on 0.17, 0.18 and 0.19; all need Block 6
+  Blocks 1 to 6 are on every line from 0.17 to `main`, which all need Block 7
 
 ### Blocks
 
@@ -29,7 +30,8 @@ or the restore of a backup.
 3. The copy and the repair (merged)
 4. The write a copy or a repair replaces (merged)
 5. The restore (merged)
-6. The room checks beside a write not confirmed
+6. The room checks beside a write not confirmed (merged)
+7. The restore on the command line
 
 ## Analysis
 
@@ -75,6 +77,10 @@ or the restore of a backup.
   Evaluated: a setpoint not confirmed still does,
   since it has a re-send and a report of its own,
   and the checks would report the room a second time.
+- **D9-D.** `massimo restore` says in its output
+  that a change of the last minutes may be missed (Block 7),
+  and restores through the running server in 0.21,
+  as part of AP HouseSettings' Block 8, which changes the restore's answers.
 
 ### The copy and the repair (Block 3)
 
@@ -130,10 +136,18 @@ ended the protection of its room's setpoint.
 - A device that follows a week programme its C line never shows
   is reported as not following its own; nothing is sent for it.
 
+### The restore on the command line (Block 7)
+
+`massimo restore` reads the Cube, through the server's LAN proxy too,
+and knows no write the server has on its way:
+with one, it planned nothing where the server's own restore had a step,
+and said "nothing to do: the cube matches the backup".
+What it sends through the proxy the server does note,
+so the server's next write keeps it.
+
 ### Not in this plan
 
-- `massimo restore` on the command line speaks to the Cube itself
-  and knows no write the server has on its way.
+- `massimo restore` through the running server: AP HouseSettings (D9-D).
 
 ## Implementation Plan
 
@@ -198,8 +212,15 @@ ended the protection of its room's setpoint.
 - **Verification:** `TestUnconfirmedConfigDoesNotPause`,
   `TestPendingConfigPauses`; `TestUnconfirmedRoomCommandResent` stays green
 
+### Block 7: The restore on the command line
+
+- `lateChangeNote`, before every plan `massimo restore` prints
+- `README.md`, "Command line"
+- the comment of `sentNote`, which named the room checks' old rule
+- **Verification:** `TestRestorePlanSaysWhatItMayMiss`
+
 A pull request into `maint/0.17` for Blocks 1 and 2,
-and one each for Blocks 3, 4, 5 and 6;
+and one each for Blocks 3, 4, 5, 6 and 7;
 the full suite is CI's.
 
 ## Proposed commit messages
@@ -210,9 +231,11 @@ the full suite is CI's.
 - `fix(api): A repair or copy the device took ends the older write it replaced`
 - `fix(api): A restore counts the changes still on their way, and the next write keeps it`
 - `fix(server/drift): A settings change not confirmed no longer ends its room's checks`
+- `fix(cli): massimo restore says that a change of the last minutes may be missed`
 
 ## Change History
 
+- v1.5 (2026-12-25): Block 7 added with D9-D; Block 6 merged.
 - v1.4 (2026-12-25): Block 6 added with D8-A; Block 5 merged.
 - v1.3 (2026-12-25): Block 5 added with D6-A; Block 4 merged.
 - v1.2 (2026-12-25): Block 4 added; Block 3 merged.

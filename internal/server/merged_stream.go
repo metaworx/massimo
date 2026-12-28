@@ -249,6 +249,10 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 	// Taken before the answer's headers, so that a nudge reaches every
 	// stream whose caller has its answer (streamNudge).
 	nudged := s.streamNudge.wait()
+	// as a Cube's stream asks (events)
+	if s.streamShut(r, m.p) {
+		return refuse(http.StatusServiceUnavailable, codeMaintenance)
+	}
 	defer func() {
 		for _, c := range cubes {
 			c.rt.subsMu.Lock()
@@ -392,6 +396,10 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 	keepAlive := func() bool {
 		q, ok := m.check()
 		if !ok {
+			return false
+		}
+		if s.streamShut(r, q) {
+			s.log.Info("event stream ended: maintenance mode", m.log...)
 			return false
 		}
 		audit, holds := q.has("audit"), heldNeeds(q)

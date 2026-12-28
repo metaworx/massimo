@@ -784,7 +784,7 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	}
 	// The file may have taken long: whoever sent it is asked again before
 	// it is kept, and the password the ask took must still be theirs.
-	p, ok := s.authorize(w, r, "backup.server", routeUnscoped)
+	p, ok := s.admit(w, r, "POST /api/v1/server-backups/upload", "backup.server", routeUnscoped)
 	if !ok {
 		return nil
 	}

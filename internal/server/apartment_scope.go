@@ -26,7 +26,10 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
@@ -64,7 +67,8 @@ func scopedRoom(r view.Room) view.Room {
 // started it (by, effective_user, real_user: other people's names; nor that
 // a restore removed that user, user_lost) or what changed a setpoint
 // (set_by: it goes with those names, and says of the house that a proxy or
-// a user did it; D64-A).
+// a user did it; D64-A). The names and set_by a reader may be told are put
+// back by nameRule.told, for the log and the stream alike.
 // The state of a device is a scoped one; a state of another shape is left
 // out. The event is the ring's, shared by every subscriber: it is copied
 // where it changes.
@@ -74,8 +78,9 @@ func scopedEvent(ev event) event {
 	// device's serial, an unconfirmed's devices are listed by serial, a
 	// rename's set holds the Cube's names, a socket failure's text the
 	// Cube's address. Only a battery's level is kept, which the page reads;
-	// the code and params of a failure stay.
+	// the code of a failure stays, and of its params those of paramsKept.
 	ev.Error = ""
+	ev.Params = keptParams(ev.Params)
 	if lvl, ok := ev.Summary["level"]; ok && ev.Kind == "battery" {
 		ev.Summary = map[string]any{"level": lvl}
 	} else {
@@ -174,11 +179,30 @@ func scopedChanges(ch map[string]view.Change) map[string]view.Change {
 // (ownLine's guard). An alert has no name of its own.
 type nameRule struct {
 	ids map[int64]bool // the users it may be told by name: itself and those it made
+	// partner reports whether a radio address is a device of the room of a
+	// Cube (partnerInRoom); a rule without one tells no partner.
+	partner func(cubeRow, roomRow int64, rf string) bool
+}
+
+// partnerInRoom reports whether rf is a device of the room roomRow on the
+// Cube cubeRow as the store has it now, read from the rows the runtime
+// keeps (devices.go), so that no line costs a query; false for a Cube that
+// is not served and for no room.
+func (s *Server) partnerInRoom(cubeRow, roomRow int64, rf string) bool {
+	if cubeRow == 0 || roomRow == 0 {
+		return false
+	}
+	rt := s.runtimeOfRow(cubeRow)
+	if rt == nil {
+		return false
+	}
+	d, ok := rt.deviceOf(rf)
+	return ok && d.RoomID == roomRow
 }
 
 // scopedNames is the nameRule of a scoped principal.
 func (s *Server) scopedNames(ctx context.Context, st *store.Store, p *principal) (nameRule, error) {
-	r := nameRule{ids: map[int64]bool{}}
+	r := nameRule{ids: map[int64]bool{}, partner: s.partnerInRoom}
 	if !p.named() || p.integration != nil || p.user.IntegrationID != 0 {
 		return r, nil // no name at all: an integration's call has none to be told
 	}
@@ -193,6 +217,11 @@ func (s *Server) scopedNames(ctx context.Context, st *store.Store, p *principal)
 		}
 	}
 	return r, nil
+}
+
+// allowed are the ids the reader is told by name.
+func (r nameRule) allowed() []int64 {
+	return slices.Sorted(maps.Keys(r.ids))
 }
 
 // user is an event's user as the reader is told it: with its name and
@@ -222,7 +251,9 @@ var paramsKept = map[string]bool{"room": true, "device": true, "min": true, "max
 	"steps": true, "step": true, "tries": true, "duty": true, "free": true, "held": true, "cost": true, "dead": true, "day": true,
 	"command": true, "status": true, "size": true, "line": true, "kind": true, "window": true, "after": true}
 
-func (r nameRule) params(in map[string]any) map[string]any {
+// keptParams are the params of a coded failure that paramsKept names, nil
+// for none.
+func keptParams(in map[string]any) map[string]any {
 	var out map[string]any
 	for k, v := range in {
 		if paramsKept[k] {
@@ -235,13 +266,50 @@ func (r nameRule) params(in map[string]any) map[string]any {
 	return out
 }
 
-// row is an event of a room as the reader of the log is told it: by the
-// rule of its stream (scopedEvent) and the names allowed.
-func (r nameRule) row(ev event) event {
+// setByOther is set_by for a scoped reader alone: a user it may not be told,
+// or a proxy (AP Apartments v1.6, Block 19 item 2, D7-A, D64-A).
+const setByOther = "other"
+
+// told is an event of a room as a scoped reader is told it, on its stream and
+// in the log: stripped (scopedEvent), with the names allowed and what changed
+// a setpoint. The one function of set_by: a user's change is "user" only for a
+// user the rule allows; any other user's, no user's and a proxy's are
+// "other", with nothing on the line that tells them apart (no name, no
+// command id, no params or code). What nobody sent, and the server, name the
+// source as they are.
+func (r nameRule) told(ev event) event {
 	by, eff, real := r.users(ev)
-	params, moved, summary := ev.Params, ev.moved, ev.Summary
+	setBy, userID, partner := ev.SetBy, ev.userID, ev.Summary["partner"]
 	ev = scopedEvent(ev)
-	ev.By, ev.EffectiveUser, ev.RealUser, ev.Params = by, eff, real, r.params(params)
+	ev.By, ev.EffectiveUser, ev.RealUser, ev.SetBy = by, eff, real, setBy
+	if setBy == setByProxy || setBy == setByUser && !r.ids[userID] {
+		ev.SetBy = setByOther
+		ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil
+		ev.Command, ev.Params, ev.Code = 0, nil, ""
+	}
+	// A linked change names another device by radio address
+	// (summary.partner), which the reader reads only where that is a device
+	// of the line's own room: setby.go compares the rooms of the C lines, a
+	// line's room is the metadata's, and the two differ for a while after a
+	// move and while a room's members disagree; a device moves later too. A
+	// row of a move is read by the room the device left, while its partner
+	// is of the room it went to: neither it nor "linked" is told then.
+	if setBy == setByLinked {
+		switch {
+		case ev.moved:
+			ev.SetBy = setByOther
+		case r.partner != nil && r.partner(ev.cubeRow, ev.roomRow, fmt.Sprint(partner)):
+			ev.Summary = map[string]any{"partner": partner}
+		}
+	}
+	return ev
+}
+
+// row is an event of a room as the reader of the log is told it (told), with
+// the params and the summary the page needs.
+func (r nameRule) row(ev event) event {
+	moved, summary := ev.moved, ev.Summary
+	ev = r.told(ev)
 	if ev.Summary == nil {
 		ev.Summary = loggedSummary(ev.Kind, summary)
 	}

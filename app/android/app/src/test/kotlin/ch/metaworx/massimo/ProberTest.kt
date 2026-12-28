@@ -107,6 +107,25 @@ class ProberTest {
     }
 
     @Test
+    fun maintenanceModeIsReadFromTheAnswer() {
+        fun read(body: String) = prober.interpret("u/", 200, body, null)
+        val on = read("""{"ok": true, "maintenance": true}""")
+        assertTrue(on.maintenance)
+        assertEquals(true, on.toJson().get("maintenance"))
+        val off = listOf(
+            read("""{"ok": true}"""),
+            read("""{"ok": true, "maintenance": false}"""),
+            read("""{"ok": true, "maintenance": "true"}"""),
+            read("""{"ok": false, "maintenance": true}"""),
+            prober.interpret("u/", 503, """{"ok": true, "maintenance": true}""", null),
+        )
+        for (r in off) {
+            assertFalse(r.maintenance)
+            assertFalse("written only where true", r.toJson().has("maintenance"))
+        }
+    }
+
+    @Test
     fun resultAsTheContractWritesIt() {
         val plain = ProbeResult("http://192.168.1.20/", ok = true, node = "n", version = "v").toJson()
         assertFalse(plain.has("fingerprint"))

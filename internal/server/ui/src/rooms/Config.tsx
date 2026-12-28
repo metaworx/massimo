@@ -40,6 +40,7 @@ import { busyProps } from "../shared/question";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import { unsetReason } from "./facts";
+import { roomRoute } from "./route";
 import {
   cancelOf,
   changedFields,
@@ -80,7 +81,7 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   // the name the Cube holds, not the label the page shows (AP Apartments v1.4, Block 5)
   const stored = room.stored_name ?? room.name;
   const name = useDraft(stored, trim, form.place<string>("name"));
-  const labels = useLabels(form, { path: base() + "/rooms/" + room.id, cap: "rename", reload: loadRooms });
+  const labels = useLabels(form, { path: roomRoute(room), cap: "rename", reload: loadRooms });
   const renamed = name.value.trim() !== stored;
   const changed = renamed || labels.changed;
   form.track(changed, [name, labels.taker]);
@@ -269,7 +270,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (cs.sending || !can) return;
-    void configWrite(cs, "copy", () => sendCopy(cs, k)).then((ok) => {
+    void configWrite(cs, "copy", () => sendCopy(room, cs, k)).then((ok) => {
       if (ok) cs.copyRooms = [];
     });
   };

@@ -84,6 +84,20 @@ func (s *Server) logStarted(ctx context.Context) {
 		}
 	}
 	s.logServer(systemEvent("server_started", 0, summary))
+	if st != nil {
+		m, err := st.Maintenance(ctx)
+		if err != nil {
+			s.log.Error("maintenance mode not read; it counts as on", "error", err)
+		}
+		if m.On {
+			s.log.Warn("maintenance mode is on: the API answers 503; on the box, massimo maintenance off ends it", "since", m.Since)
+			on := map[string]any{"proxies_kept": m.KeepProxies}
+			if !m.Since.IsZero() {
+				on["since"] = m.Since
+			}
+			s.logServer(maintenanceEvent(true, on))
+		}
+	}
 	if len(s.opts.SettingsNotes) > 0 {
 		s.LogSettingsRead(ctx, "start", nil, nil, nil, s.opts.SettingsNotes)
 	}

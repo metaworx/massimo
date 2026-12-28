@@ -1,4 +1,4 @@
-# Testing the web UI (v1.75.1)
+# Testing the web UI (v1.76.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -75,6 +75,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until the page has not scrolled for ten animation frames.
 - `scrolled_to`:
   scrolls to a position at once and waits until the page rests there.
+- `scroll_at_rest`:
+  `scroll_settled` for a page whose clock is paused:
+  waits until four looks 100 ms apart at the page's scroll, or a scroller's, agree.
 - `animations_done`:
   waits until the transitions and animations under an element have ended,
   before a test reads the style a change leads to;
@@ -180,6 +183,24 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `held_poll`:
   the page's poll held for a with block.
   ("The poll held")
+
+**helpers.py, a write taken and the read after it refused**
+
+- `refuse_the_read`:
+  refuses the page's reads of a path with a 503 that says words,
+  all of them or the first few,
+  for the read after a write that went through.
+- `assert_saved_but_not_read`:
+  the line says the change's text,
+  then that the list cannot be loaded and why, as a success;
+  the line by its id, or by its selector where it has none.
+- `capability_switch`:
+  a capability's switch in a role's panel or an integration's maximum,
+  by its key.
+- `DRAWN_FROM`, `drawn_from`:
+  the values of a field in the objects the page's parts are drawn from,
+  a store's entries among them,
+  for what the page holds of an answer and no element says.
 
 **helpers.py, a timed state held**
 
@@ -435,6 +456,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
+  ("The sign-in")
+- `HIDE_PAGE`:
+  the script that hides the page as a tab gone to the background does,
+  and takes the pretence back.
   ("The sign-in")
 - `expire`:
   the session taken as expired, the sign-in asked for.
@@ -910,6 +935,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `page_text`:
   a text of the page's language, with its arguments.
   ("The helpers the test files shared")
+- `maintenance`:
+  `massimo maintenance on|off` against the set's store.
 - `maintenance_shown`:
   Maintenance shown again, so that the card reads what the API changed.
   ("The helpers the test files shared")
@@ -1946,6 +1973,12 @@ Block 7):
   which makes the column's scroll at once, and waits for what it checks;
   one test lets the scroll run,
   and waits until the column stands where the instant one ended.
+  The page's own smooth scroll, by Page Down or by the wheel,
+  is waited to its end before the next key, wheel or script's scroll,
+  by `scroll_at_rest` where the clock is paused,
+  as `scroll_settled` counts frames, which a paused clock never runs:
+  one that comes while it runs is lost to it, as measured:
+  a wheel up to 60 ms after Page Down was lost 17 times of 18.
   The open pile's own animations (the card's flash, its ring,
   its move in the column) end before a box is read (`toast_open`, `toast_box`:
   `toasts_placed`),
@@ -2685,6 +2718,26 @@ the server's and the test's, in order,
   and `test_the_default_comes_first_and_is_sent_as_null` measured its row the same way.
   With the versions' read held until after the first measure both fail at once,
   and with `answered(page)` before it both pass with that read answered late.
+
+  A page that is scrolled is waited for too, where its cards grow as their reads answer:
+  the personal page's draw in three waves after ☰ → Personal settings,
+  the settings' and the user's reads, then the providers', then the keys' and identities',
+  each sent when the one before has answered,
+  and the page is 325 px taller at 390 px by their answers.
+  A page scrolled before they have drawn is moved on by the browser's scroll anchoring,
+  by what grew above its view (300 to 424 at 390 px), and stays there,
+  so that a wait for `scrollY === 300` ran its five seconds out:
+  `test_a_menu_in_the_header_leaves_the_page` failed on CI, 390-en, 2026-12-26,
+  "the sections menu under its button: the page scrolled", and passed on the repeat.
+  Its wait looks every 200 ms, and its first look comes before the scroll event
+  that sets the header's class, so that the next look is the one that sees the page moved.
+  With the page's reads answered 60 ms late (a route) the old test failed with that line,
+  with 100 ms late on "the page stays where it was" (424),
+  and with `overflow-anchor: none` as a rule of the style sheet the page stayed at 300,
+  as it grew;
+  the new test, which waits for the reads (`answered`) before it scrolls (`scrolled_to`)
+  and names the scroll and the class where it fails,
+  passed with the reads on time and 60, 100, 150 and 400 ms late.
 
   A read that the page's document had open when the main frame got a new document,
   by `page.goto` (one that loads from the network, not `about:blank`),

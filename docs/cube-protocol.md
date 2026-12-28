@@ -359,6 +359,38 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   Whether it follows the decalcification hour or noon itself is open.
   In auto mode it reports at the programme's switch points.
 - A shutter contact reports only when the window moves.
+- How a setpoint shows in the L line
+  (one of the owner's Cubes, firmware 1.1.3, read every 10 s;
+  three turns by the owner on 2026-12-28,
+  and the store of five Cubes from 2026-11-15 to 12-28):
+  - A turn at the wall thermostat, and two at the radiator thermostat linked to it,
+    each showed 5 to 7 s later, at both devices in the same reading:
+    the L line does not tell which one was turned.
+    Of 58 earlier changes in manual with no command sent near them,
+    48 showed at all devices of the room in one reading,
+    the others within 140 s.
+  - A switch point showed at the devices of a room up to 3 minutes apart
+    (243 times, half within 10 s, 95 % within 100 s),
+    and where one showed alone first, in rooms with a wall thermostat,
+    it was that one 123 times and a radiator thermostat 81 times.
+  - Where the two devices of a room held different week programmes,
+    the radiator thermostat went to its own programme's temperature
+    and 50 s to 2½ minutes later back to the wall thermostat's;
+    at the wall thermostat's switch points it followed up to 3 minutes later.
+  - A boost left alone ended 30 to 33 minutes after it showed,
+    at the devices of a room up to 2 minutes apart.
+  - A week programme sent to a device in auto, away from a switch point,
+    moved its setpoint to the new programme's temperature 4 s later
+    (once, a radiator thermostat; its wall thermostat, not reached yet,
+    set it back 50 s later).
+- After a restart of the Cube, or a loss of its connection
+  after which it held no device's state, as after a restart,
+  a wall thermostat in manual shows as auto first,
+  with its right setpoint, and as manual again 140 to 290 s later:
+  12 times, one restart asked for and three such losses
+  between 2026-11-24 and 12-24,
+  all of a Cube's within 10 s of each other, 4¾ to 5½ minutes after the loss.
+  No radiator thermostat did.
 - A radiator thermostat's measured temperature (bytes 9 and 10 of its entry)
   stays in the L entry only for 10 s to 13 min after such a report (median 2.3 min),
   then reads 0 again.
@@ -450,6 +482,13 @@ Captured on 2026-11-04 while operating the original UI:
 | Room 1 manual 15 °C | `s:AARAAAAACgEKAV4=` | `S:` |
 | Room 3 auto | `s:AARAAAAACgEIAwA=` | `S:` |
 | All rooms 6.5 °C until 04.11.2026 02:00 | `s:AARAAAAACgEKAY2kmgQ=` … | `S:` |
+
+`a:`, the factory reset, has not been sent to a Cube here:
+that the Cube answers it `A:` is assumed, not observed
+(the fake Cube of the tests answers so).
+The server takes no reset as done without that answer,
+and the LAN proxy passes a client's `a:` only in a window
+a holder of `factory.reset` opened (docs/proxy.md, "Factory reset").
 
 A second capture (week program, presets, valve settings, renames):
 
@@ -632,8 +671,8 @@ duty cycle +3 % for 0x11/0x12, +8 % for one day of 0x10.
 ### Pairing a device, as the original software does it
 
 Log of pairing a wall thermostat (NEQ…, rf 0a010e, fw 16) into room 4,
-which held a radiator thermostat (0a0103) and two shutter contacts (005447,
-1570d3):
+which held a radiator thermostat (0a0103) and two shutter contacts (0a0104,
+0a0106):
 
 1. `n:` inclusion mode; the Cube answers `N:<type><rf><serial>ff` when a device joins.
    Devices paired earlier but never put into a room are listed as new devices
@@ -641,9 +680,9 @@ which held a radiator thermostat (0a0103) and two shutter contacts (005447,
 2. `z:1e,G,04` wakeup, then one 0x20 (add link partner) radiogram per pair in
    both directions:
    to the radiator thermostat with the room flag (`00 04 20 … 0a0103 04 0a010e 03`),
-   to each shutter contact (`00 00 20 … 005447 00 0a010e 03`),
+   to each shutter contact (`00 00 20 … 0a0104 00 0a010e 03`),
    and to the new device for each partner (`00 00 20 … 0a010e 00 0a0103 01`,
-   `… 005447 04`, `… 1570d3 04`);
+   `… 0a0104 04`, `… 0a0106 04`);
    then 0x22 set group (`00 00 22 … 0a010e 00 04`).
 3. `c:0a010e` to fetch the new device's configuration.
 4. 0x40 set temperature, auto, temp 0 (`… 40 … 0a010e 00 00`).
@@ -922,7 +961,8 @@ byte 7 is not a valve but the display mode: 0x01 shows the setpoint,
 set with radiogram 0x82 and one byte (4 or 0) after a room wakeup
 (`00 00 82 … 0a010e 00 04`).
 
-The original software's `FrameType` enum (MaxEssentialsBackend 1.4.6) lists
+**FrameType.** The original software's `FrameType` enum
+(MaxEssentialsBackend 1.4.6) lists
 every radiogram the system knows, with the codes:
 0x00 SystemInformation (pair ping), 0x01 Inclusion (pair pong), 0x02 Answer,
 0x03 TimeInformation, 0x10 ConfigWeekTemperatureProfile,
@@ -946,7 +986,7 @@ Massimo ranks a failed radiogram by them (`RadiogramType.Severity`,
 RadioHealth.D181): Assignment and Remove first, which change the system's
 structure, then Configuration, then Control, then the rest;
 a communication error's alert names the most severe of the radiograms
-that failed while the flag stayed set (docs/api-v1.md, "Log alerts").
+that failed while the flag stayed set (docs/api-v1.md, "GET /api/v1/log/alerts").
 The same code is byte 4 of an L entry whose error flag is set (below).
 Only `FrameType` itself references `LockManualControls`:
 the software has no UI for the key lock and never sends 0x80.
@@ -964,7 +1004,7 @@ and the duty cycle rose by 2 % per command.
 On the device the lock is toggled with Auto/Manu plus the second button,
 see the eQ-3 manuals.
 
-Set temperature (0x40) addressing, verified 2026-11-04:
+**Set temperature (0x40) addressing**, verified 2026-11-04:
 a device that is in a room is only accepted as its room (flags 0x04, room id);
 both flags 0 with the room id and flags 0 with room 0 were discarded by the Cube
 for such a device.
@@ -1097,7 +1137,7 @@ So the room byte follows a 0x22, and a 0x23 of the room it names;
 a 0x23 of any other room changes nothing and flags the device.
 What a 0x23 does that names room 0 was not tried.
 Massimo's moves follow it since AP FakeGroup (Block 4, above),
-and `massimo fakecube` does the same (README.md).
+and `massimo fakecube` does the same (docs/admin/cli.md).
 
 The C line is the Cube's record of the device's room,
 and the device can hold another,
@@ -1810,11 +1850,13 @@ kept here because they cost time to learn.
 - Does the Cube's push after a `v:` with the time reach every device,
   and what does it cost each?
   A radiator thermostat shows no clock, so it was not seen (2026-11-27).
-- Do radiator thermostats in a room with a wall thermostat switch at their
-  programme's points by their own clocks, or follow the wall thermostat?
+- Whose clock does a radiator thermostat's change show
+  in a room with a wall thermostat of the same week programme?
+  With different programmes it did both:
+  it switched at its own points and took the wall thermostat's
+  ("How devices report", 2026-12-28).
   The estimate of a device's clock takes each device's changes as its own clock's;
-  a radiator thermostat that follows would show the wall thermostat's clock instead
-  (2026-12-09).
+  one that took the wall thermostat's would show that one's clock instead.
 - Which bits of byte 6 say that a window contact is open?
   Massimo reads bit 0x02;
   the original software 1.4.6 counts bits 0-1 with the value 1 or 2 as open,

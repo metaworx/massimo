@@ -487,6 +487,12 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.loginPending", { user: s.user || "–", remote: s.remote || "–", step: signInWord("log.step.", s.step) });
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
+    case "maintenance":
+      if (s.on) return s.by ? t("log.sum.maintenanceOnBy", { by: s.by }) : t("log.sum.maintenanceOn");
+      if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.maintenanceOff") });
+      return t("log.sum.maintenanceOffBy", { by: s.by || "–" });
+    case "invalidated":
+      return t("log.viaCli", { text: t("log.sum.invalidated." + s.step, { sessions: num(s.sessions), passwords: num(s.passwords), keys: num(s.keys) }) });
     case "second_factor_reset":
       if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.factorResetCli", { user: s.user || "–" }) });
       return t("log.sum.factorReset", { user: s.user || "–", by: s.by || "–" });
@@ -495,8 +501,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_disconnected":
       return t("log.sum.proxyDisconnected", { remote: s.remote || "–" });
     case "proxy_refused":
-      return t("log.sum.proxyRefused", { remote: s.remote || "–" });
+      return t(s.why === "connections" ? "log.sum.proxyRefusedConnections" : "log.sum.proxyRefused", { remote: s.remote || "–" });
     case "proxy_discarded":
+      if (s.why === "rate") return t("log.sum.proxyDiscardedRate", { remote: s.remote || "–" });
       if (s.why === "locked") return t("log.sum.proxyLocked", { remote: s.remote || "–" });
       return t("log.sum.proxyDiscarded", { remote: s.remote || "–", duty: num(s.duty_pct) });
     case "proxy_deleted":
@@ -504,6 +511,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_delete_refused":
       if (s.why === "hidden") return t("log.sum.proxyDeleteHidden", { remote: s.remote || "–", devices: (s.devices || []).join(", ") || "–" });
       return t("log.sum.proxyDeleteRefused", { remote: s.remote || "–" });
+    case "proxy_reset_refused":
+      return t({ waiting: "log.sum.proxyResetWaiting", busy: "log.sum.proxyResetBusy", cube: "log.sum.proxyResetWrongCube", dropped: "log.sum.proxyResetDropped", offline: "log.sum.proxyResetOffline" }[String(s.why)]
+        || "log.sum.proxyResetRefused", { remote: s.remote || "–" });
     case "proxy_pairing":
       if (s.joined) return t("log.sum.proxyJoined", { remote: s.remote || "–" });
       return t("log.sum.proxyPairing", { remote: s.remote || "–", seconds: num(s.seconds) });
@@ -736,6 +746,8 @@ function logChangeText(s: Loose, serial: string): string {
       });
     if (parts.length) text += ": " + parts.join(", ");
   }
+  // a proxy client's factory reset, with who opened its window
+  if (s.remote && String(s.action).startsWith("cube.reset_window.")) return t("log.viaClient", { text, remote: s.remote });
   return s.via === "cli" ? t("log.viaCli", { text }) : text;
 }
 
@@ -776,6 +788,7 @@ function logOwnText(line: LogLine): string {
   if (line.changes) return logChangesText(line.changes);
   if (line.configChanges) return logConfigText(line.configChanges);
   if (line.listChanges) return logListText(line.listChanges);
+  if (line.summary && line.summary.more !== undefined && line.kind.startsWith("proxy_")) return logProxyMoreText(line.summary);
   if (line.summary) {
     const s = logSummaryText(line.kind, line.summary, line.cubeSerial);
     if (s) return s;
@@ -791,6 +804,15 @@ function signInWord(prefix: string, name: string | undefined): string {
   const key = prefix + name;
   const s = t(key);
   return s === key ? name : s;
+}
+
+/**
+ * logProxyMoreText is the text of a line that counts a proxy's repeated
+ * lines (AP ProxyLimits, Block 1): how many more, and the id of the line
+ * written that they are like, which a line that came in live may lack.
+ */
+function logProxyMoreText(s: Loose): string {
+  return s.like ? tn("log.sum.proxyMore", s.more, { like: s.like }) : tn("log.sum.proxyMoreUnknown", s.more);
 }
 
 /** logKind is the event kind as shown; the class keeps the API's name. */

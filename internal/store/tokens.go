@@ -824,7 +824,7 @@ const (
 // mark is read only where the token is not live: a row is marked in the
 // transaction that revokes it, and a revoked row is never live again, so
 // a mark never lets a token in. No store code deletes a token row, so the
-// mark lasts as long as the row (docs/store.md, "Handover").
+// mark lasts as long as the row (docs/store.md, "A session taken to the home address").
 func (s *Store) TokenEnding(ctx context.Context, hash string, now time.Time) (TokenEnd, int64, error) {
 	r, err := s.rule(ctx, now)
 	if err != nil {

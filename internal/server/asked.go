@@ -40,6 +40,7 @@ const (
 	setByEnd     = "end"
 	setByWindow  = "window"
 	setByProgram = "program"
+	setByLinked  = "linked"
 	setByDevice  = "device"
 	setByUnseen  = "unseen"
 )
@@ -56,12 +57,14 @@ const (
 // askedBy says who or what asked for a command (engine.Command.Asked):
 // the source, a user's rows in the store, a proxy client's address, how
 // it was asked and the command's row. A line that says none is the
-// server's own.
+// server's own. partner is a linked change's other device, which no
+// request has (setby.go).
 type askedBy struct {
 	by                 string
 	userID, realUserID int64
 	remote             string
 	via                string
+	partner            string
 	commandID          int64
 }
 

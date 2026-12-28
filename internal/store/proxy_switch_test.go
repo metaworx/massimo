@@ -10,7 +10,7 @@ import (
 )
 
 // Migration 0404 is additive, and its down part drops the Cubes' column
-// proxy_enabled, taking the file back to 403; a binary for 202 to 403
+// proxy_enabled, taking the file back to 403; a binary for 303 to 403
 // reads the file. Every row the migration finds has the switch on.
 func TestAdditiveMigration0404ProxyEnabled(t *testing.T) {
 	t.Parallel()
@@ -19,7 +19,7 @@ func TestAdditiveMigration0404ProxyEnabled(t *testing.T) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO cubes (uuid, serial, configured, created_at, updated_at, origin) VALUES (?, 'KEQ0000000', 0, ?, ?, '')`, newUUID(), at, at); err != nil {
 			t.Fatal(err)
 		}
-	}, nil, 202)
+	}, nil, 303)
 	s := open(t, filled)
 	c, ok, err := s.Cube(context.Background(), "KEQ0000000")
 	if err != nil || !ok || c.ProxyOff {

@@ -30,6 +30,15 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
       `discover` on a Cube with a static address.
    9. Discovery on the Pi with the spare Cube on the same network,
       with the DHCP flag in the found row.
+   10. A new room on the test Cube: `PUT …/devices/{rf}` with `room_name`
+       moves the test RT into a new room and back
+       (docs/api-v1.md, "A new room"),
+       the C line and the room list read after each move,
+       and the room left empty deleted with `DELETE …/rooms/{id}`.
+       The lines are today's move, tested on 2026-12-09;
+       a move that makes its room through Massimo is not.
+       The finding goes into the notes on moves on the test Cube
+       in docs/cube-protocol.md the day it is made.
 3. **Packaging, the rest** (AP Packaging is retired:
    each part needs a plan of its own, once its condition holds):
    Windows code signing (none for now;
@@ -98,19 +107,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     published on F-Droid and on Google Play.
 17. **An iOS app**:
     the same as the Android app; published on the App Store.
-18. **Rooms in the page, for v0.20**:
-    create a room, and put a device into it.
-    The page moves a device into an existing room only,
-    and the API has no route of its own that makes a room
-    (docs/api-v1.md, "Not in version 1");
-    the route comes first (the owner, 2026-11-26;
-    moved from v0.18 to v0.19 on 2026-12-09,
-    to v0.20 on 2026-12-24).
-19. **A check of the browser at the page's load**:
-    test for what the page needs, not for a list of versions, and warn,
-    without blocking, where it lacks some of it;
-    a plain script of old JavaScript, since a browser too old cannot load the
-    parts (the owner, 2026-12-09).
 20. **Long files split, at the end of v0.22** (the owner, 2026-12-10;
     moved with Apartments from v0.20 on 2026-12-25):
     once Apartments and HeatSource have landed, one general cleanup splits
@@ -187,7 +183,13 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     (`temp_invalid`, `config_valve_pct_invalid`).
 30. **One help button and a part for a card's frame**,
     after the home page work has changed the head rows.
-31. **After AP Apartments** (no plan yet):
+31. **AP IncidentTools, Stage 2** (the plan's Blocks 7 to 9;
+    the owner, 2026-12-26), after AP Mail:
+    the owner's buttons (sessions, passwords);
+    notices by mail, the command line's runs included;
+    reset by mail as a way back for a user whose password a step removed;
+    "Confirm your address again", with its restore rule.
+32. **After AP Apartments** (no plan yet):
     apartment twins of the routes a scoped user holding `configure` lacks,
     where they are wanted: marking new batteries,
     and a device's settings and week programme

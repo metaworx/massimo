@@ -106,9 +106,9 @@ const configs = liveMap<ConfigState>(() => ({
   seq: 0,
 }));
 
-/** configOf is what the room's configuration keeps, by its Cube (roomScope) and its key (roomKey). */
+/** configOf is what the room's configuration keeps, by its key (roomKey), in an apartment's view under its Cube too (roomScope). */
 export function configOf(room: PageRoom): ConfigState {
-  return configs.of(roomScope(room) + ":" + roomKey(room));
+  return configs.of(inApartment(room) ? roomScope(room) + ":" + roomKey(room) : roomKey(room));
 }
 
 /** The tabs an apartment's view leaves out: the apartment has routes for the configuration's temperatures and the week programme alone (docs/api-v1.md, "The apartment's view"). */
@@ -202,7 +202,7 @@ export function closeConfig(room: PageRoom): void {
  * programme's tab, and the focus put into the form of key (focusForm)
  * once it is drawn.
  */
-export function openForm(view: string, key: string | number, tab: string, form: string): void {
+export function openForm(view: string, key: string, tab: string, form: string): void {
   openRoom(view, key, (room) => {
     if (roomUI(room).config) {
       const cs = configOf(room);
@@ -317,13 +317,13 @@ interface Answer {
 }
 
 /** deviceResults are the lines of a room config write's answer: whether every device took it, then per device. */
-function deviceResults(label: string, res: Answer | null): string {
+function deviceResults(label: string, res: Answer | null, cube: string): string {
   const lines = [t(res && res.ok ? "result.ok" : "cfg.notAll", { label })];
   for (const d of (res && res.devices) || []) {
     const name = deviceName(d as Device);
     if (d.ok) lines.push(t("cfg.devOk", { name }));
     else if (d.discarded) lines.push(t("cfg.devDiscarded", { name }));
-    else lines.push(t("cfg.devFailed", { name, error: refusalText(d, state.roomsOf || "", t("cfg.failed")) }));
+    else lines.push(t("cfg.devFailed", { name, error: refusalText(d, cube, t("cfg.failed")) }));
   }
   if (res && res.budget) lines.push(t("cfg.budgetLine", { duty: res.budget.duty_cycle_pct ?? "", slots: res.budget.free_memory_slots ?? "" }));
   return lines.join("\n");
@@ -367,10 +367,10 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
   say(cs, t("cfg.renaming"), true, { state: true });
   const n = session();
   try {
-    await api("PUT", base() + "/rooms/" + room.id, { name });
+    await api("PUT", roomPath(room.cubeSerial, room.id), { name });
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     say(cs, t("cfg.renamed", { name }), true);
-    await loadRooms();
+    await loadRooms().catch(() => {}); // renamed all the same: the read, of the Cube chosen by now, is not the rename's
     return true;
   } catch (e) {
     if (!stillSession(n)) return false;
@@ -400,7 +400,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
     const res = await api<Answer | null>("PUT", roomRoute(room) + "/config", body);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !!(res && res.ok);
-    say(cs, deviceResults(label, res), ok);
+    say(cs, deviceResults(label, res, room.cubeSerial), ok);
     if (ok && cs.cfg) cs.cfg = { ...cs.cfg, ...body };
     forgetDetails();
   } catch (e) {
@@ -443,7 +443,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   let ok = true;
   try {
     if (Object.keys(cfg).length) {
-      const res = await api<Answer | null>("PUT", devicePath(d) + "/config", cfg);
+      const res = await api<Answer | null>("PUT", devicePath(room.cubeSerial, d) + "/config", cfg);
       if (!stillSession(n)) return false; // an answer after a sign-out: nothing written of it, and no second request
       lines.push(resultText(t("cfg.devSettings", { name: label }), res));
       if (res && res.discarded) ok = false;
@@ -454,20 +454,20 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
       forgetDetails();
     }
     if (Object.keys(meta).length) {
-      const res = await api<Answer | null>("PUT", devicePath(d), meta);
+      const res = await api<Answer | null>("PUT", devicePath(room.cubeSerial, d), meta);
       const done = meta.room_name !== undefined ? t("cfg.devMovedNew", { name: label, room: meta.room_name })
         : t(meta.room_id !== undefined ? "cfg.devMoved" : "cfg.devRenamed", { name: label });
       lines.push(res && res.budget ? t("cfg.dutySuffix", { text: done, duty: res.budget.duty_cycle_pct ?? "" }) : done);
       if (res && res.confirmation === "pending") lines.push(t("result.structurePending"));
       if (res?.life_error) {
         // the move went through, its new life was not started: its text says why, and the form offers it again, without a second move
-        lines.push(refusalText(res.life_error, state.roomsOf || ""));
+        lines.push(refusalText(res.life_error, room.cubeSerial));
         // only where the store did not take it can a second try do what the first did not: the other reasons (it stayed, its life ended or waits for an answer) are settled by what is there
         if ((res.life_error.params as { reason?: string } | undefined)?.reason === "store") {
           // the life it has now, which a new life or an end of it makes another: the offer goes with it
-          const life = (await deviceDetail(d).catch(() => undefined))?.life?.uuid || "";
+          const life = (await deviceDetail(room.cubeSerial, d).catch(() => undefined))?.life?.uuid || "";
           // a sign-out meanwhile takes the offer with it: it is not carried into the next session
-          if (stillSession(n)) lifeRetry.value = { ...lifeRetry.value, [lifeKey(d)]: { session: n, life } };
+          if (stillSession(n)) lifeRetry.value = { ...lifeRetry.value, [lifeKey(room.cubeSerial, d)]: { session: n, life } };
           lines.push(t("life.retryHint", { device: label, room: state.rooms.find((r) => r.id === meta.room_id)?.name || String(meta.room_id) }));
         }
         ok = false;
@@ -490,9 +490,9 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   return ok;
 }
 
-/** lifeKey is the key of a device's wish for a new life, by its Cube and its radio address. */
-function lifeKey(d: Device): string {
-  return (state.roomsOf || "") + "|" + d.rf_address;
+/** lifeKey is the key of a device's wish for a new life, by its Cube, the one its room is on whichever is chosen by then, and its radio address. */
+function lifeKey(cube: string, d: Device): string {
+  return cube + "|" + d.rf_address;
 }
 
 /**
@@ -507,17 +507,17 @@ function lifeKey(d: Device): string {
 export const lifeRetry = signal<Record<string, { session: number; life: string }>>({});
 
 /** lifeAsked says whether a device's tab offers to start its new life: not once its life, as the page knows it, is another than the one that moved. */
-export function lifeAsked(d: Device): boolean {
-  const e = lifeRetry.value[lifeKey(d)];
+export function lifeAsked(cube: string, d: Device): boolean {
+  const e = lifeRetry.value[lifeKey(cube, d)];
   if (e === undefined || !stillSession(e.session)) return false;
-  const known = state.details[d.rf_address];
+  const known = state.details[devicePath(cube, d)];
   return !known || (!!known.life && (!e.life || known.life.uuid === e.life));
 }
 
 /** lifeForgotten takes the offer to start the new life of d away. */
-function lifeForgotten(d: Device): void {
+function lifeForgotten(cube: string, d: Device): void {
   const left = { ...lifeRetry.value };
-  delete left[lifeKey(d)];
+  delete left[lifeKey(cube, d)];
   lifeRetry.value = left;
 }
 
@@ -527,18 +527,18 @@ function lifeForgotten(d: Device): void {
  * the one that moved: a new life started elsewhere, a replacement, a
  * removal and a re-pairing.
  */
-export async function lifeChanged(d: Device): Promise<void> {
-  const e = lifeRetry.value[lifeKey(d)];
+export async function lifeChanged(cube: string, d: Device): Promise<void> {
+  const e = lifeRetry.value[lifeKey(cube, d)];
   if (e === undefined || !stillSession(e.session)) return;
   const n = session();
   let life: string | undefined;
   try {
-    life = (await deviceDetail(d)).life?.uuid;
+    life = (await deviceDetail(cube, d)).life?.uuid;
   } catch {
     return; // not read: what is offered stays
   }
   if (!stillSession(n)) return;
-  if (!life || (e.life && life !== e.life)) lifeForgotten(d);
+  if (!life || (e.life && life !== e.life)) lifeForgotten(cube, d);
 }
 
 /**
@@ -553,13 +553,13 @@ export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): 
   say(cs, t("result.waiting", { label }), true, { state: true });
   const n = session();
   try {
-    await api("POST", devicePath(d) + "/life", { new: true });
+    await api("POST", devicePath(room.cubeSerial, d) + "/life", { new: true });
   } catch (e) {
     if (!stillSession(n)) return false;
     const answered = (e as { status?: number; code?: string }).code === "device_life_answered";
     if ((e as { status?: number }).status === 409) {
       // refused as answered: the life changed since, a second try would be refused again, so the offer goes
-      lifeForgotten(d);
+      lifeForgotten(room.cubeSerial, d);
     }
     forgetDetails();
     // the server no longer knows the move that failed (it restarted, or the device moved since): the way out is said in its own words
@@ -568,7 +568,7 @@ export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): 
   }
   if (!stillSession(n)) return false;
   forgetDetails();
-  lifeForgotten(d);
+  lifeForgotten(room.cubeSerial, d);
   await loadRooms();
   if (!stillSession(n)) return false;
   say(cs, t("life.started", { device: label }), true);
@@ -586,11 +586,12 @@ export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): 
 export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): Promise<boolean> {
   say(cs, t("device.removing", { device: deviceName(d) }), true, { state: true });
   const n = session();
-  const res = await removeFromCube(d);
+  const at = tileAt(room);
+  const res = await removeFromCube(room.cubeSerial, d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
   const again = roomOf(roomKey(room));
   if (!again || !roomUI(again).config) {
-    showTileResult(roomKey(room), res.text, res.ok);
+    showTileResult(at, res.text, res.ok);
     return res.ok;
   }
   cs.tab = "devices";
@@ -722,8 +723,9 @@ async function loadDiffering(room: PageRoom, cs: ConfigState): Promise<void> {
  * (Make them match): it writes to the room the days on which they differ
  * (differing), naming the tag of the programme shown (If-Match), and reads
  * what differs then, as a Send does. A programme changed since it was
- * loaded sends nothing (412); the temperatures are no part of it. It
- * resolves to whether the days were taken.
+ * loaded sends nothing (412); the temperatures are no part of it. Where
+ * another Cube is shown by the answer, the page's message line says it
+ * too (showTileResult). It resolves to whether the days were taken.
  */
 export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Programme): Promise<boolean> {
   const W = MassimoWeekProgram;
@@ -732,12 +734,17 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
   const label = t("prog.label", { days: Object.keys(body).map(dayShort).join(", ") });
   say(cs, t("result.waiting", { label }), true, { state: true });
   const n = session();
+  const at = tileAt(room);
+  const said = (text: string, ok: boolean, how?: { reload?: boolean; state?: boolean }) => {
+    say(cs, text, ok, how);
+    if (!cubeShown(at.view)) showTileResult(at, text, ok);
+  };
   try {
     const tag = shown.etag;
     const res = await api<Answer | null>("PUT", roomRoute(room) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     const ok = !(res && res.discarded);
-    say(cs, resultText(label, res), ok);
+    said(resultText(label, res), ok);
     forgetDetails();
     if (ok && res && res.etag) shown.etag = res.etag;
     if (ok) await loadDiffering(room, cs);
@@ -745,8 +752,8 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
     return ok;
   } catch (e) {
     if (!stillSession(n)) return false;
-    if ((e as { status?: number }).status === 412) say(cs, t("prog.outdated"), false, { reload: true, state: true });
-    else say(cs, errorText(label, e as Error), false);
+    if ((e as { status?: number }).status === 412) said(t("prog.outdated"), false, { reload: true, state: true });
+    else said(errorText(label, e as Error), false);
     return false;
   }
 }
@@ -760,12 +767,12 @@ export interface CopyChoice {
 }
 
 /**
- * sendCopy writes this room's stored settings to every room chosen, one
- * room after another: the temperatures and the radiator settings in one
+ * sendCopy writes the stored settings of room to every room chosen of its
+ * Cube, one room after another: the temperatures and the radiator settings in one
  * config write, the week programme as loaded as a second write. It
  * resolves to whether every room took all of it.
  */
-export async function sendCopy(cs: ConfigState, k: CopyChoice): Promise<boolean> {
+export async function sendCopy(room: PageRoom, cs: ConfigState, k: CopyChoice): Promise<boolean> {
   const ids = k.rooms;
   if (ids.length === 0) {
     say(cs, t("copy.noRoom"), false);
@@ -787,34 +794,48 @@ export async function sendCopy(cs: ConfigState, k: CopyChoice): Promise<boolean>
   const days = program ? MassimoWeekProgram.copyDays(program.model.orig) : null;
   const n = session();
   const lines: string[] = [];
+  const failures: string[] = [];
   let allOk = true;
+  // the Cube and its rooms' names taken before the first write: another Cube may be shown by the next
+  const { cube, cubeName: named } = tileAt(room);
+  const names = new Map(state.rooms.map((r) => [r.id, r.name]));
   for (const id of ids) {
     if (!stillSession(n)) return false; // signed out meanwhile: the next rooms are not written, nothing is said
-    const target = state.rooms.find((r) => r.id === id);
-    const name = target ? target.name : String(id);
+    const name = names.get(id) || String(id);
     say(cs, lines.concat([t("copy.sending", { room: name })]).join("\n"), allOk, { state: true });
     const parts: string[] = [];
+    let ok = true;
     try {
       if (Object.keys(body).length) {
-        const res = await api<Answer | null>("PUT", base() + "/rooms/" + id + "/config", body);
+        const res = await api<Answer | null>("PUT", roomPath(cube, id) + "/config", body);
         if (!stillSession(n)) return false; // an answer after a sign-out: no programme's write after it
         parts.push(t(res && res.ok ? "copy.settingsOk" : "copy.settingsPartial"));
-        if (!(res && res.ok)) allOk = false;
+        if (!(res && res.ok)) ok = false;
       }
       if (days) {
-        const pr = await api<Answer | null>("PUT", base() + "/rooms/" + id + "/program", days);
+        const pr = await api<Answer | null>("PUT", roomPath(cube, id) + "/program", days);
         parts.push(t(pr && pr.discarded ? "copy.programDiscarded" : "copy.programOk"));
-        if (pr && pr.discarded) allOk = false;
+        if (pr && pr.discarded) ok = false;
       }
       lines.push(t("copy.roomResult", { room: name, parts: parts.join(", ") }));
     } catch (e) {
       lines.push(t("copy.roomResult", { room: name, parts: parts.concat([(e as Error).message]).join(", ") }));
+      ok = false;
+    }
+    if (!ok) {
       allOk = false;
+      failures.push(lines[lines.length - 1]);
     }
   }
   if (!stillSession(n)) return false;
   forgetDetails();
   say(cs, lines.join("\n"), allOk);
+  // the tile's result is gone with its Cube: the failures, or all of it, go to the message line
+  if (!cubeShown(cube)) {
+    const elsewhere = (line: string) => t("result.elsewhereCube", { cube: named, text: line });
+    if (allOk) sayElsewhere(lines.map(elsewhere).join("\n"), true);
+    else for (const line of failures) sayElsewhere(elsewhere(line), false);
+  }
   loadCubes().catch(() => {});
   return allOk;
 }

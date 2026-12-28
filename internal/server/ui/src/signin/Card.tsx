@@ -92,6 +92,7 @@ import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, splitVersion, version } from "../shared/server";
 import { SignInForm } from "../shared/signinform";
+import { fmtDate } from "../shared/time";
 import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
@@ -103,7 +104,7 @@ import type { Passed, Step } from "../shared/second";
 const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"], ["code", "login.otp"]];
 
 /** Menu is the card's ☰: the version, the language and the mode before anyone signs in, as My settings sets them, and in the app Select server last, off while a request of the card is under way. */
-function Menu() {
+export function Menu() {
   useLang(); // the language and the mode chosen are state.settings', signals (shared/data.ts)
   const servers = !!appConnect();
   return (
@@ -360,6 +361,9 @@ export function Card() {
       {appOld.value && <Notice id="login-app-old" cls="app-old small" role="note" text={t("notice.appOld")} />}
       <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
+      <p id="login-passwords-removed" class={"notice small" + hid(owner || !card.removed)} role="note">
+        {card.removed && t("login.passwordsRemoved", { day: fmtDate(card.removed + "T00:00") })}
+      </p>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">
           {card.providers.map((p) => (

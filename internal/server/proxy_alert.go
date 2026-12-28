@@ -16,6 +16,8 @@ package server
 // stopped, a restore) and once a minute (proxyAlertLoop), since a stay's
 // end passes with no write:
 //
+//   - it holds while the maintenance mode holds every listener closed:
+//     nothing, so that the line comes once somebody reaches one;
 //   - it holds and was not told: the line, with the occasion, the
 //     listeners' count and the apartments' count and no names (the line is
 //     no audit line, and a reader of a scope sees the server's lines);
@@ -34,6 +36,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -65,6 +68,14 @@ func (s *Server) proxyListenerCount() int {
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
 	return len(s.proxies)
+}
+
+// proxiesAllShut reports whether the maintenance mode holds every listener
+// run closed.
+func (s *Server) proxiesAllShut() bool {
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	return !slices.ContainsFunc(s.proxies, func(pr *proxyRun) bool { return !pr.shut })
 }
 
 // proxyAlertLoop reads the condition again every proxyAlertEvery until ctx
@@ -130,7 +141,9 @@ func (s *Server) proxyAlert(ctx context.Context, occasion string) {
 	}
 	switch {
 	case listeners > 0 && apartments > 0:
-		if told == toldSettled {
+		// Nobody reaches a Cube through a listener the maintenance mode
+		// holds closed, so the line waits; what was told stays as it is.
+		if told == toldSettled || s.proxiesAllShut() {
 			return
 		}
 		if told == toldOpen {

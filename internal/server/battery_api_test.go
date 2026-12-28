@@ -72,6 +72,10 @@ func TestNewBatteries(t *testing.T) {
 	if code, text := callAPI(t, ts, "POST", path, viewer, replacedBody); code != 403 || errorOf(text) != `capability "configure" required` {
 		t.Fatalf("as viewer: %d %s", code, text)
 	}
+	// A guest has no route of a Cube, so it is not told that this one is there.
+	if code, text := callAPI(t, ts, "POST", path, userToken(t, r.st, "guest1", store.RoleGuest), replacedBody); code != 404 {
+		t.Fatalf("as guest: %d %s", code, text)
+	}
 	for _, body := range []string{"", "{}", "null", "[true]", `{"replaced": false}`, `{"replaced": "true"}`, `{"replaced": 1}`,
 		`{"Replaced": true}`, `{"replaced": true, "at": "now"}`, `{"replaced": true} {}`, `{"replaced": true}}`} {
 		if code, text := callAPI(t, ts, "POST", path, operator, body); code != 400 || errorOf(text) != `body must be {"replaced": true}` {

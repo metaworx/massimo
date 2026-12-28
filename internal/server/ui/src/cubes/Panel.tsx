@@ -26,6 +26,7 @@ import { useBusy, busyProps } from "../shared/question";
 import { type CubeAsk, CubeMenu, Work, useCubeAsk } from "./Actions";
 import { Facts } from "./Facts";
 import { Form } from "./Form";
+import { ResetWindow } from "./ResetWindow";
 import { saveCube } from "./send";
 import { cubeUI, panelLoads } from "./store";
 import { useLook } from "../shared/look";
@@ -235,6 +236,7 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
         {editable ? <Form c={c} /> : <p class="muted small needs-cubes">{t("cubes.flagNote")}</p>}
         <Work c={c} menu={a.ask.ref} />
       </div>
+      <ResetWindow serial={c.serial} shown={page || ui.open} />
     </Fold>
   );
 }

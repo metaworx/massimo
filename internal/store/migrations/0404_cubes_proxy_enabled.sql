@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 202
+-- min_reader: 303
 --
 -- The proxy switch of a Cube (AP Apartments v1.4, Block 8, part 8a;
 -- docs/store.md section 5): cubes.proxy_enabled says whether the Cube's

@@ -244,6 +244,10 @@ type meView struct {
 	// through a provider and for whom no one-time code was ever made, may
 	// set a second factor up without one (AP SecondFactor, D110-C).
 	SetupWithoutCode bool `json:"setup_without_code,omitempty"`
+	// MaintenanceSwitch says that the caller's session may switch the
+	// maintenance mode on (POST /api/v1/maintenance/on): an owner's own
+	// session, on a server that has the switch, while the mode is off.
+	MaintenanceSwitch bool `json:"maintenance_switch,omitempty"`
 	// Integration is the registered integration whose key it is, null
 	// for any other key; ActsFor the integration's user a call with
 	// X-MassimoHA-On-Behalf-Of acts for (onbehalf.go). Capabilities is
@@ -714,6 +718,10 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	st := s.opts.Store
 	ip := s.clientIP(r)
 	now := time.Now()
+	// Its session would not be the mode's, and would outlive it.
+	if s.fromMaintenance(r) {
+		return refuse(http.StatusForbidden, codeMaintenanceSession)
+	}
 	if err := mayOpen(u, now); err != nil {
 		return err
 	}
@@ -1165,6 +1173,8 @@ func (s *Server) meBase(r *http.Request, p *principal, withScope bool) (meView, 
 		me.Withheld = slices.Sorted(maps.Keys(held.withheld))
 	}
 	if p.token.Kind == store.TokenSession {
+		me.MaintenanceSwitch = !s.opts.NoMaintenanceSwitch && p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 &&
+			p.integration == nil && !held.limited && !s.maintenance(r).On
 		until, _, ok, err := s.marked(ctx, p.token.ID, p.user.ID, s.askNow())
 		if err != nil {
 			return me, fail(http.StatusInternalServerError, "%v", err)

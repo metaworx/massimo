@@ -71,12 +71,18 @@ func checkStripped(t *testing.T, v viewRig, clock *testkit.Clock, w aptStream, c
 	ev.SetBy = setByProxy
 	ev.Serial, ev.CubeSerial, ev.By, ev.EffectiveUser, ev.RealUser = "MEQ0000001", "KEQ0000100", u, u, u
 	v.rt.send(ev)
-	e, after := w.Await(t, c, "the event that names the house", func(e testkit.Event) bool { return nOf(t, e) == 7 })
+	// by its time: a proxy's change keeps neither number
+	at := clock.Now().Format(time.RFC3339Nano)
+	e, after := w.Await(t, c, "the event that names the house", func(e testkit.Event) bool { return e.Kind == "change" && dataOf(t, e)["time"] == at })
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(e.Data), &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"serial", "cube_serial", "by", "effective_user", "real_user", "set_by"} {
+	// a proxy's change reads "other" (AP Apartments v1.6, Block 19 item 2)
+	if string(m["set_by"]) != `"other"` {
+		t.Errorf("a proxy's change: %s", e.Data)
+	}
+	for _, k := range []string{"serial", "cube_serial", "by", "effective_user", "real_user", "command", "summary"} {
 		if _, has := m[k]; has {
 			t.Errorf("a scoped subscriber's event has %q: %s", k, e.Data)
 		}

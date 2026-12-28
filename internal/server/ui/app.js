@@ -37,6 +37,10 @@ const state = {
   newVersion: false,
   serverDown: false, // the last poll got no answer (renderServerSign)
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
+  maint: false, // the page's token is a session the maintenance key opened, kept for this tab alone
+  maintShown: false, // the maintenance card stands in place of the page (showMaintenance)
+  maintHold: false, // a maintenance key is being asked for or is on the screen: the card waits (holdMaintenance)
+  maintWaiting: false, // a 503 maintenance came meanwhile
   homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
@@ -77,6 +81,12 @@ function appBridge() {
 // readToken is the token the page starts with: the app's, else the one
 // the browser kept. In the app the browser keeps none.
 async function readToken() {
+  // a session the maintenance key opened goes first, the kept token staying where it is
+  const maint = maintKept();
+  if (maint) {
+    state.maint = true;
+    return maint;
+  }
   const b = appBridge();
   if (!b) return readStored("massimo.token");
   store("massimo.token", null);
@@ -85,6 +95,127 @@ async function readToken() {
   } catch (e) {
     return null;
   }
+}
+
+// --- the maintenance mode ---------------------------------------------
+
+// While the server is in maintenance mode it answers 503 maintenance
+// (docs/api-v1.md, "Maintenance mode"). The page then shows one card
+// (ui/src/signin/Maintenance.tsx) and asks /healthz until the mode has
+// ended, when it loads itself again. A session the maintenance key opened
+// is kept in this tab's storage alone, MAINT_KEY, and takes the place of the
+// page's token until the mode ends: the kept token, in the browser's or the
+// app's storage, is never written over (setToken, login.js).
+const MAINT_KEY = "massimo.maintenance";
+const MAINT_POLL_MS = 5000;
+
+// maintKept is the maintenance session of this tab, "" for none.
+function maintKept() {
+  try {
+    return sessionStorage.getItem(MAINT_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// maintKeep keeps the maintenance session for this tab, or forgets it with
+// null; false where the browser does not let the page keep it.
+function maintKeep(token) {
+  try {
+    if (token) sessionStorage.setItem(MAINT_KEY, token);
+    else sessionStorage.removeItem(MAINT_KEY);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// enterMaintenance takes the session the maintenance key opened and loads
+// the page with it; false where it cannot be kept over the load.
+function enterMaintenance(token) {
+  if (!maintKeep(token)) return false;
+  location.reload();
+  return true;
+}
+
+// leaveMaintenance drops the maintenance session and loads the page anew,
+// with the token it kept meanwhile, or signed out.
+function leaveMaintenance() {
+  maintKeep(null);
+  state.token = null;
+  location.reload();
+}
+
+// maintenanceShut follows a 503 maintenance, or a /healthz that says so, of
+// a request that carried bearer: a maintenance session that is refused is
+// over; else the card takes the page's place.
+function maintenanceShut(bearer) {
+  if (state.maint) {
+    if (bearer && bearer === state.token) leaveMaintenance();
+    return;
+  }
+  if (state.maintHold) {
+    state.maintWaiting = true;
+    stopReading();
+    return;
+  }
+  showMaintenance();
+}
+
+// holdMaintenance keeps the maintenance card back while the page switches
+// the mode on and shows the key it was answered, which is shown once
+// (ui/src/maintenance/): from before the request, since the server ends the
+// stream and refuses the reads at once. What it reads stops at the first
+// refusal; releaseMaintenance, for a switch that failed, shows the card
+// then. A load of the page forgets the hold and the key with it.
+function holdMaintenance() {
+  state.maintHold = true;
+}
+
+function releaseMaintenance() {
+  state.maintHold = false;
+  if (state.maintWaiting) showMaintenance();
+}
+
+// stopReading stops the poll and the stream, and drops what waits to be
+// sent: the server takes none of it in the mode.
+function stopReading() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
+  closeEvents();
+  dropPendingSetpoints(); // rooms.js
+}
+
+// showMaintenance puts the maintenance card in place of the page and of the
+// sign-in card: the poll and the stream stop, and the token stays.
+function showMaintenance() {
+  if (state.maintShown) return;
+  state.maintShown = true;
+  stopReading();
+  const dlg = $("login-dialog");
+  dlg.onclose = null; // a sign-in card open before is gone, its asks with it
+  MassimoParts.signIn.maintenance("card");
+  document.body.classList.add("signed-out");
+  endLoading(); // login.js
+  if (!dlg.open) dlg.show();
+  setTimeout(watchMaintenance, MAINT_POLL_MS);
+}
+
+// watchMaintenance asks /healthz while the card stands, and loads the page
+// anew once the mode has ended.
+async function watchMaintenance() {
+  let h = null;
+  try {
+    h = await apiRequest("GET", "healthz", undefined, { auth: false });
+  } catch (e) {
+    // out of reach: asked again
+  }
+  if (h && !h.maintenance) {
+    keepForReload(); // login.js
+    location.reload();
+    return;
+  }
+  setTimeout(watchMaintenance, MAINT_POLL_MS);
 }
 
 // --- the phone's signature of a bound login ---------------------------
@@ -501,6 +632,10 @@ async function firstStillRuns(status, data, tries) {
   return true;
 }
 
+// readWith is, of each answer of apiRequest, the token its request went with,
+// "" for none: what tells whose an answer of /me is (takeMe, login.js).
+const readWith = new WeakMap();
+
 // apiRequest sends one request and returns the answer's JSON, null for
 // an empty one; an answer that is not ok is thrown as an Error whose
 // message is the refusal in the page's language, else the server's
@@ -510,15 +645,22 @@ async function firstStillRuns(status, data, tries) {
 // every other request is aborted where its answer has not come within
 // its limit (waitOf), and fails as no answer (noAnswer). api() adds the
 // sign-in on a 401; the sign-in itself and the last preferences sent as
-// the page is left use it as it is (login.js).
-async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0 } = {}) {
+// the page is left use it as it is (login.js). A request sent again, here
+// or by api after a dialog, keeps the token it was first sent with (first):
+// where the page holds another by then, or none, it is not sent and fails
+// as not sent, its status 401, so that a change begun under one sign-in
+// is never made under another (AP PageLeftovers, Block 11). Where the first
+// sending was found still running (running), the server has the change: it
+// fails as no answer (noAnswer), which says it may have been done.
+async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0, answered = null, first } = {}) {
   // the language the page shows, so that the server resolves a name's label in it where the user's own setting is auto
   const headers = { "Accept-Language": i18n.lang, ...extra };
   if (method !== "GET" && !headers[IDEMPOTENCY_HEADER]) headers[IDEMPOTENCY_HEADER] = idempotencyKey();
   const bearer = token || (auth && state.token);
+  if (first !== undefined && (bearer || "") !== first) throw running ? noAnswer(method) : Object.assign(lateNotSent(), { sentWith: first });
   if (bearer) headers.Authorization = "Bearer " + bearer;
   // the phone's signature, for the page's own session alone, with the retry's corrected clock
-  if (bearer && bearer === state.token) {
+  if (bearer && bearer === state.token && !state.maint) {
     // a keepalive request, as the page hides, cannot wait for the bridge: it goes with a proof the server still takes, else
     // not at all, never unsigned where the login may be bound
     const proof = keepalive ? keyProofHide() : await keyProofHeader(retried);
@@ -539,6 +681,7 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     if (timer) clearTimeout(timer);
   }
   noteServerClock(resp);
+  if (answered) answered(resp); // for a caller that reads a header
   state.repliedAt = Date.now();
   let data = null;
   if (text) {
@@ -549,17 +692,19 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     }
   }
   // a clock found off: the proof made again from the answer's Date, the request sent once more (D161-C)
-  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running });
+  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running, answered, first: bearer || "" });
   if (method !== "GET" && await firstStillRuns(resp.status, data, running)) {
-    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1 });
+    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1, answered, first: bearer || "" });
   }
   if (!resp.ok) {
     const err = refusalError(resp, data, path);
     err.sentWith = bearer || ""; // the token it carried, for dropToken
+    if (resp.status === 503 && err.code === "maintenance") maintenanceShut(err.sentWith);
     throw err;
   }
   // a password set (by OPAQUE's record, or plain) empties the handover tokens: the kept one is dead (header.js)
   if (method !== "GET" && body && (body.record || body.password)) dropHandover();
+  if (data && typeof data === "object") readWith.set(data, bearer || "");
   return data;
 }
 
@@ -675,6 +820,10 @@ function refusalParams(params, serial, code) {
 // says whether the page held the token and dropped it.
 function dropToken(sentWith) {
   if (!sentWith || sentWith !== state.token) return false;
+  if (state.maint) {
+    leaveMaintenance(); // the mode ended its session: the kept token takes over again
+    return true;
+  }
   if (!appBridge() && readStored("massimo.token") !== sentWith) {
     state.token = null;
     return true;
@@ -821,14 +970,15 @@ function passwordAsked(e, proof) {
 // again after the sign-in: the read of who is in, which the sign-in read
 // before its card closed (loadMe, login.js). A change refused for want of
 // the second factor opens the unlock dialog and goes once more (unlocked
-// true), but not twice.
-async function api(method, path, body, headers, again, unlocked = false) {
+// true), but not twice. Both go with the refused request's token (first,
+// apiRequest).
+async function api(method, path, body, headers, again, unlocked = false, first) {
   try {
-    return await apiRequest(method, path, body, { headers });
+    return await apiRequest(method, path, body, { headers, first });
   } catch (e) {
-    if (!unlocked && unlockAsked(e, method, path)) return unlockedAgain(e, () => api(method, path, body, headers, again, true));
+    if (!unlocked && unlockAsked(e, method, path)) return unlockedAgain(e, () => api(method, path, body, headers, again, true, e.sentWith));
     if (passwordAsked(e, headers && headers[PROOF_HEADER])) {
-      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again, unlocked)); // its 401 takes again too
+      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again, unlocked, e.sentWith)); // its 401 takes again too
     }
     // a clock the server found off, which the request's one retry did not mend: the session is not at fault, and stays
     if (e.status !== 401 || e.code === "clock_off") throw e;
@@ -846,14 +996,18 @@ async function api(method, path, body, headers, again, unlocked = false) {
 // apiRaw is api for what is not JSON, a backup file: body goes as it is,
 // with contentType, and the answer is the Response; an error is thrown
 // as api throws it, a write that met a 401 not sent again, and a 403
-// password_needed asked as api asks it, proof its once more's.
+// password_needed asked as api asks it, proof its once more's. A write
+// sent again keeps its first token (again.first), as apiRequest's does, and
+// after a first sending found still running (again.tries) fails as no answer.
 async function apiRaw(method, path, body, contentType, proof, retried = false, unlocked = false, again = { key: "", tries: 0 }) {
   const headers = { "Accept-Language": i18n.lang };
   if (method !== "GET") headers[IDEMPOTENCY_HEADER] = again.key || idempotencyKey();
   const sentWith = state.token;
+  if (method !== "GET" && again.first !== undefined && (sentWith || "") !== again.first) throw again.tries ? noAnswer(method) : sentWith ? lateNotSent() : notSent();
+  const first = sentWith || "";
   if (sentWith) {
     headers.Authorization = "Bearer " + sentWith;
-    const keyed = await keyProofHeader(retried);
+    const keyed = state.maint ? "" : await keyProofHeader(retried);
     if (keyed) headers[KEY_PROOF_HEADER] = keyed;
   }
   if (body !== undefined) headers["Content-Type"] = contentType || "application/octet-stream";
@@ -867,7 +1021,7 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       // not JSON: no code
     }
     if (await firstStillRuns(resp.status, said, again.tries)) {
-      return apiRaw(method, path, body, contentType, proof, retried, unlocked, { key: headers[IDEMPOTENCY_HEADER], tries: again.tries + 1 });
+      return apiRaw(method, path, body, contentType, proof, retried, unlocked, { key: headers[IDEMPOTENCY_HEADER], tries: again.tries + 1, first });
     }
   }
   // a clock found off: the proof made again from the answer's Date, sent once more; a second one is the error, and the
@@ -881,7 +1035,7 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       // not JSON: no clock_off
     }
     clockOff = clockOffSent(resp, said, true);
-    if (clockOff && !retried) return apiRaw(method, path, body, contentType, proof, true);
+    if (clockOff && !retried) return apiRaw(method, path, body, contentType, proof, true, false, { key: again.key, tries: again.tries, first });
   }
   if (resp.status === 401 && !clockOff) {
     if (earlierSignIn(sentWith || "")) {
@@ -908,18 +1062,25 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       // not JSON: the status says it
     }
     const err = refusalError(resp, data, path);
-    if (!unlocked && unlockAsked(err, method, path)) return unlockedAgain(err, () => apiRaw(method, path, body, contentType, proof, false, true));
-    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p, false, unlocked));
+    if (resp.status === 503 && err.code === "maintenance") maintenanceShut(sentWith || "");
+    if (!unlocked && unlockAsked(err, method, path)) return unlockedAgain(err, () => apiRaw(method, path, body, contentType, proof, false, true, { key: "", tries: 0, first }));
+    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p, false, unlocked, { key: "", tries: 0, first }));
     throw err;
   }
   return resp;
 }
 
-// devicePath is the API path of a device of the selected Cube, by its
-// S/N, by its radio address only for a device without one (the API
-// takes either).
-function devicePath(d) {
-  return base() + "/devices/" + encodeURIComponent(d.serial || d.rf_address);
+// roomPath is the API path of the room id of the Cube cube. A write names
+// the Cube of the room or the device it is of, never the one chosen
+// (base).
+function roomPath(cube, id) {
+  return "api/v1/cubes/" + encodeURIComponent(cube) + "/rooms/" + id;
+}
+
+// devicePath is the API path of a device of the Cube cube, by its S/N, by
+// its radio address only for a device without one (the API takes either).
+function devicePath(cube, d) {
+  return "api/v1/cubes/" + encodeURIComponent(cube) + "/devices/" + encodeURIComponent(d.serial || d.rf_address);
 }
 
 // The reader of the devices' configurations, by their paths, made at the
@@ -933,30 +1094,30 @@ function detailReader() {
   return detailReads;
 }
 
-// deviceDetail fetches and caches a device's configuration. Asked again
+// deviceDetail fetches and caches a device's configuration, by its path,
+// which names its Cube: two Cubes can give one radio address. Asked again
 // while its read is on the way, it takes that read. What a read begun
 // before a write answers (forgetDetails) is not kept, and whoever waits
 // for it gets what is read after the write.
-async function deviceDetail(dev) {
-  const rf = dev.rf_address;
-  const path = devicePath(dev);
+async function deviceDetail(cube, dev) {
+  const path = devicePath(cube, dev);
   const n = MassimoParts.session();
-  while (!state.details[rf]) {
+  while (!state.details[path]) {
     const forgets = detailForgets;
     const d = await detailReader().take(path);
     if (!MassimoParts.stillSession(n)) return d; // the user before's: kept nowhere, its awaiter asks its own session
     if (forgets !== detailForgets) continue; // a write since: what is kept, or read, after it
-    state.details[rf] = d;
+    state.details[path] = d;
     return d;
   }
-  return state.details[rf];
+  return state.details[path];
 }
 
 // forgetDetails follows a write that changes a device's configuration: it
-// forgets every configuration kept, or that of the device rf alone, and in
-// either case leaves no read under way to be taken or kept.
-function forgetDetails(rf) {
-  if (rf) delete state.details[rf];
+// forgets every configuration kept, or that at path (devicePath) alone, and
+// in either case leaves no read under way to be taken or kept.
+function forgetDetails(path) {
+  if (path) delete state.details[path];
   else state.details = {};
   detailForgets++;
   detailReader().forget();
@@ -1347,11 +1508,12 @@ async function readTimeZone(serial) {
 
 // fetchRooms loads a Cube's rooms, their virtual wall thermostats apart
 // (splitVirtual), and its devices without a room or unlisted, as
-// {rooms, unlisted}.
+// {rooms, unlisted}; every room takes its Cube's serial, cubeSerial, by
+// which its writes name it (rooms.js).
 async function fetchRooms(serial) {
   const cube = "api/v1/cubes/" + encodeURIComponent(serial);
   const [rooms, devices] = await Promise.all([api("GET", cube + "/rooms?devices=all"), api("GET", cube + "/devices?devices=real")]);
-  return { rooms: (rooms || []).map(splitVirtual), unlisted: (devices || []).filter((d) => d.unlisted || d.room_id === 0) };
+  return { rooms: (rooms || []).map((r) => ({ ...splitVirtual(r), cubeSerial: serial })), unlisted: (devices || []).filter((d) => d.unlisted || d.room_id === 0) };
 }
 
 // fetchApartmentRooms loads an apartment's rooms (GET /api/v1/apartments/{id}/rooms), each with its Cube's keyed part in cube, which the
@@ -1367,6 +1529,7 @@ async function fetchApartmentRooms(uid) {
 // used (rooms/route.ts).
 function stampCube(room, uid) {
   room.apt = uid;
+  room.cubeSerial = ""; // the page knows no serial of an apartment's Cube
   for (const d of room.devices) {
     d.cube = room.cube;
     d.apt = uid;
@@ -1610,9 +1773,16 @@ async function readRooms() {
   const { rooms, unlisted } = read;
   if (!MassimoParts.stillSession(n)) return false; // the user before's: the next user's load reads theirs
   if (viewOf() !== serial) return false; // the Cube before's: the chosen one's load reads its own
+  closeOtherTiles(serial, rooms); // rooms.js
+  if (state.roomsOf && state.roomsOf !== serial) {
+    // another view's rooms are drawn now: nothing filled in or said for the one before stays beside them
+    MassimoParts.rooms.dropHouse();
+    showResult($("unlisted-msg"), "");
+  }
   state.rooms = rooms;
   state.unlisted = unlisted;
   state.roomsOf = serial;
+  readWorks(); // rooms.js: a failed read's text goes
   MassimoParts.rooms.loaded(); // the forms of what it no longer gives forgotten, a room asked to be opened opened
   renderRooms();
   // the log: the device chosen is gone, or else the lines drawn before the
@@ -1654,10 +1824,13 @@ async function refresh() {
     if (!(await loadCubes()) || !(await loadRooms())) return false;
     MassimoParts.log.loadAlerts(); // the log button's sign
     if (langError) showLanguageError();
-    else takeBackStale();
+    else {
+      readWorks(); // rooms.js
+      if (!keepElsewhere()) takeBackStale();
+    }
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return false;
-    showMessage(t("msg.cannotLoad", { error: e.message }), false, true);
+    sayCannotLoad(t("msg.cannotLoad", { error: e.message })); // rooms.js
   }
   return true;
 }
@@ -1669,8 +1842,10 @@ function isConfigured(c) {
 }
 
 function selectCube(serial) {
-  // what the message line says is of the Cube left; a reconnect of the stream and a read that works leave it (refresh)
-  showMessage("");
+  // what the message line says is of the Cube left, a failed read's text among it (readWorks, rooms.js), but for the
+  // outcomes said with their Cube's name (keepElsewhere); a reconnect of the stream and a read that works leave it (refresh)
+  readWorks();
+  if (!keepElsewhere()) showMessage("");
   closeEvents(); // what the streams of the view left bring meanwhile is not the new view's
   state.serial = serial;
   state.apt = null;
@@ -1678,8 +1853,6 @@ function selectCube(serial) {
   forgetApartmentChoice();
   renderHomeNotice(); // the Cube's own notice shows again
   state.details = {};
-  for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
-  state.ui = {};
   refresh().then((fresh) => fresh && connectEvents());
   MassimoParts.log.cubeChanged();
   MassimoParts.backups.cubeChanged();
@@ -1696,10 +1869,8 @@ function selectApartment(uid, name) {
   state.apt = { uid, name };
   storeApartment(uid, name);
   renderHomeNotice(); // the Cube's notice is not the apartment's
-  MassimoParts.log.apartmentChosen(); // the view of setpoint changes is a Cube's alone
+  MassimoParts.log.apartmentChosen(); // the view of setpoint changes ends: its room or device is the one before's
   state.details = {};
-  for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
-  state.ui = {};
   refresh().then((fresh) => {
     if (!fresh) return;
     ensureCubeEvents();
@@ -1713,6 +1884,7 @@ function selectApartment(uid, name) {
 async function apartmentGone(read = true) {
   closeAptEvents();
   state.apt = null;
+  MassimoParts.log.apartmentChosen(); // the view of setpoint changes ends with the apartment it was of
   forgetApartmentChoice();
   const n = MassimoParts.session();
   if (read) await loadMe(false).catch(() => {});
@@ -1732,7 +1904,8 @@ async function apartmentGone(read = true) {
 
 // poll refreshes the header, the log button's sign, and runs the version
 // check; the rooms are refreshed as well while the event stream is not
-// connected, or always when the user asked (the pile's Refresh now), and
+// connected, while the rooms drawn are not the chosen Cube's (its read
+// failed), or always when the user asked (the pile's Refresh now), and
 // always in an apartment's view: its stream carries no Cube-level event, a
 // Cube's connection and its metadata (docs/api-v1.md, "The apartment's
 // stream"), so the rooms' own read is how the tiles learn of them.
@@ -1740,7 +1913,9 @@ function poll(rooms) {
   checkVersion();
   MassimoParts.log.loadAlerts(); // the log button's sign
   return loadCubes().then((fresh) => {
-    if (fresh && (rooms || state.apt || !state.eventsOpen)) return loadRooms();
+    if (!fresh) return;
+    if (rooms || state.apt || !state.eventsOpen || state.roomsOf !== state.serial) return loadRooms();
+    readWorks(); // rooms.js: the rooms drawn are the chosen Cube's, which the stream keeps
   }).catch(() => {});
 }
 
@@ -1758,6 +1933,7 @@ function clearCubeData() {
     if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
   }
   Object.assign(state, { cubes: [], found: [], rooms: [], unlisted: [], roomsOf: null, apt: null, details: {}, ui: {}, lastPoll: null });
+  forgetElsewhere(); // rooms.js: they name the user before's Cubes and rooms
   // the apartment is forgotten with the rest, its choice stored as the Cube's is: the next sign-in settles it (settleApartment) by who is in
   renderRooms(); // rooms.js
   renderHomeNotice(); // the header with it (home.js)
@@ -1769,6 +1945,7 @@ function clearCubeData() {
 // start waits for, a sign-out's start and a card left that the running
 // page stood still behind (login.js).
 function startPolling() {
+  if (state.maintShown || state.maintWaiting) return; // the mode shut the page out: nothing is read behind it
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(() => poll(false), state.settings.poll * 1000);
 }
@@ -1819,7 +1996,7 @@ const EVENTS_RETRY_MAX_MS = 60000;
 let eventsRetry = EVENTS_RETRY_MS;
 let eventsTimer = null;
 const cubeStream = { gen: 0, connecting: false, last: null }; // the Cube's: gen counts its connections, an outdated one does nothing
-const aptStream = { gen: 0, retry: EVENTS_RETRY_MS, timer: null, last: null }; // the apartment's
+const aptStream = { gen: 0, retry: EVENTS_RETRY_MS, timer: null, last: null, lost: false }; // the apartment's; lost: an error since it was last open
 // last is the last event id read and what it is of (a Cube's serial, or "apt:<uid>"): the next stream of it sends it as last_event_id
 // and resumes after it, without the state burst, or answers resync when it cannot.
 
@@ -1873,13 +2050,13 @@ function ensureCubeEvents() {
 async function connectEvents() {
   // a page standing still behind the first owner's card opens no stream: the card opens it again where it is left
   // (askLogin, login.js; AP FirstOwner, D35), whatever asks meanwhile (a restart's end, serverBack)
-  if (loginPromise && loginPromise.ask && loginPromise.ask.still) return;
+  if (state.maintShown || state.maintWaiting || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
   closeEvents();
   await Promise.all([connectCubeEvents(), state.apt ? connectAptEvents() : undefined]);
 }
 
 async function connectCubeEvents() {
-  if (loginPromise && loginPromise.ask && loginPromise.ask.still) return;
+  if (state.maintShown || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return; // as connectEvents
   closeCubeEvents();
   if (cubeless()) return; // the apartment's stream is the only one a user the page reads no Cube route for has
   const gen = cubeStream.gen;
@@ -1956,9 +2133,13 @@ async function connectCubeEvents() {
   // inRoom says whether a device, by its radio address, is a thermostat of
   // one of the rooms.
   const inRoom = (rf) => state.rooms.some((r) => r.devices.some((d) => d.rf_address === rf && isThermostat(d)));
+  // drawn says whether the rooms drawn are this stream's Cube's: another
+  // Cube may list the same radio address or room number, so that only then
+  // does an event change what a room or a device shows.
+  const drawn = () => state.roomsOf === serial;
   on("state", (ev) => {
     const data = JSON.parse(ev.data);
-    if (rooms() && data.state) updateDevice(data.state);
+    if (rooms() && data.state && drawn()) updateDevice(data.state);
     if (!initial && !(data.state && data.state.virtual)) MassimoParts.log.event(data); // the log is the real devices
     // the Cube gained or lost the state of a thermostat of a room: the one
     // that stands for the room, the first of its order with the dead passed
@@ -1994,7 +2175,7 @@ async function connectCubeEvents() {
   // A device's battery level changed: its row's badge follows (rooms.js),
   // and the parts that follow the server see it as before.
   on("battery", logged((data) => {
-    if (rooms()) updateBattery(data);
+    if (rooms() && drawn()) updateBattery(data);
     MassimoParts.serverEvent(data);
   }));
   // A write a device has not shown by its deadline, or showed late: the
@@ -2022,7 +2203,7 @@ async function connectCubeEvents() {
     if (!rooms()) return;
     // the device's entry with its new configuration (its eco and comfort
     // temperatures, which mark its setpoint), as a state event brings it
-    if (data && data.state && !data.state.virtual) updateDevice(data.state);
+    if (data && data.state && !data.state.virtual && drawn()) updateDevice(data.state);
     // a thermostat of a room with new presets: the room's eco and comfort,
     // decided over its thermostats (room.eco_temp, room.comfort_temp), which
     // mark the tile's setpoint and More's presets, may be others
@@ -2060,6 +2241,7 @@ async function connectCubeEvents() {
 // dropped where another apartment is chosen by the time it comes. An apartment gone or no longer the caller's (leavesApartment) leaves
 // the view; any other refusal retries.
 async function connectAptEvents() {
+  if (state.maintShown) return; // the maintenance card stands: a ticket asked behind it would be refused, and asked again
   if (loginPromise && loginPromise.ask && loginPromise.ask.still) return;
   closeAptEvents();
   const gen = aptStream.gen;
@@ -2091,6 +2273,8 @@ async function connectAptEvents() {
   es.onopen = () => {
     state.aptEventsOpen = true;
     aptStream.retry = EVENTS_RETRY_MS;
+    if (aptStream.lost) MassimoParts.log.apartmentResumed(); // the view of setpoint changes reads what it missed
+    aptStream.lost = false;
   };
   // An error, or the end of a stream the server closed (at a change of the apartment's rooms or Cubes), opens a new one with a fresh
   // ticket, which resumes by the last id; the rooms are read again meanwhile, as the poll reads them.
@@ -2099,19 +2283,24 @@ async function connectAptEvents() {
     es.close();
     state.aptEvents = null;
     state.aptEventsOpen = false;
+    aptStream.lost = true;
     if (scopeApartments()) rereadScope().catch(() => {}); // the server ends a bounded user's streams where its scope changed: who is in is read again
     loadRooms().catch(() => {});
     retryAptEvents(gen);
   };
   // one Cube of the apartment could not be resumed: its rooms are read again, with the others' (the Cubes' own parts have nothing to follow)
-  on("resync", () => loadRooms().catch(() => {}));
+  on("resync", () => {
+    loadRooms().catch(() => {});
+    MassimoParts.log.apartmentResumed();
+  });
   // A scoped user has no Cube stream: its own notifications of the apartment's rooms come on this one, as toasts (AP Apartments v1.5, Block 11);
   // for any other the server sends none here, the Cube's stream carries them.
   on("notification", (ev) => notifyToast(JSON.parse(ev.data).notification));
   // An apartment's stream has the rooms' events alone: a battery's level, a configuration and the rest that changes what a tile shows,
-  // which the rooms' read gives, as a Cube's does; nothing of the Cube's own, and no line of the log.
+  // which the rooms' read gives, as a Cube's does; nothing of the Cube's own, and no line of the log, but for its view of setpoint changes.
   on("state", (ev) => {
     const data = JSON.parse(ev.data);
+    if (!(data.state && data.state.virtual)) MassimoParts.log.apartmentEvent(data);
     if (data.state) updateDevice(data.state, data.cube);
   });
   on("battery", (ev) => {
@@ -2172,6 +2361,7 @@ function applyLanguage() {
 // init starts the page once English and the chosen language are loaded.
 async function init() {
   state.token = await readToken();
+  if (state.maint) MassimoParts.signIn.maintenance("session");
   await oidcReturn(); // login.js: back from a provider's sign-in, before the page reads its address
   state.serial = readStored("massimo.serial");
   loadSettings();
@@ -2184,6 +2374,7 @@ async function init() {
   await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
+  if (state.maintShown) return; // the page loads anew once the mode has ended
   settleApartment(); // the apartment chosen last, as the Cube is, for a holder of apartments: its name stored with it, and a read that finds it gone leaves it (apartmentGone)
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar

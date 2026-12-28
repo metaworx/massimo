@@ -539,7 +539,7 @@ func startWithSecondCube(t *testing.T, extra ...startOpt) (*rig, *runtime) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { second.Close() })
+	testkit.Cleanup(t, func() { second.Close() })
 	r := startServer(t, append([]startOpt{rooms(), stored(), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2})}, extra...)...)
 	var rt2 *runtime
 	testkit.Eventually(t, "the second Cube's lives", func() bool {
