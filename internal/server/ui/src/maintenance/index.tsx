@@ -17,6 +17,7 @@
 import { mounter } from "../shared/region";
 import { Limits } from "./Limits";
 import { Maintenance } from "./Maintenance";
+import { forgetSwitch } from "./Switch";
 import { forgetMaintenance, loadReboot, loadRestart, loadSettings, quiet } from "./store";
 import { onView } from "../shared/pages";
 
@@ -26,7 +27,10 @@ const mount = mounter("sys-maint-body", () => <Maintenance />);
 const mountLimits = mounter("sys-limits-body", () => <Limits />);
 
 /** signedOut forgets what the card kept of the user who was signed in (MassimoParts.signedOut, index.ts). */
-export const signedOut = forgetMaintenance;
+export function signedOut(): void {
+  forgetSwitch();
+  forgetMaintenance();
+}
 
 // Maintenance shown: the settings' messages taken back, then the announcement, the intervals and the limits, the restart's row and the reboot's read
 onView("maint", () => {

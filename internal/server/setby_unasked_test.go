@@ -850,3 +850,524 @@ func TestSetByReadingWhatIsKnown(t *testing.T) {
 		t.Error("not read at a connection")
 	}
 }
+
+// Room 1 of the fixture: a WT and two RTs.
+const (
+	linkedWT  cube.RFAddress = 0x0a0201
+	linkedRT  cube.RFAddress = 0x0a0202
+	linkedRT2 cube.RFAddress = 0x0a0203
+)
+
+var linkedDevices = []cube.RFAddress{linkedWT, linkedRT, linkedRT2}
+
+// flat is a day at one temperature.
+func flat(temp float64) []cube.SwitchPoint { return []cube.SwitchPoint{{Temp: temp, Until: 24 * 60}} }
+
+// ownProgrammes gives each device of days its week programme of every
+// day, and puts the WT's C line behind the RTs', so that the WT is not
+// first in the server's list of devices.
+func ownProgrammes(t *testing.T, days map[cube.RFAddress][]cube.SwitchPoint) startOpt {
+	t.Helper()
+	return changeGreeting(func(g []cube.Message) []cube.Message {
+		var out []cube.Message
+		var wall cube.Message
+		for _, m := range g {
+			rf, data, ok := strings.Cut(m.Data, ",")
+			if m.Type != 'C' || !ok {
+				out = append(out, m)
+				continue
+			}
+			for device, day := range days {
+				if rf != device.String() {
+					continue
+				}
+				var week cube.WeekProgram
+				for i := range week {
+					week[i] = day
+				}
+				enc, err := cube.EncodeWeekProgram(week)
+				raw, err2 := base64.StdEncoding.DecodeString(data)
+				if err != nil || err2 != nil {
+					t.Fatal(err, err2)
+				}
+				at := 0x1d
+				if cube.DeviceType(raw[4]) == cube.DeviceWallThermostat {
+					at = 0x16
+				}
+				copy(raw[at:], enc)
+				m.Data = rf + "," + base64.StdEncoding.EncodeToString(raw)
+			}
+			if rf == linkedWT.String() {
+				wall = m
+				continue
+			}
+			out = append(out, m)
+		}
+		if i := slices.IndexFunc(out, func(m cube.Message) bool { return m.Type == 'L' }); i >= 0 && wall.Type != 0 {
+			return slices.Insert(out, i, wall)
+		}
+		return append(out, wall)
+	})
+}
+
+// linkedRig is a server at 19:31 by the Cube's clock whose room 1 holds
+// days, its three devices in auto at 17 °C, with a clock of the server's
+// that the test moves.
+func linkedRig(t *testing.T, days map[cube.RFAddress][]cube.SwitchPoint, opts ...startOpt) (*rig, *testkit.Clock) {
+	t.Helper()
+	clock := testkit.NewClock(time.Now())
+	r := byRig(t, linkedDevices, append([]startOpt{ownProgrammes(t, days), cubeAt(19, 31),
+		editOptions(func(o *Options) { o.clock = kitClock{clock} })}, opts...)...)
+	// In one reading, which a quiet server takes too.
+	reading(t, r, "auto", map[cube.RFAddress]float64{linkedWT: 17, linkedRT: 17, linkedRT2: 17})
+	clock.Add(time.Second)
+	return r, clock
+}
+
+// switching is a room in which the RT alone switches, from 17 to 21 °C
+// at 19:30: the WT and the other RT hold 17.
+func switching() map[cube.RFAddress][]cube.SwitchPoint {
+	return map[cube.RFAddress][]cube.SwitchPoint{linkedWT: flat(17), linkedRT: evening, linkedRT2: flat(17)}
+}
+
+// isLinked fails unless ev is linked, which nobody sent, and names partner.
+func isLinked(t *testing.T, ev event, partner cube.RFAddress) {
+	t.Helper()
+	isBy(t, ev, setByLinked, "")
+	if ev.Command != 0 || ev.Summary["remote"] != nil || ev.Summary["via"] != nil || ev.RealUser != nil || ev.EffectiveUser != nil {
+		t.Errorf("%s %+v names somebody: %+v", ev.Device, ev.Changes, ev)
+	}
+	if got := ev.Summary["partner"]; got != partner.String() {
+		t.Errorf("%s %+v: partner %v, want %s", ev.Device, ev.Changes, got, partner)
+	}
+}
+
+// isDevice fails unless ev is the device's own, with no partner.
+func isDevice(t *testing.T, ev event) {
+	t.Helper()
+	isUnsent(t, ev, setByDevice)
+	if ev.Summary["partner"] != nil {
+		t.Errorf("%s %+v: a partner: %+v", ev.Device, ev.Changes, ev.Summary)
+	}
+}
+
+// Where the devices of a room hold different week programmes, one that
+// takes the setpoint another's switch set follows it, also through a
+// third, until linkedWithin after that switch; a change of mode with it
+// does not, nor does a device that was turned away by hand meanwhile.
+func TestSetByFollowingALinkedDevice(t *testing.T) {
+	t.Parallel()
+	r, clock := linkedRig(t, switching())
+	isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+	isLinked(t, stateOf(t, r, "", linkedRT2, "", 21), linkedRT)
+	isDevice(t, stateOf(t, r, "", linkedRT, "", 25))
+	// Through the other RT, which came to 21 by following.
+	clock.Add(linkedWithin)
+	isLinked(t, stateOf(t, r, "", linkedWT, "", 21), linkedRT2)
+	isDevice(t, stateOf(t, r, "", linkedRT2, "", 23))
+	isDevice(t, stateOf(t, r, "", linkedRT2, "", 21))
+	// The mode changing with it is somebody's press.
+	isDevice(t, stateOf(t, r, "", linkedRT, "manual", 21))
+}
+
+// The five minutes are the switch's, not renewed by each device that
+// follows.
+func TestSetByAChainEndsWithItsSwitch(t *testing.T) {
+	t.Parallel()
+	r, clock := linkedRig(t, switching())
+	isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+	clock.Add(linkedWithin)
+	isLinked(t, stateOf(t, r, "", linkedRT2, "", 21), linkedRT)
+	clock.Add(time.Second)
+	isDevice(t, stateOf(t, r, "", linkedWT, "", 21))
+}
+
+// The WT is named where more than one fits.
+func TestSetByNamesTheWT(t *testing.T) {
+	t.Parallel()
+	r, _ := linkedRig(t, switching())
+	isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+	isLinked(t, stateOf(t, r, "", linkedWT, "", 21), linkedRT)
+	isLinked(t, stateOf(t, r, "", linkedRT2, "", 21), linkedWT)
+}
+
+// Where the devices of a room hold one week programme, they switch
+// minutes apart, and a hand that turns them back or on and back meanwhile
+// is never a linked device's work.
+func TestSetByAHandTurnWithOneProgramme(t *testing.T) {
+	t.Parallel()
+	one := map[cube.RFAddress][]cube.SwitchPoint{linkedWT: evening, linkedRT: evening, linkedRT2: evening}
+	t.Run("back before the others switched", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one)
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		clock.Add(20 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 17))
+	})
+	t.Run("back before the switch by the Cube's clock", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one, cubeAt(19, 27))
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		clock.Add(20 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 17))
+	})
+	t.Run("back to a hand's setpoint", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one)
+		for _, rf := range linkedDevices {
+			isDevice(t, stateOf(t, r, "", rf, "", 23))
+		}
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		clock.Add(20 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 23))
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 23))
+	})
+	t.Run("away and back, one late", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one)
+		for _, rf := range linkedDevices {
+			isUnsent(t, stateOf(t, r, "", rf, "", 21), setByProgram)
+		}
+		for _, temp := range []float64{23, 21} {
+			clock.Add(30 * time.Second)
+			isDevice(t, stateOf(t, r, "", linkedWT, "", temp))
+			isDevice(t, stateOf(t, r, "", linkedRT, "", temp))
+		}
+	})
+	t.Run("away, one switches late, and back", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one)
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		clock.Add(time.Minute)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 23))
+		clock.Add(30 * time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT2, "", 21), setByProgram)
+		clock.Add(30 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 21))
+	})
+	t.Run("away, and back as one switches late, in one reading", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one, quiet())
+		for _, temp := range []float64{21, 23} {
+			clock.Add(time.Minute)
+			reading(t, r, "", map[cube.RFAddress]float64{linkedWT: temp})
+		}
+		clock.Add(30 * time.Second)
+		reading(t, r, "", map[cube.RFAddress]float64{linkedWT: 21, linkedRT: 21, linkedRT2: 21})
+		isDevice(t, newestState(t, r, linkedWT))
+	})
+	t.Run("back at a device whose clock is far ahead", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one, cubeAt(19, 11))
+		// Two days on which the WT switched at 19:10 by the Cube's clock.
+		for _, day := range []int{1, 2} {
+			for minute, temp := range []float64{17, 21} {
+				r.rt.devClocks.Report(linkedWT.String(), time.Date(2026, 1, day, 19, 9+minute, 0, 0, time.UTC),
+					devclock.Report{Initialized: true, Valid: true, Auto: true, Setpoint: &temp, AutoDST: true})
+			}
+		}
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 21), setByProgram)
+		clock.Add(20 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 17))
+	})
+	t.Run("back as another switches, in one reading", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, one, quiet())
+		clock.Add(time.Second)
+		reading(t, r, "", map[cube.RFAddress]float64{linkedWT: 21})
+		clock.Add(time.Second)
+		reading(t, r, "", map[cube.RFAddress]float64{linkedWT: 17, linkedRT: 21, linkedRT2: 21})
+		isDevice(t, newestState(t, r, linkedWT))
+	})
+}
+
+// A device in manual takes no other's switch, and one in manual sets no
+// other back.
+func TestSetByNoLinkInManual(t *testing.T) {
+	t.Parallel()
+	r, clock := linkedRig(t, switching())
+	for _, rf := range []cube.RFAddress{linkedWT, linkedRT2} {
+		isDevice(t, stateOf(t, r, "", rf, "manual", 0))
+	}
+	clock.Add(time.Second)
+	isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+	isDevice(t, stateOf(t, r, "", linkedRT2, "", 21))
+	isDevice(t, stateOf(t, r, "", linkedRT, "", 17))
+}
+
+// A device that its own programme switched away, and that goes back
+// within linkedWithin to what another held all the time, is set back,
+// named by the WT; after that time, or to another setpoint, it is not.
+func TestSetByBeingSetBack(t *testing.T) {
+	t.Parallel()
+	t.Run("set back", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, switching())
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		clock.Add(linkedWithin)
+		isLinked(t, stateOf(t, r, "", linkedRT, "", 17), linkedWT)
+		// Its own last change is not the programme's any more.
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 25))
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 17))
+	})
+	t.Run("too late", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, switching())
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		clock.Add(linkedWithin + time.Second)
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 17))
+	})
+	t.Run("not to what it left", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, switching())
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 18))
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 18))
+	})
+	t.Run("not switched by its programme", func(t *testing.T) {
+		t.Parallel()
+		r, _ := linkedRig(t, switching())
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 25))
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 17))
+	})
+	t.Run("after the partner's gap", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, switching())
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		clock.Add(time.Second)
+		for _, rf := range []cube.RFAddress{linkedWT, linkedRT2} {
+			r.kill(rf)
+			comeBack(t, r, rf)
+		}
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 17))
+	})
+	t.Run("after a short loss", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, switching())
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		lose(t, r, clock, time.Second, func() {})
+		deafen(r, linkedDevices...)
+		isDevice(t, stateOf(t, r, "", linkedRT, "", 17))
+	})
+}
+
+// A turn by hand shows at both devices, and each of the rows is the
+// device's: to a new value, and back to what the programme switched away
+// from, which the partner held only until this turn.
+func TestSetByAHandTurnAtLinkedDevices(t *testing.T) {
+	t.Parallel()
+	days := switching()
+	r, clock := linkedRig(t, days)
+	isDevice(t, stateOf(t, r, "", linkedRT2, "", 18)) // holds nothing of what follows
+	isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+	clock.Add(time.Second)
+	isLinked(t, stateOf(t, r, "", linkedWT, "", 21), linkedRT)
+	for _, temp := range []float64{25, 17} {
+		clock.Add(time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", temp))
+		isDevice(t, stateOf(t, r, "", linkedRT, "", temp))
+	}
+}
+
+// A turn back to what a third device held all the time cannot be told
+// from being set back by it; the row of the next device does not follow
+// that one.
+func TestSetByNothingFollowsASetBackDevice(t *testing.T) {
+	t.Parallel()
+	r, clock := linkedRig(t, switching())
+	isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+	isLinked(t, stateOf(t, r, "", linkedWT, "", 21), linkedRT)
+	clock.Add(time.Second)
+	isLinked(t, stateOf(t, r, "", linkedRT, "", 17), linkedRT2)
+	isDevice(t, stateOf(t, r, "", linkedWT, "", 17))
+}
+
+// Only a watched, shown RT or WT of the same room that is known to hold
+// the setpoint counts, and only one that came to it lately and by a
+// programme.
+func TestSetByNoLinkedDevice(t *testing.T) {
+	t.Parallel()
+	for name, without := range map[string]func(*testing.T, *rig, *testkit.Clock){
+		"too late": func(_ *testing.T, _ *rig, c *testkit.Clock) { c.Add(linkedWithin + time.Second) },
+		"hidden":   func(_ *testing.T, r *rig, _ *testkit.Clock) { hide(r, linkedRT) },
+		"not watched": func(t *testing.T, r *rig, _ *testkit.Clock) {
+			r.kill(linkedRT)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, clock := linkedRig(t, switching())
+			isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+			without(t, r, clock)
+			isDevice(t, stateOf(t, r, "", linkedWT, "", 21))
+		})
+	}
+	t.Run("another room", func(t *testing.T) {
+		t.Parallel()
+		days := switching()
+		days[nobodyRT] = flat(17)
+		r, clock := linkedRig(t, days)
+		deafen(r, nobodyRT)
+		autoAt(t, r, nobodyRT, 17)
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		isDevice(t, stateOf(t, r, "", nobodyRT, "", 21))
+	})
+	t.Run("moved here since", func(t *testing.T) {
+		t.Parallel()
+		days := switching()
+		days[nobodyRT] = flat(17)
+		r, clock := linkedRig(t, days)
+		deafen(r, nobodyRT)
+		autoAt(t, r, nobodyRT, 17)
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		r.fc.SetDeaf(linkedRT, false) // it takes the move
+		putAs(t, r, "", "/devices/0a0202", `{"room_id":2,"copy":false}`)
+		// The new room comes with the C lines of a greeting.
+		if err := r.rt.client.Reconnect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		testkit.Eventually(t, "the RT in room 2", func() bool {
+			c := r.rt.client.Snapshot().Config(linkedRT)
+			return r.rt.client.Connected() && c != nil && c.RoomID == 2
+		}, awayWait)
+		r.rt.pumpSync(t)
+		// The links of the move asked for a state, which is not this turn.
+		r.rt.asked.forget(nobodyRT)
+		isDevice(t, stateOf(t, r, "", nobodyRT, "", 21))
+	})
+	t.Run("asked for at the partner", func(t *testing.T) {
+		t.Parallel()
+		r, _ := linkedRig(t, switching())
+		// The partner's own programme first: the request's change after it
+		// is the one that counts.
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		putAs(t, r, "", "/devices/0a0202/setpoint", `{"mode":"auto","temp":23}`)
+		isBy(t, stateOf(t, r, "", linkedRT, "", 23), setByUser, "")
+		r.rt.asked.forget(linkedWT)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 23))
+	})
+	t.Run("after a gap", func(t *testing.T) {
+		t.Parallel()
+		r, clock := linkedRig(t, switching())
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+		lose(t, r, clock, time.Second, func() {
+			temp := 21.0
+			if err := r.fc.SetState(linkedWT, fakecube.State{Setpoint: &temp}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		isUnsent(t, newestState(t, r, linkedWT), setByUnseen)
+	})
+}
+
+// reading gives the devices the setpoints, the mode where one is given,
+// in one L line, and waits until the server has taken it in. The rig is
+// quiet, so that no poll reads between two of them.
+func reading(t *testing.T, r *rig, mode string, setpoints map[cube.RFAddress]float64) {
+	t.Helper()
+	for rf, temp := range setpoints {
+		st := fakecube.State{Setpoint: &temp}
+		if mode != "" {
+			st.Mode = &mode
+		}
+		if err := r.fc.SetState(rf, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.rt.client.Send(t.Context(), cube.CmdList); err != nil {
+		t.Fatal(err)
+	}
+	for rf, temp := range setpoints {
+		deviceShows(t, r, rf, "the reading", func(st cube.DeviceState) bool { return st.Setpoint != nil && *st.Setpoint == temp })
+	}
+}
+
+// Where both rows come from one reading, the follower's may be handled
+// first: the partner counts where its own programme explains what the
+// snapshot shows of it, and not for a hand's turn at both.
+func TestSetByAPartnerInTheSameReading(t *testing.T) {
+	t.Parallel()
+	rig := func(t *testing.T) *rig {
+		t.Helper()
+		r, _ := linkedRig(t, switching(), quiet())
+		return r
+	}
+	both := func(temp float64) map[cube.RFAddress]float64 {
+		return map[cube.RFAddress]float64{linkedWT: temp, linkedRT: temp}
+	}
+	t.Run("the programme's", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t)
+		reading(t, r, "", both(21))
+		isLinked(t, newestState(t, r, linkedWT), linkedRT)
+		isUnsent(t, newestState(t, r, linkedRT), setByProgram)
+	})
+	t.Run("a hand's", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t)
+		reading(t, r, "", both(25))
+		isDevice(t, newestState(t, r, linkedWT))
+		isDevice(t, newestState(t, r, linkedRT))
+	})
+	t.Run("a switch used already", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t)
+		reading(t, r, "", map[cube.RFAddress]float64{linkedRT: 21})
+		reading(t, r, "", map[cube.RFAddress]float64{linkedRT: 19})
+		reading(t, r, "", both(21))
+		isDevice(t, newestState(t, r, linkedWT))
+		isDevice(t, newestState(t, r, linkedRT))
+	})
+	t.Run("not in auto", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t)
+		reading(t, r, "manual", map[cube.RFAddress]float64{linkedRT: 17.5})
+		reading(t, r, "", both(21))
+		isDevice(t, newestState(t, r, linkedWT))
+	})
+	t.Run("a mode with it", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t)
+		reading(t, r, "manual", map[cube.RFAddress]float64{linkedRT: 17.5})
+		// The RT comes back to auto with its programme's setpoint: the
+		// WT's row, handled first, must not see that as a switch.
+		auto, temp := "auto", 21.0
+		for rf, mode := range map[cube.RFAddress]*string{linkedRT: &auto, linkedWT: nil} {
+			if err := r.fc.SetState(rf, fakecube.State{Mode: mode, Setpoint: &temp}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.rt.client.Send(t.Context(), cube.CmdList); err != nil {
+			t.Fatal(err)
+		}
+		deviceShows(t, r, linkedWT, "the reading", func(st cube.DeviceState) bool { return st.Setpoint != nil && *st.Setpoint == temp })
+		isDevice(t, newestState(t, r, linkedWT))
+	})
+}
+
+// setpoints=no_program leaves the linked changes out, with a store and
+// from memory.
+func TestSetByLinkedIsTheProgrammesInTheFilter(t *testing.T) {
+	t.Parallel()
+	for name, opts := range map[string][]startOpt{"store": {stored()}, "ring": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, append(opts, rooms(), quiet())...)
+			emitted(t, r, "0a0204", "device", 3*time.Second)
+			emitted(t, r, "0a0205", setByLinked, 2*time.Second)
+			emitted(t, r, "0a0206", "program", time.Second)
+			route := "/api/v1/cubes/KEQ0000100/log"
+			pageIs(t, r.ts, route+"?setpoints=all", "0a0204 device", "0a0205 linked", "0a0206 program")
+			pageIs(t, r.ts, route+"?setpoints=no_program", "0a0204 device")
+		})
+	}
+}

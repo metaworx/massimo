@@ -472,7 +472,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
     case "maintenance":
-      if (s.on) return t("log.sum.maintenanceOn");
+      if (s.on) return s.by ? t("log.sum.maintenanceOnBy", { by: s.by }) : t("log.sum.maintenanceOn");
       if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.maintenanceOff") });
       return t("log.sum.maintenanceOffBy", { by: s.by || "–" });
     case "invalidated":

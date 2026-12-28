@@ -121,6 +121,30 @@ func TestMaintenanceValue(t *testing.T) {
 	}
 }
 
+// The page's switch turns the mode on where it is off alone: a mode that
+// is on keeps its key, and a setting that does not parse counts as on.
+func TestSwitchMaintenanceOn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	if err := s.SwitchMaintenanceOn(ctx, Maintenance{By: "anna", KeyHash: HashToken("the first"), Sessions: []string{"stray"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwitchMaintenanceOn(ctx, Maintenance{By: "bert", KeyHash: HashToken("the second")}); !errors.Is(err, ErrMaintenanceOn) {
+		t.Errorf("on while on: %v", err)
+	}
+	m, err := s.Maintenance(ctx)
+	if err != nil || !m.On || m.By != "anna" || m.KeyHash != HashToken("the first") || len(m.Sessions) != 0 {
+		t.Errorf("the mode: %+v %v", m, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE settings SET value = 'garbage' WHERE key = ?`, MaintenanceKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwitchMaintenanceOn(ctx, Maintenance{By: "bert"}); !errors.Is(err, ErrMaintenanceOn) {
+		t.Errorf("on over a value that does not parse: %v", err)
+	}
+}
+
 // No restore switches the mode on or off.
 func TestRestoreLeavesMaintenance(t *testing.T) {
 	t.Parallel()

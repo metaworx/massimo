@@ -238,6 +238,59 @@ func TestMaintenanceSessionMakesNothing(t *testing.T) {
 	}
 }
 
+// A code step opened before the mode and answered with a session of the
+// maintenance key is refused before anything is written: no password, no
+// session, and the step and its one-time code serve after the mode.
+func TestMaintenanceSessionAnswersNoCodeStep(t *testing.T) {
+	t.Parallel()
+	r := newCodeRig(t)
+	nina, code := r.newCodeUser(t, "nina", store.RoleViewer)
+	step := r.passwordStepWith(t, "nina", code)
+	maintenanceOn(t, r.st, "olga")
+	status, session, body := enterMaintenance(t, r.ts, theMaintenanceKey)
+	if status != 200 {
+		t.Fatalf("enter: %d %s", status, body)
+	}
+	status, body = callAPI(t, r.ts, "POST", "/api/v1/login/second", session,
+		`{"pending":"`+step.Pending+`","password":"`+chosenPassword+`"}`)
+	if status != 403 || maintenanceCodeOf(body) != "maintenance_session" {
+		t.Errorf("the password: %d %s, want 403 maintenance_session", status, body)
+	}
+	if r.user(t, "nina").HasPassword {
+		t.Error("nina has a password")
+	}
+	if toks, err := r.st.Tokens(t.Context(), nina.ID); err != nil || len(toks) != 0 {
+		t.Errorf("sessions of nina: %d %v", len(toks), err)
+	}
+	if _, right, _, err := r.st.JudgeSetupCode(t.Context(), nina.ID, code, false); err != nil || !right {
+		t.Errorf("the code is not usable: %v %v", right, err)
+	}
+	maintenanceEnds(t, r.st)
+	r.wantSession(t, "after the mode", r.choose(t, step, typed), false)
+}
+
+// A session of the maintenance key still gets the proof of its own user's
+// password through the second factor's step, which a change of that
+// user's password or factor asks.
+func TestMaintenanceSessionProvesThroughSecondFactor(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.withSecond(t, "olga", store.RoleOwner)
+	maintenanceOn(t, r.st, "olga")
+	status, session, body := enterMaintenance(t, r.ts, theMaintenanceKey)
+	if status != 200 {
+		t.Fatalf("enter: %d %s", status, body)
+	}
+	step := readSecond(callAPI(t, r.ts, "POST", "/api/v1/login", session,
+		`{"user":"olga","password":"`+secondPassword+`","purpose":"proof"}`))
+	wantPending(t, "the proof", step)
+	a := readSecond(callAPI(t, r.ts, "POST", "/api/v1/login/second", session,
+		`{"pending":"`+step.Pending+`","code":"`+r.code(0)+`"}`))
+	if a.status != 200 || a.Proof == "" || a.Token != "" {
+		t.Errorf("the code: %d %s, want a proof", a.status, a.text)
+	}
+}
+
 // Every route whose pattern names a token, a key or a handover says
 // whether a session of the maintenance key is refused it.
 func TestCredentialRoutesAreClassified(t *testing.T) {

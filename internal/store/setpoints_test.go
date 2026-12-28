@@ -46,7 +46,7 @@ func TestEventsRoomAndSetpoints(t *testing.T) {
 	rows := []struct {
 		room  int64
 		setBy string
-	}{{one, ""}, {one, "user"}, {one, "program"}, {two, "device"}, {0, "program"}, {0, ""}}
+	}{{one, ""}, {one, "user"}, {one, "program"}, {two, "device"}, {0, "program"}, {0, ""}, {one, "linked"}}
 	for _, r := range rows {
 		if err := s.InsertEvent(ctx, Event{CubeID: c.ID, Time: time.Now(), Kind: "state", Data: []byte(`{}`), RoomID: r.room, SetBy: r.setBy}); err != nil {
 			t.Fatal(err)
@@ -56,10 +56,10 @@ func TestEventsRoomAndSetpoints(t *testing.T) {
 		q    EventQuery
 		want []int // indexes of rows
 	}{
-		"all":                   {EventQuery{}, []int{5, 4, 3, 2, 1, 0}},
-		"a room":                {EventQuery{RoomID: one}, []int{2, 1, 0}},
-		"setpoints":             {EventQuery{Setpoints: true}, []int{4, 3, 2, 1}},
-		"a room's setpoints":    {EventQuery{RoomID: one, Setpoints: true}, []int{2, 1}},
+		"all":                   {EventQuery{}, []int{6, 5, 4, 3, 2, 1, 0}},
+		"a room":                {EventQuery{RoomID: one}, []int{6, 2, 1, 0}},
+		"setpoints":             {EventQuery{Setpoints: true}, []int{6, 4, 3, 2, 1}},
+		"a room's setpoints":    {EventQuery{RoomID: one, Setpoints: true}, []int{6, 2, 1}},
 		"without the program":   {EventQuery{Setpoints: true, NoProgram: true}, []int{3, 1}},
 		"no program alone":      {EventQuery{NoProgram: true}, []int{3, 1}},
 		"a room, not by itself": {EventQuery{RoomID: one, NoProgram: true}, []int{1}},

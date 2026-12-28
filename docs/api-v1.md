@@ -704,6 +704,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled | the name; a narrower maximum; disabling |
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
+| `POST /api/v1/maintenance/on` | always, from a session alone | – |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -824,7 +825,8 @@ the command line on the box asks nothing either.
 
 ### Maintenance mode
 
-`massimo maintenance on` on the server (docs/server.md, "Maintenance mode")
+`massimo maintenance on` on the server (docs/server.md, "Maintenance mode"),
+or an owner by `POST /api/v1/maintenance/on`,
 shuts the API while the server goes on with its own work.
 While it is on, every `/api` route answers `503` with the code `maintenance`,
 in every one of the three modes above.
@@ -1004,6 +1006,8 @@ each with the statuses it comes with and its `params`;
 | `maintenance` | 503 | – | the server is in maintenance mode, and the request is none it lets in |
 | `maintenance_off_key_only` | 403 | – | `POST /api/v1/maintenance/off` without a session the maintenance key opened |
 | `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
+| `maintenance_on_session_only` | 403 | – | `POST /api/v1/maintenance/on` with an API key, the settings file's among them |
+| `maintenance_not_here` | 403 | – | `POST /api/v1/maintenance/on` on the server an app carries on a phone |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -2286,6 +2290,8 @@ at a provider, and absent otherwise (Authentication,
 "The password asked again");
 `setup_without_code` is true for a user who may set a second factor up without
 a one-time code, and absent otherwise ("The second factor").
+`maintenance_switch` is true for an owner's own session that may switch the
+maintenance mode on (`POST /api/v1/maintenance/on`), and absent otherwise.
 
 `DELETE /api/v1/me/password-mark` forgets that a password was entered on the
 caller's session, so that its next change that gives access asks for it,
@@ -2378,11 +2384,41 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
+### POST /api/v1/maintenance/on
+
+Switches the maintenance mode on ("Maintenance mode").
+For an owner's own session alone
+(an API key, the settings file's among them, is `403` `maintenance_on_session_only`;
+another role, a limited session and an integration `403`;
+a server without a signed-in user, such as an open one, `403` `capability_owner_only`),
+with the password entered on it in the last 5 minutes
+or a proof of it in `X-Massimo-Password-Proof`
+("The password asked again"; else `403` `password_needed`).
+The server an app carries on a phone has no switch: `403` `maintenance_not_here`.
+
+The body may be left out: `{"keep_proxies": true}` leaves the Cube proxies
+and discovery open, as `maintenance on -proxies keep` does;
+without it they close.
+The answer is `200` `{"key": "…", "since": "…"}`:
+the maintenance key of the caller's user, given this once,
+with `Cache-Control: no-store`; no line, row or alert holds it,
+and the same `Idempotency-Key` does not give it again.
+From then on the caller's session is refused as every other is;
+the key enters by `enter` below.
+While the mode is on already, nothing changes and no key is given:
+the request is `503` `maintenance` as every other,
+a session of the maintenance key is `403` `maintenance_session`.
+`GET /api/v1/me` says `maintenance_switch: true` for a session
+that may use this route.
+The switch writes the log's `maintenance` warning, with who and from where,
+and the audit's `maintenance.on`.
+
 ### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
 
 The maintenance mode's two doors ("Maintenance mode").
 
-`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed,
+`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed
+or `POST /api/v1/maintenance/on` answered,
 without a token, and answers a session of the key's user
 as `POST /api/v1/login` answers a sign-in.
 The key works as often as it is entered while the mode is on.
@@ -2402,11 +2438,14 @@ and so is every caller while the mode is off.
 
 A session that `enter` opened makes nothing that outlives the mode:
 it is `403` `maintenance_session` on
+`POST /api/v1/maintenance/on`,
 `POST /api/v1/me/handover`, `/api/v1/login/handover`,
 `/api/v1/login/key`, `/api/v1/login/code`,
 `/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
 and `/api/v1/integrations/{uuid}/approve`,
-and on any sign-in that would answer a session.
+and on any sign-in that would answer a session,
+refused before a step of `/api/v1/login/second` writes anything
+(no password, linked account or recovery code is spent).
 A password's proof it gets as any session does.
 User administration stays open to it,
 one-time codes for other users included.
@@ -8202,7 +8241,8 @@ An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
 the events with `set_by` (below);
-`setpoints=no_program` those of them that are not the week programme's.
+`setpoints=no_program` those of them that are not the week programme's,
+`program` and `linked` left out.
 `room` keeps one room's events, by the room's uid
 (`GET /api/v1/cubes/{sn}/rooms`):
 a device's events are of the room it was in when the event was kept.
@@ -8270,6 +8310,7 @@ The server takes the first that fits:
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
 | `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
 | `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
+| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
 Two window cases read `device`: an RT that finds an open window by itself,
@@ -8277,8 +8318,15 @@ without a contact, cannot be told;
 and where a device's lower setpoint arrives before its contact's report,
 the opening reads `device` and only the closing reads `window`.
 Where the devices of a room hold different week programmes,
-one takes the setpoint that another's switch point set, or is set back to it,
-and mostly reads `device` too.
+one takes the setpoint that another's switch point set, or is set back to it:
+that mostly reads `linked`, and `summary.partner` is the radio address of the
+other device, the wall thermostat's where more than one fits.
+It reads `device` after an edit of the programme,
+within 5 minutes after a start of the server,
+and where a device that only followed is set back,
+or is set back after a loss of the connection.
+A turn by hand shows at both devices, and each of their rows reads `device`,
+but for the turn that looks the same.
 The mode of a change can arrive after its setpoint:
 a request's mode event has the request's `set_by`,
 an `unseen` change's, within 6 minutes and unless it is a boost, `unseen`
@@ -8406,7 +8454,7 @@ of the same Cube, or of the server for the server's own:
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below); it leaves the log after `log.keep_days` all the same |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
-| `maintenance`, the maintenance mode on at a start | the mode going off, or the next start's line |
+| `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
@@ -8831,7 +8879,9 @@ none for the move from one step to the next; at `info`, no alert, and it counts
 nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 `maintenance`, the maintenance mode:
-at `warn` at each start while it is on (`on` true, `since`, `proxies_kept`),
+at `warn` where an owner switches it on from the page
+(`on` true, `by` with `remote`, `since`, `proxies_kept`)
+and at each start while it is on (`on` true, `since`, `proxies_kept`),
 at `info` where it goes off (`on` false, and `by` with `remote`, or `via`: `cli`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor

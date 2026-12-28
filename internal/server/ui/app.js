@@ -36,6 +36,8 @@ const state = {
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
   maint: false, // the page's token is a session the maintenance key opened, kept for this tab alone
   maintShown: false, // the maintenance card stands in place of the page (showMaintenance)
+  maintHold: false, // a maintenance key is being asked for or is on the screen: the card waits (holdMaintenance)
+  maintWaiting: false, // a 503 maintenance came meanwhile
   homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
@@ -149,7 +151,36 @@ function maintenanceShut(bearer) {
     if (bearer && bearer === state.token) leaveMaintenance();
     return;
   }
+  if (state.maintHold) {
+    state.maintWaiting = true;
+    stopReading();
+    return;
+  }
   showMaintenance();
+}
+
+// holdMaintenance keeps the maintenance card back while the page switches
+// the mode on and shows the key it was answered, which is shown once
+// (ui/src/maintenance/): from before the request, since the server ends the
+// stream and refuses the reads at once. What it reads stops at the first
+// refusal; releaseMaintenance, for a switch that failed, shows the card
+// then. A load of the page forgets the hold and the key with it.
+function holdMaintenance() {
+  state.maintHold = true;
+}
+
+function releaseMaintenance() {
+  state.maintHold = false;
+  if (state.maintWaiting) showMaintenance();
+}
+
+// stopReading stops the poll and the stream, and drops what waits to be
+// sent: the server takes none of it in the mode.
+function stopReading() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
+  closeEvents();
+  dropPendingSetpoints(); // rooms.js
 }
 
 // showMaintenance puts the maintenance card in place of the page and of the
@@ -157,10 +188,7 @@ function maintenanceShut(bearer) {
 function showMaintenance() {
   if (state.maintShown) return;
   state.maintShown = true;
-  if (state.pollTimer) clearInterval(state.pollTimer);
-  state.pollTimer = null;
-  closeEvents();
-  dropPendingSetpoints(); // rooms.js
+  stopReading();
   const dlg = $("login-dialog");
   dlg.onclose = null; // a sign-in card open before is gone, its asks with it
   MassimoParts.signIn.maintenance("card");
@@ -1579,7 +1607,7 @@ function clearCubeData() {
 // start waits for, a sign-out's start and a card left that the running
 // page stood still behind (login.js).
 function startPolling() {
-  if (state.maintShown) return; // the maintenance card stands: nothing is read behind it
+  if (state.maintShown || state.maintWaiting) return; // the mode shut the page out: nothing is read behind it
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(() => poll(false), state.settings.poll * 1000);
 }
@@ -1650,7 +1678,7 @@ function retryEvents(gen) {
 async function connectEvents() {
   // a page standing still behind the first owner's card opens no stream: the card opens it again where it is left
   // (askLogin, login.js; AP FirstOwner, D35), whatever asks meanwhile (a restart's end, serverBack)
-  if (state.maintShown || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
+  if (state.maintShown || state.maintWaiting || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
   closeEvents();
   const gen = eventsGen;
   // A ticket opens the stream of the Cube it was asked for alone: where
