@@ -57,13 +57,15 @@ READS = (
                "server-backup-targets/kinds": 1}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
-    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1}),
+    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1,
+              "cubes/KEQ0000100/proxy/reset-window": 1}),
     ("tiles", ROOMS_SHOWN),
     ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
-    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1}),
+    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1,
+              "cubes/KEQ0000100/proxy/reset-window": 1}),
     ("tiles", ROOMS_SHOWN),
 )
 
@@ -82,7 +84,8 @@ def test_pages_read_at_each_showing_what_they_read(page, case):
     more at a change of page, but Rooms, which polls, its rooms with it,
     and starts the poll anew, held again after it (AP ServerLimits,
     D17-A); no other page starts it. A forward guard: the page before the store passes it too,
-    from which READS was taken, Rooms' poll aside."""
+    from which READS was taken, Rooms' poll aside, and the factory reset
+    window's read on Cube settings (AP ProxyLimits, Block 3)."""
     page.evaluate(INFLIGHT)
     show_view(page, "tiles")
     assert page.evaluate(SETTLED, scaled_ms(5)), "Rooms comes to rest"

@@ -106,6 +106,9 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/events/ticket":                      "", // a read in disguise
 	"POST /api/v1/events/ticket":                                 "", // a read in disguise
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
+	"POST /api/v1/cubes/{sn}/factory-reset":                      "cube.factory_reset",
+	"POST /api/v1/cubes/{sn}/proxy/reset-window":                 "cube.reset_window.open",
+	"DELETE /api/v1/cubes/{sn}/proxy/reset-window":               "cube.reset_window.close",
 	"POST /api/v1/cubes/{sn}/pairing":                            "pairing.start",
 	"DELETE /api/v1/cubes/{sn}/pairing":                          "pairing.stop",
 	"POST /api/v1/update":                                        "update.start",
@@ -217,6 +220,7 @@ var changeLines = map[string]string{
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
+	"cube.factory_reset": "change", "cube.reset_window.open": "change", "cube.reset_window.close": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change",

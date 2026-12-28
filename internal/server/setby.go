@@ -13,7 +13,7 @@ package server
 //     time it was not watched;
 //  3. "end", a boost or a holiday that ran out;
 //  4. "unseen" again, for the mode's row that completes an unseen
-//     setpoint's;
+//     change's;
 //  5. "window", a contact of the room opened or closed just before;
 //  6. "program", a switch point of the device's week programme;
 //  7. "device": none of these, so by elimination someone or something at
@@ -36,25 +36,28 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
-// The rules' times. Each starts at 5 minutes and is not measured: AP
-// SetpointHistory, Block 1 measures them at real devices.
+// The rules' times, measured at real devices where they say so
+// (docs/cube-protocol.md, "How devices report"; AP SetpointHistory,
+// Block 1).
 const (
 	// askedKept is how long a request is kept after its send (asked.go).
-	// It starts at defaultConfirmWithin.
+	// It is defaultConfirmWithin; a sent setpoint mostly showed within
+	// seconds.
 	askedKept = 5 * time.Minute
 	// switchWithin is how far from a switch point of its week programme a
-	// setpoint change still counts as the programme's.
+	// setpoint change still counts as the programme's. The devices of a
+	// room switched up to 3 minutes apart.
 	switchWithin = roomorder.Grace
 	// contactWithin is how long after a contact opened or closed a
-	// setpoint change still counts as the window's.
+	// setpoint change still counts as the window's. Not measured.
 	contactWithin = 5 * time.Minute
-	// unseenSecondRowWithin is how long after an unseen setpoint's row the
-	// mode's row still completes it: a device reports its mode with its
-	// next report, about 45 s later. The other sources need no such rule:
-	// a mode's row that nothing else explains reads "device", which is
-	// right after a window's or a programme's, neither of which changes
-	// the mode.
-	unseenSecondRowWithin = 2 * time.Minute
+	// unseenSecondRowWithin is how long after a device's unseen change a
+	// row of its mode alone still completes it. A Cube that restarted
+	// shows a WT in manual as auto first, and its mode 140 to 290 s later:
+	// nobody touched it. The other sources need no such rule: a mode's row
+	// that nothing else explains reads "device", which is right after a
+	// window's or a programme's, neither of which changes the mode.
+	unseenSecondRowWithin = 6 * time.Minute
 )
 
 // knownRetry is how soon a failed read of the last known states is tried
@@ -71,9 +74,10 @@ type lastKnown struct {
 	// server did not watch the device: its disconnect, the server's
 	// start, a time without a valid state, or one hidden.
 	gap bool
-	// unseenAt is when an unseen setpoint's row came without a mode, for
-	// the mode's row that completes it; zero where none is open. A
-	// request's needs none: the record keeps it (asked.go).
+	// unseenAt is when an unseen change's row came, for the row of the
+	// mode alone that completes it; zero where none came, or a row changed
+	// the mode since. A setpoint's row in between and another gap leave it.
+	// A request's needs none: the record keeps it (asked.go).
 	unseenAt time.Time
 	// switched is the switch point of the week programme, in the device's
 	// time, whose temperature a change arrived at already: it explains no
@@ -157,13 +161,13 @@ func (rt *runtime) unwatched(at time.Time) {
 		rt.lost, rt.lostAt = true, at
 	}
 	for _, k := range rt.known {
-		k.gap, k.unseenAt = true, time.Time{}
+		k.gap = true
 	}
 }
 
 func (rt *runtime) unwatchedDevice(rf cube.RFAddress) {
 	if k := rt.known[rf]; k != nil {
-		k.gap, k.unseenAt = true, time.Time{}
+		k.gap = true
 	}
 }
 
@@ -244,7 +248,9 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	setpoint := slices.Contains(changed, fieldSetpoint)
 	mode := slices.Contains(changed, fieldMode)
 	unseenAt := k.unseenAt
-	k.unseenAt = time.Time{}
+	if mode {
+		k.unseenAt = time.Time{}
+	}
 	// The switch point a setpoint arrives at is used by this change,
 	// whatever its source: a turn back to its temperature later is not the
 	// programme's.
@@ -268,7 +274,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		by = setByUnseen
 	case rt.ended(snap, e.Device, changed, before, now):
 		by = setByEnd
-	case !setpoint && now.Mode != cube.ModeBoost && !unseenAt.IsZero() && s.now().Sub(unseenAt) <= unseenSecondRowWithin:
+	case mode && len(changed) == 1 && now.Mode != cube.ModeBoost && !unseenAt.IsZero() && s.now().Sub(unseenAt) <= unseenSecondRowWithin:
 		return askedBy{by: setByUnseen}, true
 	case setpoint && !mode && recent && windowMoved(c, k, before, now, open, rt.programNow(snap, e.Device)):
 		by = setByWindow
@@ -281,7 +287,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		// something the rules missed.
 		by = setByDevice
 	}
-	if by == setByUnseen && setpoint && !mode {
+	if by == setByUnseen {
 		k.unseenAt = s.now()
 	}
 	return askedBy{by: by}, true

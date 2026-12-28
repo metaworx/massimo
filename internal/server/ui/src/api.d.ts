@@ -3385,6 +3385,19 @@ export interface NewDevice {
   serial: string;
 }
 
+export interface ResetWindow {
+  open: boolean;
+  /** Left, where open */
+  seconds?: number;
+  /**
+   * Where open
+   * @format date-time
+   */
+  until?: string;
+  /** An a is on its way to the Cube */
+  sending?: boolean;
+}
+
 export interface PairingState {
   active: boolean;
   /** @format date-time */

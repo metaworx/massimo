@@ -706,6 +706,9 @@ type runtime struct {
 	// proxyLines counts the repeated lines of the proxy's clients
 	// (proxycount.go).
 	proxyLines *proxyCounter
+	// reset is the Cube's factory reset and its window for the proxy's
+	// clients (reset_window.go).
+	reset resetGate
 	// proxyLimits are what the proxy's client addresses have asked of the
 	// Cube (AP ProxyLimits, Block 2).
 	proxyLimits *proxy.Limits
@@ -714,6 +717,7 @@ type runtime struct {
 	runMu      sync.Mutex
 	cancel     context.CancelFunc
 	done       chan struct{}
+	life       <-chan struct{} // closed as its context ends (stopped)
 	client     *cubelan.Client
 	queue      *engine.Queue
 	serialMu   sync.Mutex
@@ -2113,6 +2117,10 @@ func (s *Server) routes() {
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
 	api("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
+	api("POST /api/v1/cubes/{sn}/factory-reset", "factory.reset", s.factoryReset)
+	api("POST /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.openResetWindow)
+	api("GET /api/v1/cubes/{sn}/proxy/reset-window", "read", s.getResetWindow)
+	api("DELETE /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.closeResetWindow)
 	api("POST /api/v1/cubes/{sn}/pairing", "pair", s.startPairing)
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
