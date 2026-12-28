@@ -71,7 +71,8 @@ type sentMode struct {
 	mode  string    // named as Fields' mode is
 	until time.Time // the end of the write's confirmation window
 	// known are the modes the device reported or was sent before: a report
-	// of another one is a change made elsewhere.
+	// of another one is a change made elsewhere. "" among them stands for
+	// the mode before the write, where its entry then had none.
 	known []string
 }
 
@@ -80,15 +81,23 @@ func (m sentMode) openAt(now time.Time) bool { return m.mode != "" && !now.After
 
 // report drops m where the device's reported mode, was before and is now,
 // changes to the one sent, which it shows then, or to one not known,
-// which was set elsewhere. A boost, and an entry without a mode, say
-// neither.
+// which was set elsewhere; but the first such one, where the mode before
+// the write is still open, is that mode. A boost, and an entry without a
+// mode, say neither.
 func (m *sentMode) report(was, is string) {
 	if m.mode == "" || is == was || is == "" || is == cube.ModeBoost.String() {
 		return
 	}
-	if is == m.mode || !slices.Contains(m.known, is) {
-		*m = sentMode{}
+	open := slices.Index(m.known, "")
+	switch {
+	case is == m.mode:
+	case slices.Contains(m.known, is):
+		return
+	case open >= 0:
+		m.known[open] = is
+		return
 	}
+	*m = sentMode{}
 }
 
 // NoteSentMode notes that a write the Cube took at at sent rf mode, which
@@ -96,8 +105,9 @@ func (m *sentMode) report(was, is string) {
 // A boost that begins before it does keeps mode as the one before it
 // (StateTimes.ModeBeforeBoost). A boost sent keeps what was noted, and
 // where rf still reports an earlier boost, so that no entry will show this
-// one begin, it takes that mode at once (AP SetpointModes v1.4, Block 7).
-// A device without an entry is passed over.
+// one begin, it takes that mode at once, and the longest boost counts from
+// at (AP SetpointModes v1.4, Block 7). A device without an entry is passed
+// over.
 func (s *Snapshot) NoteSentMode(rf cube.RFAddress, mode cube.Mode, at, until time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,21 +117,29 @@ func (s *Snapshot) NoteSentMode(rf cube.RFAddress, mode cube.Mode, at, until tim
 	}
 	shows, open := stateValues(s.states[rf])["mode"], t.sent.openAt(at)
 	if mode == cube.ModeBoost {
-		if open && shows == cube.ModeBoost.String() {
-			t.ModeBeforeBoost = t.sent.mode
+		if shows == cube.ModeBoost.String() {
+			t.boostSeen = at
+			if open {
+				t.ModeBeforeBoost = t.sent.mode
+			}
 		}
 		return
 	}
-	known := []string{shows}
-	if shows == cube.ModeBoost.String() {
-		known = append(known, t.ModeBeforeBoost) // the boost ends in it
-	}
+	var known []string
 	switch {
 	case open:
-		known = append(append(known, t.sent.known...), t.sent.mode)
+		known = append(slices.Clone(t.sent.known), t.sent.mode)
+		if shows != "" { // an entry without a mode adds nothing to these
+			known = append(known, shows)
+		}
 	case shows == mode.String(): // shown already
 		t.sent = sentMode{}
 		return
+	default:
+		known = []string{shows}
+	}
+	if shows == cube.ModeBoost.String() {
+		known = append(known, t.ModeBeforeBoost) // the boost ends in it
 	}
 	slices.Sort(known)
 	t.sent = sentMode{mode: mode.String(), until: until, known: slices.Compact(known)}

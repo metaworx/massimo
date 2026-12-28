@@ -445,6 +445,7 @@ func TestModeBeforeBoostSent(t *testing.T) {
 	send := func(m cube.Mode) step { return step{how: sent, mode: m} }
 	late := func(d time.Duration, st step) step { st.at = d; return st }
 	toManual, toAuto, toBoost := send(cube.ModeManual), send(cube.ModeAuto), send(cube.ModeBoost)
+	greetedBoost := step{how: greeted, entry: boost}
 	for name, c := range map[string]struct {
 		steps []step
 		want  string
@@ -472,6 +473,14 @@ func TestModeBeforeBoostSent(t *testing.T) {
 		"a boost seen first after a hold":    {[]step{seen(auto), toManual, {how: held, entry: boost}}, ""},
 		"sent to a device not heard of yet":  {[]step{toManual, seen(auto), seen(boost)}, "auto"},
 		"a later boost takes what was shown": {[]step{seen(auto), toManual, seen(boost), seen(manual), seen(auto), seen(boost)}, "auto"},
+		// The 60 minutes count from the latest boost sent in the one shown.
+		"sent and boosted again, greeted": {[]step{seen(auto), seen(boost), late(50*time.Minute, toManual), late(50*time.Minute, toBoost), late(62*time.Minute, greetedBoost)}, "manual"},
+		"boosted again, greeted":          {[]step{seen(auto), seen(boost), late(50*time.Minute, toBoost), late(62*time.Minute, greetedBoost)}, "auto"},
+		"boosted again, greeted too late": {[]step{seen(auto), seen(boost), late(50*time.Minute, toBoost), late(111*time.Minute, greetedBoost)}, ""},
+		// No mode before the write: the first other one reported is it.
+		"sent with no state, the old one":  {[]step{seen(auto), seen(invalid), toManual, seen(auto), seen(boost)}, "manual"},
+		"sent with no state, then a third": {[]step{seen(auto), seen(invalid), toManual, seen(auto), seen(holiday), seen(boost)}, "vacation"},
+		"sent with no state, shown":        {[]step{seen(auto), seen(invalid), toManual, seen(manual), seen(auto), seen(boost)}, "auto"},
 	} {
 		s := newSnapshot()
 		for _, st := range c.steps {
