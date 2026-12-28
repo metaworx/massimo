@@ -109,6 +109,13 @@ func alertSettler() store.Settler {
 	return by
 }
 
+// SettleAlertsIn has a store of the command line settle as a line of it
+// is written, for the one line of the command line's that settles an
+// alert: the maintenance mode's off (CommandLineMaintenanceOff).
+func SettleAlertsIn(ctx context.Context, st *store.Store) error {
+	return st.SetSettler(ctx, alertSettler())
+}
+
 // rowEvent is the event of a row, for settleRules: its id, its kind and
 // its level the row's, its Cube told by the row's id.
 func rowEvent(row store.Event) (event, error) {

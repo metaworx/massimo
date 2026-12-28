@@ -209,6 +209,10 @@ type Options struct {
 	SlotWait time.Duration
 	// Gap is the pause between consecutive commands.
 	Gap time.Duration
+	// RadioBurst and RadioEvery are the rate of the radio lines the queue
+	// keeps to (pace.go); the constants of those names where 0.
+	RadioBurst int
+	RadioEvery time.Duration
 	// WakeupSeconds is the z: duration before configuration writes.
 	WakeupSeconds uint8
 	Logger        *slog.Logger
@@ -280,6 +284,12 @@ func (o *Options) defaults() {
 	if o.Gap == 0 {
 		o.Gap = 200 * time.Millisecond
 	}
+	if o.RadioBurst == 0 {
+		o.RadioBurst = RadioBurst
+	}
+	if o.RadioEvery == 0 {
+		o.RadioEvery = RadioEvery
+	}
 	if o.WakeupSeconds == 0 {
 		o.WakeupSeconds = 30
 	}
@@ -320,6 +330,10 @@ type Queue struct {
 	seq     uint64
 	wake    chan struct{}
 	inFlght *entry
+
+	// radioFull is when the radio rate allows a whole burst again
+	// (pace.go); Run's goroutine alone.
+	radioFull time.Time
 }
 
 // NewQueue creates a queue for gw; Run starts it.
@@ -575,14 +589,14 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 	// preview counts them too (AP RadioHealth v1.3, D204-A).
 	pre := PreludeOf(q.gw.Snapshot(), cmd)
 	if pre.Target != 0 {
-		if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(pre.Target)); err != nil {
+		if _, err := q.sendRadio(ctx, cube.CmdResetError(pre.Target), !cmd.Passthrough); err != nil {
 			return Result{Err: fmt.Errorf("reset the communication error: %w", err), Budget: q.gw.Budget()}
 		}
 		q.opts.Logger.Info("communication error reset before a command", "device", pre.Target, "room", cmd.RoomID)
 		q.sleep(ctx, q.opts.Gap)
 	}
 	for _, room := range pre.Rooms {
-		if err := q.resetMembers(ctx, room, pre.Members[room]); err != nil {
+		if err := q.resetMembers(ctx, room, pre.Members[room], !cmd.Passthrough); err != nil {
 			return Result{Err: fmt.Errorf("reset the communication error: %w", err), Budget: q.gw.Budget()}
 		}
 	}
@@ -590,7 +604,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 		if resetForRoom(pre.Members, rf) {
 			continue
 		}
-		if err := q.resetAddressee(ctx, rf); err != nil {
+		if err := q.resetAddressee(ctx, rf, !cmd.Passthrough); err != nil {
 			return Result{Err: fmt.Errorf("reset the communication error: %w", err), Budget: q.gw.Budget()}
 		}
 	}
@@ -633,18 +647,18 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 				"duty_pct", r.DutyCycle, "free_slots", r.FreeMemorySlots)
 			res.Retried = true
 			if cmd.Target != 0 {
-				if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(cmd.Target)); err != nil {
+				if _, err := q.sendRadio(ctx, cube.CmdResetError(cmd.Target), !cmd.Passthrough); err != nil {
 					res.Err = err
 					break
 				}
 				q.sleep(ctx, q.opts.Gap)
 			}
-			if err := q.resetMembers(ctx, room, again); err != nil {
+			if err := q.resetMembers(ctx, room, again, !cmd.Passthrough); err != nil {
 				res.Err = err
 				break
 			}
 			if direct {
-				if err := q.resetAddressee(ctx, dev); err != nil {
+				if err := q.resetAddressee(ctx, dev, !cmd.Passthrough); err != nil {
 					res.Err = err
 					break
 				}
@@ -674,11 +688,17 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 // sendLine sends a radio line of cmd's, telling OnRadio of it before and
 // of its result after.
 func (q *Queue) sendLine(ctx context.Context, cmd Command, l cube.Message) (*cube.SendResult, error) {
+	if !cmd.Passthrough {
+		// Held before OnRadio is told: it is told right before the send.
+		if err := q.holdForRate(ctx); err != nil {
+			return nil, err
+		}
+	}
 	var done func(*cube.SendResult, error)
 	if q.opts.OnRadio != nil {
 		done = q.opts.OnRadio(cmd, l)
 	}
-	r, err := q.gw.SendRadio(ctx, l)
+	r, err := q.sendRadio(ctx, l, false)
 	if done != nil {
 		done(r, err)
 	}
@@ -822,9 +842,9 @@ func resetForRoom(members map[uint8][]cube.RFAddress, rf cube.RFAddress) bool {
 
 // resetMembers sends one r: for each of devs, flagged members of room,
 // and logs each.
-func (q *Queue) resetMembers(ctx context.Context, room uint8, devs []cube.RFAddress) error {
+func (q *Queue) resetMembers(ctx context.Context, room uint8, devs []cube.RFAddress, hold bool) error {
 	for _, rf := range devs {
-		if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(rf)); err != nil {
+		if _, err := q.sendRadio(ctx, cube.CmdResetError(rf), hold); err != nil {
 			return err
 		}
 		q.opts.Logger.Info("communication error reset before a room command", "device", rf, "room", room)
@@ -835,8 +855,8 @@ func (q *Queue) resetMembers(ctx context.Context, room uint8, devs []cube.RFAddr
 
 // resetAddressee sends one r: for rf, a flagged device a direct line of
 // the command addresses, and logs it with the room of its C line.
-func (q *Queue) resetAddressee(ctx context.Context, rf cube.RFAddress) error {
-	if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(rf)); err != nil {
+func (q *Queue) resetAddressee(ctx context.Context, rf cube.RFAddress, hold bool) error {
+	if _, err := q.sendRadio(ctx, cube.CmdResetError(rf), hold); err != nil {
 		return err
 	}
 	var room uint8

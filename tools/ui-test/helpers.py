@@ -77,6 +77,7 @@ import math
 import os
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -5282,6 +5283,19 @@ BACKUPS_KEEP = {"last": 50}
 def data_path(*parts):
     """A path in the set's data directory, where its massimo.db is."""
     return os.path.join(os.path.dirname(os.environ["UI_TEST_SERVE_LOG"]), *parts)
+
+
+def maintenance(*args):
+    """massimo maintenance ARGS (on, off) against the set's store, as the
+    box's owner runs it beside the server, with the binary run.sh built
+    above the set's data directory (data_path); its output. A command that
+    fails raises with what it said."""
+    work = os.path.dirname(os.path.dirname(os.environ["UI_TEST_SERVE_LOG"]))
+    run = subprocess.run([os.path.join(work, "massimo"), "-data", data_path(), "maintenance", *args],
+                         env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}, cwd=data_path(),
+                         capture_output=True, text=True, timeout=scaled(30))
+    assert run.returncode == 0, f"massimo maintenance {args}: {run.stderr}{run.stdout}"
+    return run.stdout
 
 
 def page_text(page, key, **args):

@@ -415,7 +415,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 			}
 		})
 	}
-	t.Cleanup(r.stop)
+	// Not t.Cleanup: the finished test would keep the rig, the server and
+	// its routes among them (testkit.Cleanup).
+	testkit.Cleanup(t, r.stop)
 	if !c.given {
 		r.s.mu.RLock()
 		r.rt = r.s.cubes[strings.ToLower(o.Cubes[0].Serial)]
