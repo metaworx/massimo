@@ -502,10 +502,68 @@ func render(r reference, page string) string {
 	return strings.Join(out, "\n")
 }
 
+// generatedShape reports whether a region's text has a form the renderer
+// writes: nothing, as between two markers just added, tables, or a
+// command's purpose, synopsis and table. Where it has not, a marker stands
+// in the wrong place, and writing would take what was written by hand.
+func generatedShape(id, text string) bool {
+	if strings.TrimSpace(text) == "" {
+		return true
+	}
+	lines := strings.Split(text, "\n")
+	if strings.HasPrefix(id, regionCommand) {
+		if len(lines) < 3 || lines[0] == "" || strings.ContainsAny(lines[0][:1], "#|`-") || lines[1] != "" || lines[2] != "```text" {
+			return false
+		}
+		end := slices.Index(lines[3:], "```")
+		if end < 0 {
+			return false
+		}
+		lines = lines[3+end+1:]
+	}
+	return !slices.ContainsFunc(lines, func(l string) bool {
+		return l != "" && !strings.HasPrefix(l, "|") && !(strings.HasPrefix(id, regionCommand) && strings.HasPrefix(l, "Its flags are those of "))
+	})
+}
+
+// leftovers are the starts of lines only the renderer writes: outside a
+// region they are what an end marker moved up left behind.
+func leftovers() []string {
+	out := []string{"| `-", "| [`", "| `massimo ", "Its flags are those of ", "```text", "| Flag | Value |", "| Option | Value |", "| Older name |"}
+	for _, sec := range sections() {
+		out = append(out, "| "+sec.title+" | What it does |")
+	}
+	return out
+}
+
+// strayLines are the lines that stand where none may: a conflict's markers
+// anywhere, and outside the regions what only the renderer writes.
+func strayLines(page, outside string) []string {
+	var faults []string
+	for n, l := range strings.Split(page, "\n") {
+		if l == "=======" || strings.HasPrefix(l, "<<<<<<<") || strings.HasPrefix(l, ">>>>>>>") || strings.HasPrefix(l, "|||||||") {
+			faults = append(faults, fmt.Sprintf("line %d: a conflict marker", n+1))
+		}
+	}
+	for _, l := range strings.Split(outside, "\n") {
+		if slices.ContainsFunc(leftovers(), func(start string) bool { return strings.HasPrefix(l, start) }) {
+			faults = append(faults, fmt.Sprintf("generated text outside a region, an end marker in the wrong place: %q", l))
+		}
+	}
+	return faults
+}
+
 // markerFaults are what is wrong with the page's markers: a region that is
-// not closed, not opened, there twice, missing, or none the program gives.
+// not closed, not opened, there twice, missing, none the program gives, or
+// in the wrong place; and a conflict's markers.
 func markerFaults(r reference, page string) []string {
-	_, regions, _, faults := splitRegions(page)
+	outside, regions, _, faults := splitRegions(page)
+	faults = append(faults, strayLines(page, outside)...)
+	for id, text := range regions {
+		if !generatedShape(id, text) {
+			faults = append(faults, fmt.Sprintf("the region %q holds what the program does not write: a marker stands in the wrong place", id))
+		}
+	}
 	ids := regionIDs(r)
 	for _, id := range ids {
 		if _, ok := regions[id]; !ok {
@@ -577,20 +635,45 @@ func checkPage(r reference, page string) []string {
 
 var codeSpan = regexp.MustCompile("`([^`]+)`")
 
+var (
+	quoteMark = regexp.MustCompile(`^ {0,3}(> ?)+`)
+	listItem  = regexp.MustCompile(`^ {0,3}([-*+]|[0-9]+\.) `)
+)
+
 // commandLines are the lines of the text's fenced code blocks, of
-// backticks or tildes, and its code spans.
+// backticks or tildes, those in a block quote too, of its indented code
+// blocks outside lists, and its code spans.
 func commandLines(text string) []string {
 	var out, prose []string
 	fence, joined := "", ""
+	quoted, list, blank, indented := false, false, true, false
 	for _, line := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(line)
+		mark := quoteMark.FindString(line)
+		if fence != "" && !quoted {
+			mark = ""
+		}
+		t := strings.TrimSpace(line[len(mark):])
+		if fence == "" {
+			code := t != "" && !list && (blank || indented) && (strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t"))
+			switch {
+			case listItem.MatchString(line):
+				list = true
+			case t != "" && line[0] != ' ' && line[0] != '\t':
+				list = false
+			}
+			blank, indented = t == "", code
+			if code {
+				out = append(out, t)
+				continue
+			}
+		}
 		switch {
 		case fence == "" && (strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~")):
-			fence = t[:len(t)-len(strings.TrimLeft(t, t[:1]))]
+			fence, quoted = t[:len(t)-len(strings.TrimLeft(t, t[:1]))], mark != ""
 		case fence == "":
 			prose = append(prose, line)
 		case strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "":
-			fence = ""
+			fence, blank = "", false
 		case strings.HasSuffix(t, "\\"):
 			joined += strings.TrimSuffix(t, "\\") + " "
 		default:
@@ -618,7 +701,8 @@ func checkCommandLines(r reference, text string) []string {
 var (
 	quoted      = regexp.MustCompile(`(^|[\s=])("[^"]*"|'[^']*')`)
 	placeholder = regexp.MustCompile(`<[^<>\s][^<>]*>`)
-	operators   = regexp.MustCompile(`&&|\|\||[|;]|\$\(`)
+	operators   = regexp.MustCompile(`&&|\|\||[|;&]|\$\(`)
+	prompt      = regexp.MustCompile(`^(PS )?[A-Za-z]:\\[^>]*>`)
 	assignment  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 )
 
@@ -634,12 +718,16 @@ func isProgram(word string) bool {
 func (r reference) commandLine(line string) error {
 	line = quoted.ReplaceAllStringFunc(line, func(q string) string {
 		m := quoted.FindStringSubmatch(q)
+		// A command substituted inside quotes is run all the same.
+		if strings.Contains(m[2], "$(") {
+			return q
+		}
 		if isProgram(strings.Trim(m[2], `"'`)) {
 			return m[1] + "massimo"
 		}
 		return m[1] + "quoted"
 	})
-	for _, part := range operators.Split(placeholder.ReplaceAllString(line, "<x>"), -1) {
+	for _, part := range operators.Split(placeholder.ReplaceAllString(prompt.ReplaceAllString(line, ""), "<x>"), -1) {
 		if err := r.oneCommand(part); err != nil {
 			return err
 		}
@@ -648,25 +736,28 @@ func (r reference) commandLine(line string) error {
 }
 
 // words are the words of one command, without what stands before the
-// program: a prompt, sudo with its options and settings for the run.
+// program: a prompt, sudo, env, time and nohup with their options, and
+// settings for the run.
 func words(line string) []string {
 	var out []string
 	for _, w := range strings.Fields(line) {
 		if strings.HasPrefix(w, "#") || w == ">" || w == ">>" {
 			break
 		}
-		if w = strings.Trim(w, "[](),"); w != "" && w != "..." && w != "…" {
+		if w = strings.Trim(w, "[](),\"'"); w != "" && w != "..." && w != "…" {
 			out = append(out, w)
 		}
 	}
-	sudo := false
+	sudo, wrapped := false, false
 	for len(out) > 0 {
 		switch w := out[0]; {
 		case w == "sudo":
 			sudo = true
 		case sudo && (w == "-u" || w == "-g") && len(out) > 1:
 			out = out[1:]
-		case sudo && strings.HasPrefix(w, "-"), w == "$", w == "&", assignment.MatchString(w):
+		case w == "env", w == "time", w == "nohup":
+			wrapped = true
+		case (sudo || wrapped) && strings.HasPrefix(w, "-"), w == "$", assignment.MatchString(w):
 		default:
 			return out
 		}
@@ -927,6 +1018,22 @@ func TestCommandReferenceFaults(t *testing.T) {
 	t.Run("a marker at fault", func(t *testing.T) {
 		begin := func(id string) string { return regionBegin + id + regionNote }
 		info := begin(regionCommand + "store info")
+		// decode's end marker below the paragraph after it, and cube
+		// status's above the last row of its table and inside its synopsis.
+		at := func(id string) (int, int) {
+			i := strings.Index(page, begin(regionCommand+id))
+			j := i + strings.Index(page[i:], regionEnd+"\n")
+			return i, j
+		}
+		_, j := at("decode")
+		after := j + len(regionEnd+"\n\n")
+		k := after + strings.Index(page[after:], "\n\n")
+		movedDown := page[:j] + page[j+len(regionEnd+"\n"):k+1] + regionEnd + "\n" + page[k+1:]
+		movedUp := func(before string) string {
+			i, j := at("cube status")
+			x := i + strings.Index(page[i:j], before)
+			return page[:x] + regionEnd + "\n" + page[x:j] + page[j+len(regionEnd+"\n"):]
+		}
 		for _, c := range []struct{ name, page, want string }{
 			{"a missing begin", replace(t, info+"\n", ""), "an end marker without a begin"},
 			{"a missing end", replace(t, regionEnd+"\n", ""), "has no end marker"},
@@ -934,6 +1041,10 @@ func TestCommandReferenceFaults(t *testing.T) {
 			{"a region missing", replace(t, info+"\n"+region(r, regionCommand+"store info", nil)+"\n"+regionEnd+"\n", ""), `the region "command store info" is missing`},
 			{"a duplicate", page + "\n" + info + "\n" + regionEnd + "\n", "a second time"},
 			{"a renamed marker", replace(t, info, begin(regionCommand+"store infos")), "is none the program gives"},
+			{"an end marker moved down", movedDown, "a marker stands in the wrong place"},
+			{"an end marker moved up into a table", movedUp("| `-json` |"), "generated text outside a region"},
+			{"an end marker moved up into a synopsis", movedUp("massimo cube status"), "a marker stands in the wrong place"},
+			{"a conflict", page + "\n<<<<<<< ours\none\n=======\ntwo\n>>>>>>> theirs\n", "a conflict marker"},
 			{"a marker of another form", replace(t, info, regionBegin+regionCommand+"store info -->"), "a begin marker of another form"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
@@ -1011,17 +1122,29 @@ func TestCommandReferenceFaults(t *testing.T) {
 			"sudo massimo frob":                    "no command frob",
 			`& "C:\Program Files\Massimo\massimo.exe" -env "C:\x" frob`: "no command frob",
 			"massimo store restore <file|id> -nosuch":                   "has no flag -nosuch",
+			`echo "$(massimo frob)"`:                                    "no command frob",
+			`C:\> massimo.exe frob`:                                     "no command frob",
+			`PS C:\Users\anna> massimo frob`:                            "no command frob",
+			"massimo version & massimo frob":                            "no command frob",
+			"env MASSIMO_DATA=d massimo frob":                           "no command frob",
+			"time -p massimo frob":                                      "no command frob",
+			"nohup massimo frob":                                        "no command frob",
 		} {
 			for _, planted := range []string{"`" + line + "`", "```bash\n" + line + "\n```", "~~~\n" + line + "\n~~~"} {
 				reports(t, checkPage(r, page+"\n"+planted+"\n"), want)
 			}
+		}
+		// An indented block, and a fence in a block quote.
+		for _, planted := range []string{"Text.\n\n    massimo frob", "> ```bash\n> massimo frob\n> ```", "> ~~~\n> massimo frob\n> ~~~"} {
+			reports(t, checkPage(r, page+"\n"+planted+"\n"), "no command frob")
 		}
 		// Taken: an older name while the table lists it, and what is
 		// another program's or no command at all.
 		for _, line := range []string{"massimo status -json", "restore", "massimo cube l:", "massimo -sn <serial> cube send l:",
 			"massimo version; massimo help", "massimo version;", "massimo ...", "massimo cube …", `massimo user add anna -display-name "x -y"`,
 			"journalctl -u massimo -f", "sudo -u massimo ls", "install -m 755 massimo /usr/local/bin/massimo", "cp massimo massimo.prev",
-			"systemctl status massimo"} {
+			"systemctl status massimo",
+			"massimo cube status 2>&1", "env", `& "C:\Program Files\Massimo\massimo.exe" version`} {
 			for _, planted := range []string{"`" + line + "`", "```\n" + line + "\n```"} {
 				if faults := checkPage(r, page+"\n"+planted+"\n"); len(faults) != 0 {
 					t.Errorf("%s: %v", line, faults)
