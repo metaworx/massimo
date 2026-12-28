@@ -173,6 +173,9 @@ func checkNewKey(t *testing.T, k keyedStore) {
 	if n := count(`SELECT count(*) FROM users WHERE password_hash <> '' OR opaque_record IS NOT NULL`); n != 0 {
 		t.Errorf("%d password records left, a removed user's included", n)
 	}
+	if n := count(`SELECT count(*) FROM users WHERE name IN ('bob', 'olga') AND factor_begun = 1`); n != 2 {
+		t.Errorf("a removed password recorded for %d of 2 users", n)
+	}
 	if signsIn(t, s, "olga", "olga's password") {
 		t.Error("the old password signs in")
 	}

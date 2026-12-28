@@ -336,10 +336,11 @@ export async function setPasswordReveal(on: boolean): Promise<void> {
 }
 
 /**
- * setResetSettle turns on or off that a reset of a second factor is settled by
- * someone other than whoever made it (auth.reset_settle_by_other; AP
- * SecondFactor v1.20, Block 32, D125-A), saved at once; only an owner may,
- * and a refusal says why, the switch staying as stored.
+ * setResetSettle turns on or off that only an owner settles the finding of a
+ * reset of a second factor that a user made, never the user it names
+ * (auth.reset_settle_by_other; AP SecondFactor v1.20, Block 32, D125-A),
+ * saved at once; only an owner may, and a refusal says why, the switch
+ * staying as stored.
  */
 export async function setResetSettle(on: boolean): Promise<void> {
   const n = session();

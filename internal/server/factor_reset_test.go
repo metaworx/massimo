@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // resetsOf are the resets an answer of GET /api/v1/me, or of a sign-in,
@@ -120,8 +121,8 @@ func lineOf(t *testing.T, r resetRig, name string) int64 {
 
 // A reset is a finding of the audit: its user is told by GET /api/v1/me,
 // by whom and when, and by the line My profile keeps; only a holder of
-// audit has it among the alerts and settles it, not users, not the user
-// of that name.
+// audit has it among the alerts, and of a user's reset only an owner
+// settles it, not users, not the user of that name.
 func TestResetSecondFactorIsAFinding(t *testing.T) {
 	t.Parallel()
 	r := newResetRig(t)
@@ -143,7 +144,7 @@ func TestResetSecondFactorIsAFinding(t *testing.T) {
 		t.Errorf("the reset's line: %d %+v", code, lines)
 	}
 	for who, token := range map[string]string{"a holder of audit": r.aud1, "the owner": r.owner} {
-		if listed, settle := settleOf(t, r.ts, token, id); !listed || !settle {
+		if listed, settle := settleOf(t, r.ts, token, id); !listed || settle != (token == r.owner) {
 			t.Errorf("the alerts of %s: listed %v, settle %v", who, listed, settle)
 		}
 	}
@@ -159,8 +160,11 @@ func TestResetSecondFactorIsAFinding(t *testing.T) {
 	if got := myResets(t, r.ts, other); len(got) != 0 {
 		t.Errorf("another user is told: %+v", got)
 	}
-	if status, code := settleAlert(t, r.ts, r.aud1, id); status != 200 {
-		t.Fatalf("a holder of audit settles it: %d %q", status, code)
+	if status, code := settleAlert(t, r.ts, r.aud1, id); status != 403 || code != "alert_settle_forbidden" {
+		t.Errorf("a holder of audit who is no owner settles it: %d %q", status, code)
+	}
+	if status, code := settleAlert(t, r.ts, r.owner, id); status != 200 {
+		t.Fatalf("an owner settles it: %d %q", status, code)
 	}
 	if listed, _ := settleOf(t, r.ts, r.owner, id); listed {
 		t.Error("it stays open after the settle")
@@ -175,9 +179,9 @@ func TestResetSecondFactorIsAFinding(t *testing.T) {
 	}
 }
 
-// Whoever made the reset does not settle it, an owner excepted; Key only's
-// finding follows the same rule; a reset from the command line is settled by
-// any holder of audit; with the setting off, the one who made it settles it
+// A reset that a user made is settled by an owner alone, their own too; Key
+// only's finding follows the same rule; a reset from the command line is
+// settled by any holder of audit; with the setting off, the one who made it settles it
 // with audit, and no one without audit does (D122-A).
 func TestWhoSettlesAReset(t *testing.T) {
 	t.Parallel()
@@ -194,8 +198,8 @@ func TestWhoSettlesAReset(t *testing.T) {
 	if status, code := settleAlert(t, r.ts, r.aud1, bert); status != 403 || code != "alert_settle_forbidden" {
 		t.Errorf("the one who made it settles it: %d %q", status, code)
 	}
-	if _, settle := settleOf(t, r.ts, r.aud2, bert); !settle {
-		t.Error("another holder of audit does not settle it")
+	if _, settle := settleOf(t, r.ts, r.aud2, bert); settle {
+		t.Error("another holder of audit, no owner, settles it")
 	}
 	if _, settle := settleOf(t, r.ts, r.owner, bert); !settle {
 		t.Error("the owner does not settle it")
@@ -220,8 +224,11 @@ func TestWhoSettlesAReset(t *testing.T) {
 	if _, settle := settleOf(t, r.ts, r.aud1, dan); settle {
 		t.Error("the one who took the factor by Key only settles the finding")
 	}
-	if _, settle := settleOf(t, r.ts, r.aud2, dan); !settle {
-		t.Error("another holder of audit does not settle Key only's finding")
+	if _, settle := settleOf(t, r.ts, r.aud2, dan); settle {
+		t.Error("another holder of audit, no owner, settles Key only's finding")
+	}
+	if _, settle := settleOf(t, r.ts, r.owner, dan); !settle {
+		t.Error("the owner does not settle Key only's finding")
 	}
 	// from the command line
 	if err := r.st.InsertEvent(t.Context(), CommandLineFactorReset("eli")); err != nil {
@@ -301,7 +308,7 @@ func TestNewSecondFactorSettlesNothing(t *testing.T) {
 		t.Errorf("the last reset after a new factor: %+v", me.LastFactorReset)
 	}
 	for _, id := range []int64{anna, bert} {
-		if listed, settle := settleOf(t, r.ts, r.aud1, id); !listed || !settle {
+		if listed, settle := settleOf(t, r.ts, r.owner, id); !listed || !settle {
 			t.Errorf("the finding %d after the enrolment: listed %v, settle %v", id, listed, settle)
 		}
 	}
@@ -313,12 +320,12 @@ func TestNewSecondFactorSettlesNothing(t *testing.T) {
 	if done.status != 200 || len(resetsOf(t, done.text)) != 0 {
 		t.Fatalf("the sign-in that set it up: %d %s", done.status, done.text)
 	}
-	if listed, settle := settleOf(t, r.ts, r.aud1, lineOf(t, r, "carl")); !listed || !settle {
+	if listed, settle := settleOf(t, r.ts, r.owner, lineOf(t, r, "carl")); !listed || !settle {
 		t.Errorf("carl's finding after the sign-in: listed %v, settle %v", listed, settle)
 	}
 }
 
-// The last reset's line goes once a holder of audit settles the finding.
+// The last reset's line goes once an owner settles the finding.
 func TestLastFactorResetGoesWithTheSettle(t *testing.T) {
 	t.Parallel()
 	r := newResetRig(t)
@@ -326,7 +333,7 @@ func TestLastFactorResetGoesWithTheSettle(t *testing.T) {
 	sess := r.signInPastReset(t, "anna", r.resetBy(t, r.mona, "anna")).Token
 	start := factorCall(t, r.secondRig, "POST", factorPath("anna"), sess, "", "")
 	factorCall(t, r.secondRig, "PUT", factorPath("anna"), sess, `{"code":"`+r.codeFrom(t, start.Secret, 0)+`"}`, "").want(t, "a new factor", 200, "")
-	if status, _ := settleAlert(t, r.ts, r.aud1, lineOf(t, r, "anna")); status != 200 {
+	if status, _ := settleAlert(t, r.ts, r.owner, lineOf(t, r, "anna")); status != 200 {
 		t.Fatalf("the settle: %d", status)
 	}
 	if me := r.me(t, sess); me.LastFactorReset != nil {
@@ -384,8 +391,8 @@ func TestResetSecondFactorNotInherited(t *testing.T) {
 }
 
 // factorResetSettles: audit is the first of its conditions, whatever else a
-// principal is, then the user the line names, and only then the one who made
-// the reset, the owner, the maker's reach and the setting.
+// principal is, then the user the line names, and only then the setting, who
+// made the reset and the owner.
 func TestFactorResetSettlesRule(t *testing.T) {
 	t.Parallel()
 	user := func(id int64, name, role string, caps ...string) *principal {
@@ -397,42 +404,93 @@ func TestFactorResetSettlesRule(t *testing.T) {
 	}
 	line := &event{Kind: kindFactorReset, userID: 7, Summary: map[string]any{"user": "vic"}}
 	cli := &event{Kind: kindFactorReset, Summary: map[string]any{"user": "vic"}}
-	reach := func(v bool) func() bool { return func() bool { return v } }
+	viaKey := user(1, "a", store.RoleIntegration, "audit")
+	viaKey.integration = &store.Integration{}
+	viaUser := user(1, "a", store.RoleIntegration, "audit")
+	viaUser.user.IntegrationID = 3
 	for _, c := range []struct {
 		what    string
 		p       *principal
 		line    *event
 		byOther bool
-		reaches bool
 		want    bool
 	}{
-		{"users and guests without audit", user(1, "a", "keeper", "users", "guests"), line, true, false, false},
-		{"users without audit, the setting off", user(1, "a", "keeper", "users"), line, false, false, false},
-		{"the one who made it, without audit, the setting off", user(7, "m", "keeper", "users"), line, false, false, false},
-		{"a holder of audit the maker cannot reach", user(1, "a", "keeper", "audit"), line, true, false, true},
-		{"a holder of audit the maker reaches", user(1, "a", "keeper", "audit"), line, true, true, false},
-		{"the user the line names", user(1, "Vic", "keeper", "audit"), line, true, false, false},
-		{"the user the line names, the setting off", user(1, "vic", "keeper", "audit"), line, false, false, false},
-		{"the user the line names, an owner", user(1, "vic", store.RoleOwner, "audit"), line, true, false, false},
-		{"the one who made it", user(7, "m", "keeper", "audit"), line, true, false, false},
-		{"the one who made it, the setting off", user(7, "m", "keeper", "audit"), line, false, true, true},
-		{"an owner who made it", user(7, "m", store.RoleOwner, "audit"), line, true, true, true},
-		{"an owner, of another's reset the maker outranks", user(1, "o", store.RoleOwner, "audit"), line, true, true, true},
-		{"an owner without audit (a limited session)", user(7, "m", store.RoleOwner), line, true, false, false},
-		{"the command line's, a holder of audit", user(1, "a", "keeper", "audit"), cli, true, true, true},
-		{"the command line's, the user it names", user(1, "vic", "keeper", "audit"), cli, true, true, false},
-		{"the command line's, without audit", user(1, "a", "keeper", "users"), cli, true, false, false},
+		{"an integration's key, a holder of audit", viaKey, line, true, false},
+		{"an integration's key, the setting off", viaKey, line, false, false},
+		{"an integration's key, the command line's", viaKey, cli, true, false},
+		{"a key of an integration's user", viaUser, line, false, false},
+		{"users and guests without audit", user(1, "a", "keeper", "users", "guests"), line, true, false},
+		{"users without audit, the setting off", user(1, "a", "keeper", "users"), line, false, false},
+		{"the one who made it, without audit, the setting off", user(7, "m", "keeper", "users"), line, false, false},
+		{"a holder of audit who is no owner, a user's reset", user(1, "a", "keeper", "audit"), line, true, false},
+		{"a holder of audit who is no owner, the setting off", user(1, "a", "keeper", "audit"), line, false, true},
+		{"the user the line names", user(1, "Vic", "keeper", "audit"), line, true, false},
+		{"the user the line names, the setting off", user(1, "vic", "keeper", "audit"), line, false, false},
+		{"the user the line names, an owner", user(1, "vic", store.RoleOwner, "audit"), line, true, false},
+		{"the one who made it", user(7, "m", "keeper", "audit"), line, true, false},
+		{"the one who made it, the setting off", user(7, "m", "keeper", "audit"), line, false, true},
+		{"an owner who made it", user(7, "m", store.RoleOwner, "audit"), line, true, true},
+		{"an owner, of another's reset", user(1, "o", store.RoleOwner, "audit"), line, true, true},
+		{"an owner without audit (a limited session)", user(7, "m", store.RoleOwner), line, true, false},
+		{"the command line's, a holder of audit", user(1, "a", "keeper", "audit"), cli, true, true},
+		{"the command line's, the user it names", user(1, "vic", "keeper", "audit"), cli, true, false},
+		{"the command line's, without audit", user(1, "a", "keeper", "users"), cli, true, false},
 	} {
-		if got := factorResetSettles(c.p, c.line, c.byOther, reach(c.reaches)); got != c.want {
+		if got := factorResetSettles(c.p, c.line, c.byOther); got != c.want {
 			t.Errorf("%s: %v, want %v", c.what, got, c.want)
 		}
 	}
 }
 
-// The user who made a reset does not settle it by being someone else: not by
-// signing in as the user it names, nor as any holder of audit their role
-// outranks (a third user, whose password a holder of passwords sets without a
-// finding); a holder of audit the maker cannot reach, and an owner, do.
+// The key of an integration settles no reset, so that whoever made one does
+// not settle it through an integration they approved themselves, the setting
+// on or off; the finding stays for a person (ANALYSIS ReviewThree, M3).
+func TestAnIntegrationSettlesNoReset(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	r.role(t, "integrator", append(slices.Clone(roleSets[store.RoleOperator]), "users", "audit", "integrations")...)
+	ina := r.session(t, r.withPassword(t, "ina", "integrator"), true)
+	r.withSecond(t, "vic", store.RoleViewer)
+	r.resetBy(t, ina, "vic")
+	id := lineOf(t, r, "vic")
+
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/integrations/requests", "",
+		`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789abcdef0123456789abcdef"}`)
+	var req struct{ ID, Code string }
+	testkit.DecodeInto(t, text, &req)
+	if code != 201 {
+		t.Fatalf("request: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/integrations/"+req.ID+"/approve", ina, `{"max_caps":["read","audit"]}`); code != 200 {
+		t.Fatalf("the maker approves it: %d %s", code, text)
+	}
+	code, text = callAPI(t, r.ts, "GET", "/api/v1/integrations/requests/"+req.ID+"?code="+req.Code, "", "")
+	var got struct{ Key string }
+	testkit.DecodeInto(t, text, &got)
+	if code != 200 || got.Key == "" {
+		t.Fatalf("collect: %d %s", code, text)
+	}
+
+	for _, byOther := range []bool{true, false} {
+		if err := r.st.SetSetting(t.Context(), store.ResetSettleByOtherKey, byOther); err != nil {
+			t.Fatal(err)
+		}
+		if listed, settle := settleOf(t, r.ts, got.Key, id); !listed || settle {
+			t.Errorf("the integration's key, setting on %v: listed %v, settle %v", byOther, listed, settle)
+		}
+		if status, code := settleAlert(t, r.ts, got.Key, id); status != 403 || code != "alert_settle_forbidden" {
+			t.Errorf("settled with the integration's key, setting on %v: %d %q", byOther, status, code)
+		}
+	}
+	if _, settle := settleOf(t, r.ts, r.owner, id); !settle {
+		t.Error("the finding is not left for the owner")
+	}
+}
+
+// Nobody but an owner settles a reset that a user made, so that whoever made
+// one does not settle it as someone else: not as the user it names, not as a
+// user whose password they set; with the setting off such a user does, the
+// user it names never (ANALYSIS ReviewThree, M3).
 func TestWhoMadeAResetSettlesNothingAsAnother(t *testing.T) {
 	t.Parallel()
 	r := newResetRig(t)
@@ -443,29 +501,62 @@ func TestWhoMadeAResetSettlesNothingAsAnother(t *testing.T) {
 	asVic := r.session(t, vic, true) // password and code known to the maker
 	asWal := r.session(t, wal, true) // password set by the maker
 	for _, byOther := range []bool{true, false} {
-		for who, token := range map[string]string{"the user it names": asVic, "a user the maker reaches": asWal} {
+		if err := r.st.SetSetting(t.Context(), store.ResetSettleByOtherKey, byOther); err != nil {
+			t.Fatal(err)
+		}
+		for who, token := range map[string]string{"the user it names": asVic, "a user whose password the maker set": asWal} {
 			listed, settle := settleOf(t, r.ts, token, id)
-			want := !byOther && who == "a user the maker reaches"
+			want := !byOther && who != "the user it names"
 			if !listed || settle != want {
 				t.Errorf("%s, setting on %v: listed %v, settle %v", who, byOther, listed, settle)
 			}
-		}
-		if byOther {
-			if status, code := settleAlert(t, r.ts, asVic, id); status != 403 || code != "alert_settle_forbidden" {
-				t.Errorf("settled as the user it names: %d %q", status, code)
-			}
-			if status, code := settleAlert(t, r.ts, asWal, id); status != 403 || code != "alert_settle_forbidden" {
-				t.Errorf("settled as a user the maker reaches: %d %q", status, code)
-			}
-			if code, text := callAPI(t, r.ts, "PUT", "/api/v1/settings", r.owner, `{"`+store.ResetSettleByOtherKey+`":false}`); code != 200 {
-				t.Fatalf("setting off: %d %s", code, text)
+			if !want {
+				if status, code := settleAlert(t, r.ts, token, id); status != 403 || code != "alert_settle_forbidden" {
+					t.Errorf("settled as %s, setting on %v: %d %q", who, byOther, status, code)
+				}
 			}
 		}
-	}
-	if _, settle := settleOf(t, r.ts, r.aud2, id); !settle {
-		t.Error("a holder of audit the maker cannot reach does not settle it")
 	}
 	if _, settle := settleOf(t, r.ts, r.owner, id); !settle {
 		t.Error("the owner does not settle it")
 	}
+}
+
+// A holder of users and audit who is no owner does not close their own reset
+// through another user: neither by resetting as a user they made and settling
+// as themselves, nor by lowering their own role first and settling as a user
+// they made; the owner keeps the alert (ANALYSIS ReviewThree, M3).
+func TestNoResetIsSettledThroughAnotherUser(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	made := func(name, role string) string {
+		t.Helper()
+		if code, text := callAPI(t, r.ts, "POST", "/api/v1/users", r.aud1, `{"name":"`+name+`","role":"`+role+`","password":"`+secondPassword+`"}`); code != 201 {
+			t.Fatalf("the user %s: %d %s", name, code, text)
+		}
+		return signedInSession(t, r.secondRig, name)
+	}
+	refused := func(what, token, name string) {
+		t.Helper()
+		id := lineOf(t, r, name)
+		if status, code := settleAlert(t, r.ts, token, id); status != 403 || code != "alert_settle_forbidden" {
+			t.Errorf("%s: %d %q", what, status, code)
+		}
+		if listed, settle := settleOf(t, r.ts, r.owner, id); !listed || !settle {
+			t.Errorf("%s: the owner's alert: listed %v, settle %v", what, listed, settle)
+		}
+	}
+	lower := made("low", "keeper") // users, without audit
+	same := made("sec", "auditor")
+	r.withSecond(t, "vic", store.RoleViewer)
+	r.withSecond(t, "wim", store.RoleViewer)
+
+	r.resetBy(t, lower, "vic")
+	refused("the maker settles the reset made as a lower user", r.aud1, "vic")
+
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/users/aud1", r.aud1, `{"role":"keeper"}`); code != 200 {
+		t.Fatalf("the maker lowers their own role: %d %s", code, text)
+	}
+	r.resetBy(t, r.aud1, "wim")
+	refused("a second user settles the reset of a lowered maker", same, "wim")
 }
