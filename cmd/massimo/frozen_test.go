@@ -157,6 +157,11 @@ func TestFrozenNamesAreTakenAndListed(t *testing.T) {
 			t.Errorf("docs/releasing.md does not list %s", flag)
 		}
 	}
+	for _, text := range []string{"`this binary: N)`", "`this one is for version N`"} {
+		if !strings.Contains(section, text) {
+			t.Errorf("docs/releasing.md does not list %s of store info", text)
+		}
+	}
 	for name, flags := range frozenFlags {
 		if !strings.Contains(section, "| `"+name+"` |") {
 			t.Errorf("docs/releasing.md does not list %s", name)
@@ -176,8 +181,11 @@ func TestFrozenNamesAreTakenAndListed(t *testing.T) {
 	}
 }
 
-// What another release's binary reads of this one: the version line's
-// second word, and store info's schema version.
+// What another release's binary reads of this one (internal/update), a
+// contract between releases: the version line's second word, and store
+// info's schema version, from "this binary: N)" or, of a store too new
+// for it, which a rollback meets, "this one is for version N"
+// (internal/store/migrate.go).
 func TestFrozenOutputs(t *testing.T) {
 	t.Parallel()
 	skipBuilt(t)
@@ -186,9 +194,19 @@ func TestFrozenOutputs(t *testing.T) {
 		t.Errorf("version: exit %d: %q", code, stdout)
 	}
 	dir := t.TempDir()
-	storekit.Open(t, dir)
-	schema, reads, err := update.StoreSchema(t.Context(), builtBinary(t), dir, store.Path(dir))
-	if err != nil || !reads || schema <= 0 {
-		t.Errorf("store info: schema %d, reads %v, %v", schema, reads, err)
+	st := storekit.Open(t, dir)
+	read := func(wantReads bool) {
+		t.Helper()
+		schema, reads, err := update.StoreSchema(t.Context(), builtBinary(t), dir, store.Path(dir))
+		if err != nil || reads != wantReads || schema != store.SchemaVersion() {
+			t.Errorf("store info: schema %d, reads %v, %v; want %d, %v", schema, reads, err, store.SchemaVersion(), wantReads)
+		}
 	}
+	read(true)
+	// The store as a later release leaves it, which this one refuses.
+	next := store.SchemaVersion() + 1
+	if _, err := storekit.Raw(t, st).Exec(`INSERT INTO schema_version (version, min_reader, applied_at, applied_by, down_sql) VALUES (?, ?, '2026-11-16T00:00:00.000Z', 'later', '')`, next, next); err != nil {
+		t.Fatal(err)
+	}
+	read(false)
 }

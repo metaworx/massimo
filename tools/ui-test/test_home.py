@@ -106,7 +106,7 @@ def test_a_cube_in_another_network_says_how_to_reach_it(page, case, reads):
     """A Cube not connected whose address lies outside this machine's
     networks (the list stubbed with other_network): the notice's check
     says so, with the address a Cube without a DHCP lease uses and the
-    netconfig line with its serial, in place of the usual checks, kept
+    network line with its serial, in place of the usual checks, kept
     across polls; the usual checks come back without it."""
     reads.cube("KEQ0000100", connected=False, other_network=True)
     try:

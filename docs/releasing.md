@@ -182,7 +182,7 @@ The flags `-env` and `-data` before the command are frozen too.
 | `restart` | `-service` |
 | `version` | none; the line's second word is the version |
 | `install` | none |
-| `store info` | none; its line ending `this binary: N)` is the schema version |
+| `store info` | none; `this binary: N)`, or of a store too new for it the refusal's `this one is for version N`, is its schema version |
 | `store downgrade` | `-to` |
 
 Every other name may be renamed.
