@@ -863,6 +863,23 @@ the wall thermostat's followed two minutes later, with its next report.
 Nothing else was sent: a boost ends by itself in the mode the devices had.
 One radio write, the duty cycle 18 % before and 21 % after.
 
+A setpoint write ends a boost at once (2026-12-28, Cube firmware 1.1.3,
+the owner's try):
+a room of four radiator thermostats and a wall thermostat was in a boost,
+its mode 3 first shown between 20:02:55 and 20:04:35.
+At 20:17:51, the boost still on,
+the web UI sent one room write of `auto` with 21.5 °C,
+and all five reported `auto` at 21.5 °C within 14 seconds.
+
+`auto` with a temperature keeps `auto` (2026-12-28, Cube firmware 1.1.3):
+a room of a wall thermostat and a radiator thermostat was in manual at 5.0 °C.
+At 18:53:39 it was sent `auto` without a temperature,
+and 8 seconds later both reported `auto` at 21.0 °C,
+the week programme's.
+At 18:54:20 it was sent `auto` with 6.0 °C,
+and 7 seconds later both reported `auto` at 6.0 °C.
+The valve stood at 0 % throughout.
+
 One wall thermostat per room (2026-11-12, the original software 1.4.6,
 Cube firmware not noted):
 moving a wall thermostat into a room that has one already is refused by the
