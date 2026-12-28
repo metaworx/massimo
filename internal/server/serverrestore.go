@@ -107,6 +107,8 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsChanged)
 	case errors.Is(err, store.ErrRestoreAccountsNoUsers):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsNoUsers)
+	case errors.Is(err, store.ErrRestoreAccountsRole):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsRole)
 	case errors.Is(err, serverbackup.ErrRestrictedBackup):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreRestricted)
 	}

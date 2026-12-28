@@ -140,8 +140,8 @@ paths:
         once toward the lockout until the code clears it. After a reset
         of the factor a sign-in is answered by the step that asks the
         one-time code, a SecondCodeStep. A first sign-in by a user who
-        needs a factor, has none and for whom no one-time code was ever
-        made is answered by the step that sets one up, a SecondSetupStep.
+        needs a factor, has none, for whom no one-time code was ever made
+        and no password of theirs removed is answered by the step that sets one up, a SecondSetupStep.
         The proof is answered by neither.
       security: []
       requestBody:
@@ -1045,7 +1045,7 @@ paths:
         (GET /api/v1/log/alerts). factor_resets lists the resets of the user's second factor
         since the user last set one up, settled or not, to the same
         callers, and last_factor_reset the newest of them, which My
-        profile keeps saying until a holder of audit settles the finding,
+        profile keeps saying until the finding is settled,
         whether or not a factor has been set up since.
       responses:
         "200":
@@ -5014,9 +5014,10 @@ paths:
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
         user's setting a factor up (AP SecondFactor v1.20, Block 32); nor
-        does the user the line names, nor the user who made the reset or one
-        whose role the maker's outranks, an owner excepted, while the
-        setting auth.reset_settle_by_other is on. The audit's lines for a
+        does the user the line names; while the setting
+        auth.reset_settle_by_other is on, an owner alone settles a reset
+        that a user made, any holder of audit one made on the command
+        line; a call through an integration settles none. The audit's lines for a
         holder of audit only, but for a failed sign-in, which is there also
         for whoever may settle it with users, every one, or with guests,
         those on the name of a guest it reaches; each carries settle for a
@@ -5066,8 +5067,9 @@ paths:
         an integration, for one since the account was made, also where it
         is not among their alerts; its settled line is the audit's. A reset
         of a second factor (second_factor_reset) is settled by a holder of
-        audit alone, whom auth.reset_settle_by_other holds off its own
-        reset unless an owner; its settled line is the audit's too. No body. Sends nothing to a Cube; audited as log.settle, target
+        audit alone, never the user the line names; while
+        auth.reset_settle_by_other is on, a reset that a user made by an
+        owner alone; and no call through an integration settles one; its settled line is the audit's too. No body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
         - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
@@ -5388,8 +5390,8 @@ paths:
         users); auth.password_reveal, true or false, whether the web UI's
         password fields offer their eye (true by default; GET /healthz says
         it before anyone signs in); auth.reset_settle_by_other, true or
-        false, whether the finding of a reset of a second factor is settled
-        by someone other than whoever made the reset, an owner excepted
+        false, whether the finding of a reset of a second factor that a user
+        made is settled by an owner alone
         (true by default; settling it takes audit either way; only an owner
         writes it, 403 setting_owner_only); announce, auto, on or off,
         the announcement on the LAN at the next start; update.channel, devel, nightly, alpha, beta, rc or stable,
@@ -8179,7 +8181,7 @@ components:
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         maintenance_switch: {type: boolean, description: "The caller's session may switch the maintenance mode on (POST /api/v1/maintenance/on): an owner's own, on a server that has the switch, while the mode is off; absent where false"}
-        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
+        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code and had no password removed, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array

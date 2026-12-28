@@ -75,6 +75,8 @@ var (
 	codeServerRestoreAccountsChanged = errorCode("server_restore_accounts_changed", "what would come back is not the list you confirmed; read it again")
 	codeServerRestoreAccountsNoUsers = errorCode("server_restore_accounts_no_users",
 		"the accounts would come back without a password, and this server has no user: it would ask for a sign-in that nobody has; add its owner first")
+	codeServerRestoreAccountsRole = errorCode("server_restore_accounts_role",
+		"a role in this backup is one this box has under another role key: its accounts would change that role, so users and sign-in do not come back from it")
 	codeServerRestoreRestricted = errorCode("server_restore_restricted",
 		"this backup is from before this box's key, so nothing of it that lets someone in is restored: its env file, its TLS files and its identity stay out")
 )
@@ -133,6 +135,7 @@ var sbResults = []sbOwn{
 	{store.ErrRestoreAccountsUnconfirmed, codeServerRestoreAccountsUnconfirmed},
 	{store.ErrRestoreAccountsChanged, codeServerRestoreAccountsChanged},
 	{store.ErrRestoreAccountsNoUsers, codeServerRestoreAccountsNoUsers},
+	{store.ErrRestoreAccountsRole, codeServerRestoreAccountsRole},
 	{serverbackup.ErrRestrictedBackup, codeServerRestoreRestricted},
 }
 

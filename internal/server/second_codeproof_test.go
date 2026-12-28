@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // proofByCode asks the unlock of bearer's session for a proof too, with the
@@ -93,6 +94,39 @@ func TestAOneTimeCodeProofTakesTheFactorToo(t *testing.T) {
 	a.want(t, "both", 200, "")
 	if proofOf(a) == "" {
 		t.Errorf("no proof: %s", a.text)
+	}
+}
+
+// The code of the factor beside the one-time code is kept nowhere (ANALYSIS
+// ReviewThree, M2): neither where the one-time code was mistyped, which
+// leaves a recovery code good, nor after the proof.
+func TestTheFactorCodeOfAProofIsKeptNowhere(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	anna, recovery := r.withSecond(t, "anna", store.RoleViewer)
+	code, _, err := r.st.GivePasswordCode(t.Context(), anna.ID, anna.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := r.session(t, r.user(t, "anna"), false)
+	r.proofByCode(t, sess, "aaaaa-aaaaa", recovery[0]).want(t, "a mistyped one-time code", 403, "2fa_setup_code_wrong")
+	r.proofByCode(t, sess, code, recovery[0]).want(t, "both, the recovery code still good", 200, "")
+	testkit.Eventually(t, "the audit's rows", func() bool {
+		_, text := callAPI(t, r.ts, "GET", "/api/v1/audit?limit=100", "secret", "")
+		return strings.Count(text, "factor_code") >= 2
+	})
+	if err := r.st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, audit := callAPI(t, r.ts, "GET", "/api/v1/audit?limit=100", "secret", "")
+	_, log := callAPI(t, r.ts, "GET", "/api/v1/log?limit=200", "secret", "")
+	everything := audit + log + storeText(t, r.st)
+	for _, form := range []string{recovery[0], strings.ReplaceAll(recovery[0], "-", "")} {
+		for where, text := range map[string]string{"the audit": audit, "the log": log, "the store": everything} {
+			if form == "" || strings.Contains(text, form) {
+				t.Errorf("the recovery code %q is in %s", form, where)
+			}
+		}
 	}
 }
 
