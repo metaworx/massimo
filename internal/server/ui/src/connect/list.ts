@@ -121,7 +121,7 @@ export function rowMenuState(s: Server): Omit<ServerHeadState, "name" | "where" 
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
   // the server's pages (AP AppPages v1.4, Block 20, D32-A): what the app's check of the session held found it may do; none
   // for a server with no session held, and for one whose session has not been checked since the app started
-  return { as: !!user, user, how, signOut: !!s.session && !conn.signingOut.has(s.id) && !conn.signingOutAll, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
+  return { as: !!user, user, how, signOut: !!s.session && !conn.signingOut.has(s.id) && !conn.signingOutAll, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null, maintenance: inMaintenance(p) };
 }
 
 // showWhere writes a found row's address, or leaves it out where it is the
@@ -154,13 +154,21 @@ export function shownPlain(s: Server, p: Probe): boolean {
   return q.state === "offline" && saved.length > 0 && saved.every(plainHTTP);
 }
 
+// inMaintenance reports whether the server's last answer said it is in maintenance mode; a probe still running keeps what
+// the last one found, as shownDown does.
+export function inMaintenance(p: Probe): boolean {
+  const q = p.state === "probing" ? p.last : p;
+  return !!q?.maintenance;
+}
+
 // rowState is what a server's row head holds for it (serverhead.tsx): its name, address, state and session; the session's badge
 // is grey while the server is shown down (shownDown).
 function rowState(s: Server): ServerHeadState {
   const p: Probe = conn.probes[s.id] || { state: "probing" };
   const name = shownName(s);
   const where = hostOf(p.url || s.lan || s.remote);
-  const badges = [stateBadge(p.state)];
+  // in maintenance mode the server answers, but takes no sign-in: said in place of the address it was found at
+  const badges = [inMaintenance(p) ? rowBadge(t("connect.state.maintenance"), "warn") : stateBadge(p.state)];
   // "http" is the protocol's own word in every language; the title says what it means, also to a screen reader (serverhead.tsx)
   if (shownPlain(s, p)) badges.push({ ...rowBadge("http", "warn"), title: t("connect.info.notPrivate") });
   // what cannot work together, before the server is opened; a tap still opens it (AP AppPages v1.4, Block 22)

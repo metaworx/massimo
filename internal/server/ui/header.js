@@ -139,6 +139,14 @@ async function checkVersion() {
     return;
   }
   serverReached(true);
+  if (h && h.maintenance && !state.maint) {
+    showMaintenance(); // app.js
+    return;
+  }
+  if (state.maint && !(h && h.maintenance)) {
+    leaveMaintenance(); // app.js: the mode has ended
+    return;
+  }
   updateDue();
   keepHandover();
   const v = h && h.version ? h.version : "";
@@ -249,7 +257,7 @@ function handoverSession() {
 // back and at each poll it answers.
 async function keepHandover() {
   const session = handoverSession();
-  if (handoverAsking || !state.homeAddress || appBridge() || !session || session === handoverRefusedFor || !hasCap("read")) return;
+  if (handoverAsking || !state.homeAddress || appBridge() || state.maint || !session || session === handoverRefusedFor || !hasCap("read")) return;
   const kept = keptHandover();
   if (kept && kept.session === session && !kept.used && Date.now() - kept.at < HANDOVER_RENEW_MS) return;
   handoverAsking = true;

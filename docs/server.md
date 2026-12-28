@@ -206,6 +206,263 @@ each need the command.
 A theft of the running box is more than a theft of the key:
 whoever had root there had the data.
 
+## Maintenance mode
+
+The maintenance mode shuts the server's API and keeps its Cubes,
+for when somebody may hold a way in (AP IncidentTools).
+On the server, as the server's user, beside the running server:
+
+    sudo -u _massimo massimo maintenance on [-user <name>] [-proxies keep]
+    sudo -u _massimo massimo maintenance status
+    sudo -u _massimo massimo maintenance off
+
+It takes `-data` as `massimo user` does,
+and needs serve's store:
+a server without one is shut by stopping its service.
+
+While it is on, every API request is answered `503` `maintenance`
+(docs/api-v1.md, "Maintenance mode", lists what is let in).
+Nobody signs in, and sessions and API keys are refused, not ended.
+The server's own work goes on: it stays connected to its Cubes,
+and whatever it does by itself it does as before.
+
+Two ways in stay:
+
+- **The maintenance key.**
+  `on` makes one for one user (`-user`, else the first enabled owner)
+  and prints it this once; the store keeps only its hash.
+  It opens a session by `POST /api/v1/maintenance/enter`,
+  and that session may switch the mode off.
+  The key ends with the mode, and so do its sessions.
+  The maintenance key alone switches the mode off,
+  with no second factor asked, by design (D7-D),
+  so keep it as you keep a password.
+  A session it opened cannot make API keys or hand its session over;
+  what else it changed, a user or a one-time code for one, stays.
+  `on` again while the mode is on makes a new key
+  and ends the sessions of the one before.
+  A server without any user has no key.
+- **The settings file's `MASSIMO_API_TOKEN`, from the box itself:**
+  for `store backup`, `push`, `pull` and a running restore.
+  The request must come from a loopback address
+  and carry no header a proxy adds.
+  A reverse proxy on the same machine that adds no forwarding header
+  makes every request from outside look local:
+  **such a set-up must not rely on the settings file's key in this mode**,
+  since whoever has that key gets in through the proxy.
+  Have the proxy set `X-Forwarded-For`,
+  or take the token out of the settings file.
+
+A server still running a version before this one does not know the mode
+and stays open:
+after an update, restart the server before you rely on it,
+and check that `GET /healthz` says `maintenance: true`.
+
+Within a few seconds of the switch the running server also
+
+- ends every event stream but those of the maintenance key's sessions;
+- closes its Cube proxies (docs/proxy.md):
+  their clients are dropped, the ports refuse new ones,
+  and they no longer answer discovery.
+  A proxy that a Cube added or re-addressed meanwhile would open
+  stays closed too.
+
+`off` opens them again, those of `-proxy` among them;
+with `-proxy off` there is none to open.
+`on -proxies keep` leaves the proxies and discovery as they are;
+the streams end all the same.
+A server started while the mode is on opens no proxy.
+The connection to each Cube, its polls and everything scheduled stay;
+a write that a proxy client had handed over before the switch
+may still be sent.
+A pairing already running at the switch is not stopped:
+the Cube stays in pairing until its own timer ends.
+No restore of a backup switches the mode on or off.
+
+## Invalidating for all
+
+Where somebody may hold credentials of the server,
+three commands end them for everybody (AP IncidentTools),
+each with the ones before it.
+On the server, as the server's user, beside the running server,
+in maintenance mode or not:
+
+    sudo -u _massimo massimo user end-sessions -all
+    sudo -u _massimo massimo user remove-passwords -all
+    sudo -u _massimo massimo user end-keys -all
+
+| Command | Ends | Keeps |
+|---------|------|-------|
+| `end-sessions` | every session, its notification subscription, every handover | passwords, API keys |
+| `remove-passwords` | the same, every password, every open one-time code | API keys |
+| `end-keys` | the same, every API key and every integration's open request | the settings file's key |
+
+Second factors, recovery codes and linked accounts stay.
+Each command says what stops working and how many enabled users have which
+way back, and asks once (`-yes` skips the question);
+it is all or nothing.
+`remove-passwords` and `end-keys` print a one-time code for each enabled owner,
+once: with it an owner signs in and chooses a new password,
+a second factor still asked where one is on,
+and gives codes to the others.
+For 14 days the sign-in card says when the passwords were removed.
+A running server refuses the ended sessions and keys at once
+and ends their event streams within 30 seconds.
+
+`end-keys` cannot end the settings file's `MASSIMO_API_TOKEN`,
+which the next start would not bring back:
+change that line in the settings file and reload or restart the server.
+It reads the line from the settings file of the command (`-env`),
+which must be the server's:
+it spares the one key that is that line's token and ends every other,
+whatever its label.
+Where the line matches no live key, or the file has none, the command says so
+before it asks, and goes on: no key is spared,
+and after changing the line reload or restart the server.
+
+Stays by design: linked accounts (one linked during the incident still signs in);
+after `end-sessions` and `remove-passwords` the API keys and the phones' kept logins;
+the settings file's key; and, while maintenance mode is on, the maintenance key.
+
+What was added since the trouble began, `added` lists and does not remove.
+Run it **before** the steps, and again after them:
+
+    sudo -u _massimo massimo user added -since 2026-01-02
+
+It takes a date, from its local midnight, or an RFC 3339 time
+(`2026-01-02T15:04:05Z`), and lists the users, API keys, linked accounts and
+second factors added or changed since,
+and the changes of who gets in from the audit log,
+those of settings, capabilities, server backups and pairing among them.
+Audit rows older than `audit.keep_days` are gone, and the command says how long
+that is.
+
+A restore from a backup made before these steps
+does not bring the removed passwords and keys back:
+no password of the backup is taken, one set here since the step stays,
+a user without one and without a linked provider gets in by a one-time code
+(an owner in that state needs the command line on the box),
+and no API key of the backup is taken
+but one that is live here now, the settings file's among them.
+The restore's plan and outcome say so.
+Second factors and recovery codes do come back from an older backup.
+A box set up anew takes the steps' times from a backup that holds them,
+and restores one made before in full
+(docs/store.md, "A backup older than an invalidation").
+
+## An incident
+
+Somebody may hold a way into the server:
+a password, a session, an API key, a phone, the key file or a copy of the store.
+The procedure below orders what "Maintenance mode" and "Invalidating for all",
+above, and "A stolen key" describe.
+The commands run on the server, as the server's user,
+beside the running server unless a step says otherwise.
+
+### 1. Shut the server, keep the heating
+
+    sudo -u _massimo massimo maintenance on
+
+- **Closes:** the API and with it the page, the apps and integrations,
+  the event streams, the Cube proxies with their clients, and discovery.
+  `-proxies keep` leaves the proxies and discovery open.
+- **Goes on:** the heating, since the Cubes keep their week programmes,
+  and the server's own work: its connection to the Cubes, polling, backups
+  and pushes.
+- **The maintenance key** is printed once.
+  Keep it as you keep a password:
+  it lets its one user in while the mode is on,
+  and it alone switches the mode off from outside the box.
+  On the box, `massimo maintenance off` does too.
+
+After an update, check that the restarted server says `maintenance: true`
+at `GET /healthz`.
+
+Do not stop the service or pull the network cable instead.
+A stopped server leaves its Cubes to any client on the network.
+Pulling the cable is no better:
+a Cube can go on holding the server's old connection
+and refuse the server for a long time
+(docs/cube-protocol.md, "Lessons from the hardware days"),
+and takes any client once it lets go.
+
+### 2. See what was added
+
+    sudo -u _massimo massimo user added -since 2026-01-02
+
+It changes nothing.
+Give it the time the trouble may have begun.
+Read the audit log too, in the page's **Log**, signed in with the maintenance key,
+for as long as the log is kept.
+Run `added` **again after step 3**:
+what somebody added is not removed by the steps alone.
+Remove it, or note it to remove once you are done.
+
+### 3. End what may be known
+
+| What may be known | Step | What it costs |
+|-------------------|------|---------------|
+| a session: a browser left signed in, a lost computer | `massimo user end-sessions -all` | everybody signs in again, and their sessions' notification subscriptions go |
+| a password, or a one-time code | `massimo user remove-passwords -all` | the same, and everybody without a linked provider needs a one-time code |
+| an API key, a phone's login by fingerprint, an integration | `massimo user end-keys -all` | the same, and every key ends: apps, integrations and scripts need new ones |
+| the key file or a copy of the store | `massimo store new-key` with the service stopped ("A stolen key"), then `massimo user end-keys -all` | the above, and new certificates and push key; the Cubes are free for other clients while the service is stopped |
+| a sign-in provider's account | change its password at the provider, or switch the provider off (**System settings** → **Sign-in providers**) | whoever signs in by it, until it is on again |
+
+Each of the three `user` steps includes the ones before it,
+says what stops working and asks once.
+`new-key` removes every password and open one-time code,
+so run it before `end-keys`, whose codes would otherwise stop working.
+The mode stays on across the restart.
+`remove-passwords` and `end-keys` print a one-time code for each enabled owner,
+once.
+A step ends the maintenance key's sessions too; the key enters again.
+
+### 4. Change the settings file's key
+
+The keys' step spares the settings file's `MASSIMO_API_TOKEN`.
+Where it may be known, change that line
+(`/etc/massimo/env` on a packaged box).
+The running server reads the file within seconds,
+`sudo systemctl reload massimo` does it at once,
+and a server started with `-token` needs a restart with another one.
+The old key then ends, with the keys it made.
+Whatever used it, a script for `store backup` or `push` among them,
+needs the new one.
+
+### 5. Hand out one-time codes
+
+A code is good for seven days.
+The owners' printed codes go to the owners;
+they sign in once the mode is off.
+Everybody else gets a code from an owner or a manager, on the page,
+once it is off, or on the box:
+
+    sudo -u _massimo massimo user passwd <name> -code
+
+### 6. Open the server again
+
+    sudo -u _massimo massimo maintenance off
+
+It ends the maintenance key and its sessions.
+The proxies and discovery open again.
+
+### What these tools do not cover
+
+- A pairing already running at the switch goes on until the Cube's own timer
+  ends.
+- A write a proxy client had begun before the switch is completed.
+- A server still running a version from before the mode ignores it.
+- A reverse proxy on the box that adds no forwarding header makes every request
+  look local ("Maintenance mode").
+- Provider links, second factors and recovery codes stay through every step.
+  Who may have a factor's secret sets it up again.
+- A restore onto a box that never knew of the invalidation,
+  and files put back by hand after `massimo store decrypt`,
+  bring old passwords back.
+- The phone's own server has no maintenance mode.
+- The app's connect page on a real phone does not yet show a server
+  as "in maintenance".
+
 ## One name at home and away
 
 A box with a public address, behind a reverse proxy or with a public

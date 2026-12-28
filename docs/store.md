@@ -2840,6 +2840,25 @@ it goes on where the record still names the old key,
 and is refused where the record names the new one,
 until the server's next start has finished it.
 
+**`new-key` or invalidating for all?**
+`new-key` is for a key file that may be in other hands:
+it replaces the box's keys, needs the service stopped,
+removes every password and ends every session, and keeps the API keys.
+`massimo user end-sessions`, `remove-passwords` and `end-keys`, each with `-all`
+(docs/server.md, "Invalidating for all";
+`internal/store/invalidate.go`; AP IncidentTools v1.0, Block 4),
+are for credentials that may be in other hands:
+they run beside the running server, keep the box's keys, CA and push key,
+and `end-keys` ends the API keys as well.
+They write the times `auth.invalidated_at` and `auth.keys_invalidated_at`,
+which no API takes and no restore brings or removes.
+Each is later than the one before, by a second at least,
+also with a clock that went backwards.
+A step writes its audit row and log lines in its own transaction,
+and leaves every user's `updated_at` and `updated_by` as they are,
+so that `massimo user added` lists only the users somebody changed
+(`version` counts up as ever).
+
 ### The box's certificate authority
 
 The box's CA signs the box's own certificate,
@@ -4016,6 +4035,64 @@ a table added later is placed there, or a restore would leave it out.
 | `history` | `audit`, `log`, the commands of no Cube; `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+##### A backup older than an invalidation
+
+Where every password or API key was removed for everybody
+(docs/server.md, "Invalidating for all"),
+a restore does not bring them back
+(AP IncidentTools v1.0, D14-A; `internal/store/restore_invalidated.go`).
+A backup is of after a step only where its own store holds
+the very time this store holds in `auth.invalidated_at`,
+or `auth.keys_invalidated_at` for the keys:
+no restore replaces these settings,
+so only a store that went through the step,
+or was restored from one that had, holds it.
+A backup with an earlier time, another box's, none, or one that does not read
+is older; no clock of the backup's is asked.
+A store that holds no such time restores as ever.
+
+- **Older than the passwords' step**
+  (users and sign-in, and the integrations):
+  no password of the backup comes back.
+  A user who is live here when the restore begins,
+  the same by its uuid, keeps the password it has here,
+  set since the step or empty;
+  a user only the backup has, or one removed here, comes without one.
+  An OPAQUE password is bound to the login name and to the key file:
+  a user whose name the restore changes,
+  or every such user where it takes another key,
+  comes without a password too.
+  As after every restore, no one-time code works, a live one included.
+  Second factors, recovery codes, linked accounts and preferences come back
+  as the backup holds them.
+  A user without a linked provider and without a password gets in by a
+  one-time code (`massimo user passwd <name> -code`, or a manager's from the
+  page); an owner in that state needs the command line on the box.
+  The server stays one that has had a way in (`auth.way_in`),
+  so that no first password is set unasked.
+- **Older than the keys' step:**
+  no API key is taken from the backup, a user's or an integration's,
+  but one that is live here now, the settings file's among them,
+  and the integrations' open requests are closed.
+  A key made since the step that the backup lacks is removed,
+  as by any restore.
+  An audit or log row that names a key left out keeps no key,
+  and the plan counts it among the references let go (`report.cleared`).
+
+The plan and the answer say so (`report.invalidated`),
+and so do the page's confirmation and `massimo store restore`,
+through the server or on the store.
+A restricted restore (below) brings no credential anyway.
+
+**A store that holds no such time**, a new box's among them,
+takes the backup's where the backup has one,
+so that it tells a backup of before the step from then on.
+A restricted restore gives none.
+A time the store holds is never replaced.
+A new box started from a backup made before a step knows nothing of it:
+it restores that backup in full,
+and so does a box's files put back by hand (`massimo store decrypt`).
 
 ##### A backup from before the box's key
 

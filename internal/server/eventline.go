@@ -86,6 +86,14 @@ func eventMessage(ev event) string {
 		return text
 	}
 	switch ev.Kind {
+	case "proxy_refused":
+		if ev.Summary["why"] == "connections" {
+			return "proxy: too many connections from the address, refusing client"
+		}
+	case "proxy_discarded":
+		if ev.Summary["why"] == "rate" {
+			return "proxy: too many radio commands a minute, answering client with a discard"
+		}
 	case "key_file":
 		if ev.Summary["occasion"] == store.OccasionNewKey {
 			return keyFileNewKeyMessage
