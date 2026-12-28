@@ -11,13 +11,16 @@ package server
 // context, which outlives Run's by the stop's backups (backupsAtStop).
 // A listener that cannot listen - an address the host does not carry
 // yet, a port in use - is tried again with a backoff until it listens
-// or is stopped (docs/proxy.md).
+// or is stopped (docs/proxy.md). While the maintenance mode shuts the proxies
+// (maintenance_follow.go), a listener keeps its place in s.proxies with
+// nothing running, and starts when they open again.
 
 import (
 	"cmp"
 	"context"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +45,10 @@ type proxyRun struct {
 	p      *proxy.Proxy
 	cancel context.CancelFunc
 	done   chan struct{}
+	// shut says that the maintenance mode holds the listener closed:
+	// no proxy, nothing running, done closed. It is never changed: a
+	// listener is shut or opened by another proxyRun in its place.
+	shut bool
 
 	listening bool
 	err       failure   // the last failure while not listening, with its cause (causeFailure)
@@ -164,6 +171,8 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	gw := slotsGateway{Client: rt.client, sent: func(m cube.Message, r *cube.SendResult) { s.slotsSent(rt, m, r) }}
 	rt.queue = engine.NewQueue(gw, qopts)
 	rt.store = opts.Store
+	rt.proxyLines = newProxyCounter(rt.write, opts.proxyAfter)
+	rt.proxyLimits = proxy.NewLimits()
 	rt.bk.look = make(chan struct{}, 1)
 	if opts.Store != nil {
 		rt.storeID.Store(c.StoreID)
@@ -323,12 +332,13 @@ func (s *Server) ensureResponder() *proxy.Responder {
 }
 
 // startProxy plans one proxy listener (planProxy) and reports whether
-// it listens now. The port is bound once, so that the caller learns at
-// once whether it listens; a listener that cannot listen yet is in
-// s.proxies all the same, and tried again (runProxy). Only one that
-// listens is in the discovery replies and among the listening ones
-// (proxyListening). Where a switch is off (proxy_switch.go) it is only
-// kept as a plan, and false.
+// it listens now; none while the maintenance mode shuts the proxies.
+// The port is bound once, so that the caller learns at once whether it
+// listens; a listener that cannot listen yet is in s.proxies all the
+// same, and tried again (runProxy). Only one that listens is in the
+// discovery replies and among the listening ones (proxyListening). Where
+// a switch is off (proxy_switch.go) it is only kept as a plan, and
+// false.
 func (s *Server) startProxy(pl ProxyListener) bool {
 	rt, err := s.proxyRuntime(pl)
 	if err != nil {
@@ -350,23 +360,53 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 	if parent == nil {
 		return false
 	}
-	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
-		ShowHidden: rt.showHidden, MaxDutyPct: s.opts.Queue.MaxDutyPct, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
-		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
-	ctx, cancel := context.WithCancel(parent)
-	pr := &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}
+	shut, read := s.proxiesToShut(parent)
+	pr, ctx := s.newProxyRun(parent, rt, pl)
 	s.proxyMu.Lock()
 	if rt.removed {
 		s.proxyMu.Unlock()
-		cancel()
+		pr.cancel()
 		s.wg.Done() // track's
 		s.log.Info("proxy listener not started: its cube is no longer served", "addr", pl.Addr, "serial", rt.cubeSerial())
 		return false
 	}
+	// The mode as read now, and as the tick last applied it: a listener
+	// held closed by either is opened by the tick once the mode is off.
+	if s.proxiesShut || read && shut {
+		done := make(chan struct{})
+		close(done)
+		s.proxies = append(s.proxies, shutProxyRun(rt, pl, done))
+		why := "maintenance mode"
+		if s.shutUnread {
+			why = "maintenance mode not read"
+		}
+		s.proxyMu.Unlock()
+		pr.cancel()
+		s.wg.Done() // track's
+		s.log.Info("proxy listener not started: "+why, "addr", pl.Addr, "serial", rt.cubeSerial())
+		return false
+	}
 	s.proxies = append(s.proxies, pr)
 	s.proxyMu.Unlock()
+	return s.openProxy(ctx, pr)
+}
+
+// newProxyRun is a listener about to be opened by openProxy, with its
+// proxy and its context under parent.
+func (s *Server) newProxyRun(parent context.Context, rt *runtime, pl ProxyListener) (*proxyRun, context.Context) {
+	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
+		ShowHidden: rt.showHidden, Limits: rt.proxyLimits, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
+		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
+	ctx, cancel := context.WithCancel(parent)
+	return &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}, ctx
+}
+
+// openProxy makes the first try of a listener that is in s.proxies, hands
+// it to runProxy, which ends track's count, and reports whether it
+// listens.
+func (s *Server) openProxy(ctx context.Context, pr *proxyRun) bool {
 	first, _ := s.proxyRetry()
-	ln, err := s.listenProxy(pl.Addr)
+	ln, err := s.listenProxy(pr.pl.Addr)
 	if err != nil {
 		s.proxyFailed(pr, "proxy listener not started", err, first)
 	} else {
@@ -374,6 +414,68 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 	}
 	go s.runProxy(ctx, pr, ln)
 	return err == nil
+}
+
+// shutProxyRun is the place of a listener the maintenance mode holds
+// closed. done is closed once its port is free: the run's before it,
+// where it had one, so that stopProxies waits for that too.
+func shutProxyRun(rt *runtime, pl ProxyListener, done chan struct{}) *proxyRun {
+	return &proxyRun{pl: pl, rt: rt, cancel: func() {}, done: done, shut: true}
+}
+
+// shutProxies closes every proxy listener, those trying to listen too,
+// drops their clients and takes them out of the discovery replies, and
+// waits until their ports are free; from then on none is started
+// (startProxyOn). The discovery socket stays, and so does the server's
+// own connection to each Cube. With none open it does nothing more.
+func (s *Server) shutProxies() {
+	s.proxyMu.Lock()
+	s.proxiesShut = true
+	var stop []*proxyRun
+	for i, pr := range s.proxies {
+		if !pr.shut {
+			stop = append(stop, pr)
+			s.proxies[i] = shutProxyRun(pr.rt, pr.pl, pr.done)
+		}
+	}
+	s.proxyMu.Unlock()
+	for _, pr := range stop {
+		pr.cancel() // serveProxy takes it out of the discovery replies
+		<-pr.done
+		s.log.Info("cube proxy stopped: maintenance mode", "addr", pr.pl.Addr, "serial", pr.rt.cubeSerial())
+	}
+}
+
+// openProxies starts the listeners shutProxies and startProxyOn hold
+// closed. One removed meanwhile (stopProxies) is left out.
+func (s *Server) openProxies() {
+	s.proxyMu.Lock()
+	s.proxiesShut = false
+	var shut []*proxyRun
+	for _, pr := range s.proxies {
+		if pr.shut {
+			shut = append(shut, pr)
+		}
+	}
+	s.proxyMu.Unlock()
+	for _, old := range shut {
+		parent := s.track()
+		if parent == nil {
+			return
+		}
+		pr, ctx := s.newProxyRun(parent, old.rt, old.pl)
+		s.proxyMu.Lock()
+		i := slices.Index(s.proxies, old)
+		if i < 0 || old.rt.removed {
+			s.proxyMu.Unlock()
+			pr.cancel()
+			s.wg.Done() // track's
+			continue
+		}
+		s.proxies[i] = pr
+		s.proxyMu.Unlock()
+		s.openProxy(ctx, pr)
+	}
 }
 
 // proxyRetry returns the first and the longest wait between a proxy
@@ -708,6 +810,7 @@ func (s *Server) removeCube(rt *runtime) {
 	s.proxyMu.Unlock()
 	s.stopProxies(rt)
 	s.stopRuntime(rt)
+	rt.proxyLines.close() // while the Cube's lines still have their place
 	s.unregister(rt)
 	s.proxyAlert(context.Background(), proxyAlertSwitch) // its listeners are gone
 }

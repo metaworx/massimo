@@ -262,7 +262,7 @@ SECOND = "KEQ0000700"
 
 def loaded(page):
     """Waits until the virtual thermostat's detail has come."""
-    assert wait_until(page, "!!state.details[state.rooms.find((x) => x.vwt).vwt.rf_address]", 5), "the virtual thermostat's detail loads"
+    assert wait_until(page, "!!state.details[devicePath(state.roomsOf, state.rooms.find((x) => x.vwt).vwt)]", 5), "the virtual thermostat's detail loads"
     page.wait_for_timeout(200)
 
 

@@ -146,6 +146,10 @@ func TestEventMessages(t *testing.T) {
 		{event{Kind: "login_failed"}, "login failed"},
 		{event{Kind: "login_pending"}, "login pending"},
 		{event{Kind: "restart", Error: "no"}, "restart not started"},
+		{event{Kind: "proxy_refused", Summary: map[string]any{"why": "connections"}}, "proxy: too many connections from the address, refusing client"},
+		{event{Kind: "proxy_refused", Summary: map[string]any{"why": "cube not connected"}}, "proxy: cube not connected, refusing client"},
+		{event{Kind: "proxy_discarded", Summary: map[string]any{"why": "rate"}}, "proxy: too many radio commands a minute, answering client with a discard"},
+		{event{Kind: "proxy_discarded", Summary: map[string]any{"duty_pct": 80}}, "proxy: duty cycle exhausted, answering client with a discard"},
 	} {
 		if got := eventMessage(c.ev); got != c.want {
 			t.Errorf("%s: %q, want %q", c.ev.Kind, got, c.want)

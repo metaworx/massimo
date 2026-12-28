@@ -24,7 +24,7 @@
 import { effect, signal, type Signal } from "@preact/signals";
 import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
 import { type Run, accountPath } from "../shared/account";
-import { actionRunner, type Outcome } from "../shared/action";
+import { actionRunner, type Outcome, taken } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
 import { session, stillSession } from "../shared/session";
@@ -74,7 +74,7 @@ const runner = actionRunner({
   },
   reload: async () => {
     if (canManageUsersOf()) await window.MassimoParts.users.load(); // System settings → Users, another region
-    await loadProfile();
+    await readProfile(); // its failure the runner's to say, beside the change taken
   },
   bound: true,
 });
@@ -107,26 +107,34 @@ const passwordRunner = actionRunner({
 export const passwordMsg = passwordRunner.say;
 
 /**
- * loadProfile reads the signed-in user for My profile, with the enabled
- * providers where none are known yet (a read of them under way taken),
- * and counts the read, at which its sessions, keys and identities are
- * read again; then a link come back from a provider (oidcReturn,
- * login.js) is shown to confirm, or why there is none. A read that fails
- * says so and leaves the card as it was; nothing is read where no user
- * name is left to read, as after a sign-out.
+ * loadProfile reads the signed-in user for My profile (readProfile); a
+ * read that fails says so under the card and leaves it as it was.
  */
 export async function loadProfile(): Promise<void> {
+  const n = session();
+  try {
+    await readProfile();
+  } catch (e) {
+    const name = me.peek()?.user?.name || "";
+    if (stillSession(n)) profileMsg(t("users.failed", { name, error: (e as Error).message }), false);
+  }
+}
+
+/**
+ * readProfile reads the signed-in user, with the enabled providers where
+ * none are known yet (a read of them under way taken), and counts the
+ * read, at which its sessions, keys and identities are read again; then a
+ * link come back from a provider (oidcReturn, login.js) is shown to
+ * confirm, or why there is none. A read of the user that fails throws and
+ * leaves the card as it was; nothing is read where no user name is left to
+ * read, as after a sign-out.
+ */
+async function readProfile(): Promise<void> {
   if (!profileOf(me.peek())) return;
   const name = me.peek()?.user?.name || "";
   if (!name) return; // nobody in any more
   const n = session();
-  let u: User;
-  try {
-    u = await api<User>("GET", accountPath(name));
-  } catch (e) {
-    if (stillSession(n)) profileMsg(t("users.failed", { name, error: (e as Error).message }), false);
-    return;
-  }
+  const u = await api<User>("GET", accountPath(name));
   if (!stillSession(n)) return;
   if (!providersUI.login.length) await takeLoginProviders();
   if (!stillSession(n)) return;
@@ -161,7 +169,10 @@ async function readConfirm(name: string, code: string, n: number): Promise<void>
 
 /** saveName sends the own display name (PUT); taken, who is in is read again, since the 👤 menu names the user by it. */
 export function saveName(name: string, display: string): Promise<boolean> {
-  return run(name, () => api("PUT", accountPath(name), { display_name: display }), t("users.saved", { name })).then((ok) => {
+  const store = (u: User) => {
+    if (profile.user?.name === u.name) profile.user = u;
+  };
+  return run(name, () => taken(api<User>("PUT", accountPath(name), { display_name: display }), store), t("users.saved", { name })).then((ok) => {
     if (ok) loadMe();
     return ok;
   });

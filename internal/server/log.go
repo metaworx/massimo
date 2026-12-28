@@ -42,7 +42,7 @@ var eventKinds = []string{
 	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
-	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned",
+	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
 	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments",
 }
 
@@ -69,7 +69,7 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		vis = store.VisibilityAudit
 	}
 	return store.Event{CubeID: cubeID, Time: ev.Time, Kind: ev.Kind, Source: ev.Source, Level: level, Device: ev.Device, Serial: ev.Serial,
-		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis}
+		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis, Ref: ev.ref, Like: ev.like}
 }
 
 // learnStoreID finds the row of a runtime that has none yet, at its

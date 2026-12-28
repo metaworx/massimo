@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The version of a build, from git's version tags and the release line the
-# commit builds for (packaging/README.md, "Versions"); the one place the
+# commit builds for (../docs/releasing.md); the one place the
 # naming lives: the Makefile's VERSION, the rolling builds in build.yml, the
 # Android app's versionName (app-version.sh), the Homebrew formula's version
 # (homebrew/render.sh accepts it) and the site's channels (site/build.sh) take

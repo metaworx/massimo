@@ -55,7 +55,7 @@ func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { fc2.Close() })
+	testkit.Cleanup(t, func() { fc2.Close() })
 	ctx := t.Context()
 	now := time.Now
 	if clock != nil {

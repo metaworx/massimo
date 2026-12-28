@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -143,6 +144,47 @@ type Event struct {
 	// SetBy is who or what changed a setpoint, on the row of a setpoint
 	// change alone; "" for any other row (migration 0300).
 	SetBy string
+	// Ref, where set, is filled with the row's id once it is written.
+	Ref *LogRef
+	// Like, where set, is a row written before: its id is added to the
+	// summary of Data as "like", where the writer has it.
+	Like *LogRef
+}
+
+// LogRef is the id of a row of the log that may not be written yet: the
+// writer gives the id, so that a later row can name the row (AP
+// ProxyLimits, Block 1). A nil LogRef, and one of a row dropped, has
+// none.
+type LogRef struct{ id atomic.Int64 }
+
+// ID is the row's id, 0 where it has none.
+func (r *LogRef) ID() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.id.Load()
+}
+
+// Set gives the row its id.
+func (r *LogRef) Set(id int64) { r.id.Store(id) }
+
+// withLike is data with id as its summary's "like"; data as it is where
+// it cannot be read.
+func withLike(data json.RawMessage, id int64) json.RawMessage {
+	var ev, summary map[string]json.RawMessage
+	if json.Unmarshal(data, &ev) != nil || (ev["summary"] != nil && json.Unmarshal(ev["summary"], &summary) != nil) {
+		return data
+	}
+	if summary == nil {
+		summary = map[string]json.RawMessage{}
+	}
+	summary["like"] = json.RawMessage(strconv.FormatInt(id, 10))
+	ev["summary"], _ = json.Marshal(summary)
+	out, err := json.Marshal(ev)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
@@ -440,27 +482,29 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			return err
 		}
 		defer tx.Rollback()
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, set_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		stmt, err := tx.PrepareContext(ctx, insertEvent)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
-		insert := func(e Event) error {
-			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID),
-				sql.NullString{String: e.SetBy, Valid: e.SetBy != ""})
+		// The ids of the batch's rows that are referred to, given to their
+		// refs once the batch is committed.
+		ids := map[*LogRef]int64{}
+		var res sql.Result // the last insert's
+		insert := func(e Event) (err error) {
+			res, err = stmt.ExecContext(ctx, eventValues(e)...)
 			return err
 		}
 		for _, e := range batch {
-			if e.Time.IsZero() {
-				e.Time = s.now()
-			}
-			if e.Visibility == "" {
-				e.Visibility = VisibilityRead
-			}
-			if e.RealUserID == 0 {
-				e.RealUserID = e.EffectiveUserID
+			e = s.eventDefaults(e)
+			if e.Like != nil {
+				id, ok := ids[e.Like]
+				if !ok {
+					id = e.Like.ID()
+				}
+				if id != 0 {
+					e.Data = withLike(e.Data, id)
+				}
 			}
 			given := e
 			err := insert(e)
@@ -479,6 +523,11 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				if cleared {
 					kept++
 				}
+				if e.Ref != nil {
+					if ids[e.Ref], err = res.LastInsertId(); err != nil {
+						return err
+					}
+				}
 			case refusedRow(err):
 				if n++; refused == nil {
 					bad, refused = given, fmt.Errorf("store: events: %w", err)
@@ -487,7 +536,13 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				return err
 			}
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		for ref, id := range ids {
+			ref.Set(id)
+		}
+		return nil
 	}()
 	if err != nil {
 		s.ev.dropped.Add(int64(len(batch)))
@@ -578,6 +633,43 @@ const (
 	sqliteConstraint           = 19
 	sqliteConstraintForeignKey = 787
 )
+
+// insertEvent inserts one row of the log, with eventValues.
+const insertEvent = `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, set_by)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+// eventDefaults is e as it is written: its time, visibility and real user
+// filled where not given.
+func (s *Store) eventDefaults(e Event) Event {
+	if e.Time.IsZero() {
+		e.Time = s.now()
+	}
+	if e.Visibility == "" {
+		e.Visibility = VisibilityRead
+	}
+	if e.RealUserID == 0 {
+		e.RealUserID = e.EffectiveUserID
+	}
+	return e
+}
+
+// eventValues are the values of insertEvent for e, with a new uuid.
+func eventValues(e Event) []any {
+	return []any{newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+		nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID),
+		sql.NullString{String: e.SetBy, Valid: e.SetBy != ""}}
+}
+
+// writeEvent writes one event by q, the transaction of the change it is of.
+func (s *Store) writeEvent(ctx context.Context, q execer, e Event) error {
+	if len(e.Data) == 0 || !json.Valid(e.Data) {
+		return errors.New("store: an event without JSON")
+	}
+	if _, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...); err != nil {
+		return fmt.Errorf("store: events: %w", err)
+	}
+	return nil
+}
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.

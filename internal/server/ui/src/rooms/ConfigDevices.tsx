@@ -55,7 +55,7 @@ import {
   type DeviceChanges,
 } from "./configuration";
 import { unsetReason } from "./facts";
-import { roomKey, roomScope } from "./route";
+import { roomDom, roomScope } from "./route";
 import { cfgFormKey } from "./store";
 import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
@@ -73,7 +73,7 @@ export function NumberRows({ room, rows, drafts }: { room: PageRoom; rows: Numbe
         const d = drafts[r.f];
         if (!d) return null;
         return (
-          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomKey(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
+          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomDom(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
             unit={r.unit ? (r.unit.startsWith("unit.") ? t(r.unit) : r.unit) : "°C"} draft={d} />
         );
       })}
@@ -105,7 +105,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const s = sending(cs, "valves");
   const day = drafts.decalc_day;
   const hour = drafts.decalc_hour;
-  const id = (f: string) => "cfg-" + roomKey(room) + "-" + f;
+  const id = (f: string) => "cfg-" + roomDom(room) + "-" + f;
   const unset = !!unsetReason(room); // kept for its changes alone, once the thermostats have left
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -164,11 +164,11 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const move = useAsk<HTMLButtonElement>();
   const remove = useAsk<HTMLElement>();
   // the offer to start a new life goes once the device's life is another (a new life, a replacement, a removal)
-  const offered = lifeAsked(d);
+  const offered = lifeAsked(room.cubeSerial, d);
   // read again where the device reported (the details a write forgot come again), as useDetail's is
   useEffect(() => {
-    if (offered) void lifeChanged(d);
-  }, [offered, d]);
+    if (offered) void lifeChanged(room.cubeSerial, d);
+  }, [offered, d, room.cubeSerial]);
   const asked = move.sending.busy || remove.sending.busy;
   const thermostat = isThermostat(d);
   const wall = d.type === "wall_thermostat";
@@ -185,7 +185,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   if (wall && display.value !== !!loaded.display_actual) changes.cfg.display_actual = display.value;
   const sends = Object.keys(changes.meta).length + Object.keys(changes.cfg).length > 0;
   // the virtual wall thermostat has no labels: its name is its room's
-  const labels = useLabels(form, d.virtual ? null : { path: devicePath(d), cap: "rename", reload: loadRooms });
+  const labels = useLabels(form, d.virtual ? null : { path: devicePath(room.cubeSerial, d), cap: "rename", reload: loadRooms });
   const changed = sends || labels.changed;
   form.track(changed, [name, offset, display, inRoom, newRoom, life, labels.taker]);
   const s = sending(cs, key);

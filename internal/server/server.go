@@ -70,6 +70,7 @@
 //	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
 //	GET  /api/v1/me/stays                            the caller's own stays, of any date
+//	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
@@ -333,6 +334,10 @@ type Options struct {
 	// view.StaleAfter, view.StaleAfterWall); SetStaleAfter and
 	// SetStaleAfterWall change them while the server runs.
 	StaleAfter, StaleAfterWall time.Duration
+	// maintenanceEvery is how often the running server reads the
+	// maintenance mode to close or open its proxies and end its event
+	// streams, for the tests; 0 takes maintenanceTick.
+	maintenanceEvery time.Duration
 	// notifyClock is the notification rules' clock, for the tests; nil
 	// is the real one.
 	notifyClock notify.Clock
@@ -382,6 +387,9 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
+	// proxyAfter times the windows of the proxy's counted lines
+	// (proxycount.go), for the tests; nil for the real time.
+	proxyAfter afterFunc
 	// ProxyListen opens a proxy listener in place of net.Listen: for a
 	// test that holds the proxy's port (testkit.Ports), so that no
 	// other program takes it before the proxy listens; nil is
@@ -693,6 +701,12 @@ type Server struct {
 	proxyPlans    []proxyPlan
 	proxySwitchMu sync.Mutex
 	proxyDisabled atomic.Bool
+	// proxiesShut says, under proxyMu, that the maintenance mode holds
+	// the proxy listeners closed (maintenance_follow.go).
+	proxiesShut bool
+	// shutUnread says, under proxyMu, that they are held because the
+	// mode could not be read at the start, for the log.
+	shutUnread bool
 	// staleAfter and staleAfterWall are the stale thresholds in effect,
 	// in nanoseconds.
 	staleAfter, staleAfterWall atomic.Int64
@@ -724,6 +738,12 @@ type runtime struct {
 	storeID atomic.Int64
 	// store is the server's store, for the log; nil without one.
 	store *store.Store
+	// proxyLines counts the repeated lines of the proxy's clients
+	// (proxycount.go).
+	proxyLines *proxyCounter
+	// proxyLimits are what the proxy's client addresses have asked of the
+	// Cube (AP ProxyLimits, Block 2).
+	proxyLimits *proxy.Limits
 	// runMu guards cancel and done, which stop the runtime's goroutines
 	// (runtimes.go).
 	runMu      sync.Mutex
@@ -1032,6 +1052,9 @@ type event struct {
 	// that Cube's subscriber where it holds a room (AP Apartments v1.5,
 	// Block 11, D63-B).
 	ofCube bool
+	// ref is filled with the line's id once it has one, like is the line
+	// this one counts more of (proxycount.go).
+	ref, like *store.LogRef
 	// seq is the event's number on the Cube's stream, its id there
 	// (resume.go); 0 for an event the stream did not publish.
 	seq uint64
@@ -1117,6 +1140,13 @@ func (rt *runtime) remember(ev event) {
 // the append together (logRing).
 func (rt *runtime) keepLocked(ev event) {
 	ev.ID = rt.ring.take()
+	if ev.ref != nil {
+		ev.ref.Set(ev.ID)
+	}
+	if id := ev.like.ID(); id != 0 {
+		ev.Summary = maps.Clone(ev.Summary)
+		ev.Summary["like"] = id
+	}
 	rt.events = append(rt.events, ev)
 	if len(rt.events) > logSize {
 		rt.events = rt.events[len(rt.events)-logSize:]
@@ -1124,9 +1154,16 @@ func (rt *runtime) keepLocked(ev event) {
 }
 
 // emit sends an event to the Cube's stream subscribers and remembers it
-// for the log, settled.
+// for the log, settled, after the counted proxy lines it settles or is
+// settled by.
 func (rt *runtime) emit(ev event) {
 	ev.settle()
+	rt.proxyLines.before(ev.Kind)
+	rt.write(ev)
+}
+
+// write is emit's writing alone, for a settled event.
+func (rt *runtime) write(ev event) {
 	rt.line(ev)
 	rt.remember(ev)
 	rt.send(ev)
@@ -1308,6 +1345,9 @@ func (s *Server) Run(ctx context.Context) error {
 	// listeners of a runtime it removes among s.proxies and stops them,
 	// where a listener started after the removal would fail its lookup.
 	s.loadProxySwitch(ctx)
+	// Before a listener starts: one started while the mode is on would
+	// let a client in.
+	seen := s.startMaintenance(ctx)
 	for _, pl := range s.opts.Proxy {
 		if pl.Discovery && (s.opts.ProxyFixed || !s.proxyDisabled.Load()) {
 			s.ensureResponder()
@@ -1337,6 +1377,8 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.opts.Store != nil {
 		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.maintenanceLoop(ctx, seen) }()
+		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.proxyAlertLoop(ctx) }()
@@ -1360,6 +1402,13 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.Unlock()
 	s.wg.Wait()
+	// The proxy's pending counts, those of the lines that came by now. The
+	// clients' connections are not waited for: the line of one closed by
+	// this stop may come later, is then not counted, and is written only
+	// while the store's writer still runs.
+	for _, rt := range s.runtimes() {
+		rt.proxyLines.close()
+	}
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
 	s.refusals.close()
 	s.codeRefusals.close()
@@ -1624,6 +1673,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if explained {
 				ev.Command = source.commandID
 			}
+			rt.proxyLines.before(ev.Kind)
 			rt.line(ev)
 			if explained {
 				s.setBy(ctx, source, &ev)
@@ -1915,6 +1965,10 @@ func (s *Server) routes() {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
+			// there while the maintenance mode is on alone
+			if s.maintenance(r).On {
+				h["maintenance"] = true
+			}
 		}
 		// not through a reverse proxy: the certificate shown there is the hop's
 		// from the proxy to the box, and its names are the box's (D36-B)
@@ -1959,7 +2013,7 @@ func (s *Server) routes() {
 				w = sw
 			}
 			r = r.WithContext(context.WithValue(r.Context(), arrivedKey{}, s.proofNow()))
-			p, ok := s.authorize(w, r, capability, mode)
+			p, ok := s.admit(w, r, pattern, capability, mode)
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
 				return
@@ -2021,7 +2075,7 @@ func (s *Server) routes() {
 				if au == nil && !streamedBodies[pattern] {
 					s.readAhead(r)
 				}
-				again, ok := s.authorize(w, r, capability, mode)
+				again, ok := s.admit(w, r, pattern, capability, mode)
 				if again != nil && au != nil {
 					au.p = again // the audit names who was refused
 				}
@@ -2032,6 +2086,14 @@ func (s *Server) routes() {
 				// an apartment's route by the scope of now: a room taken
 				// from it meanwhile is absent
 				if apt != nil && !resolve(p) {
+					return
+				}
+			}
+			// a sign-in's body may come long after its admission too: the
+			// mode may have been switched on meanwhile
+			if capability == capNone && r.ContentLength != 0 && !strings.HasPrefix(pattern, "GET ") {
+				if shut, _ := s.maintenanceShut(r, pattern); shut {
+					writeRefusal(w, refuse(http.StatusServiceUnavailable, codeMaintenance))
 					return
 				}
 			}
@@ -2123,6 +2185,8 @@ func (s *Server) routes() {
 	apiSelf("GET /api/v1/me", "any", s.me)
 	apiSelf("GET /api/v1/me/stays", "any", s.meStays)
 	apiSelf("POST /api/v1/me/second-factor", "any", s.unlockSession)
+	api("POST /api/v1/maintenance/enter", "none", s.maintenanceEnter)
+	api("POST /api/v1/maintenance/off", "any", s.maintenanceOff)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
 	apiSelf("GET /api/v1/me/preferences", "any", s.getPreferences)
@@ -3085,6 +3149,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// Taken before the answer's headers, so that a nudge reaches every
 	// stream whose caller has its answer (streamNudge).
 	nudged := s.streamNudge.wait()
+	// Asked again after that: a mode switched on since api let the
+	// request in may have nudged before.
+	if s.streamShut(r, p) {
+		return refuse(http.StatusServiceUnavailable, codeMaintenance)
+	}
 	// The replay and the subscription under one lock, so that no event
 	// falls between them; head is the id of the newest event so far.
 	rt.subsMu.Lock()
@@ -3135,6 +3204,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
 		q, ok := s.streamAdmitted(r, p)
+		if ok && s.streamShut(r, q) {
+			ok = false
+		}
 		if !ok {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false

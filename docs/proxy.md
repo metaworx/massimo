@@ -111,7 +111,9 @@ which the running server holds, so they wait or fail until the proxy is on.
 
 The log's alert `proxy_apartments` ("shared LAN", at warn) says all this
 while some listener of a served Cube runs, bound or retrying,
-those fixed by `-proxy` included, and an apartment has a user,
+those fixed by `-proxy` included,
+and not only held closed by the maintenance mode,
+and an apartment has a user,
 a live stay of a live user in a live apartment that is current or coming
 (docs/api-v1.md, "The shared-LAN alert").
 It names no room, Cube or apartment, only the occasion and two counts.
@@ -131,8 +133,8 @@ and `status`, `backup` and `restore` end after 30 s with
 `no greeting from <address> within 30 s` ("What a client gets").
 
 `massimo discover` lists the proxy among the Cubes, marked `proxy`,
-and the servers that announce themselves by mDNS in a table of their own (README.md,
-"Server").
+and the servers that announce themselves by mDNS in a table of their own
+(docs/admin/cli.md, "Command line").
 The proxy answers a search with the serial of the Cube it serves,
 unless `-proxy-serial` gives another,
 once the Cube has sent its first greeting, which carries the serial;
@@ -183,7 +185,9 @@ a client that speaks the protocol sends its own `z:` and `r:` lines,
 as the original software does.
 
 A client's radio write (`s:`) that the Cube took is followed up as the server's
-own writes are (README, "Server"): after a configuration write (week programme,
+own writes are (docs/admin/server.md,
+"Refresh, poll and a lost Cube"):
+after a configuration write (week programme,
 preset temperatures, valve settings,
 room group) the server reads the device's `C` line again for about six minutes
 until it shows what was written (docs/api-v1.md,
@@ -210,7 +214,7 @@ A write the Cube discarded is not followed up.
 
 The devices of room 255 and those on the server's hidden list
 (`MASSIMO_CUBE_<SERIAL>_IGNORE`,
-see the README) are hidden from proxy clients too:
+see docs/admin/configuration.md) are hidden from proxy clients too:
 they are left out of the greeting's metadata and C lines and of every L line,
 so `status` on another computer and the original software do not show them.
 Room 255 itself is hidden as well;
@@ -305,6 +309,18 @@ the proxy asks for 60 or 255 seconds, the longest a Cube keeps the mode
 (docs/cube-protocol.md, "Pairing a device, as the original software does it");
 its log names the time a client asked for where it was more.
 
+## The log's repeated lines
+
+Any program on the LAN may connect at any rate,
+so the Cube's log does not get a line for each of a client's events:
+the first is written at once,
+and the equal ones of the next five minutes as one line,
+"3 more events like #4711"
+(`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
+Expert mode shows each line's id;
+a line that came in while the log was open shows it once the log is loaded again.
+The stream and the server's own log get the same lines.
+
 ## Firewall
 
 On a host with ufw, the ports to open on the LAN interface: 62910/tcp (proxy),
@@ -317,11 +333,60 @@ sudo ufw allow 62910/tcp && sudo ufw allow 23272/udp && sudo ufw allow 5353/udp 
 
 ## Budget
 
-When the duty cycle the Cube last reported is at or above the queue's limit (95 %),
-a radio command from a client is not sent;
+When the duty cycle the Cube last reported is at or above 80 %,
+a radio command from a client (`s:`, `r:`) is not sent;
 the client receives `S:<duty>,1,<slots>`, a discarded answer,
 which is what the Cube itself does at 100 %.
-Below the limit the command is sent and the real answer relayed.
+Below it the command is sent and the real answer relayed.
+The server's own commands go up to the queue's limit of 95 %,
+so that they keep the rest of the duty cycle.
+A discard sends nothing to the Cube, so that no reply tells when the duty cycle
+has fallen: where the budget that discards is older than ten minutes,
+the server reads it again by reconnecting, which takes no air time,
+once in ten minutes at most.
+
+A `massimo restore` through the proxy is a client too, held to the limits below.
+Its first radio command answered as discarded ends it,
+as at 80 % duty cycle or above, or while a settings run has the settings locked.
+
+## Limits
+
+Each client address has limits of its own for each Cube,
+whatever its connections and ports; the server's own commands have none.
+The values are fixed.
+
+| Lines | Limit | Over it |
+|---|---|---|
+| radio commands, `s:` and `r:` | duty cycle below 80 % ("Budget"); 30 a minute | answered as discarded, not sent |
+| every other command | 20 at once, then 1 a second | delayed |
+| reads, `l:` and `c:`; a greeting counts 10 | 60 at once, then 2 a second | delayed |
+| `q:` | none | |
+| connections | 8 | closed without a greeting |
+
+"At once, then" means that an address may send that many in a burst,
+and gets one of them back at that rate;
+60 reads cover a `c:` for every device of a full Cube.
+A delayed line is not refused: the proxy reads no further until its turn,
+so that the client's replies keep their order.
+A connection that ends, or the server's stop, ends its delay,
+and the line that waited counts no longer.
+A command discarded for the rate and a connection refused are lines of the log
+(`proxy_discarded`, `proxy_refused`) with their reason,
+repeated ones counted as described above.
+A client with many addresses is not held back by these limits.
+
+Massimo's own senders keep to the rate of radio commands,
+so that a server or a `massimo restore` whose Cube is another server's proxy
+is not cut off:
+the queue sends 30 at once, then one each two seconds,
+its own `r:` resets and retries among them.
+This holds with a real Cube too, where a long settings run or restore
+past its first 30 radio commands goes no faster than that.
+The commands of that server's own LAN clients are counted and not held back.
+The rate is counted per address:
+several senders at one address (two servers, or a server and a restore
+on one host), or a sender started anew just after a burst,
+can still go past it, and their commands are then answered as discarded.
 
 While the server sends a settings run to the Cube,
 a client's week programme, temperature, valve, display and key lock commands
@@ -396,7 +461,8 @@ One that connects meanwhile waits up to 15 s for the Cube
 and is refused without it ("What a client gets").
 The server itself is found whatever its Cube does:
 it announces itself by mDNS as `_massimo._tcp`, which the apps,
-`massimo discover` and Home Assistant browse (README.md, "Server");
+`massimo discover` and Home Assistant browse (docs/admin/server.md,
+"The announcement on the LAN");
 the Cube's discovery has no answer for a server,
 since the original software would take one for another Cube.
 

@@ -17,8 +17,10 @@
 // closed a listener it was handed (Closed), an address where a dial is
 // refused until the test ends (RefusedAddr), the rule of parallel tests,
 // which a package's guard holds its tests to
-// (ParallelOrListed, Swapping), a file made once per test binary, of
-// which each test writes a copy (FileTemplate, WriteNew), the short
+// (ParallelOrListed, Swapping), the check that a text holds a secret, a
+// one-time code only where its digits stand alone (HoldsSecret), a file
+// made once per test binary, of which each test writes a copy
+// (FileTemplate, WriteNew), the short
 // timings of a quick test Cube client (QuickReplyTimeout,
 // QuickPollInterval), and the reply timeout of one whose connection must
 // stay up (LiveReplyTimeout). Of its subpackages, cubewatch watches the

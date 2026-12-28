@@ -2225,7 +2225,8 @@ export interface SystemInfo {
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
    * is used all the same, for the codes of authenticator apps and to look new
-   * passwords up in the list of common ones (README, SHA-1 under fips140=only).
+   * passwords up in the list of common ones (docs/admin/server.md, SHA-1 under
+   * fips140=only).
    */
   fips_only?: boolean;
   /**
@@ -4070,6 +4071,21 @@ export interface ProgramWithTag extends WeekProgram {
   /** False while the room's thermostats have different programmes */
   program_consistent?: boolean;
   /**
+   * Read-only. A room's programme alone, a virtual wall thermostat's among
+   * them: when its temperature next changes, a time of the Cube's clock,
+   * looking a week ahead. Omitted where the Cube's time is unknown or the
+   * programme never changes
+   */
+  next_switch?: string;
+  /**
+   * Read-only. A room's programme alone, as next_switch: the Cube's clock as
+   * the answer was made, from its greeting, which gives it to the minute, so up
+   * to a minute behind the Cube's own; next_switch and a holiday's end are told
+   * against it, whatever the client's clock and time zone. Omitted where
+   * unknown
+   */
+  cube_now?: string;
+  /**
    * Read only. A room's alone: the days on which the thermostats the Cube holds
    * a valid state for, by their C lines, have different programmes, a written
    * one counted as written; empty where none differ
@@ -4510,6 +4526,24 @@ export interface ServerRestoreReport {
   removed?: ServerRestoreCount[];
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
+  /**
+   * What of the backup stays out since it was removed for everybody after the
+   * backup was made (docs/store.md, "A backup older than an invalidation");
+   * absent for nothing
+   */
+  invalidated?: {
+    /**
+     * When every password was removed: none comes back from this backup, a
+     * password set here since stays
+     * @format date-time
+     */
+    passwords?: string;
+    /**
+     * When every API key was ended: none comes back from this backup
+     * @format date-time
+     */
+    keys?: string;
+  };
   cubes?: ServerRestoreCube[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A

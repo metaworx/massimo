@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The maintenance mode (AP IncidentTools v1.0, Block 1; docs/api-v1.md,
+// "Maintenance mode"): while the store's setting is on, every API route
+// answers 503 maintenance, checked in the api wrapper before authorize,
+// so that it holds in every mode of authentication. Let in are the routes
+// of maintenanceOpen, a session the maintenance key opened, and the
+// settings file's key from the box itself. Sessions and API keys are
+// refused, not ended. The server's own work does not ask the mode. A
+// session the maintenance key opened makes no credential that would
+// outlive the mode (credentialRoutes, openSessionFrom). Event streams
+// end (streamShut), and the proxies close (maintenance_follow.go).
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+var (
+	codeMaintenance           = errorCode("maintenance", "the server is in maintenance mode")
+	codeMaintenanceOffKeyOnly = errorCode("maintenance_off_key_only", "only a session the maintenance key opened switches the mode off; on the box: massimo maintenance off")
+	codeMaintenanceSession    = errorCode("maintenance_session", "a session the maintenance key opened makes no session, key or token that would outlive the mode")
+)
+
+// maintenanceOpen are the routes the mode does not shut: each only closes
+// a door or shows the box's own identity, but for the entry with the
+// maintenance key.
+var maintenanceOpen = map[string]bool{
+	"GET /api/v1/key-statements":     true,
+	"POST /api/v1/server-proof":      true,
+	"POST /api/v1/tokens/revoke":     true,
+	"POST /api/v1/maintenance/enter": true,
+}
+
+// credentialRoutes classifies, for a session the maintenance key opened,
+// every route whose pattern names a token, a key or a handover (a path
+// parameter aside), and the others that make a way in the mode's end would
+// not take back: true refuses it (403 maintenance_session), false leaves
+// it, for what it says beside it. The sign-ins that answer a session are
+// refused in openSessionFrom, since the same routes give the password's
+// proof, which such a session needs. User administration stays open, the
+// one-time codes for other users among it: the incident's work, audited.
+var credentialRoutes = map[string]bool{
+	"POST /api/v1/me/handover":    true,
+	"POST /api/v1/login/handover": true,
+	"POST /api/v1/login/key":      true,
+	// its step ends in a session the store makes before openSessionFrom
+	"POST /api/v1/login/code":                     true,
+	"POST /api/v1/users/{name}/tokens":            true,
+	"POST /api/v1/users/{name}/tokens/{id}/rekey": true,
+	"POST /api/v1/integrations/{uuid}/approve":    true, // makes its key
+	// the own account's twins of the users' routes (profile_twins.go)
+	"POST /api/v1/me/profile/tokens":            true,
+	"POST /api/v1/me/profile/tokens/{id}/rekey": true,
+
+	// make nothing: they read, check or end
+	"POST /api/v1/login/handover/check":          false,
+	"POST /api/v1/login/handover/discard":        false,
+	"POST /api/v1/tokens/revoke":                 false,
+	"DELETE /api/v1/me/token":                    false,
+	"GET /api/v1/users/{name}/tokens":            false,
+	"DELETE /api/v1/users/{name}/tokens/{id}":    false,
+	"GET /api/v1/me/profile/tokens":              false,
+	"DELETE /api/v1/me/profile/tokens/{id}":      false,
+	"GET /api/v1/key-statements":                 false,
+	"GET /api/v1/server-backup-keys":             false,
+	"DELETE /api/v1/server-backup-keys/{uuid}":   false,
+	"POST /api/v1/server-backups/{id}/check-key": false,
+	// the life of a key that is there; no new secret
+	"PUT /api/v1/users/{name}/tokens/{id}": false,
+	"PUT /api/v1/me/profile/tokens/{id}":   false,
+	// keys that backups are encrypted for, none that lets anyone in
+	"POST /api/v1/server-backup-keys":                false,
+	"POST /api/v1/server-backup-keys/{uuid}/confirm": false,
+	"PUT /api/v1/server-backup-keys/{uuid}":          false,
+	"POST /api/v1/server-backups/key-file/settle":    false,
+}
+
+// fromMaintenance reports whether the request's bearer is a session the
+// maintenance key opened, while the mode is on. A token that cannot be
+// read counts as one.
+func (s *Server) fromMaintenance(r *http.Request) bool {
+	m := s.maintenance(r)
+	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !m.On || !ok || secret == "" {
+		return false
+	}
+	tok, found, err := s.opts.Store.TokenByHash(r.Context(), store.HashToken(secret))
+	if err != nil {
+		logFailed(r.Context(), s.log, slog.LevelError, "api: token not resolved", err)
+		return true
+	}
+	return found && m.Opened(tok)
+}
+
+// maintenance is the mode as the store has it now; off without a store,
+// and on, with a line in the log, where the store cannot be read.
+func (s *Server) maintenance(r *http.Request) store.Maintenance {
+	if s.opts.Store == nil {
+		return store.Maintenance{}
+	}
+	m, err := s.opts.Store.Maintenance(r.Context())
+	if err != nil {
+		logFailed(r.Context(), s.log, slog.LevelError, "api: maintenance mode not read; it counts as on", err)
+	}
+	return m
+}
+
+// maintenanceShut reports whether the mode shuts the request on the route
+// pattern out. Where the request passes by its token alone, a session the
+// maintenance key opened or the settings file's key from the box itself,
+// via is that token's id, which authorize must let in as well
+// (admit), so that no other credential of the request does.
+func (s *Server) maintenanceShut(r *http.Request, pattern string) (shut bool, via int64) {
+	m := s.maintenance(r)
+	if !m.On || maintenanceOpen[pattern] {
+		return false, 0
+	}
+	ctx := r.Context()
+	st := s.opts.Store
+	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || secret == "" {
+		// a browser's stream carries no header, but a ticket
+		if tok, found := s.streamToken(r); found && m.Opened(tok) {
+			return false, tok.ID
+		}
+		return true, 0
+	}
+	// The settings file's key may be a word its owner chose: from the box,
+	// where it opens the mode, a guess is counted and a locked address is
+	// shut whatever it presents. From elsewhere no answer tells a guess
+	// from the key.
+	local := onTheBox(r)
+	lockKey := store.LockoutAddr(s.clientIP(r))
+	if local && s.limiter.lockedFor(ctx, lockKey) > 0 {
+		return true, 0
+	}
+	hash := store.HashToken(secret)
+	tok, found, err := st.TokenByHash(ctx, hash)
+	if err != nil {
+		logFailed(ctx, s.log, slog.LevelError, "api: token not resolved", err)
+		return true, 0
+	}
+	if !found {
+		if local && guessed(s.unknownToken(ctx, hash, time.Now())) && s.limiter.fail(ctx, lockKey) {
+			s.logLockout(s.clientIP(r), "tokens")
+		}
+		return true, 0
+	}
+	switch {
+	case m.Opened(tok):
+		if _, err := s.principalFor(ctx, tok, time.Now()); err != nil {
+			return true, 0
+		}
+		return false, tok.ID
+	case local && tok.Kind == store.TokenAPI && tok.SettingsKey:
+		return false, tok.ID
+	}
+	return true, 0
+}
+
+// streamToken is the token an event stream's request would open it with
+// in place of a header: its ticket's, not used up, or ?token='s.
+func (s *Server) streamToken(r *http.Request) (store.Token, bool) {
+	if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/events") {
+		return store.Token{}, false
+	}
+	q := r.URL.Query()
+	if p, ok := s.tickets.peek(q.Get("ticket"), s.streamTarget(r.Context(), r)); ok {
+		return p.token, p.named()
+	}
+	secret := q.Get("token")
+	if secret == "" {
+		return store.Token{}, false
+	}
+	tok, found, err := s.opts.Store.TokenByHash(r.Context(), store.HashToken(secret))
+	if err != nil {
+		logFailed(r.Context(), s.log, slog.LevelError, "api: token not resolved", err)
+		return store.Token{}, false
+	}
+	return tok, found
+}
+
+// streamShut reports whether the mode ends, or does not open, the event
+// stream of p: every one but that of a session the maintenance key
+// opened.
+func (s *Server) streamShut(r *http.Request, p *principal) bool {
+	m := s.maintenance(r)
+	return m.On && !(p.named() && m.Opened(p.token))
+}
+
+// onTheBox reports whether a request comes from the box itself: its TCP
+// peer is loopback and it carries no header a proxy would add (forwarded,
+// proxyHeaders, and the wider proxyHeader), whatever
+// Options.TrustedProxies says.
+func onTheBox(r *http.Request) bool {
+	ip := net.ParseIP(peerIP(r.RemoteAddr))
+	return ip != nil && ip.IsLoopback() && !forwarded(r) && !proxyHeaders(r.Header) && !proxyHeader(r)
+}
+
+// admit is authorize behind the maintenance mode, for the api wrapper and
+// for a handler that asks again after a long body.
+func (s *Server) admit(w http.ResponseWriter, r *http.Request, pattern, capability string, route routeMode) (*principal, bool) {
+	shut, via := s.maintenanceShut(r, pattern)
+	if shut {
+		writeRefusal(w, refuse(http.StatusServiceUnavailable, codeMaintenance))
+		return nil, false
+	}
+	p, ok := s.authorize(w, r, capability, route)
+	// a route without authentication takes no credential: the pass above
+	// is all there is
+	if ok && via != 0 && capability != capNone && p.token.ID != via {
+		writeRefusal(w, refuse(http.StatusServiceUnavailable, codeMaintenance))
+		return p, false
+	}
+	if ok && credentialRoutes[pattern] && s.fromMaintenance(r) {
+		writeRefusal(w, refuse(http.StatusForbidden, codeMaintenanceSession))
+		return p, false
+	}
+	return p, ok
+}
+
+// maintenanceEnterRequest is the body of POST /api/v1/maintenance/enter.
+type maintenanceEnterRequest struct {
+	Key string `json:"key"`
+}
+
+// maintenanceEnter handles POST /api/v1/maintenance/enter: a session of
+// the maintenance key's user, noted in the mode. A wrong key is refused
+// and counted against the address as a sign-in's wrong password is, and
+// so is any key while the mode is off. A session of a user that needs a
+// second factor is limited until it gives one, as one of a sign-in
+// without it.
+func (s *Server) maintenanceEnter(w http.ResponseWriter, r *http.Request) error {
+	st := s.opts.Store
+	if st == nil {
+		return refuse(http.StatusUnauthorized, codeTokenWrong) // no store, no key
+	}
+	ctx := r.Context()
+	ip := s.clientIP(r)
+	key := store.LockoutAddr(ip)
+	if err := s.lockedOut(w, ctx, key, ""); err != nil {
+		return err
+	}
+	var req maintenanceEnterRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProofBody)).Decode(&req); err != nil || req.Key == "" {
+		return fail(http.StatusBadRequest, `the body is {"key": "…"}`)
+	}
+	wrong := func() error {
+		if s.limiter.fail(ctx, key) {
+			s.logLockout(ip, "tokens")
+		}
+		return refuse(http.StatusUnauthorized, codeTokenWrong)
+	}
+	hash := store.HashToken(req.Key)
+	m := s.maintenance(r)
+	if !m.On || m.KeyHash == "" || !tokenMatches(m.KeyHash, hash) {
+		return wrong()
+	}
+	users, err := st.Users(ctx)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	var u store.User
+	for _, x := range users {
+		if x.UUID == m.User {
+			u = x
+		}
+	}
+	if u.ID == 0 {
+		return wrong()
+	}
+	auditTarget(r, "user:"+u.Name)
+	now := time.Now()
+	if err := mayOpen(u, now); err != nil {
+		return err
+	}
+	tok, secret, err := st.EnterMaintenance(ctx, hash, sessionLabel(r, ""), now.Add(SessionLifetime))
+	if errors.Is(err, store.ErrMaintenanceKey) {
+		return wrong() // switched off, or given a new key, meanwhile
+	}
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	s.limiter.succeed(ctx, key)
+	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
+		logFailed(ctx, s.log, slog.LevelWarn, "api: session not touched", err)
+	}
+	s.logSignInWith("login", u.Name, u.ID, ip, "", "")
+	answer, err := s.sessionAnswer(r, u, tok, secret, nil, false)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, answer)
+	return nil
+}
+
+// maintenanceOff handles POST /api/v1/maintenance/off, for a session the
+// maintenance key opened alone: the mode goes off, and every session the
+// key opened ends, this one with them.
+func (s *Server) maintenanceOff(w http.ResponseWriter, r *http.Request) error {
+	p := principalOf(r)
+	if s.opts.Store == nil || !p.named() {
+		return refuse(http.StatusForbidden, codeMaintenanceOffKeyOnly)
+	}
+	auditTarget(r, "server")
+	ended, done, err := s.opts.Store.ClearMaintenanceBy(r.Context(), p.token)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !done {
+		return refuse(http.StatusForbidden, codeMaintenanceOffKeyOnly)
+	}
+	s.forgetMarks(p.token.ID)
+	s.streamNudge.nudge()
+	remote := s.clientIP(r)
+	s.log.Info("api: maintenance mode off", "user", p.user.Name, "remote", remote, "sessions_ended", ended)
+	ev := maintenanceEvent(false, map[string]any{"by": p.user.Name, "remote": remote})
+	ev.userID = p.user.ID
+	s.logServer(ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+// maintenanceEvent is the log's line of the mode: at warn while it is on,
+// written at each start, an alert for who holds audit (logalerts.go), and
+// at info when it goes off, which settles the alert.
+func maintenanceEvent(on bool, summary map[string]any) event {
+	level := "info"
+	if on {
+		level = "warn"
+	}
+	summary["on"] = on
+	// the kind as a literal, which TestWrittenKindsAreListed reads
+	return event{Kind: "maintenance", Source: "server", Level: level, Time: time.Now(), audit: true, Summary: summary}
+}
+
+// CommandLineMaintenanceOff is the log's line of the mode switched off on
+// the server's command line, for the command to write into the store.
+func CommandLineMaintenanceOff() store.Event {
+	return storedEvent(0, maintenanceEvent(false, map[string]any{"via": "cli"}))
+}
+
+// CommandLineInvalidated is the log's line of a step of the invalidation
+// run on the server's command line (massimo user end-sessions,
+// remove-passwords, end-keys), at warn and an alert until a person settles
+// it (logalerts.go): counts, no names. The command writes it into the
+// store.
+func CommandLineInvalidated(step string, sessions, passwords, keys int) store.Event {
+	// the kind as a literal, which TestWrittenKindsAreListed reads
+	ev := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,
+		Summary: map[string]any{"step": step, "via": "cli", "sessions": sessions, "passwords": passwords, "keys": keys}}
+	return storedEvent(0, ev)
+}

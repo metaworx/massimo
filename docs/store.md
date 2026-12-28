@@ -250,10 +250,10 @@ or is a secret that the owner sets
 | `MASSIMO_ENV_FILE`, `-env` | names the file |
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
-| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
-| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (docs/admin/server.md, "The announcement on the LAN") |
+| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (docs/admin/server.md, "Common passwords") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
-| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
+| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (docs/admin/server.md, "The announcement on the LAN"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
 | `MASSIMO_LAN_ADDRESSES`, `MASSIMO_PROXY_LAN_ADDRESS` | the box's and the reverse proxy's addresses in the home network, which the box tells signed-in users (docs/api-v1.md, "GET /api/v1/app-link"); settings of the file, never of the store, so that no account can point an app elsewhere |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -1920,10 +1920,10 @@ Its down part, `0300_log_setpoints.down.sql`, drops the indexes and the columns,
 taking the file back to 204;
 it loses the room and the setpoint source of every log row, and only that.
 `0400_devices.sql`, the first of AP Apartments' block,
-after 0301 (AP Apartments v1.1, Block 1),
+after 0302 (AP Apartments v1.1, Block 1),
 adds the `devices` table and `log.device_id`,
 additively, keeping `min_reader` 202 (section 5, `devices`):
-a binary for 202 to 301 reads the file and ignores the table and the column.
+a binary for 202 to 302 reads the file and ignores the table and the column.
 `log.room_id` and its index are `0300_log_setpoints`'.
 The devices are in restore scope `cubes` beside the rooms, the log's columns
 stay in `history`, which restores alone, and each foreign key is
@@ -1931,7 +1931,7 @@ stay in `history`, which restores alone, and each foreign key is
 scope leaves the other side: a `cubes` restore of an older backup removes a
 newer life and clears the log rows that named it, their room left intact.
 The down part, `0400_devices.down.sql`, drops the table and the column,
-taking the file back to 301;
+taking the file back to 302;
 it loses the devices' lives and the life of every log row, and only that.
 `0401_devices_replaced.sql`, the second of AP Apartments' block,
 after 0400 (AP Apartments v1.2, Block 2a),
@@ -2008,7 +2008,8 @@ and sets two kinds of rows,
 the guest flag of the built-in `guest` role and `users.scoped` of every user
 that holds a stay row,
 and takes from every guest role the capabilities it may not hold
-(D59-A, D60-B; section 6): the built-in `guest` loses `configure`.
+(D59-A, D60-B; section 6): the built-in `guest` loses `configure`
+where 0302 left it in a set an owner changed.
 It raises `min_reader` to 405:
 a binary for 202 to 404 knows no scope,
 and reading the file it would give every guest and every scoped user
@@ -2060,6 +2061,14 @@ and leaves the rows.
 Its down part, `0301_config_runs.down.sql`, drops both tables,
 taking the file back to 300; only the settings runs are lost.
 
+`0302_guest_without_configure.sql` takes `configure` from the role `guest`
+where it still holds exactly its seeded set, `read`, `setpoint` and `configure`
+(section 6); a set an owner changed stays as it is.
+It keeps `min_reader` 202: a binary for 202 or later reads the set like any other.
+Its down part changes nothing, taking the file back to 301:
+a set of `read` and `setpoint` may be one an owner narrowed,
+and a downgrade gives nobody a capability.
+
 Rules:
 
 - A migration is additive when it only adds tables,
@@ -2067,7 +2076,8 @@ Rules:
   It may also remove rows that no reader in its range needs,
   and its paragraph above says why (0104),
   and add rows, or entries to a list a column holds,
-  that a reader in its range ignores (0022, 0103, 0105).
+  that a reader in its range ignores (0022, 0103, 0105),
+  or take a capability from a default role's seeded set (0302).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -2144,7 +2154,8 @@ Rules:
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
-  which names them by L1 to L8);
+  which names them by L1 to L8)
+  and the guest's `configure`, which 0302's down part does not give back;
   a store of version 23 with a row of every kind 0024 changes goes up and down again so,
   and the losses themselves are checked where the raised schema holds what 23 cannot;
   two rows of one serial go down and up again with all their rows,
@@ -2355,7 +2366,7 @@ with `ErrGuestCapability` (a `*GuestCapabilityError` naming the first one in
 the sorted set; what a capability includes is of no matter, the includer being
 refused itself), and the guest flag on a role that holds one.
 Migration 0405 takes every other capability from every guest role,
-the built-in guest's `configure`.
+the built-in guest's `configure` where 0302 left it.
 A restore (full) takes them from every guest-flagged role the backup brings,
 logs one line and never fails on it;
 a restricted restore adds a missing role without capabilities.
@@ -2384,8 +2395,11 @@ nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, `configure`, backups, discovery,
-preferences and notifications (a guest role holds only
+`guest` reads and sets temperatures;
+it had `configure`, and with it the week programmes, the settings of rooms
+and devices and the mark of new batteries, until migration 0302 (2026-12-27),
+and 0405 takes it from every guest role, a set an owner changed included
+(a guest role holds only
 `read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests`;
 see "A guest role holds a fixed set", below);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
@@ -3230,6 +3244,25 @@ For the same reason no other open for writing by such a process settles
 it goes on where the record still names the old key,
 and is refused where the record names the new one,
 until the server's next start has finished it.
+
+**`new-key` or invalidating for all?**
+`new-key` is for a key file that may be in other hands:
+it replaces the box's keys, needs the service stopped,
+removes every password and ends every session, and keeps the API keys.
+`massimo user end-sessions`, `remove-passwords` and `end-keys`, each with `-all`
+(docs/server.md, "Invalidating for all";
+`internal/store/invalidate.go`; AP IncidentTools v1.0, Block 4),
+are for credentials that may be in other hands:
+they run beside the running server, keep the box's keys, CA and push key,
+and `end-keys` ends the API keys as well.
+They write the times `auth.invalidated_at` and `auth.keys_invalidated_at`,
+which no API takes and no restore brings or removes.
+Each is later than the one before, by a second at least,
+also with a clock that went backwards.
+A step writes its audit row and log lines in its own transaction,
+and leaves every user's `updated_at` and `updated_by` as they are,
+so that `massimo user added` lists only the users somebody changed
+(`version` counts up as ever).
 
 ### The box's certificate authority
 
@@ -4596,6 +4629,64 @@ a table added later is placed there, or a restore would leave it out.
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+##### A backup older than an invalidation
+
+Where every password or API key was removed for everybody
+(docs/server.md, "Invalidating for all"),
+a restore does not bring them back
+(AP IncidentTools v1.0, D14-A; `internal/store/restore_invalidated.go`).
+A backup is of after a step only where its own store holds
+the very time this store holds in `auth.invalidated_at`,
+or `auth.keys_invalidated_at` for the keys:
+no restore replaces these settings,
+so only a store that went through the step,
+or was restored from one that had, holds it.
+A backup with an earlier time, another box's, none, or one that does not read
+is older; no clock of the backup's is asked.
+A store that holds no such time restores as ever.
+
+- **Older than the passwords' step**
+  (users and sign-in, and the integrations):
+  no password of the backup comes back.
+  A user who is live here when the restore begins,
+  the same by its uuid, keeps the password it has here,
+  set since the step or empty;
+  a user only the backup has, or one removed here, comes without one.
+  An OPAQUE password is bound to the login name and to the key file:
+  a user whose name the restore changes,
+  or every such user where it takes another key,
+  comes without a password too.
+  As after every restore, no one-time code works, a live one included.
+  Second factors, recovery codes, linked accounts and preferences come back
+  as the backup holds them.
+  A user without a linked provider and without a password gets in by a
+  one-time code (`massimo user passwd <name> -code`, or a manager's from the
+  page); an owner in that state needs the command line on the box.
+  The server stays one that has had a way in (`auth.way_in`),
+  so that no first password is set unasked.
+- **Older than the keys' step:**
+  no API key is taken from the backup, a user's or an integration's,
+  but one that is live here now, the settings file's among them,
+  and the integrations' open requests are closed.
+  A key made since the step that the backup lacks is removed,
+  as by any restore.
+  An audit or log row that names a key left out keeps no key,
+  and the plan counts it among the references let go (`report.cleared`).
+
+The plan and the answer say so (`report.invalidated`),
+and so do the page's confirmation and `massimo store restore`,
+through the server or on the store.
+A restricted restore (below) brings no credential anyway.
+
+**A store that holds no such time**, a new box's among them,
+takes the backup's where the backup has one,
+so that it tells a backup of before the step from then on.
+A restricted restore gives none.
+A time the store holds is never replaced.
+A new box started from a backup made before a step knows nothing of it:
+it restores that backup in full,
+and so does a box's files put back by hand (`massimo store decrypt`).
 
 ##### A backup from before the box's key
 

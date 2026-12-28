@@ -553,7 +553,8 @@ function UserPanel({ u }: { u: User }) {
       {affected.question}
       {ask.asking && what === "remove" && (
         <Question ask={ask} kind="warning" text={removeText(u)} yes={t(actionsOf(u).revoke ? "users.revoke" : "users.remove")} onYes={async () => {
-          if (!(await removeUser(u))) ask.done();
+          await removeUser(u);
+          ask.done(); // taken or refused: a reload that failed leaves the row
         }} />
       )}
       {ask.asking && what === "reset" && (

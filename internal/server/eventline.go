@@ -81,7 +81,25 @@ var (
 // eventMessage is an event's line's message: its kind's own, else the
 // kind's words.
 func eventMessage(ev event) string {
+	if more, ok := ev.Summary["more"].(int); ok && ev.Source == "proxy" {
+		text := fmt.Sprintf("proxy: %d more events", more)
+		if more == 1 {
+			text = "proxy: 1 more event"
+		}
+		if like, ok := ev.Summary["like"].(int64); ok {
+			text += fmt.Sprintf(" like #%d", like)
+		}
+		return text
+	}
 	switch ev.Kind {
+	case "proxy_refused":
+		if ev.Summary["why"] == "connections" {
+			return "proxy: too many connections from the address, refusing client"
+		}
+	case "proxy_discarded":
+		if ev.Summary["why"] == "rate" {
+			return "proxy: too many radio commands a minute, answering client with a discard"
+		}
 	case "key_file":
 		if ev.Summary["occasion"] == store.OccasionNewKey {
 			return keyFileNewKeyMessage

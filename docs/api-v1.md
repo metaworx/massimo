@@ -1,7 +1,10 @@
 # Massimo HTTP API, version 1
 
+To start: [Quick start](#quick-start), a key and one request.
+
 The API is served by `massimo serve` (default `127.0.0.1:8099`).
-The port speaks TLS, and plain HTTP beside it (README.md, "Server"):
+The port speaks TLS,
+and plain HTTP beside it (docs/admin/https.md, "The listener and plain HTTP"):
 over TLS with the box's own certificate, signed by the server's own CA,
 and with a public certificate (`-tls files`, `-tls acme`) for that certificate's names;
 on a connection that showed the public certificate
@@ -27,10 +30,88 @@ which the Cube refreshes on every change and which the server polls every 10 sec
 Writes go through the queue, which serialises commands,
 respects the radio duty cycle and the Cube's memory slots (a command of `r:` lines alone,
 which take neither, does not wait for them),
+sends radio commands no faster than a LAN proxy takes them
+(30 at once, then one each two seconds; docs/proxy.md, "Limits"),
 and resets a device's communication error (`error`) before a command that reaches it:
 one `r:`, which costs no radio time,
 for each device whose flag is set that a command names or sends a radiogram to directly,
 and for every member of the room a room command names whose flag is set.
+
+## Quick start
+
+A key and one request, on the box that runs `serve`.
+
+1. Make a user with a key.
+   Where there is no user yet, create the owner,
+   which asks for a password twice;
+   the first user closes an open server ([Authentication](#authentication)):
+
+   ```bash
+   massimo user add <name> -role owner
+   ```
+
+   Give the script a user of its own with the smallest role that does:
+   `viewer` reads,
+   and `operator` also sets temperatures,
+   changes settings and week programmes;
+   for reading and setting temperatures alone,
+   make a role of your own with `read` and `setpoint`
+   (a `guest` reaches no room without a stay in an apartment):
+
+   ```bash
+   massimo user add <script> -role viewer -no-password
+   massimo user token <script> -label script
+   ```
+
+   The key is printed once.
+   These commands act on the server's store:
+   run them as the service's user on an installed Linux
+   (`sudo -u _massimo massimo user …`)
+   or macOS (`sudo -u _massimo /usr/local/bin/massimo user …`);
+   on Windows and with Homebrew name the data directory before `user`,
+   `-data "C:\ProgramData\Massimo"`
+   or `-data "$(brew --prefix)/var/massimo"`;
+   for a `serve` started by hand, run them in its directory
+   or with `-data <dir>`
+   ([`massimo user`](admin/cli.md#users-massimo-user)).
+
+2. Send the key as a bearer token:
+
+   ```bash
+   curl -H "Authorization: Bearer <key>" http://127.0.0.1:8099/api/v1/cubes
+   ```
+
+   The answer is the list of the Cubes;
+   `/api/v1/cubes/{serial}/rooms` has the rooms of one Cube
+   ([Routes](#routes)).
+
+From another computer the server answers over TLS,
+with the box's own certificate.
+Write the box's CA certificate on the box, copy the file to the computer,
+and give it to `curl`
+(on an installed server `massimo tls ca` runs as the service's user,
+as the commands above;
+on macOS, Homebrew and Windows the command is longer,
+[Get the certificate, and check it](ca.md#get-the-certificate-and-check-it)):
+
+```bash
+massimo tls ca > massimo-ca.crt
+curl --cacert massimo-ca.crt -H "Authorization: Bearer <key>" https://<the box>:8099/api/v1/cubes
+```
+
+The server listens on `127.0.0.1` unless `-listen` says otherwise,
+as the installed services do (`:8099`).
+
+## Integration users
+
+An integration, Home Assistant first,
+is a program that acts for users of its own:
+each of its calls can name the user it acts for
+and the level that user has for the call.
+How one is registered:
+[Integrations: /api/v1/integrations](#integrations-apiv1integrations).
+How it names its user, and what that user may then do:
+[Acting for an integration's users](#acting-for-an-integrations-users).
 
 ## Web UI
 
@@ -304,7 +385,8 @@ the server creates the user `owner` with the role `owner`,
 no password and the token as its API key (label `MASSIMO_API_TOKEN`),
 so every client that sends the token keeps working with full rights.
 At every later start, and whenever the server reads the file again while it runs
-(it looks every five seconds, and on SIGHUP; see README.md, "Server"),
+(it looks every five seconds, and on SIGHUP;
+see docs/admin/server.md, "Restart, reboot and reload"),
 a token in the file that the store does not know is added to an enabled owner's keys,
 and a key with that label whose secret is not the file's any more is revoked.
 The file's key that an older start gave to an integration's user,
@@ -316,7 +398,7 @@ it sets the server's first password unasked,
 and once the server has had a password or a provider's account
 a change that gives access made with it asks for the owner's password.
 An owner who lost the password is given a new one on the box:
-`massimo user passwd <name>` (README.md, "Command line").
+`massimo user passwd <name>` (docs/admin/cli.md, "Users: `massimo user`").
 
 The capabilities, what each allows and the routes it guards,
 `…` standing for any part of a path;
@@ -413,8 +495,7 @@ The default roles and their sets are those of docs/store.md section 6:
 `manager` is `operator` plus guests, pairing, names, structure,
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
-`guest` is `operator` without the lock, `configure`, backups, discovery,
-preferences and notifications (so it holds `read` and `setpoint`),
+`guest` reads and sets temperatures (`read` and `setpoint`),
 `viewer` reads, keeps its settings and is notified,
 and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls
@@ -1026,6 +1107,41 @@ the command line on the box asks nothing either.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
+### Maintenance mode
+
+`massimo maintenance on` on the server (docs/server.md, "Maintenance mode")
+shuts the API while the server goes on with its own work.
+While it is on, every `/api` route answers `503` with the code `maintenance`,
+in every one of the three modes above.
+Sessions and API keys are refused, not ended:
+they work again once the mode is off.
+Let in are:
+
+- `GET /api/v1/key-statements`, `POST /api/v1/server-proof`
+  and `POST /api/v1/tokens/revoke`;
+- `POST /api/v1/maintenance/enter`, with the maintenance key;
+- a session that key opened;
+- the settings file's `MASSIMO_API_TOKEN` as the bearer, from the box itself alone:
+  the TCP peer is a loopback address
+  and the request carries no header a proxy adds
+  (`Forwarded`, `X-Forwarded-For`, `X-Real-IP` and the other forwarding headers).
+  A reverse proxy on the same machine that adds none of them
+  makes every request look local:
+  such a set-up must not rely on the settings file's key being held to the box.
+
+An event stream opened by `?ticket=` or `?token=` is refused too,
+unless its ticket or token is that of a session the maintenance key opened.
+Within a few seconds of the switch every other event stream ends,
+one opened with the settings file's key among them,
+and none of those opens while the mode is on.
+The Cube proxies and their discovery replies close too,
+unless `maintenance on` was given `-proxies keep`
+(docs/server.md, "Maintenance mode").
+`GET /healthz` says `maintenance: true` while the mode is on;
+the page's files and `GET /ca.crt` are answered as ever.
+At each start with the mode on the log has a `maintenance` warning,
+an alert for a holder of `audit`, which the mode going off settles.
+
 ## Identifiers
 
 - `{sn}` is a Cube's serial number, as printed on it (`KEQ0000100`);
@@ -1055,7 +1171,7 @@ Errors are `{"error": "<message>"}` with a matching status: `400` bad input,
 for a restore, a guard rail: see POST /restore),
 `413` a body over the limit (a backup of more than 1 MB),
 `502` the Cube discarded the command or the connection failed,
-`503` the Cube has not sent its greeting yet.
+`503` the Cube has not sent its greeting yet, or the server is in maintenance mode.
 
 A refusal a client may meet carries a `code` beside `error`,
 which says what was refused,
@@ -1165,6 +1281,14 @@ replace a dead battery, or remove the device from the Cube:
 The codes a client may branch on, by area,
 each with the statuses it comes with and its `params`;
 `TestErrorCodes` holds the table to the server's codes and to the web UI's texts.
+
+**The maintenance mode** ("Maintenance mode"), on any `/api` route:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `maintenance` | 503 | – | the server is in maintenance mode, and the request is none it lets in |
+| `maintenance_off_key_only` | 403 | – | `POST /api/v1/maintenance/off` without a session the maintenance key opened |
+| `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -1681,6 +1805,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `password_proof_wrong` | 403 | – | the proof of the current password is wrong, used or too old |
 | `password_current_wrong` | 403 | – | `current_password` is wrong |
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
+| `token_label_reserved` | 400 | `label` | a new key's label is `MASSIMO_API_TOKEN`, which is kept for the settings file's key |
 | `token_unknown` | 404 | `user`, `token` | the user has no live token of that id |
 | `token_settings_key` | 409 | – | a revoke of the settings file's `MASSIMO_API_TOKEN`, a change of its life (`PUT …/tokens/{id}`) or a new secret for it (`POST …/tokens/{id}/rekey`) |
 | `user_not_found` | 404 | – | the store has no such user, where the path's name is no longer there |
@@ -1954,6 +2079,8 @@ without a store (`serve -addr`) the features that need one are left out.
 | `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the first release of 0.22 |
 
 What a key may do is not here but in `GET /api/v1/me`.
+`maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
+and absent otherwise.
 `node_id` is the box's identifier from its store (`node.id`,
 a UUID made at the first start, see docs/store.md);
 it stays the same across restarts and updates.
@@ -1996,7 +2123,8 @@ so `self_signed` is `false` and `ca_fingerprint` is set:
 `SHA256:` and unpadded base64 of the SHA-256 of the CA's public key
 (SubjectPublicKeyInfo), which an app pins
 and which stays when the CA certificate is made again
-([README, "Server"](../README.md#server)).
+([HTTPS,
+"The box's certificate and its CA"](admin/https.md#the-boxs-certificate-and-its-ca)).
 `self_signed` is `true` for a certificate that signs itself,
 such as an owner's own in `files` mode.
 
@@ -2690,6 +2818,41 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
+### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
+
+The maintenance mode's two doors ("Maintenance mode").
+
+`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed,
+without a token, and answers a session of the key's user
+as `POST /api/v1/login` answers a sign-in.
+The key works as often as it is entered while the mode is on.
+A wrong key is `401` `token_wrong` and counts toward the address's lockout,
+as is any key while the mode is off.
+A user who needs a second factor gets a limited session,
+which `POST /api/v1/me/second-factor` unlocks.
+A disabled user or one past its end is `403`,
+a body without a key `400`, and a server without a store has no key (`401`).
+No row and no line carries the key.
+
+`off`, with a session that `enter` opened, switches the mode off
+and ends every session the key opened, the caller's own with them:
+`200` `{"ok": true}`.
+Any other caller the mode lets in is `403` `maintenance_off_key_only`,
+and so is every caller while the mode is off.
+
+A session that `enter` opened makes nothing that outlives the mode:
+it is `403` `maintenance_session` on
+`POST /api/v1/me/handover`, `/api/v1/login/handover`,
+`/api/v1/login/key`, `/api/v1/login/code`,
+`/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
+and `/api/v1/integrations/{uuid}/approve`,
+and on any sign-in that would answer a session,
+refused before a step of `/api/v1/login/second` writes anything
+(no password, linked account or recovery code is spent).
+A password's proof it gets as any session does.
+User administration stays open to it,
+one-time codes for other users included.
+
 ### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
@@ -3348,6 +3511,11 @@ None of the four routes needs a token.
 
 `GET /api/v1/login/providers` lists the enabled providers for the sign-in's buttons,
 `[{"key": "cloud", "name": "Nextcloud"}]`, empty on a server without users.
+For 14 days after every password was removed
+(`massimo user remove-passwords -all` or `end-keys -all`)
+the answer has the header `X-Massimo-Passwords-Removed`,
+its day on the server's clock (`2026-01-02`), the same for every caller.
+The answer is `Cache-Control: no-store`.
 
 `POST /api/v1/login/oidc/{key}` with `{"redirect": "https://massimo.example.com/"}`,
 the page's own address, starts a sign-in:
@@ -3611,7 +3779,7 @@ unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 The server serves the list at `GET /ui/common-passwords.bin`, without a key:
 the first 5 bytes of each one's SHA-1, sorted, with nothing between them.
 The length is checked first, then the list, then the names.
@@ -5403,8 +5571,9 @@ carries no installation id and is not held to one,
 but ends at an attach, which revokes the key it was opened with.
 
 **On the LAN.**
-A server that announces itself (README.md, "Server") also looks for
-Home Assistant's zeroconf records, `_home-assistant._tcp`,
+A server that announces itself (docs/admin/server.md,
+"The announcement on the LAN") also looks for Home Assistant's zeroconf records,
+`_home-assistant._tcp`,
 at the start and every 30 minutes.
 `GET /api/v1/integrations/found` answers what the last look saw,
 `?refresh=1` looking now:
@@ -5426,7 +5595,8 @@ An integration or request whose installation id the last look saw is
 marked `"seen": true`: a request's id confirmed by the LAN.
 Home Assistant finds the server the same way:
 the TXT record of `_massimo._tcp` carries `url`,
-where the API is reached (README.md, "Server"), `loc`, the installation's name,
+where the API is reached (docs/admin/server.md,
+"The announcement on the LAN"), `loc`, the installation's name,
 `reg=1` while requests are taken, and `api=1`,
 `GET /healthz` listing the features.
 
@@ -6305,7 +6475,7 @@ A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
 `massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
-(README.md).
+(docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
 `slots_low` says that the Cube's memory slots stay held:
@@ -6411,7 +6581,7 @@ a proxy never has it.
 `host` names the massimo server that serves the entry:
 for a proxy the one at its address, for a Cube the one a proxy of it runs on,
 with its instance name (`name`) and the `url` its announcement gives (`_massimo._tcp`,
-README.md); it is absent where no announced server matched.
+docs/admin/server.md); it is absent where no announced server matched.
 The servers are asked by mDNS beside each run of discovery, for as long,
 by multicast, or at the addresses of `-discover-target` where it is set;
 the answer of a run that heard none keeps the last.
@@ -6428,7 +6598,8 @@ it is kept in memory only, so it is missing until the Cube has answered `c`,
 after a restart too.
 To use it, add it with `POST /api/v1/cubes` (below),
 or configure it in the settings file (its address,
-or its serial with `-sn` or a `_NAME`, see the README) and restart serve.
+or its serial with `-sn` or a `_NAME`,
+see docs/admin/configuration.md) and restart serve.
 The answers of serve's own proxies (docs/proxy.md) are not listed.
 A found Cube is listed while it answers:
 from its first answer until a complete run of discovery does not hear it,
@@ -6453,7 +6624,8 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`, README.md);
+  so that it resumes once the network is back (`serve -cube-hold`,
+  docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
   but the server's connections time out, since `since`,
@@ -6790,8 +6962,9 @@ An integration that holds `settings` or `cubes` may stop the proxy too,
 and with it Home Assistant's own `maxcube` integration,
 which reads through it.
 `announce`, `auto` by default,
-says whether the server announces itself on the LAN by mDNS (README.md,
-"Server"): `on`, `off`, or `auto`, on unless it listens on a loopback address;
+says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
+"The announcement on the LAN"):
+`on`, `off`, or `auto`, on unless it listens on a loopback address;
 it applies at the next start, `in_effect` saying `on` or `off` for this run,
 and where `-announce` or `MASSIMO_ANNOUNCE` decides instead,
 `fixed_by` names it;
@@ -6906,7 +7079,7 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (README.md).
+`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -7085,7 +7258,7 @@ else takes the address of a proxy that answers for it
 whose one LAN connection is then taken),
 else the Cube's own, and reconnects when that changes, at most once a run.
 An answer that is neither a Cube's nor a proxy's for sure
-(no answer to `N` or `c` and no MAC, README.md "Command line")
+(no answer to `N` or `c` and no MAC, docs/admin/cli.md "Command line")
 is taken only by a Cube without an address yet.
 
 ### GET /api/v1/cubes/{sn}
@@ -8379,7 +8552,7 @@ as in a move.
 
 **A new room.**
 `{"room_name": "Bad"}` makes a room and moves or adds the device into it
-in one request (AP NewRoom, Block 1); no room is made empty.
+in one request; no room is made empty.
 The name is taken trimmed, not empty and of at most 32 bytes,
 as a room's rename takes it (`name_empty`, `name_too_long`).
 The server picks the id:
@@ -9006,6 +9179,24 @@ a written one counted as written, under the same tag;
 `GET …/devices/{rf}/program` gives one thermostat's own the same way,
 under its room's tag;
 a virtual wall thermostat's is its room's.
+
+A room's programme, a virtual wall thermostat's among them,
+carries two read-only fields of the Cube's clock,
+its local time without a time zone.
+`cube_now` is that clock as the answer was made, `"2026-12-24 16:12:40"`:
+a client tells `next_switch`, or a holiday's end, against it,
+whatever its own clock and time zone are.
+It is taken from the Cube's greeting, which gives the time to the minute,
+so it runs up to a minute behind the Cube's own,
+and is omitted where the Cube's time is unknown.
+`next_switch` is
+when the room's temperature next changes, `"2026-12-24 17:00"`,
+looking a week ahead;
+a switch point between two equal temperatures is no change,
+and midnight is one where the next day starts at another temperature.
+It is omitted where the Cube's time is unknown
+or the programme never changes.
+Neither is part of the tag.
 
 **The programme's tag.**
 An editor that read a programme sends its tag back with its write,
@@ -9949,6 +10140,7 @@ of the same Cube, or of the server for the server's own:
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
+| `maintenance`, the maintenance mode on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
@@ -9984,6 +10176,8 @@ no room, Cube or apartment named.
 (found by the regular check).
 "A proxy listens" is any listener of a served Cube, bound or retrying,
 those fixed by `-proxy` included;
+no line is raised while the maintenance mode holds every listener closed,
+and one already told stays as it is;
 "an apartment has a user" is a live stay of a live user in a live apartment
 that is not past, current or coming.
 It is raised once, when the condition begins:
@@ -10236,7 +10430,8 @@ never quoted; GET /api/v1/restart's `refused` says the same,
 each with its settings,
 and a read whose settings did not change writes its `settings_read` where that
 differs from the last read's, as a DNS hook made or removed meanwhile makes it;
-README.md, "Server", says which settings it checks;
+docs/admin/server.md, "Restart, reboot and reload",
+says which settings it checks;
 at `warn` too where the read found notes on the file, the lines it set aside,
 which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
@@ -10386,6 +10581,9 @@ sign-in, written when the step is held, none for a proof of the password and
 none for the move from one step to the next; at `info`, no alert, and it counts
 nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
+`maintenance`, the maintenance mode:
+at `warn` at each start while it is on (`on` true, `since`, `proxies_kept`),
+at `info` where it goes off (`on` false, and `by` with `remote`, or `via`: `cli`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
@@ -10398,16 +10596,36 @@ and nothing where the sign-in failed before the provider named an account.
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
 the Cube lost for two minutes),
-`proxy_refused` at `warn` (the Cube is not connected),
-`proxy_discarded` at `warn` (a radio command answered as discarded and not sent,
-the duty cycle at `duty_pct`; `why`: `locked` where the settings are locked
-for a settings run), `proxy_deleted` (the `devices` a client deleted),
+`proxy_refused` at `warn` (`why`: `cube not connected`,
+or `connections` where the client's address holds eight already),
+`proxy_discarded` at `warn` (a radio command answered as discarded and not sent:
+the duty cycle at `duty_pct`,
+`why`: `rate`, more than 30 radio commands a minute,
+or `why`: `locked` where the settings are locked for a settings run),
+`proxy_deleted` (the `devices` a client deleted),
 `proxy_delete_refused` at `warn` (`why`: `hidden`, with the `devices`,
 or `not_understood`), `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
 `pairing_not_stopped`, `metadata_multipart`,
 `metadata_not_understood` or `metadata_not_encoded`).
+Equal lines of the proxy's clients are not written one each:
+two lines are equal where their `kind`, `error`, details
+and client address without the port are.
+The first is written at once;
+the equal ones of the next five minutes are counted
+and then written as one line of the same kind and level,
+whose `summary` has the details, the `remote` without its port,
+`more` (how many) and `like` (the `id` of the line written).
+Of differing lines, ten a kind are written in those five minutes;
+the further ones are counted in one line with `more` and `like`,
+the `id` of the kind's first line of the five minutes, and no details.
+`like` is absent where that line never reached the log,
+and on the stream where the line had no `id` yet.
+A count is written before the five minutes end
+where a line settles it or is settled by it (see "Alerts"),
+at the server's stop and at the Cube's removal.
+A count line is a line of its kind: it settles and is settled as one.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`
@@ -10846,7 +11064,7 @@ which checks no password.
 `fips_only` is `true` where the server runs under `GODEBUG=fips140=only`,
 absent otherwise:
 System Info then says that SHA-1 is used all the same, for what and why
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
@@ -10910,7 +11128,7 @@ where `channel` differs from it,
 the next update switches the source to the channel's suite.
 A channel takes the releases of its own flavour and of every more stable one,
 in the order `devel`, `nightly`, `alpha`, `beta`, `rc`, `stable`
-([README.md](../README.md), "Versions").
+([docs/releasing.md](releasing.md), "Versions and releases").
 The server asks GitHub at most every ten minutes; `refresh` asks now.
 It also checks by itself, whatever its settings say:
 a minute after its start, then every six hours,
@@ -11325,7 +11543,8 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (README.md, "Server"),
+or `serve -allow-reboot` (docs/admin/server.md,
+"Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
 installs (packaging/README.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
@@ -11784,6 +12003,22 @@ the rows `missing`, each with its `table`, `uuid`,
 the references `cleared` and the rows `removed` with a row the restore removed;
 and the sealed secrets that did not open (`secrets_lost`),
 each to be entered again.
+
+#### A backup older than an invalidation
+
+Where this server removed every password or API key after the backup was made
+(docs/store.md, "A backup older than an invalidation"),
+the plan's and the answer's `report` hold `invalidated`,
+with the time of each step whose credentials stay out:
+
+```json
+{"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z"}
+```
+
+A password set on this server since the step stays
+(docs/store.md, "A backup older than an invalidation").
+Each member is absent where the backup's come back as ever,
+and `invalidated` where both do.
 
 #### A backup from before the box's key
 

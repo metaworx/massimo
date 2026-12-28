@@ -29,9 +29,9 @@
  * D1-A). The list
  * is read when its place opens and again at every change of the caller's
  * counter while it is open, in the app once the app has revoked what the
- * last sign-in revokes (D67-A); the key just made is shown by the read
- * that follows its making and gone at the next, kept in this part's own
- * state alone. An API key the caller names is marked, its row tinted,
+ * last sign-in revokes (D67-A); the key just made is shown at once and
+ * by the read that follows its making, where one does, and gone at the
+ * next, kept in this part's own state alone. An API key the caller names is marked, its row tinted,
  * and the caller is told of every read drawn, with that row, to bring it
  * into view (My profile's key of its address). The key that is the
  * settings file's MASSIMO_API_TOKEN (from_settings in the list) says so
@@ -222,7 +222,7 @@ const changeBoxes = liveMap(() => ({ changing: false }));
  * and Save then sends nothing, says so through say and puts the focus
  * back in the field.
  */
-function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, keeps, ends, manages, id, say }: {
+function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, stored, keeps, ends, manages, id, say }: {
   u: User;
   tk: Token;
   run: Run;
@@ -232,6 +232,7 @@ function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, kee
   done: () => void;
   show: () => void;
   formKey: string;
+  stored: (now: Token) => void;
   keeps: boolean;
   ends: boolean;
   manages: boolean;
@@ -263,7 +264,7 @@ function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, kee
     if (ends && end.changed) life.expires_at = isoOf(end.value);
     if (ends && from.changed) life.allowed_from = addressList(from.value);
     if (ends && manage.changed) life.manages_users = manage.value;
-    form.save(() => setTokenLife(run, u.name, tk, life).then((ok) => {
+    form.save(() => setTokenLife(run, u.name, tk, life, stored).then((ok) => {
       if (ok) done();
       return ok;
     }));
@@ -343,19 +344,20 @@ function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, kee
  * of its fields; forms is how the caller keeps the change forms; say is the
  * caller's message line, for what Change… refuses itself.
  */
-function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, manages, rekeys, rekeyed, idBase, forms, say }: {
+function TokenRow({ u, tk, labels, heirs, run, stored, marked, deviceKey, keeps, ends, manages, rekeys, rekeyed, idBase, forms, say }: {
   u: User;
   tk: Token;
   labels: Map<number, string>;
   heirs: number;
   run: Run;
+  stored: (now: Token) => void;
   marked: boolean;
   deviceKey: number;
   keeps: boolean;
   ends: boolean;
   manages: boolean;
   rekeys: boolean;
-  rekeyed: (key: string, id: number) => void;
+  rekeyed: (key: string, id: number, now?: boolean) => void;
   idBase: string;
   forms: KeyForms;
   say: (text: string, ok: boolean) => void;
@@ -427,7 +429,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
         </span>
         {/* before ⋯ in the page, so that ⋯'s list, on the same layer, lies over the box, which stays while it saves */}
         {changeable && (
-          <KeyChange u={u} tk={tk} run={run} button={dots} open={changing} onClose={() => { box.changing = false; }} done={closed} show={show} formKey={formKey}
+          <KeyChange u={u} tk={tk} run={run} stored={stored} button={dots} open={changing} onClose={() => { box.changing = false; }} done={closed} show={show} formKey={formKey}
             keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} />
         )}
         <Dots cls="token-menu" summaryRef={dotsAre} label={t("users.menuLabel", { label: name })} busy={sending || saving}>
@@ -445,7 +447,8 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
         {asking && (
           <Question ask={ask} kind="warning" text={heirs ? t("users.newSecretAskHeirs", { label: name, n: heirs }) : t("users.newSecretAsk", { label: name })} yes={t("users.newSecret")}
             onYes={async () => {
-              await rekeyToken(run, u.name, tk, (key) => rekeyed(key, tk.id));
+              let secret = "";
+              if (await rekeyToken(run, u.name, tk, (key) => { secret = key; rekeyed(key, tk.id); })) rekeyed(secret, tk.id, true); // taken: shown at once
               ask.done();
             }} />
         )}
@@ -510,8 +513,8 @@ interface Shown {
  * none, is the part's own state until a key is made. The same callers
  * give a key a new secret, an integration's key none (Block 5): it is
  * shown in the box of the key just made, under "The new secret of key …",
- * by the read that follows, as a key just made is. forms is how the
- * caller keeps the keys' change forms; those of keys a read no longer
+ * at once and by the read that follows, as a key just made is. forms is
+ * how the caller keeps the keys' change forms; those of keys a read no longer
  * lists are forgotten with what they hold.
  */
 export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen, onKeyOpen, help, marked, drawn, listOnly, keeps = false, ends = false, manages = keeps }: {
@@ -538,7 +541,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
   const helps = useHelp(help || "", t("users.tokens"));
   const [list, setList] = useState<Token[] | null>(null);
   const [error, setError] = useState("");
-  // the key just made, or a key's new secret with the key's id (null for a key just made), shown by the read that follows alone
+  // the key just made, or a key's new secret with the key's id (null for a key just made), shown at once and by the read that follows where one does
   const [shown, setShown] = useState<Shown | null>(null);
   const made = useRef<Shown | null>(null);
   const keyBox = useRef<HTMLDivElement>(null); // the box of the key just made
@@ -550,7 +553,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
   const [manage, setManage] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
   const ul = useRef<HTMLUListElement>(null);
-  // read when its place opens and at every change of the caller's counter while it is open; the key just made shown by this read alone
+  // read when its place opens and at every change of the caller's counter while it is open; the key just made is shown by make, and by the read
+  // that follows where one does, and goes at the read after
   // biome-ignore lint/correctness/useExhaustiveDependencies: reads is the caller's change counter, which asks for the read again by its change alone.
   useEffect(() => {
     if (!open || off) return;
@@ -594,9 +598,14 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
   // the keys each key made, as the list holds them (made_by): New secret's question names how many stay
   const heirs = new Map<number, number>();
   for (const tk of list || []) if (tk.made_by) heirs.set(tk.made_by, (heirs.get(tk.made_by) || 0) + 1);
-  const rekeyed = (key: string, id: number) => {
+  // now: the request is done and said, whether or not the read that follows it went well; the secret, kept nowhere else, is shown at once and held
+  // again for the read that does follow, as a key just made is (make)
+  const rekeyed = (key: string, id: number, now = false) => {
     made.current = key ? { key, id } : null;
+    if (now && made.current) setShown(made.current);
   };
+  // a key as a change of its life answered it, put into the list before the read that follows; who gave its new secret is the list's alone to say
+  const stored = (now: Token) => setList((l) => l && l.map((x) => (x.id === now.id ? { ...now, secret_by: x.secret_by, secret_from: x.secret_from } : x)));
   const make = async () => {
     const l = label.trim();
     if (!l) {
@@ -609,8 +618,9 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
       endRef.current?.focus();
       return;
     }
+    let fresh = null as Shown | null;
     const ok = await createKey(run, u.name, l, (key) => {
-      made.current = key ? { key, id: null, focus: true } : null;
+      made.current = fresh = key ? { key, id: null, focus: true } : null;
     }, keeps && keep, isoOf(end), addressList(from), manage);
     if (ok) {
       setLabel("");
@@ -619,6 +629,11 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
       setFrom("");
       setManage(false);
       onKeyOpen(false); // the fold closes again, the key shown above it; a refusal leaves it open with what was typed
+      if (!fresh) return;
+      // shown now, for where the caller's reload failed and no read follows; held again for the read that does follow, since a
+      // read an earlier key asked for may have taken it from made meanwhile
+      made.current = fresh;
+      setShown(fresh);
     }
   };
   return (
@@ -656,7 +671,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
         {error && <StateLine as="li" text={error} ok={false} cls="muted small" />}
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}
         {(list || []).map((tk) => (
-          <TokenRow key={tk.id} u={u} tk={tk} labels={labels} heirs={heirs.get(tk.id) || 0} run={run} marked={tk.kind === "api" && tk.id === marked} deviceKey={deviceKey} keeps={keeps && !listOnly}
+          <TokenRow key={tk.id} u={u} tk={tk} labels={labels} heirs={heirs.get(tk.id) || 0} run={run} stored={stored} marked={tk.kind === "api" && tk.id === marked} deviceKey={deviceKey} keeps={keeps && !listOnly}
             ends={ends} manages={manages} rekeys={rekeys} rekeyed={rekeyed} idBase={labelId} forms={forms} say={say} />
         ))}
       </ul>

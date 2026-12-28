@@ -332,3 +332,45 @@ func TestServerRestoreChecksTheCertificate(t *testing.T) {
 		})
 	}
 }
+
+// A backup from before every password and key was removed: the plan and
+// the restore's answer say that they stay out, and no password comes
+// back.
+func TestServerRestoreAfterInvalidation(t *testing.T) {
+	t.Parallel()
+	r, keyFile := startSBWith(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), func(o *Options) {
+		o.Restart = RestartOptions{By: "systemd", Restart: func() error { return nil }}
+	})
+	ctx := t.Context()
+	st := r.st
+	if _, err := st.AddUser(ctx, store.User{Name: "vera", Role: store.RoleViewer}, "vera's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	if code != 201 {
+		t.Fatalf("a backup: %d %s", code, text)
+	}
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	json.Unmarshal([]byte(text), &made)
+	if _, err := st.EndAllKeys(ctx, "secret"); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"key_file": string(keyFile), "scopes": []string{"users"}})
+	for _, path := range []string{"/restore/plan", "/restore"} {
+		code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+path, "secret", string(body))
+		var v struct {
+			Report store.RestoreReport `json:"report"`
+		}
+		json.Unmarshal([]byte(text), &v)
+		if inv := v.Report.Invalidated; code != 200 || inv == nil || inv.Passwords == nil || inv.Keys == nil {
+			t.Fatalf("POST …%s: %d %s", path, code, text)
+		}
+	}
+	if err := st.CheckPassword(ctx, "vera", "vera's secret"); err == nil {
+		t.Error("the password from before came back")
+	}
+}

@@ -37,6 +37,7 @@ paths:
                   version: {type: string}
                   started_at: {type: string, format: date-time, description: When the server process started.}
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
+                  maintenance: {type: boolean, description: "true while the maintenance mode is on, absent otherwise (docs/api-v1.md, Maintenance mode)."}
                   features:
                     type: object
                     description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, log_setpoints, key_proof, proxy_switch; without a store idempotency, commands, proxy_virtual, integration, key_proof and proxy_switch are left out. A name never changes meaning."
@@ -472,6 +473,13 @@ paths:
       responses:
         "200":
           description: The providers
+          headers:
+            X-Massimo-Passwords-Removed:
+              description: |
+                The day, on the server's clock, every password was last
+                removed by the server's command line, for 14 days after
+                it; the same for every caller.
+              schema: {type: string, format: date}
           content:
             application/json:
               schema:
@@ -593,6 +601,69 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409":
           description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/enter:
+    post:
+      summary: A session by the maintenance key
+      x-capability: none
+      x-mode: public
+      description: |
+        The way into a server in maintenance mode (docs/api-v1.md,
+        "Maintenance mode"): the body holds the key massimo maintenance on
+        printed, and the answer is a session of the key's user as POST
+        /api/v1/login answers. A wrong key, and any key while the mode is
+        off, is 401 and counts toward the address's lockout.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: {type: string}
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Session"}
+        "400":
+          description: The body holds no key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/off:
+    post:
+      summary: Switch the maintenance mode off
+      x-capability: any
+      description: |
+        For a session POST /api/v1/maintenance/enter opened, and no other
+        caller: the mode goes off and every session the key opened ends,
+        the caller's with them.
+      responses:
+        "200":
+          description: The mode is off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503":
+          description: The mode is on and the request is none it lets in
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -5745,7 +5816,7 @@ paths:
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]
       responses:
         "200":
-          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending and program_consistent
+          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending, program_consistent, next_switch and cube_now
           headers:
             ETag: {description: "The programme's tag, quoted", schema: {type: string}}
           content:
@@ -6795,7 +6866,7 @@ paths:
                     error: {type: string, description: "What failed, in the server's English words"}
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
-                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values"}
+                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like)"}
                     list_changes:
                       type: array
                       description: A metadata event's differences of the room and device list
@@ -10728,7 +10799,7 @@ components:
         common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused, as /healthz has it; System info warns where it is false."}
         password_slots: {type: integer, description: "How many password checks the server runs at once: one for each processor it uses (cpus), four at the most. 0 on a server without a store, which checks no password.", example: 4}
         password_queue: {type: integer, description: "How many callers beyond password_slots may wait for a password check; the next is refused with the code password_busy (503). 0 on a server without a store.", example: 8}
-        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (README, SHA-1 under fips140=only).", example: true}
+        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (docs/admin/server.md, SHA-1 under fips140=only).", example: true}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
         ca:
@@ -11842,6 +11913,8 @@ components:
             etag: {type: string, description: "The tag over every thermostat of the room's programme, as If-Match takes it"}
             pending: {type: boolean, description: A programme written and not yet in the devices' configurations}
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
+            next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: when its temperature next changes, a time of the Cube's clock, looking a week ahead. Omitted where the Cube's time is unknown or the programme never changes"}
+            cube_now: {type: string, example: "2026-12-24 16:12:40", description: "Read-only. A room's programme alone, as next_switch: the Cube's clock as the answer was made, from its greeting, which gives it to the minute, so up to a minute behind the Cube's own; next_switch and a holiday's end are told against it, whatever the client's clock and time zone. Omitted where unknown"}
             differing_days: {type: array, items: {type: string}, description: "Read only. A room's alone: the days on which the thermostats the Cube holds a valid state for, by their C lines, have different programmes, a written one counted as written; empty where none differ"}
     DeviceDetail:
       allOf:
@@ -12138,6 +12211,12 @@ components:
           description: Live rows outside the scopes that went with a row the restore removed
           items: {$ref: "#/components/schemas/ServerRestoreCount"}
         secrets_lost: {type: integer, description: 'Sealed secrets that did not open, each to be entered again'}
+        invalidated:
+          type: object
+          description: 'What of the backup stays out since it was removed for everybody after the backup was made (docs/store.md, "A backup older than an invalidation"); absent for nothing'
+          properties:
+            passwords: {type: string, format: date-time, description: 'When every password was removed: none comes back from this backup, a password set here since stays'}
+            keys: {type: string, format: date-time, description: 'When every API key was ended: none comes back from this backup'}
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}

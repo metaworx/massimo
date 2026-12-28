@@ -50,7 +50,8 @@ UPDATE roles SET guest = 1 WHERE key = 'guest' AND builtin = 1;
 
 -- A guest role holds only the guest set (D59-A, D60-B; store.GuestCapabilities):
 -- every other capability goes from every guest role. Only the built-in guest
--- is flagged here, so it loses configure. The role's version stays as the
+-- is flagged here, so it loses configure where 0302 left it, in a set an
+-- owner changed. The role's version stays as the
 -- flag's seeding left it, so that the default role does not read as one the
 -- owner changed (OpenSetup).
 DELETE FROM role_capabilities

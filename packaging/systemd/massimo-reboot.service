@@ -7,7 +7,7 @@
 
 [Unit]
 Description=Massimo reboot helper
-Documentation=https://go.metaworx.ch/massimo
+Documentation=https://massimo.metaworx.ch/
 
 [Service]
 Type=oneshot

@@ -113,6 +113,11 @@ func TestScopeBoundMigrationStripsGuestRoles(t *testing.T) {
 		if err := s.open(false); err != nil {
 			t.Fatal(err)
 		}
+		// 0302 has taken configure from the guest of a set nobody changed;
+		// this one is an owner's own, which only 0405 strips
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO role_capabilities (role_id, capability) SELECT id, 'configure' FROM roles WHERE key = 'guest'`); err != nil {
+			t.Fatal(err)
+		}
 		for _, k := range []string{RoleOwner, RoleManager, RoleOperator, RoleGuest, RoleViewer, RoleIntegration} {
 			rows, err := s.db.QueryContext(ctx, `SELECT c.capability FROM role_capabilities c JOIN roles r ON r.id = c.role_id WHERE r.key = ? ORDER BY 1`, k)
 			if err != nil {

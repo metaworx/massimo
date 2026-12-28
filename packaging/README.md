@@ -76,7 +76,7 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `SHA256SUMS`, a signed manifest and the build record, `massimo-build.txt`;
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
-release workflow built it (`gh` 2.67.0 or newer; README.md, "Installing").
+release workflow built it (`gh` 2.67.0 or newer; docs/install/overview.md).
 A release carries the Android files too, where the app's signing keys are set:
 the app, `massimo-android.apk` (`massimo-android-play.aab` for Google Play),
 and the add-on that runs a server on the phone, Massimo Server,
@@ -160,7 +160,7 @@ It starts the service when the settings set more than the template does
 and restarts it when it runs;
 a box that never ran on the template's settings is left for its owner,
 because a server without users answers every device on the local network,
-as README.md, "Server", says.
+as docs/admin/server.md, "The API and who may use it", says.
 It warns when a Cube's `_PROXY` address is not one of the box's addresses (serve
 could not listen there and would restart every ten seconds;
 install adds no addresses) and when `MASSIMO_API_TOKEN` is missing.
@@ -248,7 +248,7 @@ Deleting both files (and `systemctl daemon-reload`,
 
 The server's port always speaks TLS,
 with a certificate for the box's names that the server's own CA signs
-(below, and README.md, "Server"),
+(below, and docs/admin/https.md),
 and plain HTTP to the box itself and to the proxies of `MASSIMO_TRUSTED_PROXIES`.
 `-plain-http <addresses or CIDRs>` names further callers of plain HTTP
 (`all` for every one; `::/0` covers no IPv4 caller),
@@ -270,7 +270,8 @@ writing `MASSIMO_LOCAL_NAMES` into `/etc/massimo/env`,
 which later installs keep; `-local-names off` takes it out.
 The CA may sign what the list names from the next start on;
 a name taken out of it stays in the CA certificate until
-`sudo -u _massimo massimo tls ca -renew` (README.md, "Server").
+`sudo -u _massimo massimo tls ca -renew` (docs/admin/https.md,
+"The box's certificate and its CA").
 
 `-tls-cert <pem> -tls-key <pem>` adds a public certificate,
 presented for the names it is for:
@@ -446,7 +447,7 @@ which `git describe` would find nearer,
 does not take the name below the branch's own;
 where the line has no tag yet, it is the nearest tag there is.
 A build of a line that has no tag yet, which `main` builds once it has moved on
-(`packaging/line`, [README.md](../README.md#the-release-line)),
+(`packaging/line`, [docs/releasing.md](../docs/releasing.md#the-release-line)),
 is named for that line, `v0.19.0-0.dev-4242-g1a2b3c4`,
 and its package is `0.19.0~0.dev+4242.g1a2b3c4`:
 below the line's first alpha, above every release of the lines before it.
@@ -486,7 +487,7 @@ needs the new name.
 They start it only when the settings set more than the template does
 (its comments and blank lines aside),
 because a server without users answers every device on the local network,
-as README.md, "Server", says:
+as docs/admin/server.md, "The API and who may use it", says:
 on a fresh box the first start is the owner's.
 Nothing needs to go into `/etc/massimo/env` for that.
 Either create the owner first and then start the service:
@@ -505,9 +506,10 @@ The Cubes are added there too, under System settings → Cubes,
 as "Install by hand" describes.
 A new password that is one of the commonest is refused
 (`MASSIMO_COMMON_PASSWORDS=off` there takes them, for a test server;
-README.md, "Server").
-The service listens on the LAN, so it announces itself by mDNS (README.md,
-"Server"; `MASSIMO_ANNOUNCE=off` stops it);
+docs/admin/server.md, "Common passwords").
+The service listens on the LAN,
+so it announces itself by mDNS (docs/admin/server.md,
+"The announcement on the LAN"; `MASSIMO_ANNOUNCE=off` stops it);
 a firewall on the box lets in 5353/udp for that,
 beside 62910/tcp and 23272/udp for the proxy and 8099/tcp for the page (with ufw:
 `sudo ufw allow 5353/udp`).
@@ -1725,8 +1727,8 @@ sudo install -m 0644 massimo.service massimo-update.path massimo-update.service 
 which installs a release when the web UI asks;
 `massimo.service` expects it (`-update-request`).
 
-Then write `/etc/massimo/env` (same format as the `.env` described in the
-main README) and make it readable only by the service:
+Then write `/etc/massimo/env` (same format as the `.env` described in
+docs/admin/configuration.md) and make it readable only by the service:
 
 ```bash
 sudo install -m 0600 -o _massimo -g _massimo /dev/null /etc/massimo/env
@@ -2156,7 +2158,7 @@ massimo-windows-amd64.exe install -dry-run
 massimo-windows-amd64.exe install
 ```
 
-With your own settings (a `.env` as described in the main README),
+With your own settings (a `.env` as described in docs/admin/configuration.md),
 add `-settings .env` to both lines.
 
 It installs the binary as `C:\Program Files\Massimo\massimo.exe`,

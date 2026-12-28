@@ -1965,6 +1965,11 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if req.Label == "" || len(req.Label) > maxLabel {
 		return refuse(http.StatusBadRequest, codeTokenLabelLength, maxLabel)
 	}
+	// The label of the key the settings file's token becomes: a key made
+	// by hand would pass for it (and the next start would revoke it).
+	if req.Label == store.BootstrapLabel {
+		return refuse(http.StatusBadRequest, codeTokenLabelReserved, store.BootstrapLabel)
+	}
 	// A key bound to its phone holds no list and no switch: either named
 	// beside bind_key is refused, whatever its value (D156-C).
 	if req.BindKey != "" && (req.AllowedFrom != nil || req.ManagesUsers != nil) {

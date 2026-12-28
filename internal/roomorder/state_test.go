@@ -86,3 +86,47 @@ func TestFollowing(t *testing.T) {
 		}
 	}
 }
+
+// The next switch point is the next change of the programme's temperature:
+// midnight where the next day starts at another, none between two equal
+// neighbours, a week ahead at most, and none for a week of one
+// temperature.
+func TestNextSwitch(t *testing.T) {
+	every := func(points ...cube.SwitchPoint) cube.WeekProgram {
+		var w cube.WeekProgram
+		for d := range w {
+			w[d] = points
+		}
+		return w
+	}
+	pt := func(temp float64, until int) cube.SwitchPoint { return cube.SwitchPoint{Temp: temp, Until: until * 60} }
+	day := every(pt(17, 6), pt(21, 24))
+	equal := every(pt(17, 6), pt(17, 8), pt(21, 22), pt(17, 24))
+	sunday := every(pt(20, 24))
+	sunday[cube.Sunday] = cube.DayProgram{pt(18, 24)}
+	constant := every(pt(20, 6), pt(20, 24))
+	var none cube.WeekProgram
+	// 2026-11-24 is a Tuesday.
+	at := func(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		name string
+		w    cube.WeekProgram
+		from time.Time
+		want time.Time // zero for none
+	}{
+		{"today's next", day, at(24, 5, 0), at(24, 6, 0)},
+		{"at a switch point, the one after it", day, at(24, 6, 0), at(25, 0, 0)},
+		{"midnight", day, at(24, 12, 0), at(25, 0, 0)},
+		{"equal neighbours passed over", equal, at(24, 5, 0), at(24, 8, 0)},
+		{"an equal midnight passed over", equal, at(24, 23, 0), at(25, 8, 0)},
+		{"another day of the week", sunday, at(24, 12, 0), at(29, 0, 0)},
+		{"nearly a week ahead", sunday, at(30, 0, 0), at(36, 0, 0)}, // Monday 30th: Sunday 6 December
+		{"a week of one temperature", constant, at(24, 12, 0), time.Time{}},
+		{"no programme", none, at(24, 12, 0), time.Time{}},
+	} {
+		got, ok := NextSwitch(&c.w, c.from)
+		if ok != !c.want.IsZero() || !got.Equal(c.want) {
+			t.Errorf("%s: %v %v, want %v", c.name, got, ok, c.want)
+		}
+	}
+}

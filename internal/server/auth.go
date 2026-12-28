@@ -1215,6 +1215,18 @@ func (s *ticketStore) issue(target string, p *principal) (string, time.Time, err
 	return id, exp, nil
 }
 
+// peek is redeem's answer without using the ticket up, for the check
+// before authorize (streamToken).
+func (s *ticketStore) peek(id, target string) (*principal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tickets[id]
+	if !ok || !t.expires.After(s.now()) || t.target != target || target == "" {
+		return nil, false
+	}
+	return t.p, true
+}
+
 // redeem uses up a ticket and returns its principal when it was valid
 // for the target: a ticket of one target never opens the other's stream.
 func (s *ticketStore) redeem(id, target string) (*principal, bool) {
