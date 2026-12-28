@@ -43,6 +43,15 @@ var (
 	codeCubeRebootPending      = errorCode("cube_reboot_pending", "%d radiograms pending as the Cube last said: a reboot drops them", "pending")
 )
 
+// A factory reset of a Cube (reset_window.go).
+var (
+	codeResetWindowSeconds    = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")
+	codeCubeResetRunning      = errorCode("cube_reset_running", "a factory reset of the cube waits for its answer")
+	codeCubeResetWrongCube    = errorCode("cube_reset_wrong_cube", "the cube connected reports the serial %q, not %q: nothing was sent", "found", "serial")
+	codeCubeResetNotSent      = errorCode("cube_reset_not_sent", "the factory reset was not sent: %s", "reason")
+	codeCubeResetNotConfirmed = errorCode("cube_reset_not_confirmed", "the cube did not confirm the factory reset (%s): it may or may not have been done", "reason")
+)
+
 // A Cube's backups (backups.go, backups_api.go).
 var (
 	codeBackupNoHistory = errorCode("backup_no_history", "this Cube has no row in the store, so no backup history")

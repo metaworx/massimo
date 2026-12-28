@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -86,8 +87,8 @@ var oidcClient = &http.Client{Timeout: 10 * time.Second}
 // the users it creates may not hold (AP Oidc v1.0, D4-A: never above
 // operator), owner aside; and the server's backups, which hold the
 // people, the sign-in and the integrations (AP ServerBackup, D15-A).
-var adminCapabilities = []string{"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings",
-	"update", "restart", "reboot", "audit", "auth", "backup.server", "backup.retry"}
+var adminCapabilities = []string{"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset",
+	"settings", "update", "restart", "reboot", "audit", "auth", "backup.server", "backup.retry"}
 
 // oidcDiscovery is the part of a provider's discovery document the flow
 // uses.
@@ -357,9 +358,30 @@ func (s *Server) loginProviders(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	// The day every password was removed, for the sign-in card's line, the
+	// same for every caller: nothing of any account.
+	if st := s.opts.Store; st != nil {
+		at, recent, err := st.PasswordsRemovedWithin(r.Context(), passwordsRemovedShown)
+		if err != nil {
+			logFailed(r.Context(), s.log, slog.LevelWarn, "api: when the passwords were removed not read", err)
+		} else if recent {
+			// the day alone, on the server's clock: a caller without a
+			// token learns no time of it
+			w.Header().Set(PasswordsRemovedHeader, at.Local().Format(time.DateOnly))
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
+
+const (
+	// PasswordsRemovedHeader is on GET /api/v1/login/providers for
+	// passwordsRemovedShown after every password was removed (AP
+	// IncidentTools v1.0, Block 4): the time of it.
+	PasswordsRemovedHeader = "X-Massimo-Passwords-Removed"
+	passwordsRemovedShown  = 14 * 24 * time.Hour
+)
 
 // cmpOr is the first of the strings that is not empty.
 func cmpOr(a, b string) string {

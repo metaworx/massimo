@@ -1,4 +1,4 @@
-# AP SetpointHistory v1.3: Who changed the setpoint
+# AP SetpointHistory v1.4: Who changed the setpoint
 
 ## TL;DR
 
@@ -7,14 +7,14 @@ It gets the source and the room, and a short list reads them.
 
 - log row: time, from, to → also **who or what**
 - source: user, proxy, server, boost or holiday end, window,
-  week programme, at the device, not seen
+  week programme, a linked device, at the device, not seen
 - ⋯ of room and device: last 3 changes, at least 1 hour, **More …**
 - More …: the log, setpoint changes alone, a week programme switch
 - release 0.21, before Apartments
 
 A hand change is found by elimination; RT or WT often cannot be told.
-Blocks 2 to 4 are built; nothing is measured on a real device.
-Built with constants first, measured before 0.21 is released.
+Blocks 2 to 7 are built, Block 1 is measured (its NOTE of 2026-12-28).
+Block 8 is new: a device that follows another one's week programme.
 
 ### Blocks
 
@@ -25,6 +25,7 @@ Built with constants first, measured before 0.21 is released.
 5. API: two filters and the source on both log routes
 6. Web UI: the special view of the log
 7. Web UI: the list in the dropdown
+8. A device that follows a linked one says so
 
 ## Discussion
 
@@ -133,8 +134,9 @@ It takes the first that fits, but after a gap `unseen` comes before
 | 4 | `end` | a boost or holiday ran out | good |
 | 5 | `window` | a contact opened or closed | good with a contact |
 | 6 | `program` | auto, the value at a switch point | good |
-| 7 | `device` | none of these, while watching | by elimination |
-| 8 | `unseen` | differs after a gap | not known |
+| 7 | `linked` | another device's programme passed on (Block 8) | good |
+| 8 | `device` | none of these, while watching | by elimination |
+| 9 | `unseen` | differs after a gap | not known |
 
 A hand change to the same value in the same minutes looks like 1, 2 or 6.
 
@@ -193,7 +195,7 @@ After a start `rt.last` is empty: the baseline is the last stored state.
   (manual 20 °C, then its WT's setpoint 30 seconds later).
 - A window an RT detects by itself, without a contact, and an opening
   that the RT reports before its contact does: `device`.
-- A switch point that a linked partner passes on: `device`.
+- A switch point that a linked partner passes on: `device` until Block 8.
 - A turn up by hand from the window-open temperature within 5 minutes
   after a window closed: `window`.
 - A hand that ends a boost on the programme's temperature: `end`.
@@ -530,6 +532,68 @@ and the two UI test files (`docs/ui-testing.md`).
 **Verification:** in a room's ⋯ a command of the user shows with their name,
 and More … opens that room's view.
 
+### Block 8: A device that follows a linked one
+
+Decision D13-A (owner, 2026-12-28): the log names the linked device.
+Seen on a real Cube: where the devices of a room hold different week programmes,
+an RT goes to its own programme's temperature and is set back by the WT
+50 s to 2½ minutes later, or takes the WT's switch up to 3 minutes after it.
+Both read `device`, a hand nobody had there.
+
+1. A new source `linked`, judged in `setpointSource` after all the others and
+   just before `device`, never after a gap, only for a row whose setpoint
+   changed and whose mode did not. Another RT or WT of the same room, watched
+   (no gap), is known to hold the new setpoint, both are in auto,
+   and one of these holds:
+   - **it follows:** that device came to this setpoint by its own `program`,
+     or by following another one's, whose switch is at most 5 minutes ago,
+     nobody turned this device away since, and its own programme
+     has no switch to this setpoint about then;
+   - **it is set back:** this device's own last setpoint change was `program`,
+     at most 5 minutes before, away from the setpoint it returns to,
+     which the other device held all the time and its own programme
+     says too, at that switch point and still 5 minutes from now.
+     Devices with one programme switch minutes apart: one that is only late
+     sets nothing back, and the hand that turns another back stays `device`.
+2. "Known to hold" is the pump's own record (`rt.known`), not the snapshot,
+   which can be ahead. Where both devices' rows come from one reading,
+   the follower's may be handled first: the other's state in the snapshot counts
+   too where its own programme explains it.
+3. A turn by hand is **not** `linked`, but for the case below: it shows at both
+   devices, and each row stays `device`, which the page folds into one entry.
+   Nor is a change that follows a request, a window or an end: they have rules.
+4. The row names the other device: `summary.partner`, its radio address,
+   the WT first where more than one fits.
+5. `setpoints=no_program` leaves `linked` out too:
+   it is always the work of a week programme.
+6. Page: "Follows {device}", the device by its kind and name as in
+   "At the device (…)", "Follows a linked device" where it is not known.
+   Six languages. An entry of several rows names what its first row follows.
+
+Cannot be told: a turn by hand to exactly the setpoint of a device
+with another programme within those 5 minutes reads `linked`; and one at both devices, in one reading,
+to exactly what one of them switches to then reads `linked` and `program`.
+A device that followed and is then set back reads `device`,
+as does one set back after an edit of its programme.
+A device that moved to another room begins anew, as all do after a server's start.
+After a loss of the connection a device is not known to have held its setpoint
+all the time, so "set back" waits for its next switch.
+A hidden device is never named.
+
+Docs: `docs/api-v1.md` (the table, the filter, `summary.partner`),
+the OpenAPI file, `docs/ui.md`; the sentence of Block 1 that such a change
+reads `device` goes. Fragment: the text of Block 4's gains the linked device.
+
+Tests: in `setby_unasked_test.go`, two devices of a room with different
+programmes: follows; set back; the partner's row second in one reading;
+later than 5 minutes → `device`; a hand turn at both → `device` twice,
+also with one programme for all and one device late; in manual → `device`;
+another room's device → `device`; after a gap → `unseen`; the filter.
+UI: one case in `test_setpoints.py`, the name and the fallback.
+
+**Verification:** the rule over the store's six weeks on the owner's host
+(read only) names the changes of that room and no turn by hand.
+
 ### When Apartments merges
 
 Apartments' own work, noted here for it:
@@ -558,15 +622,17 @@ Apartments' own work, noted here for it:
 
 ## Proposed commit message
 
-    chore(aps): SetpointHistory v1.3, the rules as built
+    feat(server): A setpoint that follows a linked device's week programme says so
 
-    Block 4's review changed how some sources are told, and what stays unknown is listed.
+    The log called it "at the device", though nobody was there.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.3::2026-12-26::1::Block 4's rules as built, what they cannot tell, two more things to measure
+    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.4::2026-12-28::8::Block 8, a device that follows a linked one; Block 1 is measured
     Assisted-by: claude-code:claude-opus-5-6
 
 ## Change History
 
+- **v1.4** (2026-12-28): Block 8, a device that follows a linked one (D13-A);
+  Block 1 is measured.
 - **v1.3** (2026-12-26): Block 4's rules as built, the readings they get wrong,
   two more things to measure; blocks go into `main`.
 - **v1.2** (2026-12-25): migration 0300, D11-D replaces D11-A;

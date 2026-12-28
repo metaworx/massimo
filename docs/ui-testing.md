@@ -1,4 +1,4 @@
-# Testing the web UI (v1.75.1)
+# Testing the web UI (v1.76.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -183,6 +183,24 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `held_poll`:
   the page's poll held for a with block.
   ("The poll held")
+
+**helpers.py, a write taken and the read after it refused**
+
+- `refuse_the_read`:
+  refuses the page's reads of a path with a 503 that says words,
+  all of them or the first few,
+  for the read after a write that went through.
+- `assert_saved_but_not_read`:
+  the line says the change's text,
+  then that the list cannot be loaded and why, as a success;
+  the line by its id, or by its selector where it has none.
+- `capability_switch`:
+  a capability's switch in a role's panel or an integration's maximum,
+  by its key.
+- `DRAWN_FROM`, `drawn_from`:
+  the values of a field in the objects the page's parts are drawn from,
+  a store's entries among them,
+  for what the page holds of an answer and no element says.
 
 **helpers.py, a timed state held**
 
@@ -425,6 +443,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
+  ("The sign-in")
+- `HIDE_PAGE`:
+  the script that hides the page as a tab gone to the background does,
+  and takes the pretence back.
   ("The sign-in")
 - `expire`:
   the session taken as expired, the sign-in asked for.
@@ -860,6 +882,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `page_text`:
   a text of the page's language, with its arguments.
   ("The helpers the test files shared")
+- `maintenance`:
+  `massimo maintenance on|off` against the set's store.
 - `maintenance_shown`:
   Maintenance shown again, so that the card reads what the API changed.
   ("The helpers the test files shared")

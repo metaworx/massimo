@@ -1239,6 +1239,12 @@ export interface Me {
    */
   first_password?: boolean;
   /**
+   * The caller's session may switch the maintenance mode on (POST
+   * /api/v1/maintenance/on): an owner's own, on a server that has the switch,
+   * while the mode is off; absent where false
+   */
+  maintenance_switch?: boolean;
+  /**
    * The user signs in only through a provider, was never given a one-time code,
    * and may set a second factor up without one; absent where false
    */
@@ -1716,7 +1722,8 @@ export interface SystemInfo {
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
    * is used all the same, for the codes of authenticator apps and to look new
-   * passwords up in the list of common ones (README, SHA-1 under fips140=only).
+   * passwords up in the list of common ones (docs/admin/server.md, SHA-1 under
+   * fips140=only).
    */
   fips_only?: boolean;
   /**
@@ -3378,6 +3385,19 @@ export interface NewDevice {
   serial: string;
 }
 
+export interface ResetWindow {
+  open: boolean;
+  /** Left, where open */
+  seconds?: number;
+  /**
+   * Where open
+   * @format date-time
+   */
+  until?: string;
+  /** An a is on its way to the Cube */
+  sending?: boolean;
+}
+
 export interface PairingState {
   active: boolean;
   /** @format date-time */
@@ -3836,6 +3856,24 @@ export interface ServerRestoreReport {
   removed?: ServerRestoreCount[];
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
+  /**
+   * What of the backup stays out since it was removed for everybody after the
+   * backup was made (docs/store.md, "A backup older than an invalidation");
+   * absent for nothing
+   */
+  invalidated?: {
+    /**
+     * When every password was removed: none comes back from this backup, a
+     * password set here since stays
+     * @format date-time
+     */
+    passwords?: string;
+    /**
+     * When every API key was ended: none comes back from this backup
+     * @format date-time
+     */
+    keys?: string;
+  };
   cubes?: ServerRestoreCube[];
   /**
    * For a restricted backup, what it adds that is not here (docs/store.md, "A

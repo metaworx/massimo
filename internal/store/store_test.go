@@ -161,7 +161,7 @@ func TestSeededRoles(t *testing.T) {
 		"owner":       nil,
 		"manager":     {"backup", "backup.retry", "configure", "discover", "guests", "integrations", "lock", "notifications", "pair", "passwords", "preferences", "read", "rename", "repair", "restart", "restore", "setpoint", "structure"},
 		"operator":    {"backup", "configure", "discover", "lock", "notifications", "preferences", "read", "setpoint"},
-		"guest":       {"configure", "read", "setpoint"},
+		"guest":       {"read", "setpoint"},
 		"viewer":      {"notifications", "preferences", "read"},
 		"integration": {"audit", "backup", "configure", "cubes", "cubes.reboot", "discover", "guests", "lock", "notifications", "pair", "preferences", "read", "reboot", "rename", "repair", "restart", "restore", "setpoint", "settings", "structure", "update"},
 	}

@@ -27,7 +27,7 @@ import (
 var roleSets = map[string][]string{
 	store.RoleManager:     {"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry"},
 	store.RoleOperator:    {"read", "preferences", "notifications", "setpoint", "lock", "configure", "discover", "backup"},
-	store.RoleGuest:       {"read", "setpoint", "configure"},
+	store.RoleGuest:       {"read", "setpoint"},
 	store.RoleViewer:      {"read", "preferences", "notifications"},
 	store.RoleIntegration: integrationCeiling,
 }

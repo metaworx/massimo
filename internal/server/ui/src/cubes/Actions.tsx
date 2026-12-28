@@ -125,7 +125,8 @@ function Asks({ c, a }: { c: Cube; a: CubeAsk }) {
       {what === "remove" && (
         <Question ask={ask} kind="warning" text={t("cubes.removeConfirm", { serial: c.serial })} yes={t("cubes.remove")} onYes={async () => {
           cubeUI.of(c.serial).open = false;
-          if (!(await removeCube(c.serial))) ask.done();
+          await removeCube(c.serial);
+          ask.done(); // taken or refused: Cubes not read again leave the panel
         }} />
       )}
     </span>

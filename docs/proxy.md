@@ -72,8 +72,8 @@ and `status`, `backup` and `restore` end after 30 s with
 `no greeting from <address> within 30 s` ("What a client gets").
 
 `massimo discover` lists the proxy among the Cubes, marked `proxy`,
-and the servers that announce themselves by mDNS in a table of their own (README.md,
-"Server").
+and the servers that announce themselves by mDNS in a table of their own
+(docs/admin/cli.md, "Command line").
 The proxy answers a search with the serial of the Cube it serves,
 unless `-proxy-serial` gives another,
 once the Cube has sent its first greeting, which carries the serial;
@@ -114,7 +114,8 @@ Several clients may be connected at the same time.
 | `q:` | closes the connection |
 | `s:`, `r:` | passed through the queue; the Cube's `S:` is relayed |
 | `m:` | passed through, `A:` relayed, the server's copy of the metadata updated |
-| `z:`, `t:`, `v:`, `f:`, `u:`, `i:`, `a:`, `w:`, `e:`, `d:` | passed through, the reply relayed |
+| `z:`, `t:`, `v:`, `f:`, `u:`, `i:`, `w:`, `e:`, `d:` | passed through, the reply relayed |
+| `a:` | the factory reset: passed through only in an opened window, see "Factory reset" |
 | `n:`, `x:` | pairing through the server, see below |
 
 Passed-through lines go to the Cube exactly as sent, one queue entry per line,
@@ -124,7 +125,9 @@ a client that speaks the protocol sends its own `z:` and `r:` lines,
 as the original software does.
 
 A client's radio write (`s:`) that the Cube took is followed up as the server's
-own writes are (README, "Server"): after a configuration write (week programme,
+own writes are (docs/admin/server.md,
+"Refresh, poll and a lost Cube"):
+after a configuration write (week programme,
 preset temperatures, valve settings,
 room group) the server reads the device's `C` line again for about six minutes
 until it shows what was written (docs/api-v1.md,
@@ -151,7 +154,7 @@ A write the Cube discarded is not followed up.
 
 The devices of room 255 and those on the server's hidden list
 (`MASSIMO_CUBE_<SERIAL>_IGNORE`,
-see the README) are hidden from proxy clients too:
+see docs/admin/configuration.md) are hidden from proxy clients too:
 they are left out of the greeting's metadata and C lines and of every L line,
 so `status` on another computer and the original software do not show them.
 Room 255 itself is hidden as well;
@@ -270,16 +273,96 @@ sudo ufw allow 62910/tcp && sudo ufw allow 23272/udp && sudo ufw allow 5353/udp 
 
 ## Budget
 
-When the duty cycle the Cube last reported is at or above the queue's limit (95 %),
-a radio command from a client is not sent;
+When the duty cycle the Cube last reported is at or above 80 %,
+a radio command from a client (`s:`, `r:`) is not sent;
 the client receives `S:<duty>,1,<slots>`, a discarded answer,
 which is what the Cube itself does at 100 %.
-Below the limit the command is sent and the real answer relayed.
+Below it the command is sent and the real answer relayed.
+The server's own commands go up to the queue's limit of 95 %,
+so that they keep the rest of the duty cycle.
+A discard sends nothing to the Cube, so that no reply tells when the duty cycle
+has fallen: where the budget that discards is older than ten minutes,
+the server reads it again by reconnecting, which takes no air time,
+once in ten minutes at most.
+
+A `massimo restore` through the proxy is a client too, held to the limits below.
+Its first radio command answered as discarded ends it,
+as at 80 % duty cycle or above, or while a settings run has the settings locked.
+
+## Limits
+
+Each client address has limits of its own for each Cube,
+whatever its connections and ports; the server's own commands have none.
+The values are fixed.
+
+| Lines | Limit | Over it |
+|---|---|---|
+| radio commands, `s:` and `r:` | duty cycle below 80 % ("Budget"); 30 a minute | answered as discarded, not sent |
+| every other command | 20 at once, then 1 a second | delayed |
+| reads, `l:` and `c:`; a greeting counts 10 | 60 at once, then 2 a second | delayed |
+| `q:` | none | |
+| connections | 8 | closed without a greeting |
+
+"At once, then" means that an address may send that many in a burst,
+and gets one of them back at that rate;
+60 reads cover a `c:` for every device of a full Cube.
+A delayed line is not refused: the proxy reads no further until its turn,
+so that the client's replies keep their order.
+A connection that ends, or the server's stop, ends its delay,
+and the line that waited counts no longer.
+A command discarded for the rate and a connection refused are lines of the log
+(`proxy_discarded`, `proxy_refused`) with their reason,
+repeated ones counted as described above.
+A client with many addresses is not held back by these limits.
+
+Massimo's own senders keep to the rate of radio commands,
+so that a server or a `massimo restore` whose Cube is another server's proxy
+is not cut off:
+the queue sends 30 at once, then one each two seconds,
+its own `r:` resets and retries among them.
+This holds with a real Cube too, where a long settings run or restore
+past its first 30 radio commands goes no faster than that.
+The commands of that server's own LAN clients are counted and not held back.
+The rate is counted per address:
+several senders at one address (two servers, or a server and a restore
+on one host), or a sender started anew just after a burst,
+can still go past it, and their commands are then answered as discarded.
 
 While the server sends a settings run to the Cube,
 a client's week programme, temperature, valve, display and key lock commands
 get the same discarded answer and are not sent;
 setpoints pass (docs/api-v1.md, "The settings lock").
+
+## Factory reset
+
+`a:` sets the Cube back to its factory state:
+its rooms, devices and programmes are lost.
+The proxy does not pass a client's `a:` on and sends it no reply,
+since an invented `A:` would claim a reset that did not happen;
+the log says `proxy_reset_refused`, with the client's address.
+`A:` is treated as `a:`.
+A line with a carriage return, a NUL or another control character inside
+is dropped as not a protocol line,
+so that no `a:` hides behind another command.
+
+A holder of `factory.reset` can allow it for a short time:
+"Allow factory reset" in the Cube's settings, in expert mode
+(shown with `cubes` or `pair`, which the panel needs),
+or `POST /api/v1/cubes/{sn}/proxy/reset-window`
+(docs/api-v1.md), 60 s by default, 300 s at most.
+The window closes when the Cube answers a passed `a:` with `A:`;
+an `a:` without an answer leaves it open until it ends,
+and while one is under way, another is refused.
+It passes only to the Cube of its listener, while the server is connected to it,
+and not while a restore, a settings run or another change of the Cube
+is going.
+What waits for its turn is not sent once the window is closed or over,
+the client has left or the Cube at the address is another.
+A restart of the server closes it.
+The log says who opened the window and what became of the `a:`.
+
+The server's own factory reset, on Maintenance
+(`POST /api/v1/cubes/{sn}/factory-reset`), needs no window.
 
 ## Discovery
 
@@ -349,7 +432,8 @@ One that connects meanwhile waits up to 15 s for the Cube
 and is refused without it ("What a client gets").
 The server itself is found whatever its Cube does:
 it announces itself by mDNS as `_massimo._tcp`, which the apps,
-`massimo discover` and Home Assistant browse (README.md, "Server");
+`massimo discover` and Home Assistant browse (docs/admin/server.md,
+"The announcement on the LAN");
 the Cube's discovery has no answer for a server,
 since the original software would take one for another Cube.
 

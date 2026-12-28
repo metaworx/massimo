@@ -981,6 +981,9 @@ body.scrolled .nav .top-btn { display: inline-flex; }
    and the form; it is drawn only while one of them has something to show */
 .cube-cols > .cube-work { grid-area: actions; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
 .cube-cols > .cube-differs { grid-column: 1 / -1; }
+.cube-reset { padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
+.cube-reset-start, .cube-reset-open { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.cube-reset .field, .cube-reset-open > * { margin: 0; }
 @media (min-width: 760px) {
   .cube-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "info settings" "actions actions"; align-items: start; }
   .no-cubes .cube-cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "actions"; }
@@ -1855,28 +1858,23 @@ html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.
 .device-vals .cell.aged { display: grid; grid-template-columns: auto auto auto auto; justify-content: start; align-items: baseline; column-gap: 8px; }
 /* In the right column (.end) the name's track takes the room its value
    does not need, as a plain cell's name does (.device-vals, below). */
-.device-vals > .cell.aged.end { grid-template-columns: 1fr auto auto auto; }
+.device-vals .cell.aged.end { grid-template-columns: 1fr auto auto auto; }
 /* An aged cell without a gauge (a valve's, Devices.tsx Cell) has no
-   fourth track, whose gap cost 8 px of a narrow row (AP SteadyTests
-   v2.3, Block 12). */
+   fourth track, whose gap cost 8 px of a narrow row. */
 .device-vals .cell.aged.no-icon { grid-template-columns: auto auto auto; }
-.device-vals > .cell.aged.end.no-icon { grid-template-columns: 1fr auto auto; }
 .device-vals .cell.aged .age { display: contents; }
 /* How old grows all day, and from two digits on ("≥ 17 Min.") it
    widened its cell and pushed the right column out of a narrow row. It
    counts for nothing in the cell's width (contain) and takes the width
-   the value's line gives it, across the cell. In expert mode, in the
-   name's column beside the time, it takes room the row has to spare,
-   never the value's line's (min-content: the row's tracks start from
-   each cell's line, not from nothing), and wraps between its words
-   where there is none. */
+   the value's line gives it, across the cell; in expert mode the width
+   of the name's column, beside the time, wrapping between its words
+   where it is longer. So no age, however old, moves a column under the
+   other. */
 .device-vals .cell.aged .age-text { grid-column: 1 / -1; grid-row: 2; line-height: 1.2; contain: inline-size; white-space: normal; }
-body.expert .device-vals .cell.aged { min-width: min-content; }
-body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
+body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 /* The exact time under the value keeps its line where the row has room,
-   and wraps between date and time where it has none, so that in a font
-   of wider digits it does not push the right column out of a narrow row
-   (AP SteadyTests v2.3, Block 12). */
+   and wraps between date and time where a column has the row to itself
+   and still has none. */
 .device-vals .cell.aged .age-exact { grid-column: 2 / -1; grid-row: 2; line-height: 1.2; white-space: normal; }
 .device-vals .age .age-exact::before { content: none; }
 .device-sub .device-seen { flex-basis: 100%; }
@@ -1966,7 +1964,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
    which reaches past the list: it does not scroll, three entries fit any
    window (popup.ts keeps 160 px of a box). */
 .more-menu .menu-items { overflow: visible; }
-.more-menu .menu-items button > .ni.preset-caret { margin-left: auto; width: 14px; height: 14px; }
+.menu-items > button > .ni.preset-caret { margin-left: auto; width: 14px; height: 14px; }
 .more-menu .preset-box { padding: 6px; }
 .preset-box .float-body { display: flex; flex-direction: column; }
 .preset-box .menu-icon-none { width: 18px; } /* as wide as the entries' icons */
@@ -2146,18 +2144,27 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
    of three columns at 1100 px is narrower than a phone's. In the right
    column, Set and Actual, whose cells carry the class end (Values), a
    value's name takes the room its value does not need, so that each
-   value ends at the edge whatever the length of its name. */
+   value ends at the edge whatever the length of its name. Where the row
+   is too narrow for both, by their widths in the font and the language
+   shown, not at a width set here, the right column goes under the left
+   one. Two columns of as many lines each (.level) have lines of one
+   height (1fr), so that they stay level beside each other; not in a row
+   under 17.5em, where they are never beside each other and the lines
+   would only leave gaps. */
 .device-vals {
-  display: grid;
-  grid-template-columns: auto auto;
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px 16px;
   margin-top: 6px;
   font-variant-numeric: tabular-nums;
 }
-.device-vals > .cell.end > .k { margin-right: auto; }
+.vals-col { display: grid; align-content: start; row-gap: 2px; min-width: 0; max-width: 100%; }
+@container (min-width: 17.5em) { .vals-col.level { grid-auto-rows: 1fr; align-content: stretch; } }
+.device-vals .cell.end > .k { margin-right: auto; }
 .device-vals .cell { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; min-width: 0; align-self: start; }
-.device-vals .cell.wide { grid-column: 1 / -1; white-space: normal; }
+.device-vals .cell.wide { flex: 0 0 100%; white-space: normal; }
 .device-vals .k { color: var(--muted); min-width: 3.2em; }
 .device-vals .num { display: inline-block; min-width: 4.4ch; text-align: right; }
 .device-vals .num.temp { font-weight: 700; }
@@ -2554,6 +2561,19 @@ massimo-week-program { display: contents; }
 .sp-help { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .sp-help .hi { flex: none; width: 1em; height: 1em; }
 .sp-none { margin: 6px 0; }
+/* the same lines in a box under "Setpoint changes" of a menu ⋯
+   (ui/src/rooms/SetpointList.tsx): the list it lies in does not scroll then,
+   the box does; the help of "At the device" opens in the line's own place */
+.menu-items:has(.sp-box:not(.hidden)) { overflow: visible; }
+.menu-items .float.sp-box { width: min(340px, calc(100vw - 32px)); padding: 6px 10px; gap: 4px; }
+.sp-box .sp-list { font-size: 0.9rem; overflow-wrap: anywhere; }
+.sp-box .sp-failed { margin: 6px 0; color: var(--bad); }
+.sp-box button.sp-help { display: inline-flex; padding: 0; gap: 4px; }
+.sp-box button.sp-help > .hi { color: var(--muted); }
+.sp-box .tip { flex-direction: column; align-items: flex-start; }
+.sp-box .tip-text { position: static; width: auto; max-width: none; max-height: none !important; box-shadow: none; }
+.sp-box .float-foot { border-top: 1px solid var(--line); padding-top: 4px; }
+.sp-box .float-foot button { flex: 1; }
 /* newest first: the log's part (ui/src/log/store.ts) keeps the place of a
    view scrolled down itself,
    so the browser's own scroll anchoring stays out */
@@ -2695,12 +2715,14 @@ massimo-week-program { display: contents; }
 .no-rename .needs-rename, .no-structure .needs-structure, .no-pair .needs-pair, .no-discover .needs-discover,
 .no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
-.no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
+.no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot, .no-factory-reset .needs-factory-reset,
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
-.no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
-/* the room's ⋯ alone: More and the problems pill are menus too */
-.no-lock.no-structure.no-repair .room .menu.dots { display: none; }
+.no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot.no-factory-reset .needs-maintenance { display: none !important; }
+/* the room's or device's ⋯ alone: More and the problems pill are menus too.
+   For such a role (a viewer, a guest) it is shown where it holds "Setpoint
+   changes"; a guest has Boost there too */
+.no-lock.no-structure.no-repair .room .menu.dots:not(:has(.menu-setpoints)) { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */
 #login-error.bad, #login-key-error.bad, #login-providers-error.bad, #login-code-error.bad, #login-keep-failed-text.bad, #keep-open-msg.bad, #new-box-msg.bad { color: var(--bad); }

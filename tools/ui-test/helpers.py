@@ -77,6 +77,7 @@ import math
 import os
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -1101,6 +1102,68 @@ def answer_all(held, body="{}", status=200, *, page=None, until=None, why="the a
     held.clear()
     if until is not None:
         assert wait_until(page, until, 5), why
+
+
+def refuse_the_read(page, watch, path, url, words, times=None):
+    """Refuses every GET of path from now on, or the first times of them,
+    with a 503 that says words, the rest going on, to an earlier route of
+    the test's or the server: the read after a write that went through.
+    Returns the list of the reads refused."""
+    refused = []
+
+    def refuse(route):
+        if route.request.method == "GET" and (times is None or len(refused) < times):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body=json.dumps({"error": words}))
+        else:
+            route.fallback()
+
+    watch.expected.append((url, 503))
+    safe_route(page, path, refuse)
+    return refused
+
+
+def assert_saved_but_not_read(page, line_id, saved, words):
+    """The line says the change's ok text, then that the list cannot be
+    loaded and why, as a success. line_id is the line's id, or, for a line
+    that has none, its selector, which starts with "."."""
+    selector = line_id if line_id.startswith(".") else "#" + line_id
+    line = page.locator(selector)
+    want = page.evaluate("([s, e]) => s + ' ' + t('msg.cannotLoad', {error: e})", [saved, words])
+    assert wait_until(page, f"document.querySelector({json.dumps(selector)})?.textContent === {json.dumps(want)}", 5), \
+        f"the line says the change and why the list is old: {line.text_content()!r}"
+    classes = line.get_attribute("class").split()
+    assert "ok" in classes and "bad" not in classes, f"as a success: {classes}"
+
+
+def capability_switch(page, form, cap):
+    """The switch of the capability cap (its key) in a role's panel or an
+    integration's maximum, by its label in the page's language."""
+    label = page.evaluate("(c) => t('cap.' + c)", cap)
+    return form.locator(".switch").filter(has=page.locator(".switch-label", has_text=re.compile("^" + re.escape(label) + "$")))
+
+
+# The values of a field in the objects that the page's parts are drawn from:
+# Preact keeps the tree it drew with the element it rendered into (__k).
+DRAWN_FROM = """(field) => {
+  const found = [];
+  const look = (v) => {
+    if (!v || typeof v !== 'object') return;
+    for (const [prop, x] of Object.entries(v.props || {})) {
+      if (prop !== 'children' && x && typeof x === 'object' && Object.hasOwn(x, field)) found.push([x.name || x.key || '', x[field]]);
+    }
+    for (const k of [].concat(v.__k || [])) look(k);
+  };
+  for (const el of document.querySelectorAll('*')) if (el.__k) look(el.__k);
+  return found;
+}"""
+
+
+def drawn_from(page, field):
+    """[name or key, value] of each object with field that a part is drawn
+    from now, an entry of a store among them: what the page holds of an
+    answer and no element says."""
+    return page.evaluate(DRAWN_FROM, field)
 
 
 # The page's poll timer cleared, the one it runs, and handed back.
@@ -3202,6 +3265,14 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
         wait_rooms(page)
 
 
+# HIDE_PAGE hides the page as a browser does where its tab goes to the
+# background, and takes the pretence back, so that the page lives on: what
+# waits is sent at once (flushPreferences of login.js).
+HIDE_PAGE = """() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete document.visibilityState; }"""
+
+
 def expire(page):
     """The session taken as expired: a token the server does not know, and
     a request that meets its 401, which asks for a sign-in."""
@@ -5194,6 +5265,19 @@ BACKUPS_KEEP = {"last": 50}
 def data_path(*parts):
     """A path in the set's data directory, where its massimo.db is."""
     return os.path.join(os.path.dirname(os.environ["UI_TEST_SERVE_LOG"]), *parts)
+
+
+def maintenance(*args):
+    """massimo maintenance ARGS (on, off) against the set's store, as the
+    box's owner runs it beside the server, with the binary run.sh built
+    above the set's data directory (data_path); its output. A command that
+    fails raises with what it said."""
+    work = os.path.dirname(os.path.dirname(os.environ["UI_TEST_SERVE_LOG"]))
+    run = subprocess.run([os.path.join(work, "massimo"), "-data", data_path(), "maintenance", *args],
+                         env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}, cwd=data_path(),
+                         capture_output=True, text=True, timeout=scaled(30))
+    assert run.returncode == 0, f"massimo maintenance {args}: {run.stderr}{run.stdout}"
+    return run.stdout
 
 
 def page_text(page, key, **args):

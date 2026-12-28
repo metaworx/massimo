@@ -16,7 +16,8 @@
 // from each loss: the server's own reconnects are no loss, and a held
 // connection that resumes within the grace keeps them. The proxy also
 // answers the UDP discovery request while the server has the Cube, so
-// clients find it like a Cube, and see it go with the Cube.
+// clients find it like a Cube, and see it go with the Cube. Each client
+// address has limits on what it may ask (limits.go).
 package proxy
 
 import (
@@ -53,8 +54,11 @@ type Options struct {
 	// the proxy next to the real Cube.
 	DiscoverySerial string
 	// MaxDutyPct is the duty cycle at which radio commands from clients
-	// are answered as discarded without being sent (default 95).
+	// are answered as discarded without being sent (default 80).
 	MaxDutyPct int
+	// Limits holds what each client address has asked; the proxies of one
+	// Cube share one. Nil is one of the proxy's own.
+	Limits *Limits
 	// ReplyTimeout bounds how long a client waits for the Cube's answer
 	// to a passed-through command (default one minute).
 	ReplyTimeout time.Duration
@@ -99,6 +103,11 @@ type Options struct {
 	// header, so that the server can follow the write up as it does
 	// its own.
 	OnWrite func(cube.RadioCommand)
+	// Reset is asked whether a client's a:, the Cube's factory reset, may
+	// be passed on, before it is (AP ProxyLimits, Block 3): the Reset is nil
+	// where it may not, why then saying why ("" for no open window, else one
+	// of the Reset… reasons). A nil func refuses every a:.
+	Reset func(remote string) (r *Reset, why string)
 	// OnEvent, when set, is told of what the proxy's clients do and of
 	// its warnings (Event), so that the server keeps them in its log;
 	// the proxy's own lines of them go to debug then.
@@ -127,13 +136,33 @@ type Event struct {
 const (
 	EventConnected     = "proxy_connected"      // a client connected
 	EventDisconnected  = "proxy_disconnected"   // a client went
-	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected
-	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, or locked settings
+	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected, or its address has too many connections
+	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, too many a minute, or locked settings
 	EventDeleted       = "proxy_deleted"        // devices a client deleted
 	EventDeleteRefused = "proxy_delete_refused" // a client's delete of hidden devices refused
 	EventPairing       = "proxy_pairing"        // pairing for a client, or a client joining it
 	EventWarning       = "proxy_warning"        // a warning of the proxy's: a pairing not started, a metadata write passed unchanged
+	EventResetRefused  = "proxy_reset_refused"  // a client's a:, a factory reset, not passed on
 )
+
+// Why a factory reset is refused beyond that no window is open.
+const (
+	ResetWaiting   = "waiting" // another one waits for the Cube's answer
+	ResetBusy      = "busy"    // a restore, a settings run or a change of the Cube is going
+	ResetWrongCube = "cube"    // the Cube connected is not the listener's
+	ResetDropped   = "dropped" // it was not sent when its turn came
+	ResetOffline   = "offline" // the Cube is not connected
+)
+
+// Reset is a client's a: that may be passed on.
+type Reset struct {
+	// Wanted is asked when the command's turn has come, while the client
+	// is still there: false drops it, nothing sent.
+	Wanted func() bool
+	// Done is told the command's result once the queue is done with it,
+	// however long after the client's wait that is.
+	Done func(engine.Result)
+}
 
 // note tells OnEvent of an event and writes the proxy's line of it, at
 // debug where OnEvent takes it.
@@ -201,7 +230,10 @@ func New(opts Options) *Proxy {
 		opts.Logger = slog.Default()
 	}
 	if opts.MaxDutyPct == 0 {
-		opts.MaxDutyPct = 95
+		opts.MaxDutyPct = DefaultDutyPct
+	}
+	if opts.Limits == nil {
+		opts.Limits = NewLimits()
 	}
 	if opts.ReplyTimeout == 0 {
 		opts.ReplyTimeout = time.Minute
@@ -350,10 +382,23 @@ func (s *session) write(m cube.Message) error {
 // connected to the Cube waits for the connection, ConnectWait at most,
 // which covers the server's start and its own reconnects (the refresh,
 // a follow-up after a write, a new address), and is refused without it:
-// its connection is closed without a greeting.
+// its connection is closed without a greeting. So is one of an address
+// that holds its connections already. The greeting and the lines are
+// delayed where their address is over its limits (limits.go).
 func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	s := &session{conn: conn}
 	remote := conn.RemoteAddr().String()
+	addr, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		addr = remote
+	}
+	if !p.opts.Limits.open(addr) {
+		conn.Close()
+		p.note(Event{Kind: EventRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"why": "connections"}},
+			"proxy: too many connections from the address, refusing client", "remote", remote)
+		return
+	}
+	defer p.opts.Limits.close(addr)
 	defer func() {
 		conn.Close()
 		s.watchPairing(nil)
@@ -369,12 +414,32 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 		}
 		p.note(ev, "proxy: client disconnected", attrs...)
 	}()
-	if !p.waitConnected(ctx) {
-		if ctx.Err() != nil {
+	// The client's lines are read by a goroutine of their own, so that
+	// the connection's end, by either side, ends a wait: sctx is done
+	// then.
+	sctx, ended := context.WithCancel(ctx)
+	lines, done := make(chan string), make(chan struct{})
+	defer close(done)
+	go readLines(conn, lines, done, ended)
+	if !p.waitConnected(sctx) {
+		if sctx.Err() != nil {
 			return
 		}
 		p.note(Event{Kind: EventRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"why": "cube not connected"}},
 			"proxy: cube not connected, refusing client", "remote", remote)
+		return
+	}
+	p.mu.Lock()
+	p.conns[s] = struct{}{}
+	p.mu.Unlock()
+	// The Cube is connected even where the listener has stopped
+	// meanwhile: a client accepted at the stop gets no greeting, and
+	// none is counted among its address's reads. A later stop finds the
+	// client listed and closes it.
+	if ctx.Err() != nil {
+		return
+	}
+	if !p.opts.Limits.delay(sctx, addr, 'H', greetingReads) {
 		return
 	}
 	p.note(Event{Kind: EventConnected, Level: slog.LevelInfo, Remote: remote}, "proxy: client connected", "remote", remote)
@@ -383,18 +448,33 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			return
 		}
 	}
-	p.mu.Lock()
-	p.conns[s] = struct{}{}
-	p.mu.Unlock()
 
-	r := cube.NewReader(conn)
+	// The lines read ahead while an a: waited for its turn come first.
+	var pending []string
 	for {
-		conn.SetReadDeadline(time.Now().Add(24 * time.Hour))
-		line, err := r.ReadRaw()
-		if err != nil {
+		var line string
+		if len(pending) > 0 {
+			line, pending = pending[0], pending[1:]
+		} else {
+			var ok bool
+			if line, ok = <-lines; !ok {
+				break
+			}
+		}
+		// Once the listener has stopped, nothing more of the client's is
+		// passed on or counted: a line can be on its way before the
+		// connection closed, and a stop before the client was listed
+		// closed none.
+		if ctx.Err() != nil {
 			return
 		}
 		m, err := cube.ParseLine(line)
+		if err == nil && strings.IndexFunc(m.Data, isControl) >= 0 {
+			// A CR, a NUL or another control character inside a line could
+			// end it for the Cube, and what follows it, an a: among it,
+			// would pass unseen.
+			err = errors.New("a control character inside the line")
+		}
 		if err != nil {
 			p.log.Debug("proxy: ignoring malformed line", "remote", remote, "error", err)
 			continue
@@ -403,9 +483,27 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			// Let the client close first, as it expects from the Cube;
 			// a server-side close while it still reads shows up as an
 			// exception in the original software.
-			conn.SetReadDeadline(time.Now().Add(time.Second))
-			r.ReadRaw()
+			select {
+			case <-lines:
+			case <-time.After(time.Second):
+			}
 			return
+		}
+		if m.Type == 's' || m.Type == 'r' {
+			if reply, ok := p.discard(m, addr, remote); ok {
+				if err := s.write(reply); err != nil {
+					return
+				}
+				continue
+			}
+		} else if !p.opts.Limits.delay(sctx, addr, m.Type, 1) {
+			return
+		}
+		if m.Type == 'a' || m.Type == 'A' {
+			if !p.factoryReset(ctx, sctx, s, m, remote, lines, &pending) {
+				return
+			}
+			continue
 		}
 		if m.Type == 'n' || m.Type == 'x' {
 			p.pairing(ctx, s, m, remote)
@@ -425,6 +523,137 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			}
 		}
 	}
+}
+
+// isControl reports whether r is a control character, which no line of
+// the protocol holds.
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
+// resetAhead is how many of a client's lines are read ahead while its a:
+// waits, so that the client's leaving is seen.
+const resetAhead = 100
+
+// factoryReset passes a client's a: on where Reset lets it, and writes
+// the Cube's answer to the client; false where the client is gone. A
+// refused one gets no reply, since an invented A: would claim a reset.
+// sctx ends with the client's connection.
+func (p *Proxy) factoryReset(ctx, sctx context.Context, s *session, m cube.Message, remote string, lines <-chan string, pending *[]string) bool {
+	refused := func(why string) {
+		summary := map[string]any{}
+		if why != "" {
+			summary["why"] = why
+		}
+		p.note(Event{Kind: EventResetRefused, Level: slog.LevelWarn, Remote: remote, Summary: summary},
+			"proxy: factory reset refused", "remote", remote, "why", why)
+	}
+	var reset *Reset
+	why := ""
+	if p.opts.Reset != nil {
+		reset, why = p.opts.Reset(remote)
+	}
+	if reset == nil {
+		refused(why)
+		return true
+	}
+	m.Type = 'a'
+	cmd := engine.Command{Priority: engine.PriorityNormal, Passthrough: true, Lines: []cube.Message{m},
+		Wanted: func() bool { return sctx.Err() == nil && reset.Wanted() }}
+	var done func(engine.Result)
+	if p.opts.Command != nil {
+		cmd.ID, cmd.Asked, done = p.opts.Command(remote, m, 0)
+	}
+	t := p.opts.Queue.Enqueue(cmd)
+	limit := time.NewTimer(p.opts.ReplyTimeout)
+	defer limit.Stop()
+	var res engine.Result
+	for waiting, ahead, expired := true, lines, limit.C; waiting; {
+		select {
+		case res = <-t.Done():
+			waiting = false
+		case <-expired:
+			// Still waiting for its turn: not sent. Being sent: its result
+			// is waited for, so that no second a: goes beside it.
+			expired = nil
+			p.opts.Queue.Withdraw(t, context.DeadlineExceeded)
+		case <-sctx.Done():
+			p.opts.Queue.Withdraw(t, sctx.Err())
+			res, waiting = <-t.Done(), false
+		case line, ok := <-ahead:
+			if !ok {
+				ahead = nil
+				continue
+			}
+			if *pending = append(*pending, line); len(*pending) >= resetAhead {
+				ahead = nil
+			}
+		}
+	}
+	if done != nil {
+		done(res)
+	}
+	reset.Done(res)
+	if res.Err != nil {
+		p.cmdLog(cmd).Warn("proxy: command failed", "remote", remote, "command", m.String(), "error", res.Err)
+	}
+	if res.Sent == 0 || cubelan.Unsent(res.Err) {
+		if p.opts.Client.Connected() {
+			refused(ResetDropped)
+		} else {
+			refused(ResetOffline)
+		}
+	}
+	for _, reply := range res.Replies {
+		if err := s.write(reply); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// readLines hands the client's lines to lines, which it closes once the
+// connection ends, having called ended; done closed ends it too.
+func readLines(conn net.Conn, lines chan<- string, done <-chan struct{}, ended context.CancelFunc) {
+	defer close(lines)
+	defer ended()
+	r := cube.NewReader(conn)
+	for {
+		conn.SetReadDeadline(time.Now().Add(24 * time.Hour))
+		line, err := r.ReadRaw()
+		if err != nil {
+			return
+		}
+		select {
+		case lines <- line:
+		case <-done:
+			return
+		}
+	}
+}
+
+// discard is the answer to a radio command that is not to be sent: the
+// duty cycle at the proxy's limit, the settings locked, or the address
+// over its rate (limits.go), asked in this order, so that only a command
+// that goes on counts for the rate.
+func (p *Proxy) discard(m cube.Message, addr, remote string) (cube.Message, bool) {
+	b := p.opts.Client.Budget()
+	summary := map[string]any{"line": string(m.Type)}
+	msg := "proxy: duty cycle exhausted, answering client with a discard"
+	switch {
+	case !b.UpdatedAt.IsZero() && b.DutyCyclePct >= p.opts.MaxDutyPct:
+		summary["duty_pct"] = b.DutyCyclePct
+		p.refreshBudget(b)
+	case m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked():
+		summary["duty_pct"], summary["why"] = b.DutyCyclePct, "locked"
+		msg = "proxy: settings locked while the server sends a settings run, answering client with a discard"
+	case !p.opts.Limits.radio(addr):
+		summary["why"] = "rate"
+		msg = "proxy: too many radio commands a minute, answering client with a discard"
+	default:
+		return cube.Message{}, false
+	}
+	p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: summary},
+		msg, "remote", remote, "command", m.String(), "duty_pct", b.DutyCyclePct)
+	return cube.Message{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}, true
 }
 
 // waitConnected waits until the server is connected to the Cube,
@@ -527,19 +756,6 @@ func (p *Proxy) local(m cube.Message) (cube.Message, bool) {
 // passthrough sends one client command to the Cube through the queue and
 // returns the Cube's replies.
 func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) []cube.Message {
-	if m.Type == 's' || m.Type == 'r' {
-		if b := p.opts.Client.Budget(); !b.UpdatedAt.IsZero() && b.DutyCyclePct >= p.opts.MaxDutyPct {
-			p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "duty_pct": b.DutyCyclePct}},
-				"proxy: duty cycle exhausted, answering client with a discard", "remote", remote, "command", m.String(), "duty_pct", b.DutyCyclePct)
-			return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
-		}
-	}
-	if m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked() {
-		b := p.opts.Client.Budget()
-		p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "duty_pct": b.DutyCyclePct, "why": "locked"}},
-			"proxy: settings locked while the server sends a settings run, answering client with a discard", "remote", remote, "command", m.String())
-		return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
-	}
 	vs := p.virtuals()
 	if m.Type == 's' && len(vs) > 0 {
 		routed, send := p.routeVirtual(m, vs, remote)
@@ -574,8 +790,10 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 	// A metadata write is mirrored into the snapshot, which the Cube
 	// does not echo it to. The C line of a c: is in the snapshot when Do
 	// returns, a device the server did not know yet, such as one just
-	// paired, included: the Cube client's Send applied it.
-	w := cubeio.Writer{Client: p.opts.Client, Queue: p.opts.Queue}
+	// paired, included: the Cube client's Send applied it. A command that
+	// runs as the listener stops is waited for (Stopped), so that its row
+	// and its follow-up are those of the Cube's answer.
+	w := cubeio.Writer{Client: p.opts.Client, Queue: p.opts.Queue, Stopped: ctx}
 	cmd := engine.Command{Priority: engine.PriorityNormal, Passthrough: true, Lines: lines}
 	if m.Type == 's' {
 		// The device the line is for: the step's, and its new state's.
@@ -630,6 +848,18 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 		return res.Replies[len(res.Replies)-1:]
 	}
 	return res.Replies
+}
+
+// refreshBudget has the queue read the Cube's budget again where the one
+// that discards is older than the queue's DutyWait: a discard sends
+// nothing, so no reply would tell that the duty cycle has fallen. The
+// reconnect takes no air time.
+func (p *Proxy) refreshBudget(b cubelan.Budget) {
+	wait := p.opts.Queue.DutyWait()
+	if time.Since(b.UpdatedAt) < wait || !p.opts.Limits.refreshDue(wait) {
+		return
+	}
+	p.opts.Queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true})
 }
 
 // writesSettings reports whether the s: command m writes a device's

@@ -93,7 +93,8 @@ export function probeState(s: Server, probed: ProbeResult[], asked: string[]): P
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
     return { state: r.url === s.lan || !asked.includes(r.url!) ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
       // app_contract.min and the features of the answer (AP AppPages v1.4, Block 22): they only show a message, versionNote
-      appMin: Number.isInteger(r.app_min) && r.app_min! > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {} };
+      appMin: Number.isInteger(r.app_min) && r.app_min! > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {},
+      maintenance: r.maintenance === true };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -136,7 +137,7 @@ export async function probeServer(s: Server | null | undefined) {
   conn.probes = { ...conn.probes, [s.id]: p };
   const answers = p.state === "lan" || p.state === "remote";
   if (answers) takeBack(s.id);
-  if (answers) checkSession(s.id, p.send, seq);
+  if (answers && !p.maintenance) checkSession(s.id, p.send, seq); // in maintenance mode the server refuses every session
   maybeMoveLan(serverById(s.id));
 }
 

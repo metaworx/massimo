@@ -123,6 +123,12 @@ func (s *Store) Audit(ctx context.Context, e AuditEntry) (int64, error) {
 	if err := s.writable(); err != nil {
 		return 0, err
 	}
+	return s.writeAudit(ctx, s.db, e)
+}
+
+// writeAudit is Audit's insert, by q: the store, or the transaction of
+// the change the row is of.
+func (s *Store) writeAudit(ctx context.Context, q execer, e AuditEntry) (int64, error) {
 	switch e.Result {
 	case ResultOK, ResultRefused, ResultFailed:
 	case "":
@@ -145,7 +151,7 @@ func (s *Store) Audit(ctx context.Context, e AuditEntry) (int64, error) {
 	if realID == 0 {
 		realID = e.EffectiveUserID
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO audit (uuid, time, effective_user_id, real_user_id, token_id, remote, action, cube_id, target, detail, result, command_id)
+	res, err := q.ExecContext(ctx, `INSERT INTO audit (uuid, time, effective_user_id, real_user_id, token_id, remote, action, cube_id, target, detail, result, command_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		newUUID(), formatTime(at), nullID(e.EffectiveUserID), nullID(realID), nullID(e.TokenID), e.Remote, e.Action, nullID(e.CubeID), e.Target, detail, e.Result, nullID(e.CommandID))
 	if err != nil {

@@ -35,6 +35,8 @@ declare global {
     details: Record<string, DeviceDetail | undefined>;
     /** What each room's tile keeps, by its Cube and its id (rooms.js roomKey). */
     ui: Record<string, RoomUI>;
+    /** The page's token is a session the maintenance key opened. */
+    maint: boolean;
     /** The last poll got no answer from the server. */
     serverDown: boolean;
     cannotSign: string;
@@ -89,6 +91,14 @@ declare global {
   function appBridge(): { connect?: () => Promise<null>; codeTaken?: (code: string) => Promise<null>; codeWasTaken?: (code: string) => Promise<boolean> } | null;
   /** A request to the API, without the page's token where auth is false (/healthz, always open); the answer's JSON, or an error whose message says the refusal in the page's language (refusalText), its status, data, code and params on it. */
   function apiRequest<T = unknown>(method: string, path: string, body?: unknown, opts?: { auth?: boolean; token?: string }): Promise<T>;
+  /** Takes the maintenance key's session and loads the page with it; false where the browser cannot keep it. */
+  function enterMaintenance(token: string): boolean;
+  /** Drops the maintenance session and loads the page anew. */
+  function leaveMaintenance(): void;
+  /** Keeps the maintenance card back while the page switches the mode on and shows the key. */
+  function holdMaintenance(): void;
+  /** Shows the maintenance card where it waited behind holdMaintenance. */
+  function releaseMaintenance(): void;
   /** Opens the chosen Cube's event stream again. */
   function connectEvents(): Promise<void>;
   /** Closes the page's event stream; connectEvents opens it again. */

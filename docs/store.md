@@ -250,10 +250,10 @@ or is a secret that the owner sets
 | `MASSIMO_ENV_FILE`, `-env` | names the file |
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
-| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
-| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (docs/admin/server.md, "The announcement on the LAN") |
+| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (docs/admin/server.md, "Common passwords") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
-| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
+| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (docs/admin/server.md, "The announcement on the LAN"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
 | `MASSIMO_LAN_ADDRESSES`, `MASSIMO_PROXY_LAN_ADDRESS` | the box's and the reverse proxy's addresses in the home network, which the box tells signed-in users (docs/api-v1.md, "GET /api/v1/app-link"); settings of the file, never of the store, so that no account can point an app elsewhere |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -573,7 +573,8 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
     room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
-    set_by     TEXT                               -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
+    set_by     TEXT,                              -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
+    settled_by_id INTEGER                         -- migration 0303: the line that settled a warning or an error, its own id where it ended by its time; NULL: open, or no alert
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -586,6 +587,8 @@ CREATE INDEX log_user ON log (effective_user_id) WHERE effective_user_id IS NOT 
 CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;  -- 0024
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
+-- migration 0303: the open ones among them
+CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a room's rows by time, for AP Apartments
@@ -896,7 +899,8 @@ Notes on the tables:
   as a page of warnings does its level:
   a room's reads `log_set_room`, one without a room `log_set`,
   a device's `log_cube_serial`, and the week programme's changes
-  (`program`) are left out by a filter on the rows read.
+  (`program`, and `linked`, those a linked device passes on)
+  are left out by a filter on the rows read.
   A page of a room without the setpoint term has no index of its own:
   it walks the Cube's rows and filters them,
   all of them for a room with less than a page, as a deleted one;
@@ -910,6 +914,11 @@ Notes on the tables:
   `id < (SELECT max(id) FROM log)`, which SQLite reads at the table's end:
   its last chunk, which finds nothing, reads no row but the one it keeps
   (`TestEventsPrunePlan`).
+  Since migration 0303 it spares the open rows of the kinds a person settles,
+  however old, but those that whoever reaches the server can have written,
+  and waits for the backfill (section 9 (d), "The open alerts").
+  Each chunk begins at the time of the last row the one before took,
+  so that the rows it spares are read once a prune.
   Measured in `TestEventSize` (stage (d), and again with 0009's columns):
   a state event of about 420 bytes of JSON takes about 730 bytes in the file,
   its indexes included (640 before 0009),
@@ -1177,6 +1186,10 @@ else rows of their own, as `TestEventsPageQuery` fills them,
 3000 under `-short`.
 No writer runs, so nothing is pruned,
 and each batch adds its rows to the store the pages read.
+`BenchmarkLogSettled` makes a store of its own of `MASSIMO_STORE_BENCH_ROWS` rows
+at 204, the version before 0300,
+and times migration 0303's statements, the open that takes 0300 to 0303,
+the backfill and the downgrade to 204 on it, once.
 CI runs each once, to see that it still runs, and compares no time.
 
 On one of the owner's boxes, only with the owner's go:
@@ -1642,6 +1655,51 @@ and leaves the rows.
 Its down part, `0301_config_runs.down.sql`, drops both tables,
 taking the file back to 300; only the settings runs are lost.
 
+`0302_guest_without_configure.sql` takes `configure` from the role `guest`
+where it still holds exactly its seeded set, `read`, `setpoint` and `configure`
+(section 6); a set an owner changed stays as it is.
+It keeps `min_reader` 202: a binary for 202 or later reads the set like any other.
+Its down part changes nothing, taking the file back to 301:
+a set of `read` and `setpoint` may be one an owner narrowed,
+and a downgrade gives nobody a capability.
+
+`0303_log_settled.sql`, after 0302 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
+adds `log.settled_by_id`, the line that settled a warning or an error,
+and the index of the open rows, `log_open`
+(section 9 (d), "The open alerts").
+It raises `min_reader` to 303 though it only adds:
+a binary for 302 or before writes the lines that settle a row without saying so on the row,
+and the backfill, once through, would not look at them again,
+so that the alert would stay open for good after a rollback and back.
+The rows that are there are not touched in the migration;
+the server brings them to the same state in the background.
+Its down part, `0303_log_settled.down.sql`,
+drops the index and the column, taking the file back to 302;
+it loses which line settled what,
+which a binary for 302 works out at each read,
+and which the backfill works out again after an update.
+Both delete the setting `log.settled`, how far the backfill is,
+so that it reads the rows a binary for 302 wrote meanwhile.
+On a log of 1,000,000 rows, 520 MB, at 204, a third of them warnings
+and 1000 of them failed commands that nothing settles
+(`BenchmarkLogSettled`), on a PC with several times the work it has cores for,
+where the processor time counts and not the clock,
+the migration's statements take about 2 s of it,
+and the open from 204, which takes 0300 too, took 11 s,
+nearly all of it the copy of the file that a raise makes first;
+the backfill took 2 min 30 s in the background,
+and `massimo store downgrade` to 204 with its copy 19 s.
+Emulated as a Pi 1 (`qemu-arm`, arm1176) on the same PC
+the statements take 29 to 34 s (nine runs, 30 s in the middle),
+and the open, the backfill and the downgrade took 2 min 44 s, 39 minutes and 3 min 14 s.
+An index of the same rows in the order of their ids took 26 s there;
+the rest is the sorting by kind, visibility and level.
+The open of so large a log can so take longer than the 2 minutes
+`massimo update` waits for the server (`-health-timeout`);
+of 300,000 rows it took 40 to 50 s.
+The backfill's time grows with the failed commands left open too,
+which each command acknowledged after them is held against.
+
 Rules:
 
 - A migration is additive when it only adds tables,
@@ -1649,7 +1707,8 @@ Rules:
   It may also remove rows that no reader in its range needs,
   and its paragraph above says why (0104),
   and add rows, or entries to a list a column holds,
-  that a reader in its range ignores (0022, 0103, 0105).
+  that a reader in its range ignores (0022, 0103, 0105),
+  or take a capability from a default role's seeded set (0302).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -1726,7 +1785,8 @@ Rules:
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
-  which names them by L1 to L8);
+  which names them by L1 to L8)
+  and the guest's `configure`, which 0302's down part does not give back;
   a store of version 23 with a row of every kind 0024 changes goes up and down again so,
   and the losses themselves are checked where the raised schema holds what 23 cannot;
   two rows of one serial go down and up again with all their rows,
@@ -1907,7 +1967,7 @@ The default roles, as seeded.
 | `notifications` | ✓ | ✓ | | ✓ | ✓ |
 | `setpoint` | ✓ | ✓ | ✓ | | ✓ |
 | `lock` | ✓ | ✓ | | | ✓ |
-| `configure` | ✓ | ✓ | ✓ | | ✓ |
+| `configure` | ✓ | ✓ | | | ✓ |
 | `rename` | ✓ | | | | ✓ |
 | `structure` | ✓ | | | | ✓ |
 | `pair` | ✓ | | | | ✓ |
@@ -1921,6 +1981,7 @@ The default roles, as seeded.
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
+| `factory.reset` | | | | | |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server` | | | | | |
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
@@ -1938,9 +1999,14 @@ restarting the server is not rebooting a computer that may run other services to
 nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
+nor is `factory.reset` (2026-12-26, AP ProxyLimits, D13-A):
+a Cube's factory reset loses its rooms, devices and programmes,
+so that the owner alone holds it until giving it to a role,
+and the role integration never holds it;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications;
+`guest` reads and sets temperatures;
+it had `configure`, and with it the week programmes, the settings of rooms
+and devices and the mark of new batteries, until migration 0302 (2026-12-27);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,
@@ -2779,6 +2845,25 @@ For the same reason no other open for writing by such a process settles
 it goes on where the record still names the old key,
 and is refused where the record names the new one,
 until the server's next start has finished it.
+
+**`new-key` or invalidating for all?**
+`new-key` is for a key file that may be in other hands:
+it replaces the box's keys, needs the service stopped,
+removes every password and ends every session, and keeps the API keys.
+`massimo user end-sessions`, `remove-passwords` and `end-keys`, each with `-all`
+(docs/server.md, "Invalidating for all";
+`internal/store/invalidate.go`; AP IncidentTools v1.0, Block 4),
+are for credentials that may be in other hands:
+they run beside the running server, keep the box's keys, CA and push key,
+and `end-keys` ends the API keys as well.
+They write the times `auth.invalidated_at` and `auth.keys_invalidated_at`,
+which no API takes and no restore brings or removes.
+Each is later than the one before, by a second at least,
+also with a clock that went backwards.
+A step writes its audit row and log lines in its own transaction,
+and leaves every user's `updated_at` and `updated_by` as they are,
+so that `massimo user added` lists only the users somebody changed
+(`version` counts up as ever).
 
 ### The box's certificate authority
 
@@ -3949,13 +4034,71 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
+| `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired`, `push.renewals` and `log.settled`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
-| `history` | `audit`, `log`, the commands of no Cube | – |
+| `history` | `audit`, `log`, the commands of no Cube; `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+##### A backup older than an invalidation
+
+Where every password or API key was removed for everybody
+(docs/server.md, "Invalidating for all"),
+a restore does not bring them back
+(AP IncidentTools v1.0, D14-A; `internal/store/restore_invalidated.go`).
+A backup is of after a step only where its own store holds
+the very time this store holds in `auth.invalidated_at`,
+or `auth.keys_invalidated_at` for the keys:
+no restore replaces these settings,
+so only a store that went through the step,
+or was restored from one that had, holds it.
+A backup with an earlier time, another box's, none, or one that does not read
+is older; no clock of the backup's is asked.
+A store that holds no such time restores as ever.
+
+- **Older than the passwords' step**
+  (users and sign-in, and the integrations):
+  no password of the backup comes back.
+  A user who is live here when the restore begins,
+  the same by its uuid, keeps the password it has here,
+  set since the step or empty;
+  a user only the backup has, or one removed here, comes without one.
+  An OPAQUE password is bound to the login name and to the key file:
+  a user whose name the restore changes,
+  or every such user where it takes another key,
+  comes without a password too.
+  As after every restore, no one-time code works, a live one included.
+  Second factors, recovery codes, linked accounts and preferences come back
+  as the backup holds them.
+  A user without a linked provider and without a password gets in by a
+  one-time code (`massimo user passwd <name> -code`, or a manager's from the
+  page); an owner in that state needs the command line on the box.
+  The server stays one that has had a way in (`auth.way_in`),
+  so that no first password is set unasked.
+- **Older than the keys' step:**
+  no API key is taken from the backup, a user's or an integration's,
+  but one that is live here now, the settings file's among them,
+  and the integrations' open requests are closed.
+  A key made since the step that the backup lacks is removed,
+  as by any restore.
+  An audit or log row that names a key left out keeps no key,
+  and the plan counts it among the references let go (`report.cleared`).
+
+The plan and the answer say so (`report.invalidated`),
+and so do the page's confirmation and `massimo store restore`,
+through the server or on the store.
+A restricted restore (below) brings no credential anyway.
+
+**A store that holds no such time**, a new box's among them,
+takes the backup's where the backup has one,
+so that it tells a backup of before the step from then on.
+A restricted restore gives none.
+A time the store holds is never replaced.
+A new box started from a backup made before a step knows nothing of it:
+it restores that backup in full,
+and so does a box's files put back by hand (`massimo store decrypt`).
 
 ##### A backup from before the box's key
 
@@ -4097,6 +4240,13 @@ A restore, in this order:
    - The audit's and the log's rows take ids above those this store gave,
      as new rows would, so that the newest line a user saw (`log.seen`)
      or hid (`signins.hidden`) hides nothing that comes after.
+     The ids the log's rows name move with them (AP AlertsStored v1.3, Block 1):
+     the line that settled a warning (`settled_by_id`),
+     and the alert a person's `settled` line names in its summary.
+     The setting `log.settled` is deleted in the same transaction,
+     so that the backfill runs over the restored rows,
+     which a backup from before migration 0303 brings without their state:
+     after a restore by the server at once, else at its next start.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
    - The sealed secrets of the rows taken are opened with the backup's
@@ -4448,6 +4598,70 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
   After the review: findings 1 to 8 fixed, 9 documented, 10's gaps closed (D8);
   each fix on the branch of its code (D9);
   migration 0004 after all, D7 reversed (D10).
+
+#### The open alerts
+
+Whether a warning or an error is settled is on its row
+(AP AlertsStored v1.3; `internal/store/settle.go`):
+`log.settled_by_id` is the id of the line that settled it,
+the row's own id where it ended by its time, `NULL` while it is open.
+A row settled is never opened again,
+and one whose settling line was pruned stays settled.
+
+- What settles what is the server's to say, in the `Settler` it gives the store
+  once (`SetSettler`), before the first line is written.
+  The store applies it in the transaction that writes a line:
+  the open rows of the same Cube, or the server's, with a lower id take the
+  line's id where the rules say so, and both commit or neither does.
+  The settler is asked about rows and never reads the store,
+  whose one connection the transaction holds.
+- A line it cannot read, the new one or an open one,
+  is passed over and warned of once a minute; the batch is written.
+- Most lines of a kind that may settle something settle nothing.
+  The store therefore remembers which kinds of each Cube may have an open row,
+  and reads nothing for a line whose kinds have none;
+  it reads them again once a day, after a failed batch,
+  and once another connection has written to the file (`PRAGMA data_version`).
+  It reads nothing either for a line that can settle no row at all,
+  as a command only sent, which the settler says from the line alone.
+  Of a kind that only its own device's lines settle
+  it reads that device's rows alone, found in `log_open`.
+- `log_open` holds the open rows by their Cube, kind, visibility and level,
+  and within these, a group, by their id, with the device.
+  A read lists the groups of a Cube first, by three seeks for each at most,
+  takes those it wants and merges their newest ids:
+  a page, a kind, what a line settles and the kinds that are open
+  cost nothing for the rows of other groups, however many there are,
+  and the worst level is read from the groups alone.
+  With 500,000 failed sign-ins open, on a busy PC,
+  the worst level and a page of a user who may see none of them
+  took 2 to 3 ms each.
+- A store without a settler, the command line's, writes its rows open and
+  settles nothing.
+  The server's has it from its start, also where it cannot read
+  how far the backfill is: the alerts are then pending until the backfill has looked.
+- The rows that end by their time, a hold, a lockout and a settings run,
+  are marked by the writer's daily pass and its pass at the start,
+  so that those of a busy box do not stay among the open ones.
+- The prune spares the open rows of the kinds a person settles, however old,
+  until somebody settles them (D8-A); it takes every other row by its age.
+  Among these are three kinds a person settles (D9-A):
+  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  which whoever reaches the server or its proxy can have written,
+  so that a flood of them does not fill the store for good.
+- `BackfillSettled` brings the rows from before migration 0303,
+  and a restored log's, to the same state:
+  the same rules, in id order, up to the newest row there was when it began,
+  at most 5000 ids, 100 lines that may settle a row or are open,
+  or, those read, about 200 ms a transaction,
+  so that the writer and the reads go on between two.
+  The setting `log.settled`, which the API neither takes nor gives,
+  says how far it is, in the same transaction:
+  `rules`, the version of the rules, `through`, `end` and `done`.
+  A stop loses nothing, and rules of another version start it again,
+  over the rows still open.
+  Until it is through, `AlertsSettled` says no and the prune takes nothing,
+  since a line it has not read may settle a row that would then stay open.
 
 ### (e) Backup history
 
