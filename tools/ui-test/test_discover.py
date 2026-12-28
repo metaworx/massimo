@@ -9,8 +9,8 @@ import json
 
 import pytest
 
-from helpers import (FOUND2, SEARCHING, TOAST, choose_cube, cube_item, found_text, open_found, safe_route, scaled_ms, scroll_width,
-                     show_view, stub_me, toast_gone, wait_held, wait_toast, wait_until)
+from helpers import (FOUND2, SEARCHING, TOAST, choose_cube, close_toasts, cube_item, found_text, open_found, refuse_the_read, safe_route,
+                     scaled_ms, scroll_width, show_view, stub_me, toast_gone, wait_held, wait_toast, wait_until)
 
 GATEWAY = {"en": "gateway", "de": "Gateway"}
 VIA_PROXY = {"en": "via proxy at {address}", "de": "über Proxy {address}"}
@@ -311,3 +311,56 @@ def test_refused_search(page):
     wait_toast(page, "no discovery socket", bad=True)
     assert page.locator(TOAST + " .toast-action").count() == 0, "nothing to show"
     page.unroute("**/api/v1/cubes/discover")
+
+
+def test_search_not_failed_by_the_read_after_it(page, case, watch, found_event):
+    """A search that went well, the read of the Cubes that follows refused
+    (503): the message says what was found, then why the list cannot be
+    loaded, not that the search failed. Show is there where the list as it
+    stood holds a Cube found, and opens it; so too for a search by the button
+    in System settings → Cubes, where Show is on the page already and opens
+    the fold of the Cubes found. The search's answer is a stub: which Cubes
+    it names is then the test's."""
+    cube = dict(FOUND2, serial="LEQ0000509", address="192.168.1.80")
+    answer = {"found": []}
+    safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(answer)))
+    words = "the store is busy"
+
+    def search(found, start=lambda: choose_cube(page, "__discover")):
+        """A search, by the Cube choice's entry where no other start is given, and its message's words: what was found, then why the list is old."""
+        want = page.evaluate("([s, e]) => s + ' ' + t('msg.cannotLoad', {error: e})", [found, words])
+        close_toasts(page)  # messages stack: an older one with the same words would pass for this search's
+        start()
+        said = wait_toast(page, want)  # no error, as a search that went well
+        assert said.text == want, "what was found, then why the list is old"
+        return said
+
+    refused = refuse_the_read(page, watch, "**/api/v1/cubes", "/api/v1/cubes", words)
+    said = search(page.evaluate("t('discover.none')"))
+    assert wait_held(page, refused), "the Cubes are read after the search"
+    assert said.actions == [], "nothing found, nothing to show"
+    answer["found"] = [cube]
+    one = found_text(case.lang, 1) + "."
+    assert search(one).actions == [], "no Show where the list does not hold the Cube found"
+    page.unroute("**/api/v1/cubes")
+    found_event(cube)  # the list as it stands holds it now
+    refuse_the_read(page, watch, "**/api/v1/cubes", "/api/v1/cubes", words)
+    assert search(one).actions == [page.evaluate("t('discover.show')")], "with Show"
+    page.locator(TOAST + " .toast-action").click()
+    assert wait_until(page, "MassimoParts.pages.shown() === 'system'", 3), "Show opens System settings"
+    assert toast_gone(page), "and closes the message"
+    row = page.locator(".cube-found-row[data-serial='LEQ0000509']")
+    assert row.is_visible(), "with the Cube found"
+    page.locator("#cubes-list .found-panel > summary").click()
+    assert wait_until(page, "!document.querySelector('#cubes-list .found-panel').open", 3), "the fold closed again"
+    said = search(one, page.locator("#cubes-list .search-cubes").click)
+    assert said.actions == [page.evaluate("t('discover.show')")], "with Show, from the Cubes' card too"
+    page.locator(TOAST + " .toast-action").click()
+    assert toast_gone(page), "Show closes the message"
+    assert wait_until(page, "document.querySelector('#cubes-list .found-panel').open", 3), "and opens the fold"
+    assert row.is_visible() and page.evaluate("MassimoParts.pages.shown()") == "system", "on the page one was on"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.unroute("**/api/v1/cubes")
+    page.unroute("**/api/v1/cubes/discover")
+    show_view(page, "tiles")

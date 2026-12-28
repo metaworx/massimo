@@ -26,6 +26,9 @@ type decoded struct {
 }
 
 func runDecode(args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("decode: unexpected argument %q", args[1])
+	}
 	var in io.Reader = os.Stdin
 	if len(args) > 0 {
 		f, err := os.Open(args[0])

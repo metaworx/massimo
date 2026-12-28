@@ -1401,6 +1401,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   which opens them in System settings and stays until closed;
   or that none was found;
   a failed search as an error, with the server's reason.
+  Where the search went well and only the list cannot be read after it,
+  the message says what was found all the same,
+  then why the list cannot be loaded,
+  with **Show** only where the list as it stood holds one of the Cubes found.
   Cubes it finds but does not serve are listed in the choice under "Found,
   not configured",
   as long as they answer: one that a search or the server's own look no
