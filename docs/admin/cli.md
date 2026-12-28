@@ -53,6 +53,11 @@ It is needed where no server runs on this computer
 and for a Cube the server does not manage;
 without it the command is refused there and sends nothing.
 `-dry-run` works in both cases without `-direct`.
+Where the command cannot tell whether a server runs,
+because this user cannot read the data directory or the service keeps its own,
+it asks to be run as the user the server runs as
+(on Linux `sudo -u _massimo massimo restore …`);
+`-direct` there would write past a running server.
 A device shows a changed setting or week program only minutes later,
 and a command that goes straight to the Cube does not know
 what a server elsewhere has on its way:

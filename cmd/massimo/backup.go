@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // connectCube connects to a Cube and waits for the greeting.
@@ -205,7 +207,10 @@ func runRestore(args []string) error {
 	}
 	listen, tls := listenSettings()
 	c := &cubeRestoreCLI{dir: dataDir(), listen: listen, tls: tls, token: os.Getenv(tokenVar),
-		in: os.Stdin, out: os.Stdout, errOut: os.Stderr, poll: restorePoll, interrupt: interruptContext}
+		in: os.Stdin, out: os.Stdout, errOut: os.Stderr, poll: restorePoll, interrupt: interruptContext, again: args}
+	if _, err := os.Stat(store.Path(c.dir)); errors.Is(err, os.ErrNotExist) && implicitDataDir() {
+		c.serviceDir = serviceStoreDir()
+	}
 	return c.run(context.Background(), a)
 }
 
@@ -215,8 +220,9 @@ func interruptContext(ctx context.Context) (context.Context, context.CancelFunc)
 }
 
 // direct restores straight to the Cube; with why, the server does not
-// restore it, and only the plan is printed (-dry-run).
-func (c *cubeRestoreCLI) direct(ctx context.Context, a cubeRestoreArgs, f *backup.File, why string) error {
+// restore it, only the plan is printed (-dry-run), and then says what
+// restoring takes.
+func (c *cubeRestoreCLI) direct(ctx context.Context, a cubeRestoreArgs, f *backup.File, why, then string) error {
 	addr := a.addr
 	if addr == "" {
 		mode := proxyMode
@@ -252,7 +258,7 @@ func (c *cubeRestoreCLI) direct(ctx context.Context, a cubeRestoreArgs, f *backu
 	}
 	printRestorePlan(c.out, f, cl.Snapshot().Hello(), p)
 	if why != "" {
-		fmt.Fprintf(c.out, "only the plan: %s; the restore itself needs -direct\n", why)
+		fmt.Fprintf(c.out, "only the plan: %s; %s\n", why, then)
 	}
 	if p.Empty() || a.dry {
 		return nil

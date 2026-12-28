@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
@@ -330,6 +332,7 @@ func TestRestoreThroughServeWatches(t *testing.T) {
 			running("", step("one", "sending"), step("two", "waiting")),
 			running("budget", step("one", "sent"), step("two", "waiting")),
 			running("budget", step("one", "sent"), step("two", "waiting")),
+			running("restart", step("one", "confirmed"), step("two", "waiting")),
 			running("cube", step("one", "confirmed"), step("two", "waiting")),
 			{"id": "r1", "state": "done", "sent": 1, "steps": []any{step("one", "confirmed"),
 				map[string]any{"what": "two", "state": "failed", "result": map[string]any{"ok": false, "error": "the Cube discarded it"}}}},
@@ -340,17 +343,24 @@ func TestRestoreThroughServeWatches(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	contains(t, out, " 1. one: sent\n", "waiting: for the radio budget: duty cycle 71% (ceiling 70%), 40 free slots",
-		"waiting: for the Cube", " 1. one: confirmed\n", " 2. two: failed: the Cube discarded it\n")
+		"waiting: after the server's restart", "waiting: for the Cube", " 1. one: confirmed\n", " 2. two: failed: the Cube discarded it\n")
 	if n := strings.Count(out, "for the radio budget"); n != 1 {
 		t.Errorf("the wait said %d times:\n%s", n, out)
 	}
-	for code, want := range map[string]string{"": "the restore failed", "restore_aborted": "was aborted", "restore_interrupted": "was interrupted"} {
+	for code, c := range map[string][2]string{
+		"":                    {"the Cube discarded it", "restore: the restore failed after 2 steps sent: the Cube discarded it"},
+		"restore_aborted":     {"the restore was aborted", "restore: the restore was aborted after 2 steps sent"},
+		"restore_interrupted": {"the restore was interrupted", "restore: the restore was interrupted after 2 steps sent"},
+	} {
 		r.set(func() {
-			r.gets, r.statuses = 0, []map[string]any{{"id": "r1", "state": "failed", "code": code, "error": "the server's reason", "sent": 2}}
+			r.gets, r.statuses = 0, []map[string]any{{"id": "r1", "state": "failed", "code": code, "error": c[0], "sent": 2,
+				"steps": []any{map[string]any{"what": "one", "state": "skipped", "why": "gone"}, step("two", "unsent")}}}
 		})
-		if _, err := r.run(t, cubeRestoreArgs{yes: true}, "", ""); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "the server's reason") {
+		out, err := r.run(t, cubeRestoreArgs{yes: true}, "", "")
+		if err == nil || err.Error() != c[1] {
 			t.Errorf("%q: %v", code, err)
 		}
+		contains(t, out, " 1. one: skipped: the device is no longer on the Cube or in its room\n", " 2. two: not sent\n")
 	}
 	r.set(func() { r.gets, r.statuses = 0, []map[string]any{{"state": "none"}} })
 	if _, err := r.run(t, cubeRestoreArgs{yes: true}, "", ""); err == nil || !strings.Contains(err.Error(), "no longer shows") {
@@ -473,6 +483,41 @@ func TestRestoreThroughServeSeveralCubes(t *testing.T) {
 	}
 	if out, err := r.run(t, cubeRestoreArgs{dry: true, sn: restoreSN}, "", ""); err != nil {
 		t.Errorf("named: %v\n%s", err, out)
+	}
+	r.noLine(t)
+}
+
+// Where this user cannot tell whether a server runs, the command asks for
+// the server's user before it names -direct, and sends nothing.
+func TestRestoreBesideAServerNotSeen(t *testing.T) {
+	t.Parallel()
+	r := newRestoreRig(t)
+	unreadable := t.TempDir()
+	if err := os.WriteFile(store.Path(unreadable), nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	service := t.TempDir()
+	cases := map[string]struct{ dir, serviceDir, want string }{
+		"the service's": {t.TempDir(), service, "the service's data directory is " + service},
+	}
+	// Root reads it all the same, and Windows knows no such mode.
+	if f, err := os.Open(store.Path(unreadable)); err != nil {
+		cases["unreadable"] = struct{ dir, serviceDir, want string }{unreadable, "", "cannot read the data directory " + unreadable}
+	} else {
+		f.Close()
+	}
+	for name, c := range cases {
+		var out bytes.Buffer
+		cli := &cubeRestoreCLI{dir: c.dir, serviceDir: c.serviceDir, listen: "127.0.0.1:1", out: &out, errOut: &out,
+			again: []string{"-from", r.file}, interrupt: context.WithCancel}
+		err := cli.run(t.Context(), cubeRestoreArgs{from: r.file, addr: r.cubeAddr, yes: true})
+		if err == nil {
+			t.Fatalf("%s: no error\n%s", name, out.String())
+		}
+		contains(t, err.Error(), c.want, "run the command as the user the server runs as", "restore -from "+r.file, "only where none runs")
+		if strings.Index(err.Error(), "-direct") < strings.Index(err.Error(), "run the command as") {
+			t.Errorf("%s: -direct before the server's user:\n%v", name, err)
+		}
 	}
 	r.noLine(t)
 }

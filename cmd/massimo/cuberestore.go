@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,6 +30,7 @@ import (
 	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // restorePoll is how often the command asks how the restore goes.
@@ -56,6 +58,11 @@ type cubeRestoreArgs struct {
 type cubeRestoreCLI struct {
 	dir, listen string // where this computer's serve is looked for (findServe)
 	tls         bool
+	// serviceDir is the service's data directory where nobody named one
+	// and the current directory holds no store; "" else.
+	serviceDir string
+	// again is the command line, for running it as the service's user.
+	again       []string
 	token       string
 	in          io.Reader
 	out, errOut io.Writer
@@ -118,14 +125,14 @@ func (c *cubeRestoreCLI) run(ctx context.Context, a cubeRestoreArgs) error {
 		return err
 	}
 	if a.direct {
-		return c.direct(ctx, a, f, "")
+		return c.direct(ctx, a, f, "", "")
 	}
 	api, other := findServe(ctx, c.dir, c.listen, c.tls, c.token)
 	if api == nil {
-		dir, err := filepath.Abs(c.dir)
-		if err != nil {
-			dir = c.dir
+		if why := c.unseen(); why != "" {
+			return c.notSeen(ctx, a, f, why)
 		}
+		dir := absDir(c.dir)
 		why := "no server of this computer answers for the data directory " + dir
 		if other != "" {
 			why += " (the one at " + other + " is another's)"
@@ -146,6 +153,52 @@ func (c *cubeRestoreCLI) run(ctx context.Context, a cubeRestoreArgs) error {
 	return c.throughServe(ctx, api, a, f, *cube)
 }
 
+// absDir is dir as an error names it.
+func absDir(dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
+}
+
+// unseen says why this user cannot tell whether a server runs on the
+// data directory meant: it cannot read it, or nobody named one and the
+// service has its own; "" where it can.
+func (c *cubeRestoreCLI) unseen() string {
+	f, err := os.Open(store.Path(c.dir))
+	if err == nil {
+		f.Close()
+		return ""
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return "this user cannot read the data directory " + absDir(c.dir) + ", so whether a server runs on it cannot be told"
+	}
+	if c.serviceDir != "" {
+		return "the current directory holds no store, and the service's data directory is " + c.serviceDir +
+			": whether its server runs cannot be told from here"
+	}
+	return ""
+}
+
+// notSeen is the end where a server may run that this user cannot find:
+// it asks for the service's user before it names -direct, which would
+// write past that server.
+func (c *cubeRestoreCLI) notSeen(ctx context.Context, a cubeRestoreArgs, f *backup.File, why string) error {
+	args := []string{"restore"}
+	for _, x := range c.again {
+		if strings.ContainsAny(x, " \t'\"$&;()") {
+			x = "'" + strings.ReplaceAll(x, "'", `'\''`) + "'"
+		}
+		args = append(args, x)
+	}
+	again := "run the command as the user the server runs as, for example\n  " + serviceExample(args...)
+	if a.dry {
+		fmt.Fprintf(c.errOut, "note: %s; %s\n", why, again)
+		return c.direct(ctx, a, f, why, "to restore, run the command as the user the server runs as")
+	}
+	return fmt.Errorf("restore: %s; nothing was sent to the Cube.\nTo restore, %s\n-direct writes past a running server: use it only where none runs", why, again)
+}
+
 // notRestored is the end where no server here restores the Cube: with
 // -dry-run the plan the command makes itself, else an error.
 func (c *cubeRestoreCLI) notRestored(ctx context.Context, a cubeRestoreArgs, f *backup.File, why, hint string) error {
@@ -156,7 +209,7 @@ func (c *cubeRestoreCLI) notRestored(ctx context.Context, a cubeRestoreArgs, f *
 		if hint != "" {
 			fmt.Fprintf(c.errOut, "note: %s%s\n", why, hint)
 		}
-		return c.direct(ctx, a, f, why)
+		return c.direct(ctx, a, f, why, "the restore itself needs -direct")
 	}
 	return fmt.Errorf("restore: %s%s; nothing was sent to the Cube. massimo restore -direct restores straight to the Cube", why, hint)
 }
@@ -453,7 +506,7 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			if state == "failed" && s.Result != nil && s.Result.Error != "" {
 				line += ": " + s.Result.Error
 			} else if s.Why != "" {
-				line += " (" + s.Why + ")"
+				line += ": " + cmp.Or(stepWhy[s.Why], s.Why)
 			}
 			if shown[i] != state {
 				shown[i] = state
@@ -472,14 +525,13 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			fmt.Fprintf(c.out, "done: %d steps sent\n", r.Sent)
 			return nil
 		default:
-			end := "failed"
-			switch r.Code {
-			case "restore_aborted":
-				end = "was aborted"
-			case "restore_interrupted":
-				end = "was interrupted"
+			why := cmp.Or(r.Error, r.Code, r.State)
+			// The server's words for an abort and an interruption say
+			// it all.
+			if r.Code == "restore_aborted" || r.Code == "restore_interrupted" {
+				return fmt.Errorf("restore: %s after %d steps sent", why, r.Sent)
 			}
-			return fmt.Errorf("restore: the restore %s after %d steps sent: %s", end, r.Sent, cmp.Or(r.Error, r.Code, r.State))
+			return fmt.Errorf("restore: the restore failed after %d steps sent: %s", r.Sent, why)
 		}
 		select {
 		case <-ctx.Done():
@@ -487,6 +539,17 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 		case <-time.After(c.poll):
 		}
 	}
+}
+
+// stepWhy are the reasons of a step's state in words; a failed step's
+// error says its own.
+var stepWhy = map[string]string{
+	"changed":     "changed by somebody since the plan",
+	"gone":        "the device is no longer on the Cube or in its room",
+	"move_failed": "the device's move did not get through",
+	"ended":       "the backup's holiday has ended",
+	"silent":      "no thermostat shows a state to compare with",
+	"restart":     "sent again after a restart once already",
 }
 
 // waitingFor is what a waiting restore waits for.
@@ -502,6 +565,12 @@ func waitingFor(r apiRestore) string {
 		return "for a device to be read after a command was cut off"
 	case "silent":
 		return "for a device that fell silent"
+	case "restart":
+		return "after the server's restart"
+	case "update":
+		return "for a software update of the server"
+	case "store":
+		return "for the server's store, which did not take the restore"
 	}
 	return "(" + r.Waiting + ")"
 }
