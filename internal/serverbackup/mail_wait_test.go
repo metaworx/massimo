@@ -92,7 +92,8 @@ func TestRestoreMailWait(t *testing.T) {
 	})
 
 	// on a server in use: the maker's next backup, which this box's keys
-	// then verify, ends and shortens no wait, whatever time it gives
+	// then verify, ends and shortens no wait, whatever time it gives; one
+	// that cannot be read counts from its restore, so the later end holds
 	for name, c := range map[string]struct {
 		time, password string
 	}{
@@ -124,7 +125,7 @@ func TestRestoreMailWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			waits(t, "the first restore", side.c, before)
-			if c.password != "" {
+			if c.password != "" || c.time == "" {
 				waits(t, "the second restore", side.c, before2)
 			} else if at := olgaCounts(t, side.c); !at.Equal(first) {
 				t.Errorf("counts from %v, the first restore gave %v", at, first)
