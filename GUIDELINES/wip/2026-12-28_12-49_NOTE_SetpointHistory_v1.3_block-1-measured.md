@@ -35,6 +35,8 @@ The findings are in `docs/cube-protocol.md`, "How devices report".
   After a restart of the Cube the first row of a WT in manual is its mode's alone
   (manual to auto), which the rule did not wait for:
   the second row (auto to manual) read `device`, a hand nobody had there.
+  A setpoint's row in between, or another loss of the connection,
+  does not end the wait; a restart of the server does.
 
 ## Findings left open
 
