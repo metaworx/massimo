@@ -178,13 +178,14 @@ func (rt *runtime) sameCube() (found string, ok bool) {
 func (s *Server) holdForReset(ctx context.Context, rt *runtime) (release func(), err error) {
 	going := func() error {
 		// A run the store alone holds yet counts too.
-		if id, err := s.lockedBy(ctx, rt); err != nil {
+		id, err := s.lockedBy(ctx, rt)
+		switch {
+		case err != nil:
 			return storeFail(err)
-		} else if id != "" {
-			return refuse(http.StatusConflict, codeConfigRunRunning)
-		}
-		if rt.restoring() != nil {
+		case rt.restoring() != nil: // a restore is a run too
 			return refuse(http.StatusConflict, codeRestoreRunning)
+		case id != "":
+			return refuse(http.StatusConflict, codeConfigRunRunning)
 		}
 		return nil
 	}

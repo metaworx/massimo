@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -18,9 +19,49 @@ import (
 )
 
 // Step is one command of a restore plan with a description for humans.
+// The fields after Command are set by a plan made ByStep alone, and name
+// the part of the backup the step writes; Command.Key tells the two
+// steps of the clock apart.
 type Step struct {
 	What    string
 	Command engine.Command
+
+	// Kind is one of the Step… kinds.
+	Kind string
+	// Device is the device of a move or a device step, and of the state
+	// step of a device in no room.
+	Device cube.RFAddress
+	// Room is the room a move brings its device into, the room a device
+	// step expects its device in, or the room of a state step.
+	Room uint8
+	// From is the room a move takes its device out of.
+	From uint8
+	// Out is a move's leave half, which goes before Command, the join
+	// half; without lines where there is nothing to leave.
+	Out engine.Command
+	// State is the mode and setpoint a state step brings the room to, and
+	// Members the thermostats of the room it reaches.
+	State   *view.State
+	Members []cube.RFAddress
+}
+
+// The kinds of a step of a plan made ByStep, in the order they are sent.
+const (
+	StepClock  = "clock"
+	StepPortal = "portal"
+	StepNames  = "names"
+	StepMove   = "move"
+	StepDevice = "device"
+	StepState  = "state"
+)
+
+// Commands are the commands of a step in the order they are sent: a
+// move's two halves, else the one.
+func (st Step) Commands() []engine.Command {
+	if len(st.Out.Lines) > 0 {
+		return []engine.Command{st.Out, st.Command}
+	}
+	return []engine.Command{st.Command}
 }
 
 // Plan is what a restore would do.
@@ -57,6 +98,15 @@ type PlanOptions struct {
 	Hidden []cube.RFAddress
 	// ShowHidden includes the hidden devices.
 	ShowHidden bool
+	// ByStep plans for a restore that runs step by step (the server's):
+	// the names keep each device that is to be moved in its old room, each
+	// move is one step, a device's step holds its settings alone, and the
+	// state is one step per room. Without it the plan is the one a restore
+	// that goes through it at once takes.
+	ByStep bool
+	// ForceNames plans the names step although the lists agree, for one
+	// that was cut off on its way (ByStep).
+	ForceNames bool
 }
 
 // Current is the live state the plan compares the backup with.
@@ -130,10 +180,21 @@ func NewPlan(f *File, cur Current, opts PlanOptions) (*Plan, error) {
 	if opts.Portal {
 		p.planPortal(f, snap, h)
 	}
+	var moves []Device
+	moving := map[cube.RFAddress]bool{}
+	if opts.ByStep {
+		moves = movesOf(f, snap, present, opts)
+		for _, d := range moves {
+			moving[d.RFAddress] = true
+		}
+	}
 	if !opts.SkipNames {
-		if err := p.planNames(f, snap, present); err != nil {
+		if err := p.planNames(f, snap, present, moving, opts.ForceNames); err != nil {
 			return nil, err
 		}
+	}
+	for _, d := range moves {
+		p.planMoveStep(f, snap, d, known[d.RFAddress])
 	}
 	for _, d := range present {
 		if err := p.planDevice(f, cur, known[d.RFAddress], d, opts); err != nil {
@@ -141,6 +202,9 @@ func NewPlan(f *File, cur Current, opts PlanOptions) (*Plan, error) {
 		}
 	}
 	if opts.State {
+		if opts.ByStep {
+			return p, p.planRoomStates(f, snap, known, present, moving)
+		}
 		for _, d := range present {
 			if err := p.planState(snap, known[d.RFAddress], d); err != nil {
 				return nil, err
@@ -223,17 +287,18 @@ func untilPtrEq(a, b *cube.Until) bool {
 	return *a == *b
 }
 
-func (p *Plan) add(what string, cmd engine.Command) {
+func (p *Plan) add(what string, cmd engine.Command) *Step {
 	if cmd.Priority == 0 {
 		cmd.Priority = engine.PriorityLow
 	}
 	p.Steps = append(p.Steps, Step{What: what, Command: cmd})
+	return &p.Steps[len(p.Steps)-1]
 }
 
 func (p *Plan) planClock(f *File, cur Current, h *cube.Hello) {
 	if len(f.NTP) > 0 && cur.NTP != nil && !slices.Equal(f.NTP, cur.NTP) {
 		p.add(fmt.Sprintf("set NTP servers to %s (now %s)", strings.Join(f.NTP, ","), strings.Join(cur.NTP, ",")),
-			engine.Command{Key: "restore:ntp", Lines: []cube.Message{cube.CmdSetNTP(f.NTP...)}})
+			engine.Command{Key: "restore:ntp", Lines: []cube.Message{cube.CmdSetNTP(f.NTP...)}}).Kind = StepClock
 	}
 	if f.CubeConfig == nil {
 		return
@@ -250,7 +315,7 @@ func (p *Plan) planClock(f *File, cur Current, h *cube.Hello) {
 			return
 		}
 		p.add(fmt.Sprintf("set time zone rules to %s/%s (now %s/%s)", f.CubeConfig.Winter.Name, f.CubeConfig.Summer.Name, c.Cube.Winter.Name, c.Cube.Summer.Name),
-			engine.Command{Key: "restore:tz", Lines: []cube.Message{m}})
+			engine.Command{Key: "restore:tz", Lines: []cube.Message{m}}).Kind = StepClock
 	}
 }
 
@@ -277,14 +342,17 @@ func (p *Plan) planPortal(f *File, snap *cubelan.Snapshot, h *cube.Hello) {
 		what = append(what, fmt.Sprintf("portal polling %v", f.CubeConfig.PortalEnabled))
 	}
 	if len(lines) > 0 {
-		p.add("set "+strings.Join(what, ", "), engine.Command{Key: "restore:portal", Lines: lines})
+		p.add("set "+strings.Join(what, ", "), engine.Command{Key: "restore:portal", Lines: lines}).Kind = StepPortal
 	}
 }
 
 // planNames rebuilds the metadata: the backup's rooms and names for the
 // devices that exist, plus whatever the Cube knows about devices that are
 // not in the backup.
-func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) error {
+// A device of moving keeps the room the Cube lists it in, its move's
+// step writing the new one; with force the lists are written although
+// they agree.
+func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device, moving map[cube.RFAddress]bool, force bool) error {
 	cur := snap.Metadata()
 	if cur == nil {
 		p.Notes = append(p.Notes, "no room/device list (M lines) received from the cube; names not compared")
@@ -311,14 +379,17 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 	seen := map[cube.RFAddress]bool{}
 	for _, d := range cur.Devices {
 		if b, ok := backup[d.RFAddress]; ok {
-			d.Name, d.RoomID = b.Name, b.RoomID
+			d.Name = b.Name
+			if !moving[d.RFAddress] {
+				d.RoomID = b.RoomID
+			}
 		}
 		want.Devices = append(want.Devices, d)
 		seen[d.RFAddress] = true
 	}
 	var added []string
 	for _, d := range present {
-		if !seen[d.RFAddress] && d.Name != "" {
+		if !seen[d.RFAddress] && !moving[d.RFAddress] && d.Name != "" {
 			// Known to the Cube only by its configuration: list it only
 			// when the backup names it, which is what the user wants.
 			want.Devices = append(want.Devices, cube.DeviceMeta{Type: d.Type, RFAddress: d.RFAddress, Serial: d.Serial, Name: d.Name, RoomID: d.RoomID})
@@ -331,6 +402,12 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 	used := map[uint8]bool{}
 	for _, d := range want.Devices {
 		used[d.RoomID] = true
+	}
+	// A room a move brings a device into is made with the names.
+	for _, d := range present {
+		if moving[d.RFAddress] {
+			used[d.RoomID] = true
+		}
 	}
 	want.Rooms = slices.DeleteFunc(want.Rooms, func(r cube.RoomMeta) bool { return !used[r.ID] && !hasRoom(cur.Rooms, r.ID) })
 	// A room whose members the restore changes gets its master by the
@@ -357,7 +434,7 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 	if err != nil {
 		return fmt.Errorf("restore: current names: %w", err)
 	}
-	if bytes.Equal(a, b) {
+	if bytes.Equal(a, b) && !force {
 		return nil
 	}
 	cmds, err := cube.WriteMetadataCommands(want)
@@ -403,7 +480,7 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 	} else {
 		what += " (same names; order or room addresses differ)"
 	}
-	p.add(what, engine.Command{Key: "restore:names", Lines: cmds})
+	p.add(what, engine.Command{Key: "restore:names", Lines: cmds}).Kind = StepNames
 	return nil
 }
 
@@ -445,7 +522,9 @@ func (p *Plan) planDevice(f *File, live Current, cur cube.DeviceMeta, want Devic
 	}
 	room := c.RoomID
 	if !opts.SkipSettings && want.RoomID != room && cubeio.Linkable(want.Type) {
-		p.planMove(f, snap, want, name, room)
+		if !opts.ByStep {
+			p.planMove(f, snap, want, name, room)
+		}
 		room = want.RoomID
 	}
 	if want.Thermostat == nil && want.Wall == nil {
@@ -552,8 +631,11 @@ func (p *Plan) planDevice(f *File, live Current, cur cube.DeviceMeta, want Devic
 	if len(lines) == 0 {
 		return nil
 	}
-	p.add(fmt.Sprintf("%s %q: %s", want.RFAddress, name, strings.Join(what, ", ")),
+	st := p.add(fmt.Sprintf("%s %q: %s", want.RFAddress, name, strings.Join(what, ", ")),
 		engine.Command{Key: "restore:" + want.RFAddress.String(), Target: want.RFAddress, RoomID: room, Wakeup: true, Lines: lines})
+	st.Kind, st.Device, st.Room = StepDevice, want.RFAddress, room
+	// A device not in the group of the room woken is woken itself.
+	st.Command.WakeTarget = opts.ByStep && c.RoomID != room
 	return nil
 }
 
@@ -566,8 +648,17 @@ func (p *Plan) planDevice(f *File, live Current, cur cube.DeviceMeta, want Devic
 // has nothing to leave.
 func (p *Plan) planMove(f *File, snap *cubelan.Snapshot, want Device, name string, oldRoom uint8) {
 	rf, typ := want.RFAddress, want.Type
-	// New partners: the backup's layout of the new room, limited to
-	// devices the Cube knows.
+	out, in := MoveHalves(f, snap, rf, oldRoom, want.RoomID)
+	left, joined := partners(f, snap, rf, typ, oldRoom, want.RoomID)
+	if len(out.Lines) > 0 { // nothing to leave where its C line names no room
+		p.add(fmt.Sprintf("%s %q: leave room %d (%d partners)", rf, name, oldRoom, left), out)
+	}
+	p.add(fmt.Sprintf("%s %q: join room %d (%d partners)", rf, name, want.RoomID, joined), in)
+}
+
+// joinMembers is the backup's layout of room, limited to the devices the
+// Cube lists: the partners of a device that joins it.
+func joinMembers(f *File, snap *cubelan.Snapshot, room uint8) []cube.DeviceMeta {
 	known := map[cube.RFAddress]bool{}
 	if md := snap.Metadata(); md != nil {
 		for _, d := range md.Devices {
@@ -576,19 +667,257 @@ func (p *Plan) planMove(f *File, snap *cubelan.Snapshot, want Device, name strin
 	}
 	var members []cube.DeviceMeta
 	for _, d := range f.Devices {
-		if d.RoomID == want.RoomID && known[d.RFAddress] {
+		if d.RoomID == room && known[d.RFAddress] {
 			members = append(members, cube.DeviceMeta{Type: d.Type, RFAddress: d.RFAddress, RoomID: d.RoomID})
 		}
 	}
-	out, in := cubeio.MoveCommands(snap, rf, typ, oldRoom, want.RoomID, members, nil)
-	left := cubeio.PartnerCount(cubeio.RoomMembers(snap, oldRoom, nil), rf, typ)
-	if oldRoom == 0 {
-		left = 0
+	return members
+}
+
+func partners(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType, from, to uint8) (left, joined int) {
+	if from != 0 {
+		left = cubeio.PartnerCount(cubeio.RoomMembers(snap, from, nil), rf, typ)
 	}
-	if len(out.Lines) > 0 { // nothing to leave where its C line names no room
-		p.add(fmt.Sprintf("%s %q: leave room %d (%d partners)", rf, name, oldRoom, left), out)
+	return left, cubeio.PartnerCount(joinMembers(f, snap, to), rf, typ)
+}
+
+// MoveHalves are the two commands that move the backup's device rf from
+// room from into room to (cubeio.MoveCommands): out leaves, and has no
+// lines where there is nothing to leave, in joins the backup's layout of
+// the new room.
+func MoveHalves(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, from, to uint8) (out, in engine.Command) {
+	d, _ := f.Device(rf)
+	out, in = cubeio.MoveCommands(snap, rf, d.Type, from, to, joinMembers(f, snap, to), nil)
+	out.Priority, in.Priority = engine.PriorityLow, engine.PriorityLow
+	return out, in
+}
+
+// movesOf are the devices of present that a restore moves, the master
+// the backup names for a room before the room's others, so that a room
+// the moves fill gets it.
+func movesOf(f *File, snap *cubelan.Snapshot, present []Device, opts PlanOptions) []Device {
+	if opts.SkipSettings {
+		return nil
 	}
-	p.add(fmt.Sprintf("%s %q: join room %d (%d partners)", rf, name, want.RoomID, cubeio.PartnerCount(members, rf, typ)), in)
+	var out []Device
+	for _, d := range present {
+		if c := snap.Config(d.RFAddress); c != nil && d.RoomID != c.RoomID && cubeio.Linkable(d.Type) {
+			out = append(out, d)
+		}
+	}
+	master := func(d Device) int {
+		for _, r := range f.Rooms {
+			if r.ID == d.RoomID && r.RFAddress == d.RFAddress {
+				return 0
+			}
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(a, b Device) int { return master(a) - master(b) })
+	return out
+}
+
+// planMoveStep is a move as one step (ByStep).
+func (p *Plan) planMoveStep(f *File, snap *cubelan.Snapshot, want Device, cur cube.DeviceMeta) {
+	name := want.Name
+	if name == "" {
+		name = cur.Name
+	}
+	rf, from := want.RFAddress, snap.Config(want.RFAddress).RoomID
+	out, in := MoveHalves(f, snap, rf, from, want.RoomID)
+	left, joined := partners(f, snap, rf, want.Type, from, want.RoomID)
+	in.Key = "restore:move:" + rf.String()
+	p.Steps = append(p.Steps, Step{What: fmt.Sprintf("%s %q: move from room %d (%d partners) to room %d (%d partners)", rf, name, from, left, want.RoomID, joined),
+		Command: in, Out: out, Kind: StepMove, Device: rf, From: from, Room: want.RoomID})
+}
+
+// MovedList is md, the Cube's room and device list, with rf in room to,
+// as a move's step writes it once the links are sent: the room is made
+// where the list has none, named as in the backup, and the masters of the
+// rooms left and entered are settled (cubeio.SettleMasters), a room
+// without one taking the backup's where that is its member. changed is
+// false where the list names the room already.
+func MovedList(f *File, md *cube.Metadata, rf cube.RFAddress, to uint8) (out *cube.Metadata, changed bool) {
+	want, ok := f.Device(rf)
+	if !ok {
+		return md, false
+	}
+	cp := *md
+	cp.Devices = slices.Clone(md.Devices)
+	cp.Rooms = slices.Clone(md.Rooms)
+	i := slices.IndexFunc(cp.Devices, func(d cube.DeviceMeta) bool { return d.RFAddress == rf })
+	var from uint8
+	if i < 0 {
+		if want.Name == "" {
+			return md, false // as the names, which list it only when the backup names it
+		}
+		cp.Devices = append(cp.Devices, cube.DeviceMeta{Type: want.Type, RFAddress: rf, Serial: want.Serial, Name: want.Name, RoomID: to})
+	} else {
+		from = cp.Devices[i].RoomID
+		if from == to {
+			return md, false
+		}
+		cp.Devices[i].RoomID = to
+	}
+	if to != 0 && !hasRoom(cp.Rooms, to) {
+		name := f.RoomName(to)
+		if name == "" {
+			name = fmt.Sprintf("Room %d", to)
+		}
+		cp.Rooms = append(cp.Rooms, cube.RoomMeta{ID: to, Name: name})
+	}
+	for j, r := range cp.Rooms {
+		if r.ID != to || r.RFAddress != 0 {
+			continue
+		}
+		for _, b := range f.Rooms {
+			if b.ID == to {
+				cp.Rooms[j].RFAddress = b.RFAddress
+			}
+		}
+	}
+	cubeio.SettleMasters(&cp, from, to)
+	return &cp, true
+}
+
+// SameState reports whether a shows the mode b names and, outside auto,
+// which follows the week programme, its setpoint, and for a holiday its
+// end.
+func SameState(a, b *view.State) bool {
+	switch {
+	case a == nil || b == nil || a.Mode != b.Mode:
+		return false
+	case a.Mode == cube.ModeAuto:
+		return true
+	case !floatPtrEq(a.Setpoint, b.Setpoint):
+		return false
+	}
+	return a.Mode != cube.ModeVacation || untilPtrEq(a.Until, b.Until)
+}
+
+// StateCommand is the command that brings the room, or for room 0 the
+// device addressee, to s.
+func StateCommand(addressee cube.RFAddress, room uint8, s *view.State) (engine.Command, error) {
+	temp := 0.0
+	if s.Setpoint != nil && s.Mode != cube.ModeAuto {
+		temp = *s.Setpoint
+	}
+	var until cube.Until
+	if s.Until != nil && s.Mode == cube.ModeVacation {
+		until = *s.Until
+	}
+	m, err := cube.CmdSetTemperature(cube.SetpointTarget(addressee, room), temp, s.Mode, until)
+	if err != nil {
+		return engine.Command{}, err
+	}
+	key := "restore:state:" + addressee.String()
+	if room != 0 {
+		key = fmt.Sprintf("restore:state:room:%d", room)
+	}
+	return engine.Command{Key: key, Priority: engine.PriorityLow, Target: addressee, Lines: []cube.Message{m}}, nil
+}
+
+// planRoomStates is the state of a plan made ByStep: a room setpoint
+// reaches every member, so a room has one step, and a device in no room
+// its own. Where the backup's members differ, the majority holds, on a tie
+// the master's. A boost is not restored.
+func (p *Plan) planRoomStates(f *File, snap *cubelan.Snapshot, known map[cube.RFAddress]cube.DeviceMeta, present []Device, moving map[cube.RFAddress]bool) error {
+	groups := map[uint8][]Device{}
+	var loose []Device
+	for _, d := range present {
+		if d.Thermostat == nil && d.Wall == nil {
+			continue
+		}
+		room := known[d.RFAddress].RoomID
+		if c := snap.Config(d.RFAddress); c != nil {
+			room = c.RoomID
+		}
+		if moving[d.RFAddress] {
+			room = d.RoomID
+		}
+		if room == 0 {
+			loose = append(loose, d)
+			continue
+		}
+		groups[room] = append(groups[room], d)
+	}
+	for _, room := range slices.Sorted(maps.Keys(groups)) {
+		if err := p.planRoomState(f, snap, room, groups[room]); err != nil {
+			return err
+		}
+	}
+	for _, d := range loose {
+		if err := p.planRoomState(f, snap, 0, []Device{d}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Plan) planRoomState(f *File, snap *cubelan.Snapshot, room uint8, devices []Device) error {
+	var master cube.RFAddress
+	for _, r := range f.Rooms {
+		if r.ID == room {
+			master = r.RFAddress
+		}
+	}
+	var target *view.State
+	best, bestMaster := 0, false
+	for _, d := range devices {
+		if d.State == nil || d.State.Mode == cube.ModeBoost {
+			continue
+		}
+		n, hasMaster := 0, false
+		for _, o := range devices {
+			if SameState(o.State, d.State) {
+				n++
+				hasMaster = hasMaster || o.RFAddress == master
+			}
+		}
+		if n > best || n == best && hasMaster && !bestMaster {
+			target, best, bestMaster = d.State, n, hasMaster
+		}
+	}
+	if target == nil {
+		return nil
+	}
+	label := fmt.Sprintf("room %d", room)
+	if room == 0 {
+		label = fmt.Sprintf("%s %q", devices[0].RFAddress, devices[0].Name)
+	}
+	var members []cube.RFAddress
+	var differs cube.RFAddress
+	var shows *view.State
+	known := false
+	for _, d := range devices {
+		members = append(members, d.RFAddress)
+		now, ok := snap.State(d.RFAddress)
+		if !ok || !now.Valid {
+			continue
+		}
+		known = true
+		if v := view.StateOf(now); shows == nil && !SameState(v, target) {
+			differs, shows = d.RFAddress, v
+		}
+	}
+	if !known {
+		p.Notes = append(p.Notes, label+": no live state from the cube yet; mode and setpoint not compared")
+		return nil
+	}
+	if shows == nil {
+		return nil
+	}
+	cmd, err := StateCommand(differs, room, target)
+	if err != nil {
+		return fmt.Errorf("%s: state: %w", label, err)
+	}
+	what := fmt.Sprintf("%s: %s (now %s)", label, describeState(target.Mode, target.Setpoint, target.Until), describeState(shows.Mode, shows.Setpoint, shows.Until))
+	st := p.add(what, cmd)
+	st.Kind, st.Room, st.State, st.Members = StepState, room, target, members
+	if room == 0 {
+		st.Device = differs
+	}
+	return nil
 }
 
 type dayChange struct {

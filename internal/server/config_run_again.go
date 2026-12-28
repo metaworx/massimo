@@ -270,6 +270,8 @@ func (s *Server) runHeld(r *http.Request, rt *runtime, id string) (*configRun, e
 	switch {
 	case old == nil || old.id != id:
 		return nil, refuse(http.StatusNotFound, codeConfigRunUnknown, id)
+	case old.restore != nil:
+		return nil, refuse(http.StatusConflict, codeRestoreRunning)
 	case old.live():
 		return nil, refuse(http.StatusConflict, codeConfigRunRunning)
 	}

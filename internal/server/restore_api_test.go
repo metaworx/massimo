@@ -7,11 +7,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +116,11 @@ func plan(t *testing.T, ts *httptest.Server, query string, f *backup.File) map[s
 // noReads leaves out the lines that only read: the polls, and the NTP
 // reads of the backups the tests take.
 var noReads = cubewatch.Except('l', 'f')
+
+// writes are the lines but the reads of a device's configuration.
+func writes(lines []string) []string {
+	return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, "c:") })
+}
 
 func TestRestorePlan(t *testing.T) {
 	t.Parallel()
@@ -252,8 +257,9 @@ func TestRestoreRunSendsThePlan(t *testing.T) {
 		_, st = do(t, ts, "GET", restoreBase, "")
 		return st["state"] == "done"
 	})
-	// Exactly the wakeup of room 6 and the 0x11 radiogram.
-	if got := cubewatch.Strings(received.Since(before, noReads)); len(got) != 2 || got[0] != "z:1e,G,06" || got[1] != ecoLine {
+	// Exactly the wakeup of room 6 and the 0x11 radiogram, then the reads
+	// that show whether the device took it.
+	if got := writes(cubewatch.Strings(received.Since(before, noReads))); len(got) != 2 || got[0] != "z:1e,G,06" || got[1] != ecoLine {
 		t.Fatalf("restore sent %v", got)
 	}
 	// The state has the step with its result.
@@ -384,7 +390,7 @@ func TestRestoreRefusals(t *testing.T) {
 		_, st := do(t, ts, "GET", restoreBase, "")
 		return st["state"] == "done"
 	})
-	got := cubewatch.Strings(received.Since(before, noReads))
+	got := writes(cubewatch.Strings(received.Since(before, noReads)))
 	if len(got) != 3 || !strings.HasPrefix(got[0], "m:00,") || got[1] != "z:1e,G,06" || got[2] != ecoLine {
 		t.Fatalf("restore sent %v", got)
 	}
@@ -401,92 +407,6 @@ func TestRestoreRefusals(t *testing.T) {
 	if code, out := postBackup(t, ts, restoreBase+"/plan", "application/json", marshal(t, f)); code != 503 || !refusalHas(t, out, "cube_not_connected", "null") {
 		t.Fatalf("plan without the cube: %d %v, want 503", code, out)
 	}
-}
-
-func TestRestoreRefusesHighDutyCycle(t *testing.T) {
-	t.Parallel()
-	// The greeting's H line reports a duty cycle of 85 %.
-	greeting := recorded(t)
-	greeting[0].Data = strings.Replace(greeting[0].Data, ",00,32,", ",55,32,", 1)
-	r := startServer(t, withGreeting(greeting))
-	ts, received := r.ts, r.lines
-	f := backupWithEco(backupOf(t, ts), 17)
-	p := plan(t, ts, "", f)
-	if b := p["budget"].(map[string]any); b["duty_cycle_pct"] != 85.0 {
-		t.Fatalf("budget %v", b)
-	}
-	hash := p["plan"].(string)
-	code, out := postBackup(t, ts, restoreBase+"?plan="+hash, "application/json", marshal(t, f))
-	if code != 409 || !strings.Contains(out["error"].(string), "85 %") || !refusalHas(t, out, "restore_duty_cycle", `{"duty":85,"max":80}`) {
-		t.Fatalf("restore at 85 %%: %d %v", code, out)
-	}
-	// Without radio commands the budget does not matter.
-	g := withRoomName(backupOf(t, ts), "Renamed")
-	hash = plan(t, ts, "", g)["plan"].(string)
-	if code, out := postBackup(t, ts, restoreBase+"?plan="+hash, "application/json", marshal(t, g)); code != 202 {
-		t.Fatalf("names-only restore at 85 %%: %d %v", code, out)
-	}
-	testkit.Eventually(t, "the restore", func() bool {
-		_, st := do(t, ts, "GET", restoreBase, "")
-		return st["state"] == "done"
-	})
-	if got := cubewatch.Strings(received.Since(0, noReads)); len(got) != 1 || !strings.HasPrefix(got[0], "m:00,") {
-		t.Fatalf("restore sent %v", got)
-	}
-}
-
-// A restore writes the Cube's whole structure, so it holds the structure
-// lock as a rename, move or removal does, from its plan to its end: a
-// structure change while it runs waits for it, and is refused once its
-// wait is over.
-func TestRestoreHoldsTheStructureLockWhileItRuns(t *testing.T) {
-	t.Parallel()
-	// The greeting reports few free memory slots, so that the restore's
-	// radio step begins a hold of the queue, which the test holds.
-	r := startServer(t, withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(2) }),
-		withOptions(Options{Queue: engine.Options{SlotWait: time.Millisecond}}))
-	ts, rt := r.ts, r.rt
-	f := backupWithEco(backupOf(t, ts), 17)
-	hash := plan(t, ts, "", f)["plan"].(string)
-
-	release := r.holdQueue()
-	defer release()
-	if code, out := postBackup(t, ts, restoreBase+"?plan="+hash, "application/json", marshal(t, f)); code != 202 {
-		t.Fatalf("restore: %d %v", code, out)
-	}
-	r.queueHeld()
-	if _, st := do(t, ts, "GET", restoreBase, ""); st["state"] != "running" {
-		t.Fatalf("state while held: %v", st)
-	}
-	// A change's wait ends with the restore still running: refused.
-	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(100*time.Millisecond))
-	_, err := rt.lockStructure(ctx)
-	cancel()
-	var he *httpError
-	if !errors.As(err, &he) || he.status != http.StatusServiceUnavailable || he.code != codeStructureBusy {
-		t.Fatalf("structure lock while the restore runs: %v", err)
-	}
-	// A rename asked for meanwhile waits for the restore's end.
-	renamed := make(chan reply, 1)
-	go func() {
-		renamed <- tryDo(ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6", `{"name":"Renamed"}`)
-	}()
-	release()
-	testkit.Eventually(t, "the rename's answer", func() bool { return len(renamed) == 1 }, testkit.For(30*time.Second))
-	if a := <-renamed; a.err != nil {
-		t.Fatal(a.err)
-	} else if a.code != 200 {
-		t.Fatalf("rename after the restore: %d %v", a.code, a.out)
-	}
-	// The rename could only write once the run gave the lock back.
-	if _, st := do(t, ts, "GET", restoreBase, ""); st["state"] != "done" {
-		t.Fatalf("state when the rename passed: %v", st)
-	}
-	unlock, err := rt.lockStructure(context.Background())
-	if err != nil {
-		t.Fatalf("structure lock after the restore: %v", err)
-	}
-	unlock()
 }
 
 // A restore started while another change holds the structure lock waits
@@ -518,7 +438,7 @@ func TestRestoreWaitsForTheStructureLock(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || !refusalHas(t, body, "structure_change_running", "null") {
 		t.Fatalf("restore under a held lock: %d %s", rec.Code, rec.Body)
 	}
-	if _, ok := rt.restoreStatus(); ok {
+	if rt.runs.current() != nil {
 		t.Fatal("a restore ran under a held structure lock")
 	}
 
@@ -531,19 +451,14 @@ func TestRestoreWaitsForTheStructureLock(t *testing.T) {
 		answered <- tryPostBackup(ts, restoreBase+"?plan="+hash, "application/json", sentBody)
 	}()
 	r.log.Await(t, from, "the restore's wait for the lock", testkit.Msg("restore waits for the structure lock"))
-	first := &restoreRun{ID: "0123456789abcdef", State: "running"}
-	if !rt.startRestore(first) {
-		t.Fatal("a restore runs")
-	}
+	first := fakeRestore(rt, "0123456789abcdef")
 	testkit.Eventually(t, "the second restore's answer", func() bool { return len(answered) == 1 }, testkit.For(30*time.Second))
 	if a := <-answered; a.err != nil {
 		t.Fatal(a.err)
 	} else if a.code != http.StatusConflict || !refusalHas(t, a.out, "restore_running", "null") {
 		t.Fatalf("restore while another started: %d %v", a.code, a.out)
 	}
-	rt.restoreMu.Lock()
-	first.State = "done"
-	rt.restoreMu.Unlock()
+	first.set(runDone, "")
 	unlock()
 
 	// With the lock free, the restore runs, and gives the lock back.

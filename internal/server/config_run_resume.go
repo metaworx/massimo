@@ -161,6 +161,7 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 		case run.idleFor(time.Now()) >= times.idle:
 			state, why, over = runInterrupted, whyIdle, true
 		default:
+			run.hear(rt)
 			waiting(whyRestart)
 			_ = s.saveRun(rt, run, false)
 			select {
@@ -182,7 +183,7 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 	if rt.sinceAlive(run.kept.alive, time.Now()) > times.away {
 		return runInterrupted, whyAway, true
 	}
-	for {
+	for run.restore == nil { // a restore goes on without its starter
 		gone, err := s.starterGone(abort, run)
 		if gone {
 			return runInterrupted, whyStarter, true

@@ -26,6 +26,7 @@ type keptRun struct {
 	id int64 // 0 where the run is held in memory alone
 	// The last write, under run.saveMu: what it wrote and when.
 	values     map[int]store.ConfigRunValue
+	steps      map[int]store.ConfigRunStep // of a restore
 	state, why string
 	at         time.Time
 	// alive is the time the run was last alive, as loaded; judged that
@@ -93,16 +94,26 @@ func (run *configRun) keptValues() []store.ConfigRunValue {
 // storeRun keeps a new run, before anything of it is sent, and has the
 // file hold it.
 func (s *Server) storeRun(ctx context.Context, rt *runtime, run *configRun) error {
-	values := run.keptValues()
-	id, err := rt.store.ReplaceConfigRun(ctx, store.ConfigRun{UUID: run.id, CubeID: rt.storeID.Load(), Kind: run.kind,
+	values, steps := run.keptValues(), run.keptSteps()
+	row := store.ConfigRun{UUID: run.id, CubeID: rt.storeID.Load(), Kind: run.kind,
 		State: run.state, Command: run.command, UserID: run.userID, TokenID: run.tokenID,
-		RealUserID: run.realUserID(), IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.lastSend, Values: values})
+		RealUserID: run.realUserID(), IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.lastSend, Values: values, Steps: steps}
+	if run.restore != nil {
+		var err error
+		if row.Restore, err = run.restore.keptData(); err != nil {
+			return err
+		}
+	}
+	id, err := rt.store.ReplaceConfigRun(ctx, row)
 	if err != nil {
 		return err
 	}
-	run.kept = keptRun{id: id, values: map[int]store.ConfigRunValue{}, state: run.state, at: time.Now(), alive: run.lastSend, judged: true}
+	run.kept = keptRun{id: id, values: map[int]store.ConfigRunValue{}, steps: map[int]store.ConfigRunStep{}, state: run.state, at: time.Now(), alive: run.lastSend, judged: true}
 	for _, v := range values {
 		run.kept.values[v.Pos] = v
+	}
+	for _, v := range steps {
+		run.kept.steps[v.Pos] = v
 	}
 	return nil
 }
@@ -120,7 +131,7 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 	}
 	at := time.Now()
 	run.mu.Lock()
-	u := store.ConfigRunUpdate{UUID: run.id, State: run.state, Why: run.why, Idle: at.Sub(run.lastSend) - run.left}
+	u := store.ConfigRunUpdate{UUID: run.id, State: run.state, Why: run.why, Idle: run.idleLocked(at)}
 	if run.aborted {
 		u.State, u.Why = runAborted, ""
 	}
@@ -131,9 +142,14 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 			u.Values = append(u.Values, v)
 		}
 	}
+	for _, v := range run.keptSteps() {
+		if !reflect.DeepEqual(k.steps[v.Pos], v) {
+			u.Steps = append(u.Steps, v)
+		}
+	}
 	over := u.State != runRunning && u.State != runWaiting
 	due := now || at.Sub(k.at) >= s.opts.run.withDefaults().alive
-	if !due && len(u.Values) == 0 && u.State == k.state && u.Why == k.why {
+	if !due && len(u.Values) == 0 && len(u.Steps) == 0 && u.State == k.state && u.Why == k.why {
 		return nil
 	}
 	// An abort is on the disk before it is answered.
@@ -157,6 +173,9 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 	}
 	for _, v := range u.Values {
 		k.values[v.Pos] = v
+	}
+	for _, v := range u.Steps {
+		k.steps[v.Pos] = v
 	}
 	k.state, k.why, k.at = u.State, u.Why, at
 	return nil
@@ -208,13 +227,20 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 	now := time.Now()
 	run := &configRun{id: r.UUID, kind: r.Kind, userID: r.UserID, tokenID: r.TokenID, identityID: r.IdentityID, level: r.Level, instance: r.Instance, started: r.Started, command: r.Command,
 		state: runWaiting, why: whyRestart, lastSend: now.Add(-r.Idle), resumed: true,
-		kept: keptRun{id: r.ID, values: map[int]store.ConfigRunValue{}, state: r.State, why: r.Why, at: now, alive: r.Alive}}
+		heard: now.Add(-r.Idle), finished: r.Ended,
+		kept: keptRun{id: r.ID, values: map[int]store.ConfigRunValue{}, steps: map[int]store.ConfigRunStep{}, state: r.State, why: r.Why, at: now, alive: r.Alive}}
 	// The run's radio lines stay its starter's.
 	run.asked = &askedBy{by: setByUser, userID: r.UserID, realUserID: r.RealUserID, commandID: r.CommandID}
 	if u, ok, err := rt.store.LiveUser(ctx, r.UserID); err == nil && ok {
 		run.by = u.Name
 	}
-	if err := s.loadUnits(rt, run, r.Values); err != nil {
+	err = nil
+	if r.Kind == runKindRestore {
+		err = s.loadRestore(rt, run, r)
+	} else {
+		err = s.loadUnits(rt, run, r.Values)
+	}
+	if err != nil {
 		if !r.Live() {
 			s.log.Error("settings run: over, and not read", "cube", rt.cubeSerial(), "error", err)
 			return true, nil

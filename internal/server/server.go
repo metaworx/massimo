@@ -30,8 +30,9 @@
 //	GET  /api/v1/cubes/{sn}/backups/{id}/diff        what would turn another into it
 //	GET  /api/v1/backups/unserved                    the Cubes not served that keep backups
 //	POST /api/v1/cubes/{sn}/restore/plan             what restoring the backup in the body (or backup=<id>) would send
-//	POST /api/v1/cubes/{sn}/restore?plan=<hash>      send it; progress as restore_step events
-//	GET  /api/v1/cubes/{sn}/restore                  how the last restore went
+//	POST /api/v1/cubes/{sn}/restore?plan=<hash>      run it; progress as restore_step events; ?retry=<id> sends what is not done
+//	GET  /api/v1/cubes/{sn}/restore                  how the restore goes or went
+//	DELETE /api/v1/cubes/{sn}/restore                abort it
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
 //	GET  /api/v1/events, POST /api/v1/events/ticket  one stream of all Cubes, and its ticket
@@ -781,11 +782,7 @@ type runtime struct {
 	// automatic backup (backups.go).
 	bk backupWatch
 
-	// restore is the Cube's last restore, running or over, see
-	// restore_api.go.
-	runs      configRuns // the settings run (config_run.go)
-	restoreMu sync.Mutex
-	restore   *restoreRun
+	runs configRuns // the settings run or restore (config_run.go)
 
 	// structure is the lock of a change of rooms, devices and their
 	// metadata, see lockStructure.
@@ -2109,6 +2106,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/cubes/{sn}/restore/plan", "restore", s.planRestore)
 	api("POST /api/v1/cubes/{sn}/restore", "restore", s.startRestore)
 	api("GET /api/v1/cubes/{sn}/restore", "read", s.getRestore)
+	api("DELETE /api/v1/cubes/{sn}/restore", "restore", s.abortRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
 	api("GET /api/v1/events", "read", s.allEvents)
@@ -2708,7 +2706,7 @@ func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}

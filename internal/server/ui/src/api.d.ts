@@ -1295,6 +1295,12 @@ export interface Me {
 
 /** One command of a restore plan */
 export interface RestoreStep {
+  state?: RunState;
+  /**
+   * Why, where the state has a reason (changed, gone, ended, silent,
+   * move_failed, slots, restart); absent in a plan
+   */
+  why?: string;
   /** The step as massimo restore prints it */
   what: string;
   /**
@@ -1509,14 +1515,27 @@ export interface RestorePlan {
    */
   duty_cost_pct: number;
   budget: Budget;
+  /** The share of the hour's budget a restore keeps under */
+  ceiling_pct: number;
+  /**
+   * Whether the restore would wait for budget or memory slots before its end
+   */
+  waits: boolean;
 }
 
-/** The last restore of a Cube; only state for none */
+/** The restore of a Cube; only state for none */
 export interface RestoreState {
   id?: string;
   state?: "none" | "running" | "done" | "failed";
   /** The hash of the plan sent */
   plan?: string;
+  /** Why a running restore sends nothing now */
+  waiting?: "cube" | "budget" | "queue" | "reading" | "restart" | "update" | "store";
+  by?: string;
+  /** The backup taken before the restore */
+  before_backup_id?: number;
+  budget?: Budget;
+  ceiling_pct?: number;
   /** @format date-time */
   started?: string;
   /**
@@ -1524,10 +1543,7 @@ export interface RestoreState {
    * @format date-time
    */
   finished?: string;
-  /**
-   * The plan's steps, each with its result once it ran; a failed restore stops
-   * at the failed step
-   */
+  /** The restore's steps, each with its state and, once it ran, its result */
   steps?: RestoreStep[];
   /** Steps the Cube accepted */
   sent?: number;
@@ -3184,7 +3200,7 @@ export interface ConfigPlan {
 
 export interface ConfigRun {
   id?: string;
-  kind?: "send" | "undo";
+  kind?: "send" | "undo" | "restore";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
   why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
   by?: string;
@@ -3208,6 +3224,8 @@ export interface ConfigRun {
       }[];
     }[];
   }[];
+  /** In place of rooms for a run of the kind restore */
+  steps?: RestoreStep[];
 }
 
 export type RunState = "waiting" | "sending" | "sent" | "confirmed" | "unconfirmed" | "partial" | "failed" | "skipped" | "unsent" | "unknown";

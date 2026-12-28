@@ -415,7 +415,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `pair` | put the Cube into pairing mode and stop it | `POST`/`DELETE …/pairing` |
 | `discover` | search again for a Cube that is not connected, and search the LAN for Cubes; the manager's and the operator's by default, included in `cubes` | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
-| `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
+| `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST`/`DELETE …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
@@ -1029,9 +1029,9 @@ which its setpoint, its configuration and its week programme go to:
 
 **Rooms and devices**, their names, the rooms they are in,
 and the Cube's structure, which one change at a time writes.
-A restore (`POST …/restore?plan=`) holds the structure from its plan to its end,
-so a rename, move, removal, room delete or repair asked for while it runs
-waits for it, and is refused with `structure_change_running` once its own wait is over:
+While a restore writes names and moves devices, a rename, move, removal,
+room delete, pairing or repair of the structure is refused with `config_locked`
+(below, "The structure lock"):
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
@@ -1070,7 +1070,7 @@ a value out of the range the original software offers:
 | `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
 | `config_run_none` | 404 | – | no settings run of the Cube to abort |
 | `config_run_unknown` | 404 | `run` | the Cube holds no settings run `run` to retry or undo |
-| `config_locked` | 409 | `run` | the settings cannot be written while the settings run `run` is going |
+| `config_locked` | 409 | `run` | the settings cannot be written while the settings run or restore `run` is going; also a rename, move, removal, room delete, pairing or structure repair while a restore writes names and moves, with who started it in `by` |
 | `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
 | `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
@@ -1171,7 +1171,11 @@ and a change of a Cube that has not said its serial:
 | `backup_unknown` | 404 | `backup`, `cube` | the Cube has no stored backup of that id |
 | `restore_running` | 409 | – | a restore to the Cube is running already, also one that started while this one waited for the structure |
 | `restore_plan_changed` | 409 | – | the plan made again from the request differs from its `plan`: the Cube or the backup has changed; `error` names both |
-| `restore_duty_cycle` | 409 | `duty`, `max` | the Cube's radio duty cycle is at `duty` percent, above `max`, and the plan sends by radio |
+| `restore_none` | 404 | – | `DELETE`: no restore is running or waiting; `POST …?retry=`: the Cube's restore over is not that one |
+| `restore_aborted` | 409 | – | on a restore, its events and its command: it was aborted |
+| `restore_interrupted` | 409 | – | on a restore, its events and its command: it was interrupted |
+| `restore_move_failed` | 409 | `device`, `from`, `room` | on a restore's step: the Cube did not take the move; the device may be linked in neither room |
+| `restore_move_slots` | 409 | `device`, `slots` | on a restore's step: the move needs more memory slots than the Cube has |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
 | `restore_backup_other_cube` | 400 | `from`, `cube` | the backup is of the Cube `from`, not of `cube` |
 | `restore_file_too_large` | 413 | `max` | the file in the body is larger than `max` bytes |
@@ -7238,7 +7242,7 @@ starts the run (capability `configure`, `locked` also `lock`)
 and answers `202` with `{"id": "…", "rooms": 2}`.
 The plan is made again; another hash answers `409 config_plan_changed`.
 A Cube has one run at a time (`409 config_run_running`),
-and none during a restore (`409 restore_running`);
+and none during a restore (`409 restore_running`, also for a retry, an undo and `DELETE`);
 a restore is refused while a run runs or waits.
 A Cube with a row in the store is backed up first (`before_restore`,
 note "settings run"; `503 config_backup_not_stored`).
@@ -7297,7 +7301,8 @@ and where the user who started it, or the API key, may no longer send it
 of a call through an integration, the integration's own user, its link,
 its installation and its approval are needed too.
 The two hours leave out the wait after a start.
-A restore of the server's users or integrations ends it as `starter` too,
+A restore of the server's users or integrations ends it as `starter` too
+(a Cube's restore goes on),
 as its user's and key's ids may be somebody else's afterwards.
 
 A run of a Cube with a row in a writable store is kept there
@@ -7847,7 +7852,9 @@ Nothing is written.
   "notes": ["device 123456 \"New\" (radiator_thermostat, MEQ0000000) is not paired with this cube; pair it and restore again"],
   "radio_commands": 1,
   "duty_cost_pct": 4.25,
-  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}
+  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"},
+  "ceiling_pct": 70,
+  "waits": false
 }
 ```
 
@@ -7867,6 +7874,9 @@ an estimate that errs high and is not measured
 (a move of a device to another room is several radiograms);
 `budget` is what the Cube last reported,
 so a client can show the cost against it.
+A restore keeps under `ceiling_pct` of the hour's budget;
+`waits` says that it would wait for budget or memory slots before its end.
+`duty_cost_pct` counts the wakeups too.
 `plan` is a SHA-256 over the step list (the texts and the command lines);
 `POST …/restore` takes it and refuses to send when the plan it computes then differs,
 so what is sent is what was shown.
@@ -7890,95 +7900,112 @@ Cube is not connected;
 
 ### POST /api/v1/cubes/{sn}/restore?plan=<hash>
 
-Send the plan: the same body and options as for the plan,
+Run the plan: the same body and options as for the plan,
 plus the hash it answered.
 The server computes the plan again and, when the hash is the same,
-answers `202` at once and sends the steps one after the other through the Cube's
-queue at low priority, so that setpoints and other user commands go first.
-A configuration write made meanwhile goes between two steps;
-a later step that sets the same values replaces them:
+answers `202` at once:
 
 ```json
 {"id": "f0eb2372c18a88c5", "steps": 2}
 ```
 
-Each step is reported on the event stream as `restore_step` and the end as
-`restore_done` (below), and `GET …/restore` shows the state at any time.
-As the command, the restore stops at the first step the Cube refused or that failed;
-the steps after it are not sent and the state is `failed`.
-After radio writes the server follows up the devices' configurations as after
-`PUT …/devices/{rf}/config`.
 A Cube with a row in the store first keeps a backup of its configuration
 (`before_restore`; the restore is refused with `503` when it cannot be stored)
 and the file of the body (`upload`), both with the user;
 a stored backup restored by `backup=<id>` is not stored again.
-After the restore the file restored is what the next automatic backup compares with,
-so a restore that wrote everything leaves nothing to back up.
 
-Refused with `409` while a restore is running on this Cube,
-when the plan has changed since it was made (another client wrote to the Cube,
-or the backup or the options differ from the plan request;
-the message has both hashes, plan again),
-and when the plan has radio commands while the Cube's duty cycle is above 80 %,
-the message saying the percentage (the write test on hardware ran up to there;
-a restore without radio commands, names and clock only,
-is sent whatever the duty cycle);
+The restore is a run of the Cube, like a settings run
+(`POST …/config/run`): one at a time, kept in the store,
+waiting for the budget and resumed after a restart.
+Its steps go in this order:
+the clock and the portal; the names, with the rooms to be made;
+one step per device that moves to another room;
+one step per device for its settings and week programme;
+with `state`, one step per room (a room's setpoint reaches every member;
+a device in no room has its own).
+At each step's turn the plan is made again for that part:
+nothing left is done, else what it gives is sent.
+No step begins while an earlier one of the clock, names or moves is to be sent.
+
+- A move sends the leave and the join as one step.
+  It waits for its own cost only; once the leave is accepted
+  the join is sent whatever the ceiling says, and an abort does not part them.
+  A move that alone costs more than the ceiling starts once the Cube reports at most 5 %.
+  A move cut off cannot be judged, the links not being read: both halves are sent again.
+- Where the members of a room differ in the backup, the majority holds,
+  on a tie the room master's; a boost is not restored.
+  A state somebody changed since the plan was made is left alone
+  (`skipped` `changed`), a holiday that has ended too (`skipped` `ended`).
+- A step the Cube discards is `failed`.
+  A failed names step ends the restore; after a failed move
+  that device's later steps are skipped (`move_failed`), the others go on.
+  A step the Cube accepted and the device does not show is `unconfirmed`;
+  it ends nothing.
+
+The restore never ends for the budget, nor where its starter may no longer send:
+a restore that stops half way leaves a mixed Cube.
+It ends as interrupted where the Cube was not reachable for two hours,
+the server was away for more than a day, or the Cube is removed.
+No automatic backup is taken while it goes;
+once every step is accepted the file restored is what the next one compares with.
+
+Refused with `409 restore_running` while a restore goes on this Cube,
+`409 config_run_running` while a settings run does,
+`409 restore_plan_changed` when the plan has changed since it was made
+(the message has both hashes, plan again);
 `400` without `plan` and for everything the plan request refuses with `400`;
 `409`, `413` and `503` as for the plan.
-The restore writes the Cube's structure one change at a time, as a rename or move does:
-after its body is read it waits for a change still running,
-and is refused with `503` and `structure_change_running` when that did not end within 2 minutes,
-or with `409` and `restore_running` when another restore started meanwhile;
-a structure change asked for while the restore runs waits for its end.
-The Cube changes a device's configuration only once the device acknowledged the
-write (one to four minutes),
-so a plan made right after a restore still lists the radio steps until the
-follow-up re-read saw the change.
+
+`POST …/restore?retry=<id>`, with no body, sends the steps not done
+of the restore that is over, and answers with the same `202` and `id`.
+`404 restore_none` where the Cube's run is not that restore,
+`400 config_nothing_to_send` where nothing is left.
+
+#### The structure lock
+
+Until a restore's last names or move step is done, the Cube's structure is locked:
+renaming a room, `PUT …/devices/{rf}`, removing a device, deleting a room,
+`POST …/pairing` and every repair that changes rooms or links answer
+`409 config_locked`, naming the restore in `params.run` and who started it in `params.by`.
+The LAN proxy answers a client's metadata writes, deletions, link commands
+and pairing without sending them.
+Setpoints, modes, boost, holiday, error resets, wakeups and the clock stay free.
+After those steps only the settings are locked,
+as during a settings run ("The settings lock").
 
 ### GET /api/v1/cubes/{sn}/restore
 
-The last restore of the Cube since the server started:
+The Cube's restore, going or over (capability `read`), `{"state": "none"}` where
+its run is none: a later settings run takes its place.
+A restore of a Cube with a row in the store is read back after a restart.
 
 ```json
-{
-  "id": "f0eb2372c18a88c5",
-  "state": "running",
-  "plan": "558237da9e11cf498b34896fa99b7a4ebe3d05ff163a197e37a76f19b79fd804",
-  "started": "2026-11-05T21:19:32+01:00",
-  "steps": [
-    {"what": "write room and device names (…)", "radio": false,
-     "result": {"ok": true, "budget": {…}, "time": "2026-11-05T21:19:32+01:00"}},
-    {"what": "0a010d \"Radiator Bedroom\": temperatures …", "radio": true, "device": "0a010d", "room": 6}
-  ],
-  "sent": 1,
-  "radio_commands": 1
-}
+{"id": "f0eb2372c18a88c5", "state": "running", "waiting": "budget", "plan": "…", "by": "anna",
+ "started": "…",
+ "steps": [{"what": "…", "radio": true, "device": "0a010d", "room": 6, "state": "waiting", "why": "budget"}],
+ "sent": 1, "radio_commands": 4, "before_backup_id": 41,
+ "budget": {"duty_cycle_pct": 66, "free_memory_slots": 50, "updated_at": "…"}, "ceiling_pct": 70}
 ```
 
 `state` is `running`, `done` or `failed`;
-`{"state": "none"}` before the first restore.
-`steps` are the plan's, each with `result` once it ran: `ok`,
-`discarded` when the Cube refused the radiogram, `error`,
-the `budget` the Cube reported after it and the `time`.
-`sent` counts the steps the Cube accepted; `finished` and, for a failed restore,
-`error` (which step and why) come with the end.
+`waiting`, while nothing is sent, is `cube`, `budget`, `queue`, `reading`, `restart`,
+`update` or `store`.
+A failed restore has `error` and `code`:
+`restore_aborted`, `restore_interrupted` or the first failed step's.
+A step's `state` is `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
+`failed`, `skipped`, `unsent` or `unknown`, with `why` where it has a reason
+(`changed`, `gone`, `ended`, `silent`, `move_failed`, `slots`, `restart`),
+and `result` once it ran.
+`before_backup_id` is the backup taken before the restore:
+restoring it (`?backup=<id>`, with a plan like any restore) is the only undo;
+it removes no room the restore made.
 
-The event stream reports each step and the end:
+### DELETE /api/v1/cubes/{sn}/restore
 
-```
-event: restore_step
-data: {"kind":"restore_step","device":"0a010d","restore":{"id":"f0eb2372c18a88c5","step":2,"steps":2,"what":"0a010d \"Radiator Bedroom\": temperatures …","ok":true},"time":"…"}
-
-event: restore_done
-data: {"kind":"restore_done","restore":{"id":"f0eb2372c18a88c5","steps":2,"ok":true,"state":"done","sent":2},"time":"…"}
-```
-
-`restore.step` counts from 1 in the order of `steps`;
-a failed step has `ok` false, `discarded` when the Cube refused it, and `error`,
-also as the event's `error`.
-`restore_done` carries `state` (`done` or `failed`), `sent` and, when failed,
-`error`.
-Both are in `GET …/log`.
+Aborts the restore (capability `restore`) and answers as the `GET`:
+the step being sent finishes, a move with both its halves,
+and the rest is not sent.
+`404 restore_none` where none is running or waiting.
 
 ### Repairs: GET and POST …/repair/…
 

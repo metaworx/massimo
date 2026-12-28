@@ -113,6 +113,9 @@ type runTimes struct {
 	// yield is how long a due update holds the runs from each tick of the
 	// night, yieldMax how long in all in one window.
 	yield, yieldMax time.Duration
+	// confirm is how long a restore's step the Cube accepted may take to
+	// show before it is not confirmed.
+	confirm time.Duration
 	// crash is a test's: called at each point between two writes of the
 	// run, "kept", "sending", "replied", "saved", where the test ends the
 	// run's goroutine as a killed process would, and at "settled", the end
@@ -143,10 +146,12 @@ func (t runTimes) withDefaults() runTimes {
 	def(&t.ahead, 10*time.Minute)
 	def(&t.yield, 2*time.Minute)
 	def(&t.yieldMax, 15*time.Minute)
+	def(&t.confirm, 10*time.Minute)
 	return t
 }
 
-// runUnit is one step of a run, such as a room's changes. Its methods
+// runUnit is one step of a run, such as a room's changes or a step of a
+// restore. Its methods
 // guard their state with the run's mutex themselves; next, send and judge
 // are the run's goroutine's, judge a read's of the run too.
 type runUnit interface {
@@ -257,6 +262,13 @@ type configRun struct {
 	pausedTo   time.Time     // nothing is sent before, after an unanswered command
 	busy       bool          // a command is being sent
 
+	// restore is what a restore restores, nil for a run of settings.
+	restore *restoreData
+	// heard is when a restore's Cube was last reachable, muteAt when it
+	// last left a command unanswered (hear).
+	heard, muteAt time.Time
+	finished      time.Time // when the run ended
+
 	saveMu sync.Mutex // one write of kept at a time
 	kept   keptRun
 }
@@ -282,10 +294,18 @@ func (run *configRun) sending() bool {
 	return run.busy
 }
 
-// idleFor is how long the run has sent nothing.
+// idleFor is how long the run has sent nothing, and a restore how long its
+// Cube has not been reachable.
 func (run *configRun) idleFor(now time.Time) time.Duration {
 	run.mu.Lock()
 	defer run.mu.Unlock()
+	return run.idleLocked(now)
+}
+
+func (run *configRun) idleLocked(now time.Time) time.Duration {
+	if run.restore != nil {
+		return now.Sub(run.heard) - run.left
+	}
 	return now.Sub(run.lastSend) - run.left
 }
 
@@ -517,10 +537,14 @@ type runReport struct {
 // were skipped, not sent or cut off, at warn where it ends with failures.
 func (s *Server) report(rt *runtime, run *configRun, last *runReport) {
 	b := rt.client.Budget()
-	counts := map[string]int{}
+	if run.restore != nil {
+		s.reportSteps(rt, run)
+	}
 	for i, u := range run.units {
+		if run.restore != nil {
+			break
+		}
 		st := u.status()
-		counts[st.state]++
 		if last.units[i] == st {
 			continue
 		}
@@ -547,10 +571,15 @@ func (s *Server) runEvent(rt *runtime, run *configRun, state, why string) event 
 	for _, u := range run.units {
 		counts[u.status().state]++
 	}
-	ev := systemEvent("config_run", run.userID, map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units),
+	summary := map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units),
 		"sent":   counts[unitSent] + counts[unitConfirmed] + counts[unitUnconfirmed] + counts[unitPartial],
 		"failed": counts[unitFailed], "skipped": counts[unitSkipped], "unsent": counts[unitUnsent], "unknown": counts[unitUnknown],
-		"duty_pct": b.DutyCyclePct, "free_slots": b.FreeMemorySlots, "ceiling_pct": int(runCeilingPct)})
+		"duty_pct": b.DutyCyclePct, "free_slots": b.FreeMemorySlots, "ceiling_pct": int(runCeilingPct)}
+	if run.restore != nil {
+		delete(summary, "rooms")
+		summary["kind"], summary["steps"] = run.kind, len(run.units)
+	}
+	ev := systemEvent("config_run", run.userID, summary)
 	over := state == runDone || state == runAborted || state == runInterrupted
 	if over && counts[unitFailed]+counts[unitPartial]+counts[unitUnknown] > 0 {
 		ev.Level = "warn"
@@ -563,6 +592,9 @@ func (run *configRun) set(state, why string) {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	run.state, run.why = state, why
+	if state != runRunning && state != runWaiting && run.finished.IsZero() {
+		run.finished = time.Now()
+	}
 }
 
 // runConfig runs run until everything of it is sent, it is aborted, or it
@@ -624,6 +656,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			state, why = runInterrupted, whyStopped
 			break
 		}
+		run.hear(rt)
 		if run.idleFor(time.Now()) >= times.idle {
 			state, why = runInterrupted, whyIdle
 			break
@@ -643,15 +676,28 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		var pick runUnit
 		var next runNext
 		blocked := ""
+		// No step of a restore begins while one of an earlier phase is to
+		// be sent; the clock, the names and the moves go one by one.
+		limit := phaseState
 		for _, u := range run.units {
 			if !u.pending() {
 				continue
+			}
+			step, ordered := u.(*stepUnit)
+			if ordered && step.phase() > limit {
+				break
 			}
 			if next = u.next(time.Now()); next.blocked != "" {
 				if blocked == "" {
 					blocked = next.blocked
 				}
 				u.wait(next.blocked)
+				if ordered && step.phase() <= phaseMove {
+					break
+				}
+				if ordered {
+					limit = step.phase()
+				}
 				continue
 			}
 			pick = u
@@ -695,7 +741,11 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pause(abort)
 			continue
 		}
-		gone, err := s.starterGone(abort, run)
+		var gone bool
+		var err error
+		if run.restore == nil { // a restore goes on without its starter
+			gone, err = s.starterGone(abort, run)
+		}
 		if abort.Err() != nil {
 			run.setSending(false)
 			continue // aborted or stopped
@@ -757,9 +807,9 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 		switch {
 		case sent.unanswered:
-			run.pausedTo = now.Add(times.pause)
+			run.pausedTo, run.muteAt = now.Add(times.pause), now
 		case sent.cost > 0:
-			run.lastSend, run.left = now, 0
+			run.lastSend, run.left, run.muteAt = now, 0, time.Time{}
 			slotWait = times.slots
 		}
 		run.mu.Unlock()
@@ -773,6 +823,9 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 		_ = s.saveRun(rt, run, sent.cost > 0)
 		s.reached("saved")
+		if step, ok := pick.(*stepUnit); ok && step.fatal() {
+			break // a failed names step ends a restore
+		}
 		if sent.held != "" && abort.Err() == nil {
 			pick.wait(sent.held)
 			waiting(sent.held)
@@ -796,13 +849,22 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 		return
 	}
+	if run.restore != nil && aborted {
+		s.finishMoves(after, rt, run)
+	}
 	for _, u := range run.units {
 		u.wait("")
 		u.stop()
 		u.judge()
 	}
+	if run.restore != nil && state == runDone && run.accepted() {
+		s.referenceRestored(after, rt, run)
+	}
 	run.set(state, why)
 	report()
+	if run.restore != nil {
+		s.restoreEnded(rt, run)
+	}
 	_ = s.saveRun(rt, run, true)
 	s.reached("ended")
 	s.finishRun(run, state, why)
@@ -864,6 +926,13 @@ func (s *Server) finishRun(run *configRun, state, why string) {
 	for _, u := range run.units {
 		counts[u.status().state]++
 	}
+	if run.restore != nil {
+		end, f, sent := run.restoreOutcome()
+		outcome := map[string]any{"id": run.id, "state": end, "sent": sent, "steps": len(run.units), "error": f.Error}
+		f.set(outcome)
+		s.finishCommand(run.command, end == restoreDone, outcome, restoreAnswer(run.id, len(run.units)))
+		return
+	}
 	outcome := map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units), "counts": counts}
 	ok := state == runDone && counts[unitFailed]+counts[unitPartial]+counts[unitSkipped]+counts[unitUnknown] == 0
 	s.finishCommand(run.command, ok, outcome, runAnswer(run.id, len(run.units)))
@@ -890,11 +959,11 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if rt.runs.live() != nil {
-		return refuse(http.StatusConflict, codeConfigRunRunning)
-	}
 	if rt.restoring() != nil {
 		return refuse(http.StatusConflict, codeRestoreRunning)
+	}
+	if rt.runs.live() != nil {
+		return refuse(http.StatusConflict, codeConfigRunRunning)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
@@ -915,6 +984,9 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	kept, err := s.loadRun(rt)
 	if err != nil {
 		return storeFail(err)
+	}
+	if rt.restoring() != nil {
+		return refuse(http.StatusConflict, codeRestoreRunning)
 	}
 	if id, err := s.lockedBy(ctx, rt); err != nil {
 		return storeFail(err)
@@ -948,17 +1020,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	now := time.Now()
-	run := &configRun{id: restoreID(), kind: runKindSend, userID: user, started: now, command: commandOf(r.Context()),
-		asked: askedOf(r.Context()), state: runRunning, lastSend: now, kept: keptRun{values: map[int]store.ConfigRunValue{}}}
-	if pr := principalOf(r); pr.named() {
-		run.by = pr.user.Name
-		if pr.token.Kind == store.TokenAPI {
-			run.tokenID = pr.token.ID
-		}
-		if pr.actsFor != nil {
-			run.identityID, run.level, run.instance = pr.actsFor.ID, pr.actsFor.LastLevel, pr.instance
-		}
-	}
+	run := newRun(r, now)
 	switch {
 	case old == nil:
 		for _, room := range p.rooms {
@@ -994,6 +1056,22 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// newRun is a run of settings as the request starts it.
+func newRun(r *http.Request, now time.Time) *configRun {
+	run := &configRun{id: restoreID(), kind: runKindSend, userID: userIDOf(r), started: now, command: commandOf(r.Context()),
+		asked: askedOf(r.Context()), state: runRunning, lastSend: now, kept: keptRun{values: map[int]store.ConfigRunValue{}}}
+	if pr := principalOf(r); pr.named() {
+		run.by = pr.user.Name
+		if pr.token.Kind == store.TokenAPI {
+			run.tokenID = pr.token.ID
+		}
+		if pr.actsFor != nil {
+			run.identityID, run.level, run.instance = pr.actsFor.ID, pr.actsFor.LastLevel, pr.instance
+		}
+	}
+	return run
+}
+
 // configRunView is the answer of GET and DELETE /config/run.
 type configRunView struct {
 	ID         string         `json:"id"`
@@ -1002,7 +1080,8 @@ type configRunView struct {
 	Why        string         `json:"why,omitempty"`
 	By         string         `json:"by,omitempty"`
 	Started    time.Time      `json:"started"`
-	Rooms      []any          `json:"rooms"`
+	Rooms      []any          `json:"rooms,omitzero"` // of a run of settings
+	Steps      []any          `json:"steps,omitzero"` // of a restore
 	Budget     cubelan.Budget `json:"budget"`
 	CeilingPct int            `json:"ceiling_pct"`
 }
@@ -1013,14 +1092,20 @@ func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
 		u.judge()
 	}
 	run.mu.Lock()
-	v := configRunView{ID: run.id, Kind: run.kind, State: run.state, Why: run.why, By: run.by, Started: run.started, Rooms: []any{},
+	v := configRunView{ID: run.id, Kind: run.kind, State: run.state, Why: run.why, By: run.by, Started: run.started,
 		Budget: rt.client.Budget(), CeilingPct: int(runCeilingPct)}
 	run.mu.Unlock()
 	hidden := rt.hidden()
+	list := []any{}
 	for _, u := range run.units {
-		if room, ok := u.view(hidden); ok {
-			v.Rooms = append(v.Rooms, room)
+		if x, ok := u.view(hidden); ok {
+			list = append(list, x)
 		}
+	}
+	if run.restore != nil {
+		v.Steps = list
+	} else {
+		v.Rooms = list
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -1082,8 +1167,12 @@ func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// A restore is aborted by its own route.
+	if run != nil && run.restore != nil && run.live() {
+		return refuse(http.StatusConflict, codeRestoreRunning)
+	}
 	// A run that is over but not stored as over is stored again.
-	if run == nil || !run.abort() && !run.unstored() {
+	if run == nil || run.restore != nil || !run.abort() && !run.unstored() {
 		return refuse(http.StatusNotFound, codeConfigRunNone)
 	}
 	// The abort is stored before it is answered, so that a restart does

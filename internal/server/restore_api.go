@@ -4,12 +4,11 @@
 package server
 
 // Restore endpoints: a backup file is compared with the Cube and the
-// differences are written back, the way massimo restore does it from
-// the command line, in two requests. POST …/restore/plan answers what
-// would be sent, with the cost and a hash of the plan; POST …/restore
-// with that hash sends the steps through the queue at low priority and
-// reports each one as a restore_step event; GET …/restore shows how the
-// last restore went. The comparison and the commands are the planner's
+// differences are written back, the way massimo restore does it from the
+// command line, in two requests. POST …/restore/plan answers what would be
+// sent, with the cost and a hash of the plan; POST …/restore with that
+// hash runs it as a Cube's run (restore_run.go), which GET shows and
+// DELETE aborts. The comparison and the commands are the planner's
 // (internal/backup); nothing here builds protocol bytes.
 
 import (
@@ -29,7 +28,6 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/backup"
-	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -40,10 +38,6 @@ import (
 const (
 	// maxBackupBytes is the largest backup file accepted.
 	maxBackupBytes = 1 << 20
-	// maxRestoreDutyPct is the duty cycle above which a restore with
-	// radio commands is refused; the write test on hardware ran up to
-	// there (docs/reports/write-test-2026-11-05.md).
-	maxRestoreDutyPct = 80
 	// ntpReadTimeout bounds the read of the Cube's NTP servers for the
 	// clock group of a plan.
 	ntpReadTimeout = 30 * time.Second
@@ -58,6 +52,10 @@ type restoreStep struct {
 	// up before it; absent for Cube commands (names, NTP, time zone).
 	Device string `json:"device,omitempty"`
 	Room   uint8  `json:"room,omitempty"`
+	// State is how far the step of a run got, Why the reason where the
+	// state has one; absent in a plan.
+	State string `json:"state,omitempty"`
+	Why   string `json:"why,omitempty"`
 	// Result is set once the step ran (GET …/restore).
 	Result *stepResult `json:"result,omitempty"`
 }
@@ -84,21 +82,10 @@ type restorePlan struct {
 	// will cost in duty cycle, a high estimate (radioCostEstimate).
 	DutyCostPct float64        `json:"duty_cost_pct"`
 	Budget      cubelan.Budget `json:"budget"`
-}
-
-// restoreRun is one restore: its plan and how far it got. It is also the
-// answer of GET …/restore; the fields change under runtime.restoreMu.
-type restoreRun struct {
-	ID            string        `json:"id"`
-	State         string        `json:"state"` // running, done or failed
-	Plan          string        `json:"plan"`
-	Started       time.Time     `json:"started"`
-	Finished      time.Time     `json:"finished,omitzero"`
-	Steps         []restoreStep `json:"steps"`
-	Sent          int           `json:"sent"` // steps the Cube accepted
-	RadioCommands int           `json:"radio_commands"`
-	// failure is why a failed run stopped, with its code.
-	failure
+	// CeilingPct is the share of the hour's budget a restore keeps under,
+	// Waits whether it would wait for budget before its end.
+	CeilingPct int  `json:"ceiling_pct"`
+	Waits      bool `json:"waits"`
 }
 
 // restoreProgress is the payload of the restore_step and restore_done
@@ -140,43 +127,112 @@ func (s *Server) planRestore(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// startRestore handles POST …/restore?plan=<hash>: the plan is computed
-// again from the body, and when its hash is the one given, its steps are
-// sent in the background; a Cube no runtime serves is 409 (servedCube).
+// startRestore handles POST …/restore?plan=<hash>: the plan is made again
+// from the body under the Cube's locks, and where its hash is the one
+// given, the Cube's configuration is backed up and the restore runs
+// (restore_run.go). With retry=<id> in place of the plan it sends the steps
+// not done of the restore that is over. A Cube no runtime serves is 409
+// (servedCube).
 func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.servedCube(r)
 	if err != nil {
 		return err
 	}
-	want := r.URL.Query().Get("plan")
-	if want == "" {
+	want, retry := r.URL.Query().Get("plan"), r.URL.Query().Get("retry")
+	if want == "" && retry == "" {
 		return fail(http.StatusBadRequest, "plan=<hash> from POST …/restore/plan is required")
 	}
 	if run := rt.restoring(); run != nil {
-		return s.refuseRestore(rt, refuseSaying(http.StatusConflict, fmt.Sprintf("a restore is already running (%s)", run.ID), codeRestoreRunning))
+		return s.refuseRestore(rt, restoreAlready(run))
 	}
-	// The body is read before the structure lock is taken, so that a
-	// slow upload does not hold up the Cube's other changes.
-	src, err := s.readRestoreSource(w, r, rt)
-	if err != nil {
-		return err
+	if rt.runs.live() != nil {
+		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
 	}
-	// The restore writes the Cube's whole structure: it holds the
-	// structure lock from its plan to its end, as a rename, move or
-	// removal does, so that neither overwrites the other
-	// (lockStructure). The run releases it when it is over.
-	lockCtx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	unlock, err := s.lockForRestore(lockCtx, rt, "restore")
-	cancel()
+	// The body is read before the locks are taken, so that a slow upload
+	// does not hold up the Cube's other changes.
+	var src *restoreSource
+	if retry == "" {
+		if src, err = s.readRestoreSource(w, r, rt); err != nil {
+			return err
+		}
+	}
+	// The plan is made and the run registered under both locks, so that no
+	// rename, move or write comes between them.
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	unlockStructure, err := s.lockForRestore(ctx, rt, "restore")
 	if err != nil {
 		return s.refuseRestore(rt, err)
 	}
-	held := true
-	defer func() {
-		if held {
-			unlock()
+	defer unlockStructure()
+	unlockConfig, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlockConfig()
+	// A run the store holds is taken up first, and refuses this one.
+	kept, err := s.loadRun(rt)
+	if err != nil {
+		return s.refuseRestore(rt, storeFail(err))
+	}
+	if run := rt.restoring(); run != nil {
+		return s.refuseRestore(rt, restoreAlready(run))
+	}
+	if id, err := s.lockedBy(ctx, rt); err != nil {
+		return s.refuseRestore(rt, storeFail(err))
+	} else if id != "" {
+		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
+	}
+	now := time.Now()
+	run := newRun(r, now)
+	run.kind, run.heard = runKindRestore, now
+	before := rt.runs.current()
+	if retry != "" {
+		if before == nil || before.restore == nil || before.id != retry {
+			return s.refuseRestore(rt, refuse(http.StatusNotFound, codeRestoreNone))
 		}
-	}()
+		if !rt.client.Connected() {
+			return refuseSaying(http.StatusServiceUnavailable, "cube not connected", codeCubeNotConnected)
+		}
+		// The same restore, set going again: its id, start and backup.
+		run.id, run.started, run.restore = before.id, before.started, before.restore
+		if !s.retryOf(rt, run, before) {
+			return refuse(http.StatusBadRequest, codeConfigNothingToSend)
+		}
+	} else if err := s.newRestore(r, rt, run, src, want); err != nil {
+		return err
+	}
+	// What the run before sent in the last hour still counts for the
+	// ceiling.
+	if before != nil {
+		run.sends = before.recentSends(now)
+	}
+	if kept {
+		if err := s.storeRun(r.Context(), rt, run); err != nil {
+			return s.refuseRestore(rt, storeFail(err))
+		}
+	}
+	// Said before the run goes, so that no step comes first.
+	s.emitBy(rt, systemEvent("restore_started", userIDOf(r), map[string]any{"id": run.id, "steps": len(run.units),
+		"radio_commands": run.restore.radioCommands, "duty_pct": rt.client.Budget().DutyCyclePct}))
+	if err := rt.runs.start(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) }); err != nil {
+		run.set(runInterrupted, whyStopped)
+		_ = s.saveRun(rt, run, true)
+		s.restoreEnded(rt, run)
+		return err
+	}
+	writeJSON(w, http.StatusAccepted, restoreAnswer(run.id, len(run.units)))
+	return nil
+}
+
+// restoreAlready refuses a restore while run goes.
+func restoreAlready(run *configRun) error {
+	return refuseSaying(http.StatusConflict, fmt.Sprintf("a restore is already running (%s)", run.id), codeRestoreRunning)
+}
+
+// newRestore fills run with the restore of src, whose plan's hash is to be
+// want, after the backup of what the Cube has now.
+func (s *Server) newRestore(r *http.Request, rt *runtime, run *configRun, src *restoreSource, want string) error {
 	v, p, err := s.makeRestorePlan(r, rt, src)
 	if err != nil {
 		return err
@@ -185,25 +241,25 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 		return s.refuseRestore(rt, refuseSaying(http.StatusConflict,
 			fmt.Sprintf("the plan has changed since it was made (%s, now %s); plan again", want, v.Plan), codeRestorePlanChanged))
 	}
-	if v.RadioCommands > 0 && v.Budget.DutyCyclePct > maxRestoreDutyPct {
-		return s.refuseRestore(rt, refuse(http.StatusConflict, codeRestoreDutyCycle, v.Budget.DutyCyclePct, maxRestoreDutyPct))
+	opts, err := restoreOptions(r.URL.Query())
+	if err != nil {
+		return err
 	}
-	// A settings run holds the structure lock for one command at a time:
-	// the restore may get it between two.
-	// A run the store alone holds yet counts too.
-	if id, err := s.lockedBy(r.Context(), rt); err != nil {
-		return s.refuseRestore(rt, storeFail(err))
-	} else if id != "" {
-		return s.refuseRestore(rt, refuse(http.StatusConflict, codeConfigRunRunning))
+	raw, err := src.file.Marshal(false)
+	if err != nil {
+		return err
 	}
+	data := &restoreData{file: src.file, raw: raw, options: restoreFlagsOf(opts), hash: backup.ConfigHash(src.file), plan: v.Plan, radioCommands: v.RadioCommands}
 	// A Cube with a row in the store keeps its configuration before the
 	// restore, and the file the restore was sent (docs/store.md 9 (e)).
 	if rt.store != nil && rt.storeID.Load() != 0 {
 		user := userIDOf(r)
-		if _, _, err := s.takeBackup(r.Context(), rt, store.ReasonBeforeRestore, user, ""); err != nil {
+		kept, _, err := s.takeBackup(r.Context(), rt, store.ReasonBeforeRestore, user, "")
+		if err != nil {
 			return s.refuseRestore(rt, refuseSaying(http.StatusServiceUnavailable, "the backup before the restore was not stored: "+err.Error(),
 				codeRestoreBackupUnsaved, refusalOf(err)))
 		}
+		data.beforeBackup = kept.ID
 		if src.data != nil {
 			format := "json"
 			if src.yaml {
@@ -214,28 +270,10 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
-	run := &restoreRun{ID: restoreID(), State: "running", Plan: v.Plan, Started: time.Now(), Steps: v.Steps, RadioCommands: v.RadioCommands}
-	if !rt.startRestore(run) {
-		return s.refuseRestore(rt, refuse(http.StatusConflict, codeRestoreRunning))
+	run.restore = data
+	for i, st := range p.Steps {
+		run.units = append(run.units, s.newStepUnit(rt, run, i, st))
 	}
-	s.emitBy(rt, systemEvent("restore_started", userIDOf(r), map[string]any{"id": run.ID, "steps": len(p.Steps), "radio_commands": v.RadioCommands,
-		"duty_pct": v.Budget.DutyCyclePct}))
-	// Counted in s.wg while Run runs, so that Run waits for the restore's
-	// restore_done; before Run (the tests), on the background context.
-	ctx := s.track()
-	tracked := ctx != nil
-	if !tracked {
-		ctx = s.runContext()
-	}
-	held = false
-	go func() {
-		if tracked {
-			defer s.wg.Done()
-		}
-		defer unlock()
-		s.runRestore(ctx, rt, run, p, commandOf(r.Context()), askedVia(askedOf(r.Context()), viaRestore), backup.ConfigHash(src.file))
-	}()
-	writeJSON(w, http.StatusAccepted, restoreAnswer(run.ID, len(p.Steps)))
 	return nil
 }
 
@@ -245,19 +283,45 @@ func restoreAnswer(id string, steps int) map[string]any {
 	return map[string]any{"id": id, "steps": steps}
 }
 
-// getRestore handles GET …/restore: the last restore of the Cube, or
-// {"state": "none"} when there was none since the server started.
+// getRestore handles GET …/restore: the Cube's restore, going or over, or
+// {"state": "none"} where its run is none.
 func (s *Server) getRestore(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
 		return err
 	}
-	run, ok := rt.restoreStatus()
-	if !ok {
+	run, err := s.keptOrCurrent(r.Context(), rt)
+	if err != nil {
+		return err
+	}
+	if run == nil || run.restore == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"state": "none"})
 		return nil
 	}
-	writeJSON(w, http.StatusOK, run)
+	writeRestore(w, rt, run)
+	return nil
+}
+
+// abortRestore handles DELETE …/restore: the step being sent finishes, a
+// move with both its halves, and the rest is not sent.
+func (s *Server) abortRestore(w http.ResponseWriter, r *http.Request) error {
+	rt, err := s.cube(r)
+	if err != nil {
+		return err
+	}
+	run, err := s.keptOrCurrent(r.Context(), rt)
+	if err != nil {
+		return err
+	}
+	if run == nil || run.restore == nil || !run.abort() && !run.unstored() {
+		return refuse(http.StatusNotFound, codeRestoreNone)
+	}
+	// Stored before it is answered, so that a restart does not take the
+	// restore up again.
+	if err := s.saveRun(rt, run, true); err != nil {
+		return storeFail(err)
+	}
+	writeRestore(w, rt, run)
 	return nil
 }
 
@@ -322,7 +386,7 @@ func (s *Server) makeRestorePlan(r *http.Request, rt *runtime, src *restoreSourc
 	if !strings.EqualFold(f.Cube.Serial, h.Serial) {
 		return restorePlan{}, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupOfOther, f.Cube.Serial, h.Serial))
 	}
-	opts.Hidden, opts.ShowHidden = rt.config().Hidden, rt.showHidden
+	opts = restoreFlagsOf(opts).planOptions(rt)
 	cur := backup.Current{Snapshot: snap, Written: rt.written}
 	var ntpErr error
 	if !opts.SkipClock {
@@ -335,7 +399,7 @@ func (s *Server) makeRestorePlan(r *http.Request, rt *runtime, src *restoreSourc
 	if ntpErr != nil {
 		p.Notes = append(p.Notes, "the cube's NTP servers were not read ("+ntpErr.Error()+"); they are not compared")
 	}
-	return planView(p, rt.client.Budget()), p, nil
+	return planView(rt, p), p, nil
 }
 
 // readNTP asks the Cube for its NTP servers through the queue, ahead of
@@ -434,27 +498,55 @@ func queryFlag(q url.Values, name string) (bool, error) {
 	return b, nil
 }
 
-// planView turns a plan into its API answer.
-func planView(p *backup.Plan, b cubelan.Budget) restorePlan {
-	v := restorePlan{Plan: planHash(p), Steps: []restoreStep{}, Notes: p.Notes, Budget: b}
+// planView turns a plan into its API answer: what it would send and cost,
+// and whether a restore would wait for budget before its end. rt is the
+// Cube it would run on, nil for a comparison of two files, which knows
+// neither budget nor memory slots.
+func planView(rt *runtime, p *backup.Plan) restorePlan {
+	var b cubelan.Budget
+	var snap *cubelan.Snapshot
+	if rt != nil {
+		b, snap = rt.client.Budget(), rt.client.Snapshot()
+	}
+	v := restorePlan{Plan: planHash(p), Steps: []restoreStep{}, Notes: p.Notes, Budget: b, CeilingPct: int(runCeilingPct)}
 	if v.Notes == nil {
 		v.Notes = []string{}
 	}
-	wakeups := 0
+	wakeups, slots := 0, 0
 	for _, st := range p.Steps {
-		n := radioLines(st.Command)
-		v.RadioCommands += n
-		wakeups += wakeupsOf(st.Command)
-		s := restoreStep{What: st.What, Radio: n > 0}
-		if st.Command.Target != 0 {
-			s.Device = st.Command.Target.String()
+		radiograms, woken, taken := 0, 0, 0
+		for _, c := range st.Commands() {
+			radiograms += radioLines(c)
+			woken += wakeupsOf(c)
+			if rt != nil {
+				taken += slotsOf(rt, snap, c)
+			}
 		}
-		if st.Command.Wakeup {
-			s.Room = st.Command.RoomID
+		v.RadioCommands += radiograms
+		wakeups, slots = wakeups+woken, slots+taken
+		step := restoreStep{What: st.What, Radio: radiograms > 0}
+		switch {
+		case st.Kind == backup.StepState:
+			step.Room = st.Room
+			if st.Device != 0 {
+				step.Device = st.Device.String()
+			}
+		case st.Device != 0:
+			step.Device, step.Room = st.Device.String(), st.Room
 		}
-		v.Steps = append(v.Steps, s)
+		v.Steps = append(v.Steps, step)
+		if st.Kind != backup.StepMove {
+			continue
+		}
+		if cost := radioCostEstimate(woken, radiograms); cost > runCeilingPct {
+			v.Notes = append(v.Notes, fmt.Sprintf("%s: one move of about %.0f %% of the hour's budget, above the ceiling of %.0f %%: it is sent once the cube reports at most 5 %%", st.Device, cost, runCeilingPct))
+		}
+		if taken+spareSlots > slotCapacity(b) {
+			v.Notes = append(v.Notes, fmt.Sprintf("%s: the move needs %d memory slots, more than the cube ever reports free: it fails before the device leaves its room", st.Device, taken))
+		}
 	}
 	v.DutyCostPct = radioCostEstimate(wakeups, v.RadioCommands)
+	v.Waits = v.RadioCommands > 0 && (b.UpdatedAt.IsZero() || float64(b.DutyCyclePct)+v.DutyCostPct > runCeilingPct || b.FreeMemorySlots < slots+spareSlots)
 	return v
 }
 
@@ -475,10 +567,12 @@ func radioLines(cmd engine.Command) int {
 func planHash(p *backup.Plan) string {
 	h := sha256.New()
 	for _, st := range p.Steps {
-		c := st.Command
-		fmt.Fprintf(h, "%s\n%s %d %v %v\n", st.What, c.Target, c.RoomID, c.Wakeup, c.WakeTarget)
-		for _, l := range c.Lines {
-			fmt.Fprintln(h, l.String())
+		fmt.Fprintln(h, st.What)
+		for _, c := range st.Commands() {
+			fmt.Fprintf(h, "%s %d %v %v\n", c.Target, c.RoomID, c.Wakeup, c.WakeTarget)
+			for _, l := range c.Lines {
+				fmt.Fprintln(h, l.String())
+			}
 		}
 		h.Write([]byte{0})
 	}
@@ -512,8 +606,7 @@ const restoreLockPoll = 200 * time.Millisecond
 // lockForRestore takes the Cube's structure lock for a restore, waiting
 // as long as ctx lets it, as lockStructure does. A restore that another
 // restore started while this one waited is refused as running (409
-// restore_running) rather than after the wait: the other restore holds
-// the lock from its plan to its end.
+// restore_running) rather than after the wait.
 func (s *Server) lockForRestore(ctx context.Context, rt *runtime, what string) (func(), error) {
 	select {
 	case rt.structure <- struct{}{}:
@@ -531,136 +624,8 @@ func (s *Server) lockForRestore(ctx context.Context, rt *runtime, what string) (
 			return nil, refuse(http.StatusServiceUnavailable, codeStructureBusy)
 		case <-tick.C:
 			if run := rt.restoring(); run != nil {
-				return nil, refuseSaying(http.StatusConflict, fmt.Sprintf("a restore is already running (%s)", run.ID), codeRestoreRunning)
+				return nil, restoreAlready(run)
 			}
 		}
 	}
-}
-
-// restoring returns the Cube's running restore, or nil.
-func (rt *runtime) restoring() *restoreRun {
-	rt.restoreMu.Lock()
-	defer rt.restoreMu.Unlock()
-	if rt.restore != nil && rt.restore.State == "running" {
-		return rt.restore
-	}
-	return nil
-}
-
-// startRestore makes run the Cube's restore unless one is running.
-func (rt *runtime) startRestore(run *restoreRun) bool {
-	rt.restoreMu.Lock()
-	defer rt.restoreMu.Unlock()
-	if rt.restore != nil && rt.restore.State == "running" {
-		return false
-	}
-	rt.restore = run
-	return true
-}
-
-// restoreStatus returns a copy of the Cube's last restore; false when
-// there was none.
-func (rt *runtime) restoreStatus() (restoreRun, bool) {
-	rt.restoreMu.Lock()
-	defer rt.restoreMu.Unlock()
-	if rt.restore == nil {
-		return restoreRun{}, false
-	}
-	cp := *rt.restore
-	cp.Steps = append([]restoreStep(nil), rt.restore.Steps...)
-	return cp, true
-}
-
-// restoreSender sends a restore's steps: one with radiograms as every
-// configuration write does, on its own (lockConfig), and held for the
-// write after it (noteSent; AP ConfigWrites v1.3). The lock is taken for
-// each step, so that a user's write goes between two of them.
-type restoreSender struct {
-	rt *runtime
-	w  cubeio.Writer
-}
-
-func (r restoreSender) Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result {
-	if radioLines(cmd) == 0 {
-		return r.w.Do(ctx, cmd, reread...)
-	}
-	unlock, err := r.rt.lockConfig(ctx)
-	if err != nil {
-		return engine.Result{Err: err}
-	}
-	defer unlock()
-	res := r.w.Do(ctx, cmd, reread...)
-	if res.Err == nil {
-		r.rt.noteSent(cmd.Lines)
-	}
-	return res
-}
-
-// runRestore sends the plan's steps one after the other and reports
-// each as a restore_step event, then restore_done; it stops at the
-// first failure, as the command does. Devices whose configuration was
-// written are followed up like after any configuration write. A plan
-// run without an error makes hash, the file's configuration, the backup
-// reference before the run reads done, so that no backup check in
-// between compares the restored Cube with its state before the restore
-// (backups.go).
-func (s *Server) runRestore(ctx context.Context, rt *runtime, run *restoreRun, p *backup.Plan, command string, asked any, hash string) {
-	var configured []cube.RFAddress
-	radio := false
-	w := rt.writer()
-	w.ID, w.Asked = command, asked // every step is a step of the request's command
-	_, err := p.Run(ctx, restoreSender{rt, w}, func(i int, st backup.Step, r engine.Result) {
-		res := &stepResult{OK: r.Err == nil, Discarded: r.Discarded, failure: asFailure(r.Err), Budget: r.Budget, Time: time.Now()}
-		rt.restoreMu.Lock()
-		run.Steps[i].Result = res
-		if res.OK {
-			run.Sent++
-		}
-		rt.restoreMu.Unlock()
-		ev := event{Kind: "restore_step", Error: res.Error, Code: res.Code, Params: res.Params, Time: res.Time, Restore: &restoreProgress{ID: run.ID, Step: i + 1,
-			Steps: len(p.Steps), What: st.What, OK: res.OK, Discarded: r.Discarded, failure: res.failure}}
-		if st.Command.Target != 0 {
-			ev.Device = st.Command.Target.String()
-		}
-		rt.emit(ev)
-		if res.OK && radioLines(st.Command) > 0 {
-			radio = true
-			if st.Command.Target != 0 && st.Command.Wakeup {
-				configured = append(configured, st.Command.Target)
-			}
-		}
-		if r.Discarded {
-			s.log.Warn("restore step discarded by the cube", "cube", rt.cubeSerial(), "id", run.ID, "step", i+1, "what", st.What,
-				"duty_pct", r.Budget.DutyCyclePct, "free_slots", r.Budget.FreeMemorySlots)
-		}
-	})
-	if radio {
-		rt.afterWrite(configured...)
-	}
-	if err == nil {
-		// The file restored is the reference now: the next look says
-		// whether the Cube took all of it.
-		rt.bk.rows.Lock()
-		if rt.bk.restored(hash) {
-			s.dropKept(ctx, rt)
-		}
-		rt.bk.rows.Unlock()
-	}
-	finished := time.Now()
-	rt.restoreMu.Lock()
-	run.Finished = finished
-	run.State = "done"
-	if err != nil {
-		run.State, run.failure = "failed", asFailure(err)
-	}
-	done := restoreProgress{ID: run.ID, Steps: len(run.Steps), OK: err == nil, failure: run.failure, State: run.State, Sent: run.Sent}
-	rt.restoreMu.Unlock()
-	finishedEv := event{Kind: "restore_done", Error: done.Error, Code: done.Code, Params: done.Params, Time: finished, Restore: &done}
-	if done.Error != "" {
-		finishedEv.Level = "warn"
-	}
-	rt.emit(finishedEv)
-	outcome := map[string]any{"id": run.ID, "state": done.State, "sent": done.Sent, "steps": done.Steps, "error": done.Error}
-	done.set(outcome)
-	s.finishCommand(command, err == nil, outcome, restoreAnswer(run.ID, len(p.Steps)))
 }

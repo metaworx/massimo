@@ -65,7 +65,11 @@ var (
 var (
 	codeRestoreRunning       = errorCode("restore_running", "a restore is already running")
 	codeRestorePlanChanged   = errorCode("restore_plan_changed", "the plan has changed since it was made; plan again")
-	codeRestoreDutyCycle     = errorCode("restore_duty_cycle", "radio duty cycle at %d %%, above %d %%; wait for it to fall", "duty", "max")
+	codeRestoreNone          = errorCode("restore_none", "this cube has no such restore")
+	codeRestoreAborted       = errorCode("restore_aborted", "the restore was aborted")
+	codeRestoreInterrupted   = errorCode("restore_interrupted", "the restore was interrupted")
+	codeRestoreMoveFailed    = errorCode("restore_move_failed", "the cube did not take the move of device %s from room %d into room %d; it may be linked in neither room", "device", "from", "room")
+	codeRestoreMoveSlots     = errorCode("restore_move_slots", "moving device %s needs %d memory slots, more than the cube has", "device", "slots")
 	codeRestoreBackupNoCube  = errorCode("restore_backup_no_cube", "the backup names no cube; this is cube %s", "cube")
 	codeRestoreBackupOfOther = errorCode("restore_backup_other_cube", "the backup is from cube %s, this is cube %s", "from", "cube")
 	codeRestoreFileTooLarge  = errorCode("restore_file_too_large", "backup larger than %d bytes", "max")

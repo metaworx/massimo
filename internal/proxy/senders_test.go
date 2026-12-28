@@ -12,6 +12,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // A Massimo queue whose Cube is a Massimo proxy keeps to the proxy's
@@ -61,5 +62,41 @@ func TestLockedDiscardsTakeNoRate(t *testing.T) {
 	res, err := cube.ParseSendResult(got.Data)
 	if err != nil || res.Discarded {
 		t.Fatalf("the setpoint: %v %v", got, err)
+	}
+}
+
+// While the rooms are locked a client's metadata write and deletion are
+// answered as taken, its link radiogram as discarded and its pairing is
+// not started, nothing of them sent; a setpoint passes.
+func TestStructureLockedSendsNothing(t *testing.T) {
+	t.Parallel()
+	fc, p, _, ctx := setup(t)
+	p.opts.StructureLocked = func() bool { return true }
+	l := limitedProxy(t, p, ctx)
+	conn, r := greetedClient(t, p, l.ln)
+	lines := cubewatch.Lines(fc)
+	if got := sendLine(t, conn, r, cube.Message{Type: 'm', Data: "00,VgIAAAE="}); got.Type != 'A' {
+		t.Errorf("m: answered %v", got)
+	}
+	if got := sendLine(t, conn, r, cube.CmdDeleteDevices(true, 0x0a0202)); got.Type != 'A' {
+		t.Errorf("t: answered %v", got)
+	}
+	link := cube.CmdLinkPartner(cube.Target{RFAddress: 0x0a0202}, true, 0x0a0203, cube.DeviceRadiatorThermostat)
+	got := sendLine(t, conn, r, link)
+	if res, err := cube.ParseSendResult(got.Data); err != nil || !res.Discarded {
+		t.Errorf("the link: %v %v", got, err)
+	}
+	setpoint, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0202, RoomID: 2, Room: true}, 18, cube.ModeManual, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = sendLine(t, conn, r, setpoint)
+	if res, err := cube.ParseSendResult(got.Data); err != nil || res.Discarded {
+		t.Errorf("the setpoint: %v %v", got, err)
+	}
+	for _, x := range lines.Since(0, cubewatch.Type('m', 't', 's', 'n')) {
+		if x.Data != setpoint.Data {
+			t.Errorf("sent to the cube: %v", x)
+		}
 	}
 }

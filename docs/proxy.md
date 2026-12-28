@@ -287,7 +287,14 @@ once in ten minutes at most.
 
 A `massimo restore` through the proxy is a client too, held to the limits below.
 Its first radio command answered as discarded ends it,
-as at 80 % duty cycle or above, or while a settings run has the settings locked.
+as at 80 % duty cycle or above,
+or while a settings run or a restore has the settings locked.
+
+While a restore of the server writes names and moves devices, the structure is locked too:
+a client's metadata write (`m:`) and deletion (`t:`) are answered as the Cube answers them
+and not sent, a link radiogram is answered as discarded,
+and pairing (`n:`) is not started.
+Each is logged as `proxy_discarded` with `why` `locked`.
 
 ## Limits
 
