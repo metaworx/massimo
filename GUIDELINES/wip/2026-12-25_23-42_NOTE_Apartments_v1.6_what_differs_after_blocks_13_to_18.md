@@ -35,6 +35,8 @@ D73-A and D74-A on 2026-12-26.
   A development store that ran our old 0300 to 0305 does not open any more
   ("table devices already exists"), and a downgrade does not help:
   it is made anew, or replaced by a copy from before them. No release had them.
+  The same holds for a store this branch made before main's `0303_log_settled`:
+  its 04xx ran without it, and the store refuses a gap in the numbers.
 - **A restore can limit a user** (Block 13):
   one whose role was a guest role before the restore, or in the backup, and is none after it,
   comes back with `users.scoped` set, owners excepted (as D56-A).
@@ -56,8 +58,21 @@ D73-A and D74-A on 2026-12-26.
   a write through the API leaves a `change` line, and `command` lines that name no device,
   a proxy's leaves `command` lines that name one.
   Another user's `command` and `unconfirmed` lines in a shared room carry a command id. No line says who.
-- **The short list of changes in a room's ⋯ is not there for a scoped user** (item 2):
-  it stands on AP SetpointHistory Block 7, which is not in main yet.
+- **The short list "Setpoint changes" stands in an apartment's view too** (item 2),
+  in the ⋯ of a room, an RT and a WT, read from the apartment's log,
+  for every role that reads it.
+- **`partner` of a `linked` change is told only for a device of the line's own room,**
+  as the server knows it when the line is read. Main no longer writes another room's device,
+  but lines from before that and a device that moved later can still name one.
+- **A Cube's accepted factory reset ends its rooms and devices in the store.**
+  Where the Cube lists them again all the same, they come back in no apartment,
+  and an owner puts them back: a guest never reads a new tenant's room by an old number.
+- **The maintenance mode covers apartments, guests and open invitations.**
+  `massimo maintenance on` makes no key for a user limited to apartments.
+  An open invitation, or a provider's step, outlives the mode with the page's own reload,
+  but not the sign-in with the maintenance key.
+- `user added -since` lists `apartment.update`, `apartment.room_add`,
+  `apartment.stay_add` and `apartment.stay_update` too: each can widen what a user reaches.
 - **A settings run stops where its starter is limited to apartments meanwhile,**
   as where it loses the right to configure.
 - The lines of a settings run are not in a scoped log (AP HouseSettings Block 10: a resident sees its rooms' progress).
@@ -75,6 +90,9 @@ D73-A and D74-A on 2026-12-26.
   no code in the device's log on Android 8 to 12; the camera's scan;
   "Open in the browser" on an iPhone, its certificate warning included.
 - **D50-D's hardware test** waits for the owner's word.
+- **AP AlertsStored Block 2** settles an alert as it is written:
+  its rules need our kinds `proxy_apartments` and `device_returned`,
+  whichever of the two reaches main second.
 - **An invitation's link to the server on the phone itself loses the invitation in the app:**
   the app offers to open its own server instead of adding it (`openOwn`, `connect/core.ts`)
   and does not hand the code on.
