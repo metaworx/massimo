@@ -798,11 +798,14 @@ def test_make_them_match_and_its_reads_name_the_tiles_cube(page, case, cubes):
     assert cubes.gets[before:] == [program, program], cubes.gets
 
 
-def test_make_them_match_refused_is_said_for_a_cube_not_shown(page, case, cubes, watch):
+@pytest.mark.parametrize("status", [409, 412])
+def test_make_them_match_refused_is_said_for_a_cube_not_shown(page, case, cubes, watch, status):
     """Make them match, refused after the second Cube's rooms are drawn: the
-    page's message line says it, with the first Cube's and the room's name."""
+    page's message line says it, with the first Cube's and the room's name;
+    for a programme changed since it was loaded (412), that nothing was
+    sent."""
     room = cubes.rooms()[0]
-    watch.expected.append((f"/rooms/{room['id']}/program", 409))
+    watch.expected.append((f"/rooms/{room['id']}/program", status))
     cubes.differing = ["monday"]
     name = cubes.name()
     open_tab(page, room, "program")
@@ -812,8 +815,11 @@ def test_make_them_match_refused_is_said_for_a_cube_not_shown(page, case, cubes,
     match.click()
     cubes.wrote(1)
     cubes.choose_second(held=False)
-    cubes.refuse()
+    cubes.refuse(status)
     assert says(page, f"{name}, {room['name']}: "), page.locator("#message").text_content()
+    if status == 412:
+        outdated = page.evaluate("t('prog.outdated')")
+        assert page.locator("#message").text_content() == f"{name}, {room['name']}: {outdated}"
 
 
 @pytest.mark.clock

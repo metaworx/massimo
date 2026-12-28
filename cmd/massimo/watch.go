@@ -30,6 +30,9 @@ func runWatch(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
 	if err := defaultAddr(addr, "watch"); err != nil {
 		return err
 	}
