@@ -26,6 +26,7 @@ import (
 	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // runUserWith runs massimo user with a standard input and returns what
@@ -1019,6 +1020,38 @@ func TestUserPasswordCode(t *testing.T) {
 	for _, args := range [][]string{{"add", "x", "-code", "-no-password"}, {"add", "x", "-code", "-password-stdin"}, {"passwd", "anna", "-code", "-password-stdin"}} {
 		if _, err := runUserWith(t, "", args...); err == nil {
 			t.Errorf("%v taken", args)
+		}
+	}
+}
+
+// user passwd and user rename set the password and end the sessions in one
+// write: where the sessions cannot be ended, nothing changes.
+func TestUserPasswdSessionsStay(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	if _, err := runUserWith(t, "a-pass-001\n", "add", "anna", "-password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	anna, _, _ := st.User(ctx, "anna")
+	if _, _, err := st.AddToken(ctx, anna.ID, store.TokenSession, "browser", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storekit.Raw(t, st).ExecContext(ctx, `CREATE TRIGGER sessions_stay BEFORE UPDATE OF deleted_at ON tokens WHEN old.kind = 'session' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{"passwd anna -password-stdin", "rename anna annabel -password-stdin"} {
+		if _, err := runUserWith(t, "a-pass-002\n", strings.Fields(args)...); err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Errorf("%s: %v", args, err)
+		}
+		if !signsIn(t, st, "anna", "a-pass-001") {
+			t.Errorf("%s: the old password does not hold", args)
 		}
 	}
 }

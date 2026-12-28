@@ -467,6 +467,7 @@
   "err.server_restore_accounts_unconfirmed": "diese Sicherung stammt aus der Zeit vor dem Schlüssel dieser Box: Benutzer, Anmeldung und Integrationen kommen daraus nur ohne jeden Zugang zurück, sobald Sie die Liste bestätigen",
   "err.server_restore_accounts_changed": "was zurückkäme, ist nicht mehr die bestätigte Liste; lesen Sie sie erneut",
   "err.server_restore_accounts_no_users": "die Konten kämen ohne Passwort zurück, und dieser Server hat keinen Benutzer: er verlangte eine Anmeldung, die niemand hat; legen Sie zuerst den Eigentümer an",
+  "err.server_restore_accounts_role": "eine Rolle in dieser Sicherung ist eine, die diese Box unter einem anderen Kürzel führt: ihre Konten würden diese Rolle ändern, deshalb kommen Benutzer und Anmeldung nicht daraus zurück",
   "err.server_restore_restricted": "diese Sicherung stammt aus der Zeit vor dem Schlüssel dieser Box; nichts daraus, was Zugang gibt, wird wiederhergestellt: Umgebungsdatei, TLS-Dateien und Identität bleiben aus",
   "err.server_identity_key_bad": "das lässt sich nicht als Schlüsseldatei lesen: den Text von identity.key angeben",
   "err.server_restore_no_owner": "die Sicherung hat keinen Eigentümer: ihre Benutzer und die Anmeldung wiederherzustellen ließe diesen Server ohne einen",

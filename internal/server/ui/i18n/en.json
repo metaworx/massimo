@@ -467,6 +467,7 @@
   "err.server_restore_accounts_unconfirmed": "this backup is from before this box's key: users, sign-in and integrations come back from it only without anything to sign in with, once you confirm the list of what comes back",
   "err.server_restore_accounts_changed": "what would come back is not the list you confirmed; read it again",
   "err.server_restore_accounts_no_users": "the accounts would come back without a password, and this server has no user: it would ask for a sign-in that nobody has; add its owner first",
+  "err.server_restore_accounts_role": "a role in this backup is one this box has under another role key: its accounts would change that role, so users and sign-in do not come back from it",
   "err.server_restore_restricted": "this backup is from before this box's key, so nothing of it that lets someone in is restored: its env file, its TLS files and its identity stay out",
   "err.server_identity_key_bad": "this does not read as a key file: give the text of identity.key",
   "err.server_restore_no_owner": "the backup has no owner: restoring its users and sign-in would leave this server without one",
