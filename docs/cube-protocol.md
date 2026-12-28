@@ -383,9 +383,12 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
     moved its setpoint to the new programme's temperature 4 s later
     (once, a radiator thermostat; its wall thermostat, not reached yet,
     set it back 50 s later).
-- After a restart of the Cube, a wall thermostat in manual shows as auto first,
+- After a restart of the Cube, or a loss of its connection
+  after which it held no device's state, as after a restart,
+  a wall thermostat in manual shows as auto first,
   with its right setpoint, and as manual again 140 to 290 s later:
-  12 times in four restarts or losses between 2026-11-24 and 12-24,
+  12 times, one restart asked for and three such losses
+  between 2026-11-24 and 12-24,
   all of a Cube's within 10 s of each other, 4¾ to 5½ minutes after the loss.
   No radiator thermostat did.
 - A radiator thermostat's measured temperature (bytes 9 and 10 of its entry)
@@ -1822,11 +1825,13 @@ kept here because they cost time to learn.
 - Does the Cube's push after a `v:` with the time reach every device,
   and what does it cost each?
   A radiator thermostat shows no clock, so it was not seen (2026-11-27).
-- Do radiator thermostats in a room with a wall thermostat switch at their
-  programme's points by their own clocks, or follow the wall thermostat?
+- Whose clock does a radiator thermostat's change show
+  in a room with a wall thermostat of the same week programme?
+  With different programmes it did both:
+  it switched at its own points and took the wall thermostat's
+  ("How devices report", 2026-12-28).
   The estimate of a device's clock takes each device's changes as its own clock's;
-  a radiator thermostat that follows would show the wall thermostat's clock instead
-  (2026-12-09).
+  one that took the wall thermostat's would show that one's clock instead.
 - Which bits of byte 6 say that a window contact is open?
   Massimo reads bit 0x02;
   the original software 1.4.6 counts bits 0-1 with the value 1 or 2 as open,

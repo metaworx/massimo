@@ -8288,8 +8288,8 @@ and `changes` of the event that follows a time without a state
 go from the last known mode, setpoint and holiday end.
 `set_by` is absent on the first state of a device the server knows nothing of,
 and on events from before the server recorded it.
-The times of these rules hold on real devices (December 2026),
-but for the window's, which is not measured.
+The times of these rules were checked on real devices (December 2026);
+a window, an eco switch and a preset's edit were not.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
