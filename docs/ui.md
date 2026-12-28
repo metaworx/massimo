@@ -1679,6 +1679,8 @@ until another message takes the line, its × or a sign-out;
 a success goes after its time and takes no failure away.
 Of the House tile's Send it names the rooms that failed,
 or, where none did, every room.
+The House tile's Send says it there too
+where its panel is closed as the last room is answered, by **Cancel** as well.
 A failed read of the rooms is said below them and taken back once a read works.
 A form's **Save** is not said there: the header's problem list names it.
 As the rooms of another Cube are drawn, the House tile's panel closes
@@ -2296,10 +2298,105 @@ The form's choice of the five sets what it offers and its defaults:
 
 | Choice | Temperature | Duration |
 |--------|-------------|----------|
-| ECO, COMFORT | none: each room's own preset, as its tile's More has them | Permanently or until a date |
+| ECO, COMFORT | none: each room's own preset, as its tile's More has them | Permanently, until a date, or until the next switch point |
 | AUTO | none | none |
 | MANU | a field, the first room's setpoint | Permanently or until a date |
 | Holiday | a field, OFF (4.5) | until a date alone, a week ahead at 06:00 |
+
+**Permanently** is the duration chosen at first.
+ECO and COMFORT's third, **Until {time} (then Auto)**,
+sends each room ticked `auto` with its eco or comfort temperature,
+which holds it until that room's week programme next changes
+its temperature; the room is in Auto again from then on,
+and a holiday of the room ends at the send.
+{time} is the ticked rooms' next switch point by the Cube's clock:
+one time where they share it, else the first and the last,
+as "17:00–22:00".
+A time within the next 24 hours, exactly 24 hours among them,
+is written as its time of day alone, tomorrow's 06:00 seen at 20:00 so,
+a later one with its date,
+and every one with its date where the Cube's time is unknown,
+in the choice and in the result line,
+whatever the browser's clock and time zone are.
+A room whose programme never changes its temperature
+has no switch point and is passed over there,
+and where none of the ticked rooms has one, the choice reads
+**Until the next switch point (then Auto)**.
+As in MORE, a switch point is no longer named from a minute before it
+by the Cube's clock: where that of a ticked room has come,
+or a ticked room's programme cannot be read,
+the choice reads so too, rather than name the other rooms' times alone.
+It follows the rooms ticked.
+The week programmes are read while the form is open,
+each of the room's own Cube:
+every room's with ECO or COMFORT chosen,
+for the switch points,
+and with AUTO or MANU those of the ticked rooms on holiday alone,
+as it opens, every minute,
+a minute before a switch point or a holiday's end and right after a switch point.
+Each room's line of the result names its own time as just read,
+or "until the next switch point" where that is unknown or has come.
+A long send can cross a switch point:
+a room reached after it holds the temperature until its next one.
+
+**Send ends a room's holiday** wherever it sends `auto` or `manual`:
+for AUTO, for MANU, ECO and COMFORT permanently
+and until the next switch point.
+With such a choice a line above **Send**
+names each ticked room that is on holiday,
+one thermostat on holiday enough, with the holiday's end,
+and says that sending ends it:
+"Sending ends the holiday in: Kitchen (until 17:00), Office."
+A holiday that counts as over, from a minute before its end
+by the Cube's clock, is not named;
+one whose end is unknown is named without it.
+The Cube's clock comes with a room's week programme:
+where that cannot be read, the room is named all the same,
+and the line adds that it could not check
+whether the holiday is still on there.
+A screen reader is told of the line.
+A choice with an end, **Until** a date or **Holiday**,
+sends a holiday, which takes the place of the room's, and names none.
+
+With a choice that sends `auto` or `manual`,
+**Send** reads the rooms once more,
+and the week programmes it goes by,
+those of the Cube whose rooms are drawn,
+and judges them by that Cube's clock.
+Where other rooms would then be on holiday,
+where the rooms ticked would be others,
+or where the choice until the next switch point, chosen, would read otherwise,
+as after a holiday or a programme changed elsewhere
+or in a tab that slept,
+the panel follows, nothing is sent and the result line says so.
+Where the rooms cannot be read, nothing is sent either.
+Another Cube chosen in the header while those reads are out,
+or before **Send**, its rooms not yet there, drops nothing:
+the rooms of the Cube the form was of are written to,
+as **Send** was pressed.
+Where the form has closed with the other Cube's rooms,
+that Cube is read once more, and where nothing is sent to it,
+the message line says so with the Cube's name.
+The message line says it too while the form still shows that Cube's rooms
+and another is chosen.
+A press is dropped where the form is closed,
+or the mode, the duration, the rooms ticked
+or the temperature, where the mode takes it, are changed,
+while those reads are out, and by a sign-out;
+and for half a second after that line's rooms,
+or the chosen switch point, change by themselves,
+a press does nothing.
+
+A holiday can still end unnamed:
+that of a thermostat that has reported no state;
+one set elsewhere in a room
+whose last write from this page is still waited for,
+which may not show;
+and one set elsewhere while the rooms are being written.
+
+Where another choice does not offer the duration chosen,
+**Permanently** is what it shows and sends,
+and ECO or COMFORT chosen again have their third back.
 
 Another choice in the form gives its defaults
 to a temperature and an end the user has not changed,
@@ -6960,7 +7057,8 @@ the problems of a tile's head and of a device's row with their label,
 the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
 `Presets.tsx` MORE's Eco and Comfort with their boxes,
-and the next switch point they name (`useNextSwitch`),
+and the next switch point they name (`useNextSwitch`,
+`useNextSwitches` for the House panel's rooms),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,

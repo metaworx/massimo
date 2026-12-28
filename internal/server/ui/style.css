@@ -2054,6 +2054,9 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 }
 .tile-result.ok { color: var(--ok); }
 .tile-result.bad { color: var(--bad); }
+/* The House panel's line of the rooms whose holiday Send ends: it stays in the page for a screen reader to be told, and takes no room while empty. */
+.house-holidays { margin: 0; }
+.house-holidays > :not(:empty) { display: block; margin: 8px 0; }
 
 /* devices */
 .devices { padding: 0 14px 8px; border-top: 1px solid var(--line); }
