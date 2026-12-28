@@ -1597,7 +1597,7 @@ The nightly app has another package: it is in `assetlinks.json`,
 so that a link can be tried before a release,
 and the button, which names the release's package, does not reach it.
 The page points to the home for how to install the app.
-An invitation's link (docs/app.md, "An invitation's link") holds a login name
+An invitation's link (docs/app.md, "How the page uses it") holds a login name
 besides, and a one-time code for a guest who has none yet:
 the page names who is invited, shows a malformed value nowhere,
 gives the code to the app in the `intent:` alone, never in a bare `massimo:`
