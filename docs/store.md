@@ -4297,7 +4297,8 @@ which is a scope that grants no room.
   (`Stay.LocalRange` and `Stay.Instants` give the dates, `""` and the zero time
   for an open end).
 - A user's scope is not a capability:
-  `units.read` and `units.control` do not exist before AP HeatSource.
+  `units.read` and `units.control` are kept in a scoped user's set;
+  the unit routes are unscoped until HeatSource's Block 9.
 
 ### Later: ownership per Cube
 
