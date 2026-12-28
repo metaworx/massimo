@@ -114,7 +114,8 @@ Several clients may be connected at the same time.
 | `q:` | closes the connection |
 | `s:`, `r:` | passed through the queue; the Cube's `S:` is relayed |
 | `m:` | passed through, `A:` relayed, the server's copy of the metadata updated |
-| `z:`, `t:`, `v:`, `f:`, `u:`, `i:`, `a:`, `w:`, `e:`, `d:` | passed through, the reply relayed |
+| `z:`, `t:`, `v:`, `f:`, `u:`, `i:`, `w:`, `e:`, `d:` | passed through, the reply relayed |
+| `a:` | the factory reset: passed through only in an opened window, see "Factory reset" |
 | `n:`, `x:` | pairing through the server, see below |
 
 Passed-through lines go to the Cube exactly as sent, one queue entry per line,
@@ -331,6 +332,37 @@ While the server sends a settings run to the Cube,
 a client's week programme, temperature, valve, display and key lock commands
 get the same discarded answer and are not sent;
 setpoints pass (docs/api-v1.md, "The settings lock").
+
+## Factory reset
+
+`a:` sets the Cube back to its factory state:
+its rooms, devices and programmes are lost.
+The proxy does not pass a client's `a:` on and sends it no reply,
+since an invented `A:` would claim a reset that did not happen;
+the log says `proxy_reset_refused`, with the client's address.
+`A:` is treated as `a:`.
+A line with a carriage return, a NUL or another control character inside
+is dropped as not a protocol line,
+so that no `a:` hides behind another command.
+
+A holder of `factory.reset` can allow it for a short time:
+"Allow factory reset" in the Cube's settings, in expert mode
+(shown with `cubes` or `pair`, which the panel needs),
+or `POST /api/v1/cubes/{sn}/proxy/reset-window`
+(docs/api-v1.md), 60 s by default, 300 s at most.
+The window closes when the Cube answers a passed `a:` with `A:`;
+an `a:` without an answer leaves it open until it ends,
+and while one is under way, another is refused.
+It passes only to the Cube of its listener, while the server is connected to it,
+and not while a restore, a settings run or another change of the Cube
+is going.
+What waits for its turn is not sent once the window is closed or over,
+the client has left or the Cube at the address is another.
+A restart of the server closes it.
+The log says who opened the window and what became of the `a:`.
+
+The server's own factory reset, on Maintenance
+(`POST /api/v1/cubes/{sn}/factory-reset`), needs no window.
 
 ## Discovery
 

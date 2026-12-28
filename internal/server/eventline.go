@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
 )
@@ -49,6 +50,7 @@ var (
 		"proxy_delete_refused": "proxy: delete refused",
 		"proxy_pairing":        "proxy: pairing for a client",
 		"proxy_warning":        "proxy: warning",
+		"proxy_reset_refused":  "proxy: factory reset refused, no window open",
 		"device_forgotten":     "device forgotten",
 		"backup":               "backup taken",
 		"reboot":               "reboot requested",
@@ -89,6 +91,19 @@ func eventMessage(ev event) string {
 	case "proxy_refused":
 		if ev.Summary["why"] == "connections" {
 			return "proxy: too many connections from the address, refusing client"
+		}
+	case "proxy_reset_refused":
+		switch ev.Summary["why"] {
+		case proxy.ResetWaiting:
+			return "proxy: factory reset refused, another one waits for the cube"
+		case proxy.ResetBusy:
+			return "proxy: factory reset refused, a restore, a settings run or a change of the cube is going"
+		case proxy.ResetWrongCube:
+			return "proxy: factory reset refused, the cube connected is not the listener's"
+		case proxy.ResetOffline:
+			return "proxy: factory reset refused, the cube is not connected"
+		case proxy.ResetDropped:
+			return "proxy: factory reset not sent, the window closed, the client left or the cube changed before its turn"
 		}
 	case "proxy_discarded":
 		if ev.Summary["why"] == "rate" {
