@@ -485,8 +485,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_disconnected":
       return t("log.sum.proxyDisconnected", { remote: s.remote || "–" });
     case "proxy_refused":
-      return t("log.sum.proxyRefused", { remote: s.remote || "–" });
+      return t(s.why === "connections" ? "log.sum.proxyRefusedConnections" : "log.sum.proxyRefused", { remote: s.remote || "–" });
     case "proxy_discarded":
+      if (s.why === "rate") return t("log.sum.proxyDiscardedRate", { remote: s.remote || "–" });
       if (s.why === "locked") return t("log.sum.proxyLocked", { remote: s.remote || "–" });
       return t("log.sum.proxyDiscarded", { remote: s.remote || "–", duty: num(s.duty_pct) });
     case "proxy_deleted":

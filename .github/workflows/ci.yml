@@ -1789,9 +1789,9 @@ jobs:
           cache: false
       - name: Identifiers
         run: MASSIMO_ENV_FILE=/dev/null go test ./tools/identifiers
-      # The documents' links and cited headings (tools/doccheck;
-      # GUIDELINES/project/CI.md, section 4), here as scripts and not Go
-      # tests, so that a change of documents alone stays a cheap run. Each
+      # The documents' links and cited headings, and the settings' rows
+      # (tools/doccheck; GUIDELINES/project/CI.md, section 4), here as
+      # scripts and not Go tests, so that a change of documents alone stays a cheap run. Each
       # first tests itself on a throwaway repository.
       - name: Documents
         run: |
@@ -1799,6 +1799,8 @@ jobs:
           python3 tools/doccheck/links.py
           python3 tools/doccheck/headings.py --self-test
           python3 tools/doccheck/headings.py
+          python3 tools/doccheck/settings.py --self-test
+          python3 tools/doccheck/settings.py
       # HEAD..HEAD, an empty range, reads no commit message: a push to main,
       # and a pull request of Dependabot's, whose messages cannot take the
       # project's form (GUIDELINES/project/CI.md, "Dependabot and the

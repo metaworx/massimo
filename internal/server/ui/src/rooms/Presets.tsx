@@ -26,6 +26,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ProgramWithTag } from "../api";
+import { boxArrows } from "../shared/boxarrows";
 import { Float } from "../shared/float";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
@@ -129,17 +130,6 @@ function holidayStill(until: string, s: Switch): string {
   return time ? t("room.holidayStillTime", { time }) : t("room.holidayStill", { until: fmtUntil(until) });
 }
 
-/** arrows moves between the box's entries with ArrowDown and ArrowUp, round at the ends, and keeps the keys from More's own arrows. */
-function arrows(ev: KeyboardEvent) {
-  if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  const items = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-  const i = items.indexOf(document.activeElement as HTMLButtonElement);
-  const by = ev.key === "ArrowDown" ? 1 : -1;
-  items[(i + by + items.length) % items.length]?.focus();
-}
-
 /**
  * Preset is More's entry of the room's eco or comfort temperature (which,
  * temp as read, undefined before) with its box, open while open says: seen
@@ -224,7 +214,7 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
     <>
       <MenuItem cls={"menu-" + which} buttonRef={button} box={{ id, open }} label={name} subCls="more-temp" sub={temp === undefined ? "" : fmtSetpoint(temp)}
         after={<Icon symbol="icon-chevron-down" cls="ni preset-caret" />} disabled={off} keepOpen onClick={toggle} />
-      <div onKeyDown={arrows}>
+      <div onKeyDown={boxArrows}>
         <Float button={button} id={id} cls="preset-box" align="left" open={open} onClose={close} focus="button:not(:disabled)" leave label={name}>
           <MenuItem cls="preset-manual" blank label={t("room.presetPermanent")} disabled={off} keepOpen onClick={press(() => choose("manual"))} />
           {/* keyed: an entry that takes the other's place is another button, so the focus does not stay on it */}
