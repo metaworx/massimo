@@ -82,6 +82,10 @@ func main() {
 	case "credits":
 		err = runCredits(rest)
 	case "version", "--version", "-v", "-V":
+		if len(rest) > 0 {
+			err = fmt.Errorf("version: unexpected argument %q", rest[0])
+			break
+		}
 		fmt.Println(versionString())
 	case "help", "-h", "--help":
 		usage()

@@ -80,6 +80,9 @@ See packaging/README.md.
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
 	if *purge && !*remove {
 		return errors.New("-purge goes with -remove")
 	}
