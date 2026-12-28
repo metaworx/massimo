@@ -13,8 +13,10 @@
  * for, the restore shown and the one sent; a backup taken by hand (POST
  * …/backups), deleted (DELETE …/backups/{id}), a download of the Cube as
  * it is now or of a stored backup, a restore's plan (POST
- * …/restore/plan) and its steps sent (POST …/restore), followed on the
- * event stream. Each box has its own message line and its format. An
+ * …/restore/plan) and its steps sent (POST …/restore), and the Cube's
+ * restore as the server keeps it (GET …/restore), read with the list and
+ * again at the stream's events, so that another user and a reload see it,
+ * with its abort and retry. Each box has its own message line and its format. An
  * answer after a sign-out is dropped (shared/session.ts). The Cubes the
  * server keeps backups of and does not serve (unserved) are its list of
  * them (GET /api/v1/backups/unserved, AP BackupWatch v1.0, D4-B and
@@ -22,7 +24,7 @@
  * those discovery does not hear.
  */
 
-import type { BackupList, RestorePlan, StoredBackup, UnservedCube } from "../api";
+import type { BackupList, ConfigRun, Device, RestorePlan, RestoreState, RestoreStep, StoredBackup, UnservedCube } from "../api";
 import type { Outcome } from "../shared/action";
 import { sharedReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
@@ -41,22 +43,12 @@ export interface Plan {
   plan: RestorePlan;
 }
 
-/** A restore sent: its id once the server has one, each step's outcome, its state, the steps the Cube took and its error, with its code and params where it has them (refusalText says it). */
-export interface Run {
-  id: string;
-  results: ({ ok: boolean; error?: string } | undefined)[];
-  state: string;
-  sent?: number;
-  error?: string;
-  code?: string;
-  params?: Record<string, unknown>;
-}
-
 /**
  * Per serial, what the Cube has: its list, whether the server keeps its
  * backups (history) and whether the list was loaded, when its
  * configuration changed and when the automatic backup follows, the
- * comparisons by backup id, the restore shown and the one sent.
+ * comparisons by backup id, the restore planned (plan) and the Cube's
+ * restore as the server last answered it.
  */
 export const cubeData = liveMap(() => ({
   list: [] as StoredBackup[],
@@ -66,9 +58,20 @@ export const cubeData = liveMap(() => ({
   due: null as string | null,
   diff: {} as Record<number, { steps?: { what?: string }[] }>,
   plan: null as Plan | null,
-  run: null as Run | null,
+  /** The restore going or over, null where there is none or it was not read. */
+  restore: null as RestoreState | null,
+  /** A send, a retry or an abort is under way. */
+  sending: false,
+  /** Its progress view open; null until the user opens or closes it, or it is seen running (then open). */
+  open: null as boolean | null,
+  /** Why an interrupted restore ended (GET …/config/run), "" where not known. */
+  why: "",
+  /** The Cube's devices once a restore is over with steps not done, to name those not in their planned room. */
+  devices: null as Device[] | null,
   /** The place whose box asked for the plan shown, which brings it into view once (PlanBox); "" once it has. */
   asked: "",
+  /** The place whose progress view takes the focus once drawn, after a send or a retry. */
+  focus: "",
 }));
 
 /** Per place ("cube" or "sys") and serial, a box's message line and the format of its downloads. */
@@ -77,8 +80,30 @@ export const boxUI = liveMap(() => ({ said: null as Outcome | null, format: "yam
 /** Per serial, its fold in Cube backups open; a single Cube's is open at first. */
 export const foldUI = liveMap(() => ({ open: null as boolean | null }));
 
-/** The serials whose data the region holds, for the restore events and a sign-out. */
+/** The serials whose data the region holds, for the stream's events and a sign-out. */
 const known = new Set<string>();
+
+/** Per serial, the number of the last read of its restore asked for and of the last answer taken, so that an older answer never draws over a newer. */
+const reads = new Map<string, { asked: number; taken: number }>();
+
+function readsOf(serial: string) {
+  let r = reads.get(serial);
+  if (!r) reads.set(serial, r = { asked: 0, taken: 0 });
+  return r;
+}
+
+/** The step states of a step that went to the Cube. */
+const DONE = new Set(["sent", "confirmed", "unconfirmed"]);
+
+/** stepDone says whether a step went to the Cube. */
+export function stepDone(s: RestoreStep): boolean {
+  return DONE.has(s.state || "");
+}
+
+/** stillGoing says whether a restore is running, or its last step is still being sent after an abort. */
+export function stillGoing(r: RestoreState | null): boolean {
+  return r?.state === "running" || !!r?.steps?.some((s) => s.state === "sending");
+}
 
 /** of is a Cube's data, by its serial. */
 export function of(serial: string) {
@@ -122,9 +147,10 @@ export async function loadUnserved(): Promise<void> {
   if (stillSession(n)) unservedList.cubes = r || [];
 }
 
-/** running says whether a restore sent to the Cube runs: its Restore… and Restore from file… are off meanwhile, in both places. */
+/** running says whether a restore of the Cube goes or is being sent: its Restore… and Restore from file… are off meanwhile, in both places. */
 export function running(serial: string): boolean {
-  return of(serial).run?.state === "running";
+  const c = of(serial);
+  return c.sending || c.restore?.state === "running";
 }
 
 /** loadBackups reads a Cube's list; a 503 says that the server keeps none of it (no row in its store). */
@@ -148,12 +174,87 @@ async function loadBackups(serial: string): Promise<void> {
   }
   b.loaded = true;
   // a stored backup's plan goes with the backup, once a load no longer lists it
-  if (b.plan?.backup && !b.run && !b.list.some((x) => x.id === b.plan?.backup)) b.plan = null;
+  if (b.plan?.backup && !b.sending && !b.list.some((x) => x.id === b.plan?.backup)) b.plan = null;
 }
 
-/** readList reads a Cube's list and draws its boxes; a failure is said in each of them. */
+/**
+ * takeRestore keeps the server's answer on a Cube's restore. Another
+ * restore than the one kept is shown open where it runs and closed where it
+ * is over; one seen running stays open at its end, which reads the list
+ * again. Once over with steps not done, the devices are read, and for an
+ * interrupted one why it ended.
+ */
+function takeRestore(serial: string, answer: RestoreState | null): void {
+  const c = of(serial);
+  const old = c.restore;
+  const next = answer && answer.state !== "none" ? answer : null;
+  if (next?.id !== old?.id) {
+    c.open = null;
+    c.why = "";
+    c.devices = null;
+  }
+  c.restore = next;
+  if (!next) return;
+  if (next.state === "running") {
+    if (c.open === null) c.open = true;
+    c.why = "";
+    return;
+  }
+  if (old?.id === next.id && old?.state === "running") void refreshBackups(serial);
+  if (next.steps?.some((s) => s.device && !stepDone(s))) void readDevices(serial);
+  if (next.code === "restore_interrupted" && !c.why) void readWhy(serial, next.id || "");
+}
+
+/** readDevices reads the Cube's devices; a failure leaves the rooms unnamed. */
+async function readDevices(serial: string): Promise<void> {
+  const n = session();
+  try {
+    const d = await api<Device[]>("GET", cubePath(serial) + "/devices");
+    if (stillSession(n)) of(serial).devices = d || [];
+  } catch {
+    // the list of steps not done still says what is missing
+  }
+}
+
+/** readWhy reads why the restore id ended as interrupted, which the Cube's run says. */
+async function readWhy(serial: string, id: string): Promise<void> {
+  const n = session();
+  try {
+    const run = await api<ConfigRun>("GET", cubePath(serial) + "/config/run");
+    if (stillSession(n) && run?.id === id && of(serial).restore?.id === id) of(serial).why = run.why || "";
+  } catch {
+    // the end is said without its reason
+  }
+}
+
+/** readRestore reads a Cube's restore, none of a Cube that is not served; a read that fails leaves what was shown. */
+export async function readRestore(serial: string): Promise<void> {
+  // on a load onto the page the chosen Cube is read before the page knows its Cubes: only one known as not served is left out
+  if (!serial || !can("read") || unserved().some((c) => c.serial === serial)) return;
+  const n = session();
+  const seq = ++readsOf(serial).asked;
+  let r: RestoreState | null;
+  try {
+    r = await api<RestoreState>("GET", cubePath(serial) + "/restore");
+  } catch {
+    return; // the box's other reads say what fails
+  }
+  if (!stillSession(n) || seq < readsOf(serial).taken) return;
+  readsOf(serial).taken = seq;
+  takeRestore(serial, r);
+}
+
+/** answered takes an answer a change brought, over any read still on its way. */
+function answered(serial: string, r: RestoreState): void {
+  const x = readsOf(serial);
+  x.taken = ++x.asked;
+  takeRestore(serial, r);
+}
+
+/** readList reads a Cube's list and its restore and draws its boxes; a failure of the list is said in each of them. */
 async function readList(serial: string): Promise<void> {
   const n = session();
+  void readRestore(serial);
   try {
     await loadBackups(serial);
   } catch (e) {
@@ -260,7 +361,6 @@ async function showPlan(place: string, serial: string, src: Omit<Plan, "plan">):
     if (!stillSession(n) || running(serial)) return false;
     const c = of(serial);
     c.plan = { ...src, plan };
-    c.run = null;
     c.asked = place;
     return true;
   } catch (e) {
@@ -281,85 +381,111 @@ export async function planFile(place: string, serial: string, file: File): Promi
   return showPlan(place, serial, { title: t("restore.planFile", { file: file.name }), body: text, type: yaml ? "application/yaml" : "application/json" });
 }
 
-/** closePlan takes the restore shown away. */
-export function closePlan(serial: string): void {
-  const c = of(serial);
-  c.plan = null;
-  c.run = null;
+/** planBefore shows the plan of the backup taken before the restore, the only undo. */
+export function planBefore(place: string, serial: string, id: number): Promise<boolean> {
+  return showPlan(place, serial, { title: t("restore.planBefore"), backup: id });
 }
 
-/** sendRestore sends the plan's steps; the stream then says how each went. */
+/** closePlan takes the restore planned away. */
+export function closePlan(serial: string): void {
+  of(serial).plan = null;
+}
+
+/** going shows the restore the server has taken, until its first read: its progress view open, taking the focus. */
+function going(place: string, serial: string, id: string, steps: RestoreStep[]): void {
+  const c = of(serial);
+  c.plan = null;
+  c.open = null;
+  c.focus = place;
+  answered(serial, { id, state: "running", steps, started: new Date().toISOString() });
+}
+
+/** sendRestore sends the plan's steps; a refusal leaves the plan and is said. */
 export async function sendRestore(place: string, serial: string): Promise<void> {
   const c = of(serial);
   const p = c.plan;
-  if (!p || c.run) return;
+  if (!p || running(serial)) return;
   const n = session();
+  say(place, serial, "");
   let q = "?plan=" + encodeURIComponent(p.plan.plan);
   if (p.backup) q += "&backup=" + p.backup;
-  c.run = { id: "", results: [], state: "running" };
+  c.sending = true;
   try {
     const r = (await (await apiRaw("POST", cubePath(serial) + "/restore" + q, p.body, p.type)).json()) as { id: string };
     if (!stillSession(n)) return;
-    if (c.run && !c.run.id) c.run = { ...c.run, id: r.id };
+    going(place, serial, r.id, (p.plan.steps || []).map((s) => ({ ...s, state: "waiting" })));
+    void readRestore(serial);
   } catch (e) {
-    if (!stillSession(n)) return;
-    c.run = null;
-    say(place, serial, t("restore.refused", { error: (e as Error).message }), false);
+    if (stillSession(n)) say(place, serial, t("restore.refused", { error: (e as Error).message }), false);
+  } finally {
+    if (stillSession(n)) c.sending = false;
   }
 }
 
-/** A restore's event of the stream, restore_step or restore_done. */
+/** retryRestore sends the steps not done of the restore that is over. */
+export async function retryRestore(place: string, serial: string): Promise<void> {
+  const c = of(serial);
+  const r = c.restore;
+  if (!r?.id || running(serial)) return;
+  const n = session();
+  say(place, serial, "");
+  c.sending = true;
+  try {
+    await api("POST", cubePath(serial) + "/restore?retry=" + encodeURIComponent(r.id));
+    if (!stillSession(n)) return;
+    c.focus = place;
+    c.open = true;
+    answered(serial, { ...r, state: "running", waiting: undefined, finished: undefined, error: undefined, code: undefined, params: undefined,
+      steps: (r.steps || []).map((s) => (stepDone(s) ? s : { ...s, state: "waiting", why: undefined, result: undefined })) });
+    void readRestore(serial);
+  } catch (e) {
+    if (!stillSession(n)) return;
+    say(place, serial, t("restore.refused", { error: (e as Error).message }), false);
+    await readRestore(serial);
+  } finally {
+    if (stillSession(n)) c.sending = false;
+  }
+}
+
+/** abortRestore aborts the running restore; resolves to whether it was taken. */
+export async function abortRestore(place: string, serial: string): Promise<boolean> {
+  const n = session();
+  say(place, serial, "");
+  try {
+    const r = await api<RestoreState>("DELETE", cubePath(serial) + "/restore");
+    if (!stillSession(n)) return false;
+    answered(serial, r);
+    return true;
+  } catch (e) {
+    if (!stillSession(n)) return false;
+    say(place, serial, t("restore.abortFailed", { error: (e as Error).message }), false);
+    await readRestore(serial); // over meanwhile
+    return false;
+  }
+}
+
+/** An event of the stream about a restore: restore_started, restore_step, restore_done or a restore's config_run. */
 export interface RestoreEvent {
   kind?: string;
   cube?: string;
-  restore?: { id: string; step?: number; ok?: boolean; error?: string; code?: string; params?: Record<string, unknown>; state?: string; sent?: number };
+  summary?: Record<string, unknown>;
 }
 
-/**
- * restoreEvent takes the stream's restore_step and restore_done of a
- * restore a box sent: the Cube whose run has its id, or the one whose run
- * has none yet, its Cube named in the event where it is.
- */
+/** restoreEvent reads the restore of the event's Cube again, the stream's Cube where the event names none. */
 export function restoreEvent(ev: RestoreEvent): void {
-  const r = ev?.restore;
-  if (!r) return;
-  const runs = [...known].map((s) => [s, cubeData.of(s)] as const).filter(([, b]) => b.run);
-  const found = runs.find(([, b]) => b.run?.id === r.id) || runs.find(([s, b]) => !b.run?.id && (!ev.cube || ev.cube === s));
-  if (!found) return;
-  const [serial, b] = found;
-  const run = { ...(b.run as Run), id: r.id };
-  if (ev.kind === "restore_step") {
-    run.results = [...run.results];
-    run.results[(r.step || 1) - 1] = { ok: !!r.ok, error: r.error };
-  } else {
-    run.state = r.state || (r.ok ? "done" : "failed");
-    run.sent = r.sent;
-    run.error = r.error;
-    run.code = r.code;
-    run.params = r.params;
-    refreshBackups(serial);
-  }
-  b.run = run;
+  const serial = ev?.cube || state.serial;
+  if (serial && known.has(serial)) void readRestore(serial);
 }
 
-/**
- * resynced takes a resync of the stream, after which what it lost will not
- * come (app.js): a restore still running is shown as one whose end the
- * page did not see, the log saying how it ended, and no longer counts as
- * running, so that its Cube's Restore buttons are back; the server
- * refuses a second restore while one runs, as before.
- */
+/** resynced takes a resync of the stream, which lost what restores said meanwhile (app.js): each is read again. */
 export function resynced(): void {
-  for (const s of known) {
-    const b = cubeData.of(s);
-    if (b.run?.state !== "running") continue;
-    b.run = { ...b.run, state: "unseen" };
-  }
+  for (const s of known) void readRestore(s);
 }
 
 /** forgetBackups forgets what the boxes kept of the user who was signed in (MassimoParts.signedOut): every Cube's data and every box's message; a read under way is not taken by the next user (sharedReader). */
 export function forgetBackups(): void {
   known.clear();
+  reads.clear();
   cubeData.clear();
   boxUI.clear();
   foldUI.clear();

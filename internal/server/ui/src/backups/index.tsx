@@ -91,6 +91,11 @@ const backups = register("backups", {
   resynced,
 });
 
+/** serverEvent follows the other events of a restore, one started by another user and its waiting among them (index.ts). */
+export function serverEvent(ev: RestoreEvent): void {
+  if (ev.kind === "restore_started" || (ev.kind === "config_run" && ev.summary?.kind === "restore")) restoreEvent(ev);
+}
+
 /** MassimoParts.backups, as index.ts declares it. */
 export type BackupsPart = typeof backups;
 
