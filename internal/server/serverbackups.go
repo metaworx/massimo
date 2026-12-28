@@ -370,7 +370,7 @@ func (s *Server) reportServerBackup(outs []serverbackup.Outcome, trigger serverb
 // it again, or a backup made, for a backup that failed; a check that
 // found a copy changed, a later check on that target.
 func serverBackupSettles(alert, later *event) bool {
-	if summaryText(later, "outcome") != "ok" || summaryText(later, "target") != summaryText(alert, "target") {
+	if summaryText(later, "target") != summaryText(alert, "target") {
 		return false
 	}
 	switch step := summaryText(alert, "step"); step {

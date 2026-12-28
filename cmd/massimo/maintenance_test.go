@@ -80,8 +80,24 @@ func TestMaintenanceCommands(t *testing.T) {
 	if out, err := runMaintenanceWith(t, "status"); err != nil || !strings.Contains(out, "proxies: closed by a running server") {
 		t.Errorf("status without -proxies keep: %q %v", out, err)
 	}
+	// The alert a server raised for the mode on: off's line settles it.
+	on := store.Event{Kind: "maintenance", Source: "server", Level: store.LevelWarn, Time: time.Now(),
+		Data: []byte(`{"kind":"maintenance","source":"server","level":"warn","summary":{"on":true}}`)}
+	if err := st.InsertEvent(ctx, on); err != nil {
+		t.Fatal(err)
+	}
+	alert, err := st.NewestEventID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, open, err := st.OpenEvent(ctx, alert); err != nil || !open {
+		t.Fatalf("the alert before off: open %v (%v)", open, err)
+	}
 	if out, err := runMaintenanceWith(t, "off"); err != nil || !strings.Contains(out, "maintenance mode is off") {
 		t.Errorf("off: %q %v", out, err)
+	}
+	if _, open, err := st.OpenEvent(ctx, alert); err != nil || open {
+		t.Errorf("the alert after off: open %v (%v)", open, err)
 	}
 	if m, err := st.Maintenance(ctx); err != nil || m.On {
 		t.Errorf("after off: %+v %v", m, err)

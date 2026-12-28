@@ -16,6 +16,11 @@
  * Mark seen, the lines shown with Mark shown as seen, one by one (D5-A);
  * opening the log marks nothing. An alert of a kind that only a person
  * settles is settled with its line's Settle, for everyone (D10-B). The
+ * server answers a page of them, the newest: where older ones follow, the
+ * counts say so ("1000+"; "0+" where the server found none to list as far
+ * as it read) and Open alerts offers them (loadOlderAlerts);
+ * while it works them out, after an update or a restore, what was read
+ * before stays and Open alerts says so (AP AlertsStored, D4-A, D7-A). The
  * marks follow a signed-in user with the capability preferences (the
  * preference log.seen); else this browser keeps them. The page global
  * logAlerts (log.js) is this file's state.
@@ -49,14 +54,18 @@ interface Seen {
 
 /** logAlerts is the log's open alerts, each field a signal underneath. */
 export const logAlerts = live({
-  /** Every open alert, newest first, each with whether it is seen. */
+  /** The open alerts read, newest first, each with whether it is seen: every one unless more. */
   list: [] as OpenAlert[],
   /** The unseen ones' ids to their levels: the lines highlighted. */
   levels: new Map<number, string>(),
   /** The ids of those a person settles (settle). */
   settles: new Set<number>(),
-  /** The worst open alert's level, seen or not: error, warn or "". */
-  level: "",
+  /** The worst open alert's level, seen or not, read or not: error, warn or "". */
+  level: "" as LogAlerts["level"],
+  /** Older open alerts follow those read (loadOlderAlerts). */
+  more: false,
+  /** The server is working the open alerts out: the list is as it was. */
+  pending: false,
   /** The marks. */
   seen: { all: 0, lines: [] } as Seen,
   /** Whose marks seen holds: the user's name, "" for this browser's, null before they are read. */
@@ -180,29 +189,56 @@ export function onAlertLines(take: (lines: LogLine[]) => void): void {
 let asked = 0;
 let taken = 0;
 
+/** How many pages of the open alerts are read: one more with each loadOlderAlerts, one again once the log shows them no more. */
+let pages = 1;
+
+/** readPages asks for the open alerts' pages, one after the other, as many as pages says: one answer of them all, newest first, since the first page has the devices' flags whatever their age, pending where any is. */
+async function readPages(lines: boolean): Promise<LogAlerts> {
+  const url = "api/v1/log/alerts?seen=true" + (lines ? "&lines=true" : "");
+  const all: LogAlerts = { level: "", alerts: [] };
+  for (let i = 0; i < pages; i++) {
+    const a = await api<LogAlerts>("GET", url + (all.next_before ? "&before=" + all.next_before : ""));
+    if (a?.pending) return a;
+    if (!i) all.level = a?.level || "";
+    all.alerts = all.alerts.concat(a?.alerts || []);
+    all.more = !!a?.more;
+    all.next_before = a?.next_before;
+    if (!all.more || !all.next_before) break;
+  }
+  all.alerts.sort((x, y) => y.id - x.id);
+  return all;
+}
+
 /**
- * readLogAlerts asks for every open alert, the seen ones too, with their
+ * readLogAlerts asks for the open alerts, the seen ones too, the pages
+ * read before (readPages), with their
  * lines where lines is true, and takes them: each seen where the server
  * or the page's marks say so (a mark on its way to the server counts);
  * ☰'s sign and the lines' highlights follow, and the lines go to the log
  * (onAlertLines). An answer that comes after a sign-out, or after the
  * answer of a later question, is dropped. It resolves to the request's
- * error where it failed, which leaves everything as it was, else null.
+ * error where it failed, which leaves everything as it was, else null; an
+ * answer that they are being worked out leaves it too, and says so
+ * (logAlerts.pending).
  */
 export async function readLogAlerts(lines: boolean): Promise<Error | null> {
   const n = session();
   if (!(await loadLogSeen()) || !stillSession(n)) return null;
   const q = ++asked;
-  let a: LogAlerts | null;
+  if (!lines) pages = 1;
+  let a: LogAlerts;
   try {
-    a = await api<LogAlerts>("GET", "api/v1/log/alerts?seen=true" + (lines ? "&lines=true" : ""));
+    a = await readPages(lines);
   } catch (e) {
     return e as Error; // the sign stays as it was
   }
   if (!stillSession(n) || q < taken) return null;
   taken = q;
-  const list = ((a && a.alerts) || []).map((x): OpenAlert => ({ ...x, seen: x.seen === true || marked(x.id) }));
-  setLogAlerts(list);
+  logAlerts.pending = !!a.pending;
+  if (a.pending) return null;
+  logAlerts.more = !!a.more;
+  const list = a.alerts.map((x): OpenAlert => ({ ...x, seen: x.seen === true || marked(x.id) }));
+  setLogAlerts(list, a.level);
   if (lines) {
     alertLines(
       list
@@ -223,31 +259,45 @@ export async function loadLogAlerts(): Promise<void> {
   await readLogAlerts(logState.open && logState.level === LOG_OPEN);
 }
 
+/** loadOlderAlerts reads the next page of the open alerts beside those read, for the log that shows them; a failure is said on the message line and leaves them as they were. */
+export async function loadOlderAlerts(): Promise<void> {
+  if (!logAlerts.more || logState.loading) return;
+  const n = session();
+  const gen = logState.gen;
+  pages++;
+  logState.loading = true;
+  const failed = await readLogAlerts(true);
+  if (gen === logState.gen) logState.loading = false;
+  if (!failed) return;
+  pages = Math.max(1, pages - 1);
+  if (stillSession(n)) showMessage(t("log.cannotLoad", { error: failed.message }), false, true);
+}
+
 /** sameLevels says whether two maps of ids to levels are the same, in order. */
 function sameLevels(a: Map<number, string>, b: Map<number, string>): boolean {
   return [...a].join() === [...b].join();
 }
 
-/** setLogAlerts takes the open alerts; the lines whose level or Settle changed are drawn again, alone. */
-function setLogAlerts(list: OpenAlert[]): void {
+/** setLogAlerts takes the open alerts read and the worst level of all, the list's where none is given, warn where older ones follow; the lines whose level or Settle changed are drawn again, alone. */
+function setLogAlerts(list: OpenAlert[], level: LogAlerts["level"]): void {
   const levels = new Map(list.filter((x) => !x.seen).map((x) => [x.id, x.level]));
   const settles = new Set(list.filter((x) => x.settle).map((x) => x.id));
   logAlerts.list = list;
   if (!sameLevels(levels, logAlerts.levels)) logAlerts.levels = levels;
   if ([...settles].join() !== [...logAlerts.settles].join()) logAlerts.settles = settles;
-  logAlerts.level = list.some((x) => x.level === "error") ? "error" : list.length ? "warn" : "";
+  logAlerts.level = level || (list.some((x) => x.level === "error") ? "error" : list.length || logAlerts.more ? "warn" : "");
   renderLogSign();
 }
 
 /**
  * renderLogSign hands ☰ the log's open alerts: the unseen ones, the open
- * ones and the worst open alert's tone, for its Log entry's sign and
+ * ones, the worst open alert's tone and whether older ones follow, for its Log entry's sign and
  * count and ☰'s mark (ui/src/chrome/, MassimoParts.chrome.log).
  */
 export function renderLogSign(): void {
   const tone = logAlerts.level === "error" ? "bad" : logAlerts.level ? "warn" : "";
   const list = logAlerts.list;
-  window.MassimoParts.chrome.log(list.filter((x) => !x.seen).length, list.length, tone);
+  window.MassimoParts.chrome.log(list.filter((x) => !x.seen).length, list.length, tone, logAlerts.more);
 }
 
 /** markLogSeen marks lines seen, one by one: each stays open, without its highlight. */
@@ -257,7 +307,7 @@ export function markLogSeen(ids: number[]): void {
   const add = ids.filter((id) => id > seen.all && !seen.lines.includes(id));
   if (add.length) logAlerts.seen = { all: seen.all, lines: seen.lines.concat(add).slice(-LOG_SEEN_LINES) };
   const now = new Set(ids);
-  setLogAlerts(logAlerts.list.map((x) => (now.has(x.id) && !x.seen ? { ...x, seen: true } : x)));
+  setLogAlerts(logAlerts.list.map((x) => (now.has(x.id) && !x.seen ? { ...x, seen: true } : x)), logAlerts.level);
   saveLogSeen();
 }
 
@@ -284,6 +334,9 @@ export function forgetLogAlerts(): void {
   logAlerts.levels = new Map();
   logAlerts.settles = new Set();
   logAlerts.level = "";
+  logAlerts.more = false;
+  logAlerts.pending = false;
+  pages = 1;
   logAlerts.seen = { all: 0, lines: [] };
   logAlerts.seenOf = null;
   levelSignals = new Map();
