@@ -5232,6 +5232,23 @@ def config_tab(tile, tab):
     return form
 
 
+def tell_next(page, reads, rid):
+    """The room's next switch point and the Cube's clock as the programme's
+    read tells them from now on, a list [next_switch, cube_now] that the
+    test sets: next_switch "" for none, the Cube's clock at first noon of
+    the browser's today."""
+    told = ["", page.evaluate("localDateTimeValue(new Date()).slice(0, 10)") + " 12:00:00"]
+
+    def with_next(body):
+        body.pop("next_switch", None)
+        if told[0]:
+            body["next_switch"] = told[0]
+        body["cube_now"] = told[1]
+        return body
+    reads.change("**/rooms/%d/program" % rid, with_next)
+    return told
+
+
 def first_thermostat_room(page):
     """The first room with a thermostat: {id, name}."""
     return page.evaluate("(() => { const r = state.rooms.find(roomThermostat); return {id: r.id, name: r.name}; })()")

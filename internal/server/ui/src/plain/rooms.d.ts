@@ -47,7 +47,7 @@ declare global {
     cubeName: string;
   }
   /** What a room is kept by: its Cube and its number. */
-  function roomKey(room: PageRoom): string;
+  function roomKey(room: Pick<PageRoom, "cubeSerial" | "id">): string;
   /** The room's place for a write's outcome (showTileResult), taken at the tap. */
   function tileAt(room: PageRoom): TileAt;
   /** The Cube's name, its serial number where it has none. */

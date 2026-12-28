@@ -379,8 +379,20 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 //
 // Where both rows come from one reading, rf's may be handled first: a
 // device that the snapshot shows at to by its own programme counts too.
+//
+// Two devices are linked only where the C line and the metadata name
+// k.room for both of them. The C line names the old room after a move
+// until it is read again, and the two can stay different. The log files
+// the row under the metadata's room, so the other could be a device of
+// another room. No source is better than a wrong one.
 func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, k *lastKnown, to float64) (cube.RFAddress, time.Time, bool) {
-	if k.room == 0 || !autoRules(snap, rf, k.state) {
+	md := snap.Metadata()
+	listed := func(a cube.RFAddress) bool {
+		return md != nil && slices.ContainsFunc(md.Devices, func(d cube.DeviceMeta) bool {
+			return d.RFAddress == a && d.RoomID == k.room
+		})
+	}
+	if k.room == 0 || !autoRules(snap, rf, k.state) || !listed(rf) {
 		return 0, time.Time{}, false
 	}
 	now := s.now()
@@ -396,7 +408,7 @@ func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 			continue
 		}
 		st, ok := snap.State(other)
-		if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || !autoRules(snap, other, settingOf(view.StateOf(st))) {
+		if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || !autoRules(snap, other, settingOf(view.StateOf(st))) || !listed(other) {
 			continue
 		}
 		var at time.Time

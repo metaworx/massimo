@@ -607,6 +607,30 @@ def test_house_manu_after_holiday_offers_permanently(page, case):
     page.locator("#house-panel .form-cancel").click()
 
 
+def test_house_eco_and_comfort_offer_the_next_switch(page, case):
+    """ECO and COMFORT offer a third duration, until the next switch point,
+    Permanently chosen by default; MANU keeps its two and Holiday its one,
+    and the next switch point chosen stays chosen for ECO and COMFORT
+    after them (AP SetpointModes v1.0, Block 6). Fails on the page before,
+    which offered two."""
+    held(page)
+    page.locator("#house-eco").click()
+    page.locator("#house-panel").wait_for(state="visible")
+    three = ["permanent", "until", "switch"]
+    assert durations_shown(page) == (three, ["permanent"]), f"ECO's three, Permanently chosen: {durations_shown(page)}"
+    page.locator("#house-panel input[name=house-duration][value=switch]").check()
+    assert not page.locator("#house-until").is_visible(), "no date until the next switch point"
+    page.locator("#house-panel input[name=house-mode][value=comfort]").check()
+    assert durations_shown(page) == (three, ["switch"]), f"COMFORT's too, the choice kept: {durations_shown(page)}"
+    page.locator("#house-panel input[name=house-mode][value=manual]").check()
+    assert durations_shown(page) == (["permanent", "until"], ["permanent"]), f"MANU's two: {durations_shown(page)}"
+    page.locator("#house-panel input[name=house-mode][value=vacation]").check()
+    assert durations_shown(page) == (["until"], ["until"]), f"Holiday's one: {durations_shown(page)}"
+    page.locator("#house-panel input[name=house-mode][value=eco]").check()
+    assert durations_shown(page) == (three, ["switch"]), f"ECO's choice as it was: {durations_shown(page)}"
+    page.locator("#house-panel .form-cancel").click()
+
+
 def test_house_keeps_a_typed_temperature(page, case):
     """A temperature typed in the form stays when another choice with a
     temperature is chosen; one untouched takes the choice's default."""

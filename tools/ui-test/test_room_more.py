@@ -27,8 +27,9 @@ import json
 
 import pytest
 
-from helpers import (ROOMS, StubLog, answer_all, change_room, click_aside, has_focus, hold, log_event, open_by_key, open_problem_list,
-                     pause_clock, scroll_width, settled, show_view, stub_me, toast_look, unhold, wait_held, wait_toast, wait_until)
+from helpers import (ROOMS, StubLog, answer_all, change_room, click_aside, has_focus, hold, log_event, open_by_key,
+                     open_problem_list, pause_clock, scroll_width, settled, show_view, stub_me, tell_next, toast_look,
+                     unhold, wait_held, wait_toast, wait_until)
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -145,23 +146,6 @@ def presets(page, rid):
     """The room's eco and comfort temperatures, as the page reads them
     (presetTemps: the room's entry's)."""
     return page.evaluate("(rid) => presetTemps(state.rooms.find((r) => r.id === rid))", rid)
-
-
-def tell_next(page, reads, rid):
-    """The room's next switch point and the Cube's clock as the programme's
-    read tells them from now on, a list [next_switch, cube_now] that the
-    test sets: next_switch "" for none, the Cube's clock at first noon of
-    the browser's today."""
-    told = ["", page.evaluate("localDateTimeValue(new Date()).slice(0, 10)") + " 12:00:00"]
-
-    def with_next(body):
-        body.pop("next_switch", None)
-        if told[0]:
-            body["next_switch"] = told[0]
-        body["cube_now"] = told[1]
-        return body
-    reads.change("**/rooms/%d/program" % rid, with_next)
-    return told
 
 
 def open_box(tile, which):
