@@ -592,6 +592,49 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/on:
+    post:
+      summary: Switch the maintenance mode on
+      x-capability: owner
+      description: |
+        For an owner's own session alone, not an API key, with the password
+        entered on it in the last 5 minutes or a proof of it (docs/api-v1.md,
+        "The password asked again"). The answer holds the maintenance key of
+        the caller's user, once, with Cache-Control no-store; no replay with
+        the same Idempotency-Key gives it again. Every other session and key,
+        the caller's among them, is shut out from then on. The server an app
+        carries on a phone has no switch.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keep_proxies: {type: boolean, description: "The Cube proxies and discovery stay open, as massimo maintenance on -proxies keep"}
+      responses:
+        "200":
+          description: The mode is on
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key, since]
+                properties:
+                  key: {type: string, description: "The maintenance key, shown this once"}
+                  since: {type: string, format: date-time}
+        "400": {description: "A body the route does not know", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: The mode is on already
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/maintenance/off:
     post:
       summary: Switch the maintenance mode off
@@ -8113,6 +8156,7 @@ components:
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none, for a key and once the password is another"}
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
+        maintenance_switch: {type: boolean, description: "The caller's session may switch the maintenance mode on (POST /api/v1/maintenance/on): an owner's own, on a server that has the switch, while the mode is off; absent where false"}
         setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:

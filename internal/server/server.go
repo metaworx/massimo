@@ -67,6 +67,7 @@
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
 //	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
+//	POST /api/v1/maintenance/on  an owner switches the maintenance mode on (maintenance.go)
 //	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
@@ -323,6 +324,12 @@ type Options struct {
 	// view.StaleAfter, view.StaleAfterWall); SetStaleAfter and
 	// SetStaleAfterWall change them while the server runs.
 	StaleAfter, StaleAfterWall time.Duration
+	// NoMaintenanceSwitch says that the maintenance mode cannot be
+	// switched on from the page: the server an app carries on a phone,
+	// which has no command line to switch it off (POST
+	// /api/v1/maintenance/on is maintenance_not_here; AP IncidentTools
+	// v1.1, P2).
+	NoMaintenanceSwitch bool
 	// maintenanceEvery is how often the running server reads the
 	// maintenance mode to close or open its proxies and end its event
 	// streams, for the tests; 0 takes maintenanceTick.
@@ -2004,6 +2011,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
 	api("POST /api/v1/maintenance/enter", "none", s.maintenanceEnter)
+	api("POST /api/v1/maintenance/on", "owner", s.maintenanceOn)
 	api("POST /api/v1/maintenance/off", "any", s.maintenanceOff)
 	api("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)

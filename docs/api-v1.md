@@ -704,6 +704,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled | the name; a narrower maximum; disabling |
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
+| `POST /api/v1/maintenance/on` | always, from a session alone | – |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
@@ -824,7 +825,8 @@ the command line on the box asks nothing either.
 
 ### Maintenance mode
 
-`massimo maintenance on` on the server (docs/server.md, "Maintenance mode")
+`massimo maintenance on` on the server (docs/server.md, "Maintenance mode"),
+or an owner by `POST /api/v1/maintenance/on`,
 shuts the API while the server goes on with its own work.
 While it is on, every `/api` route answers `503` with the code `maintenance`,
 in every one of the three modes above.
@@ -1004,6 +1006,8 @@ each with the statuses it comes with and its `params`;
 | `maintenance` | 503 | – | the server is in maintenance mode, and the request is none it lets in |
 | `maintenance_off_key_only` | 403 | – | `POST /api/v1/maintenance/off` without a session the maintenance key opened |
 | `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
+| `maintenance_on_session_only` | 403 | – | `POST /api/v1/maintenance/on` with an API key, the settings file's among them |
+| `maintenance_not_here` | 403 | – | `POST /api/v1/maintenance/on` on the server an app carries on a phone |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -2285,6 +2289,8 @@ at a provider, and absent otherwise (Authentication,
 "The password asked again");
 `setup_without_code` is true for a user who may set a second factor up without
 a one-time code, and absent otherwise ("The second factor").
+`maintenance_switch` is true for an owner's own session that may switch the
+maintenance mode on (`POST /api/v1/maintenance/on`), and absent otherwise.
 
 `DELETE /api/v1/me/password-mark` forgets that a password was entered on the
 caller's session, so that its next change that gives access asks for it,
@@ -2373,11 +2379,41 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
+### POST /api/v1/maintenance/on
+
+Switches the maintenance mode on ("Maintenance mode").
+For an owner's own session alone
+(an API key, the settings file's among them, is `403` `maintenance_on_session_only`;
+another role, a limited session and an integration `403`;
+a server without a signed-in user, such as an open one, `403` `capability_owner_only`),
+with the password entered on it in the last 5 minutes
+or a proof of it in `X-Massimo-Password-Proof`
+("The password asked again"; else `403` `password_needed`).
+The server an app carries on a phone has no switch: `403` `maintenance_not_here`.
+
+The body may be left out: `{"keep_proxies": true}` leaves the Cube proxies
+and discovery open, as `maintenance on -proxies keep` does;
+without it they close.
+The answer is `200` `{"key": "…", "since": "…"}`:
+the maintenance key of the caller's user, given this once,
+with `Cache-Control: no-store`; no line, row or alert holds it,
+and the same `Idempotency-Key` does not give it again.
+From then on the caller's session is refused as every other is;
+the key enters by `enter` below.
+While the mode is on already, nothing changes and no key is given:
+the request is `503` `maintenance` as every other,
+a session of the maintenance key is `403` `maintenance_session`.
+`GET /api/v1/me` says `maintenance_switch: true` for a session
+that may use this route.
+The switch writes the log's `maintenance` warning, with who and from where,
+and the audit's `maintenance.on`.
+
 ### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
 
 The maintenance mode's two doors ("Maintenance mode").
 
-`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed,
+`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed
+or `POST /api/v1/maintenance/on` answered,
 without a token, and answers a session of the key's user
 as `POST /api/v1/login` answers a sign-in.
 The key works as often as it is entered while the mode is on.
@@ -2397,6 +2433,7 @@ and so is every caller while the mode is off.
 
 A session that `enter` opened makes nothing that outlives the mode:
 it is `403` `maintenance_session` on
+`POST /api/v1/maintenance/on`,
 `POST /api/v1/me/handover`, `/api/v1/login/handover`,
 `/api/v1/login/key`, `/api/v1/login/code`,
 `/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
@@ -8408,7 +8445,7 @@ of the same Cube, or of the server for the server's own:
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
-| `maintenance`, the maintenance mode on at a start | the mode going off, or the next start's line |
+| `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
@@ -8797,7 +8834,9 @@ none for the move from one step to the next; at `info`, no alert, and it counts
 nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 `maintenance`, the maintenance mode:
-at `warn` at each start while it is on (`on` true, `since`, `proxies_kept`),
+at `warn` where an owner switches it on from the page
+(`on` true, `by` with `remote`, `since`, `proxies_kept`)
+and at each start while it is on (`on` true, `since`, `proxies_kept`),
 at `info` where it goes off (`on` false, and `by` with `remote`, or `via`: `cli`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
