@@ -1,4 +1,4 @@
-# AP AlertsStored v1.11: Open alerts kept on the row
+# AP AlertsStored v1.12: Open alerts kept on the row
 
 ## TL;DR
 
@@ -24,13 +24,14 @@ and the list reads only the open rows.
   `0302_guest_without_configure` (#1078), which `main` took first
 - during the backfill the list answers `pending` (D7-A)
 - pruning keeps open alerts a person must settle (D8-A),
-  but failed sign-ins and the two proxy kinds age out again (D9-A)
+  but failed sign-ins and the proxy's refusals age out again (D9-A)
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
-- built locally, D9-A included; nothing pushed
+- Block 1 merged (#1082); Blocks 2 and 3 built, Block 2's pull request next
+- `massimo maintenance off` settles the maintenance warning too
+  (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
-  host load 55 to 62); the owner has Block 1's pull request opened so
-  (2026-12-28)
+  host load 55 to 62); Block 1 went in so on the owner's word (2026-12-28)
 
 ### Blocks
 
@@ -165,6 +166,29 @@ is asked of other capabilities than `configure`,
 so the column, the backfill and the down part stay as they were.
 This plan's down part takes a file back to 302;
 the guest's `configure` stays gone there, as 0302's down part gives nothing back.
+
+### The command line and `main` at v1.12
+
+Block 1 is merged (#1082). Two changes of `main` reach Block 2:
+
+- **The maintenance mode** (`maintenance`) is a warning that the mode's next
+  line settles, and `massimo maintenance off` writes that line itself.
+  A store of the command line has no settler, so the warning would stay open.
+  Block 2 adds `server.SettleAlertsIn`,
+  which gives the command's store the server's rules before it writes the line.
+  It is the one line of the command line's that settles an alert;
+  the others are still written without a settler and settle nothing.
+- **`proxy_reset_refused`** (AP ProxyLimits, Block 3)
+  is a kind that a person settles and that any client on the LAN can cause.
+  It is `byAge: true`, as D9-A has it for `proxy_discarded` and
+  `proxy_delete_refused`; without it a client could fill the log
+  with rows that are never pruned.
+  Where this document names those two kinds with `login_failed`,
+  it means this one too.
+  `TestOldAlertsAnybodyCausesArePruned` asks it of every `proxy_` kind in the
+  rules that a person settles.
+
+The rules' version stays 1, since no released server has had it.
 
 ### Asked at v1.3, taken at v1.4
 
@@ -683,7 +707,8 @@ The design, which Block 1 builds:
       connection has written to the file (`PRAGMA data_version`).
     - Of a kind that only its own device's lines settle it reads that device's
       rows alone, found in `log_open`.
-  - A store with no settler (the command line) leaves every row open
+  - A store with no settler (the command line, but for `maintenance off`,
+    "The command line and `main` at v1.12") leaves every row open
     and never moves the watermark;
     the lines it writes are settled by nothing but a person,
     whose `settled` line names them.
@@ -814,6 +839,7 @@ merging it is the owner's (Discussion, "The run").
   the one index above, and `byAge` on the rules of `login_failed`,
   `proxy_discarded` and `proxy_delete_refused` (`settleRules`),
   which the prune reads.
+  Block 1 is merged.
   The plan's text follows them where it says "as built".
   The Fable review's check of the last state ("merge:
   The alert store's smaller plan test into the documents' branch") found nothing
@@ -1063,7 +1089,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.10`
+The plan: `chore(aps): +AlertsStored v1.12`
 
 Block 1:
 
@@ -1160,3 +1186,7 @@ Assisted-by: claude-code:claude-opus-5-6
   `0302_guest_without_configure` (#1078), which changes nothing of this plan's.
 - v1.11 (2026-12-28): Block 1's pull request opens with the Pi 1 figure as
   it stands (the owner's word).
+- v1.12 (2026-12-28): Block 1 is merged (#1082), and `main` into Block 2.
+  `massimo maintenance off` settles the maintenance warning from the command
+  line, by `server.SettleAlertsIn`; `proxy_reset_refused` ages out though open,
+  as D9-A has it for the proxy's other two.
