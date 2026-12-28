@@ -8,17 +8,34 @@ and `install` in
 [docs/install/linux.md](../install/linux.md#install-with-massimo-install),
 `update` in [docs/admin/updates.md](updates.md).
 
-`massimo help` lists the commands; the ones useful today:
+`massimo help` lists the commands,
+and `massimo help <command>`, or `-h` after a command, says what one takes.
+The commands for a Cube form the group `massimo cube`;
+`massimo cube [line ...]`, the same as `massimo cube send`,
+sends protocol lines and prints the replies.
+These older names do what the new ones do, flags included,
+and say so in a line on standard error;
+they are removed in 0.23:
+
+| Older name | Name |
+|---|---|
+| `massimo status` | `massimo cube status` |
+| `massimo watch` | `massimo cube watch` |
+| `massimo backup` | `massimo cube backup` |
+| `massimo restore` | `massimo cube restore` |
+| `massimo netconfig` | `massimo cube network` |
+
+The ones useful today:
 
 ```bash
-massimo backup -addr <cube-ip> [-out backup.yaml]
+massimo cube backup -addr <cube-ip> [-out backup.yaml]
 ```
 
 saves rooms, device names, thermostat settings, week programs, NTP servers
 and time zone rules, together with the raw protocol lines, as JSON or YAML.
 
 ```bash
-massimo restore -addr <cube-ip> -from backup.yaml -dry-run
+massimo cube restore -addr <cube-ip> -from backup.yaml -dry-run
 ```
 
 compares a backup (which may be edited by hand) with the Cube and shows what
@@ -37,12 +54,12 @@ devices missing from the Cube are listed,
 and the restore can be repeated after they have been paired again.
 
 ```bash
-massimo status
-massimo watch -addr <cube-ip>
+massimo cube status
+massimo cube watch -addr <cube-ip>
 massimo fakecube -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt
 ```
 
-`status` lists every device the Cube knows, grouped by room,
+`cube status` lists every device the Cube knows, grouped by room,
 with its last state and whether the Cube holds state for it at all:
 after a Cube restart every device is "not reported" until it transmits again,
 window contacts only on a window change,
@@ -50,7 +67,7 @@ and the Cube discards room commands while a room has such a member,
 so the room is marked not ready (`-json` for machines).
 A device's communication error shows as `ERROR`,
 with the type of the radiogram that failed, `ERROR(TimeInformation)`.
-`watch` prints state changes as they happen;
+`cube watch` prints state changes as they happen;
 `fakecube` serves recorded data on port 62910 so everything can be tried without hardware,
 and with `-discovery 127.0.0.1:23273` it also answers UDP discovery as a further
 Cube (`-discovery-serial`),
@@ -142,14 +159,14 @@ so the key from its QR code serves nothing.
 They are kept on the branch `archive/portal`.
 
 ```bash
-massimo netconfig -addr <cube-ip>
-massimo netconfig -addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]]
-massimo netconfig -addr <cube-ip> -dhcp
-massimo netconfig -sn <serial> -broadcast -dhcp
-massimo netconfig -addr <cube-ip> [-sn <serial>] -reboot
+massimo cube network -addr <cube-ip>
+massimo cube network -addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]]
+massimo cube network -addr <cube-ip> -dhcp
+massimo cube network -sn <serial> -broadcast -dhcp
+massimo cube network -addr <cube-ip> [-sn <serial>] -reboot
 ```
 
-`netconfig` reads a Cube's network configuration over UDP 23272 (`-json` too):
+`cube network` reads a Cube's network configuration over UDP 23272 (`-json` too):
 the addresses in use, and the stored static configuration,
 which with DHCP on is only the fallback.
 It writes a static address with DHCP off, or DHCP on.
@@ -161,7 +178,7 @@ once and is followed by a restart, as the original software does;
 DHCP makes the Cube restart by itself);
 `-dry-run` prints the frame and sends nothing.
 A wrong configuration strands the Cube on an address nothing can reach.
-The way back is `netconfig -sn <serial> -broadcast -dhcp`,
+The way back is `cube network -sn <serial> -broadcast -dhcp`,
 broadcasts that only the Cube with that serial takes:
 it reads the stored configuration first and changes only the DHCP flag, or,
 when the read gets no answer, sends zeros for the addresses,

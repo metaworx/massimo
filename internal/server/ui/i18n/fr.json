@@ -1491,7 +1491,7 @@
   "cubes.clockBehind": "L'horloge du Cube retardait d'environ {by} sur celle du serveur à sa dernière connexion (le Cube indiquait {cube}, le serveur {server}) : ses programmes basculent trop tard. Régler les horloges, dans le menu ⋯ ci-dessus, lui donne l'heure du serveur, ainsi qu'à ses appareils.",
   "cubes.otherNetwork": "{address} se trouve hors des réseaux de cette machine : le serveur ne l'atteint qu'à travers un routeur.",
   "cubes.otherNetworkFix": "Un Cube sans bail DHCP prend 192.168.0.222. Vérifiez le DHCP du routeur et redémarrez le Cube, ou donnez-lui une adresse fixe dans le réseau de cette machine :",
-  "cubes.netconfigLine": "la ligne netconfig",
+  "cubes.netconfigLine": "la ligne réseau",
   "cubes.useFound": "Prendre l'adresse trouvée",
   "cubes.followFound": "Suivre la recherche",
   "field.changedMeanwhile": "Modifié entre-temps sur le serveur, maintenant : {value}. Enregistrer garde le vôtre.",

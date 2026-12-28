@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -26,8 +27,15 @@ type decoded struct {
 }
 
 func runDecode(args []string) error {
-	if len(args) > 1 {
-		return fmt.Errorf("decode: unexpected argument %q", args[1])
+	fs := flag.NewFlagSet("decode", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), "usage: massimo decode [file]\n\nDecode Cube protocol lines of the file, else of standard input, and print\nthem as JSON.\n")
+	}
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if args = fs.Args(); len(args) > 1 {
+		return unexpectedArgument("decode", args[1])
 	}
 	var in io.Reader = os.Stdin
 	if len(args) > 0 {

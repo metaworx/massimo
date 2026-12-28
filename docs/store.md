@@ -3509,7 +3509,7 @@ Nothing in version 1 depends on it.
 
 ## 7. The commands and the store
 
-`status`, `backup`, `restore`, `watch`, `cube`, `discover`, `config`, `legacy`,
+The `cube` commands, `discover`, `config`, `legacy`,
 `install` and `update` keep reading `.env` through `internal/env` and talk to
 the Cube or to the proxy, as they do today; they do not open the store.
 That is why `_ADDRESS`,
@@ -3546,7 +3546,7 @@ which serve's jobs take as well, and waits up to 30 seconds for another job.
 They are the command line's first use of the API;
 the `-server <url>` mode below would widen it.
 
-A later mode `massimo -server <url> status` lets the commands use the server's
+A later mode `massimo -server <url> cube status` lets the commands use the server's
 API with a key instead of the Cube protocol,
 which gives them the server's names and hidden lists, the audit,
 and the no-direct-fallback behaviour the handover asks for.

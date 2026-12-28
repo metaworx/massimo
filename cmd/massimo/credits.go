@@ -27,7 +27,7 @@ func runCredits(args []string) error { return creditsCommand(args, os.Stdout) }
 func creditsCommand(args []string, w io.Writer) error {
 	fs := flag.NewFlagSet("credits", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, `usage: massimo credits [<name>]
+		fmt.Fprint(fs.Output(), `usage: massimo credits [<name>]
 
   without a name  everything a build of Massimo includes, for any platform, a line each:
                   its name, version (this binary's; - for a Go module only another
@@ -37,7 +37,7 @@ func creditsCommand(args []string, w io.Writer) error {
                   the list prints it, without regard to case
 `)
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {

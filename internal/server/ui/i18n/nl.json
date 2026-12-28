@@ -1490,7 +1490,7 @@
   "cubes.clockBehind": "De klok van de Cube liep bij de laatste verbinding ongeveer {by} achter op die van de server (de Cube meldde {cube}, de server {server}): zijn programma's schakelen te laat. Klokken gelijkzetten, in het menu ⋯ hierboven, geeft hem en zijn apparaten de tijd van de server.",
   "cubes.otherNetwork": "{address} ligt buiten de netwerken van deze machine: de server bereikt hem alleen via een router.",
   "cubes.otherNetworkFix": "Een Cube zonder DHCP-lease gebruikt 192.168.0.222. Controleer de DHCP van de router en herstart de Cube, of geef hem een vast adres in het netwerk van deze machine:",
-  "cubes.netconfigLine": "de netconfig-regel",
+  "cubes.netconfigLine": "de netwerkregel",
   "cubes.useFound": "Gevonden adres gebruiken",
   "cubes.followFound": "Zoekopdracht volgen",
   "field.changedMeanwhile": "Intussen op de server gewijzigd, nu: {value}. Opslaan houdt de jouwe.",

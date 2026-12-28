@@ -120,9 +120,9 @@ func TestPackagedCommandLinesLeaveNothingOver(t *testing.T) {
 				}
 				args = append(args, line[i])
 			}
-			code, _, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, append(args, "-h")...)
-			if code != 1 || !strings.HasSuffix(stderr, "error: flag: help requested\n") {
-				t.Errorf("%q: exit %d:\n%s", line, code, stderr)
+			code, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, append(args, "-h")...)
+			if code != 0 || !strings.HasPrefix(stdout, "usage: massimo ") || strings.Contains(stderr, "error:") {
+				t.Errorf("%q: exit %d:\n%s%s", line, code, stdout, stderr)
 			}
 		})
 	}

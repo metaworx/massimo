@@ -41,63 +41,11 @@ var (
 	stderr io.Writer = os.Stderr
 )
 
-func userUsage() {
-	fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] user <command> [options] [args]
+// userUsage writes massimo user's usage to w.
+func userUsage(w io.Writer) {
+	fmt.Fprint(w, `usage: massimo [-data <dir>] user <command> [options] [args]
 
-  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
-                     create a user; the password is asked twice on the terminal;
-                     with -code the user gets a one-time code in its place,
-                     printed once, and chooses a password at the first sign-in
-  list               every user, as the page shows it, with its role, state, password,
-                     second factor and tokens
-  passwd <name> [-password-stdin | -code]
-                     set a user's password, which ends its sessions; with -code
-                     remove it and print a one-time code the user signs in with
-                     in its place
-  rename <name> <new name> [-no-password | -password-stdin]
-                     rename a user; the password, which goes with the name,
-                     is asked again, and the sessions end; API keys stay
-  disable <name>     refuse the user everything, keeping its rows
-  enable <name>
-  totp <name> off [-revoke-keys]
-                     take the user's second factor away, which ends its sessions,
-                     for a user who lost the phone and the recovery codes; prints
-                     the one-time code the user signs in with beside the password,
-                     and lists the API keys, which keep working unless
-                     -revoke-keys removes them
-  totp <name> code   a new one-time code for a user without a second factor,
-                     in place of any it had
-  token <name> -label <text>
-                     create an API key for the user and print it once
-  tokens <name>      the user's live sessions and keys with their ids
-  revoke <name> [<token id>]
-                     revoke one session or key of the user (the id of tokens), or every one,
-                     with the keys a revoked key made, and theirs
-  end-sessions -all [-yes]
-                     end every user's sessions
-  remove-passwords -all [-yes]
-                     end every session, remove every user's password and open one-time codes,
-                     and print a one-time code for each enabled owner
-  end-keys -all [-yes]
-                     both, and end every API key but the settings file's (MASSIMO_API_TOKEN)
-  added -since <time>
-                     list the users, API keys, linked accounts, second factors and changes of
-                     who gets in since an RFC 3339 time (2026-01-02T15:04:05Z) or a date
-                     (2026-01-02, from local midnight); it changes nothing
-
-The three commands say what stops working and how the users get back in, and ask once.
-
-The roles are owner, manager, operator, guest, viewer, integration and the
-ones created through the API (viewer when -role is absent); -expires takes
-an RFC 3339 time, the end of a guest. -password-stdin reads the password
-from the first line of standard input, for scripts. A new password has 8
-to 64 characters and contains no name of the user's or the host's, nor
-massimo or maxcube, whatever the case (a name of 4 letters or more); 15
-or a few words are better. A password set before stays valid, but rename
-asks for one again: give a new one there where the old one is shorter or
-holds the new name, or -no-password, which leaves the user with its keys
-only.
-`+dataDirUsage("user", "add", "anna", "-role", "operator"))
+`+subHelp("user")+userInvalidates+userRoles+dataDirUsage("user", "add", "anna", "-role", "operator"))
 }
 
 // runUser handles massimo user. Each command checks its flags and
@@ -105,8 +53,16 @@ only.
 // keys, so that its help and a mistake leave nothing behind.
 func runUser(args []string) error {
 	if len(args) == 0 {
-		userUsage()
+		userUsage(os.Stderr)
 		return errors.New("user: which command?")
+	}
+	if isHelp(args[0]) {
+		userUsage(os.Stdout)
+		return nil
+	}
+	if _, ok := lookup("user " + args[0]); !ok {
+		userUsage(os.Stderr)
+		return fmt.Errorf("user: unknown command %q", args[0])
 	}
 	u := &userCmd{ctx: context.Background(), args: append([]string{"user"}, args...)}
 	defer u.close()
@@ -133,11 +89,8 @@ func runUser(args []string) error {
 		return u.invalidate(args[0], args[1:])
 	case "added":
 		return u.added(args[1:])
-	case "help", "-h", "--help":
-		userUsage()
-		return nil
 	}
-	userUsage()
+	userUsage(os.Stderr)
 	return fmt.Errorf("user: unknown command %q", args[0])
 }
 
@@ -186,10 +139,10 @@ func (u *userCmd) close() {
 // flags parses a subcommand's flags, which may come before or after the
 // name: "user add anna -role operator" and "user add -role operator anna".
 func (u *userCmd) flags(cmd string, args []string, fs *flag.FlagSet) ([]string, error) {
-	fs.Usage = userUsage
+	fs.Usage = func() { subUsage(fs.Output(), fs.Name()) }
 	var names []string
 	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
+		if err := parseFlags(fs, args); err != nil {
 			return nil, err
 		}
 		args = fs.Args()
@@ -299,7 +252,7 @@ func (u *userCmd) add(args []string) error {
 		return err
 	}
 	if len(names) != 1 {
-		userUsage()
+		subUsage(os.Stderr, "user add")
 		return errors.New("user add: give the name")
 	}
 	if *withCode && (*noPassword || *fromStdin) {
@@ -449,7 +402,7 @@ func (u *userCmd) list(args []string) error {
 		return err
 	}
 	if len(names) > 0 {
-		userUsage()
+		subUsage(os.Stderr, "user list")
 		return errors.New("user list takes no argument")
 	}
 	if err := u.open(); err != nil {
@@ -505,7 +458,7 @@ func (u *userCmd) passwd(args []string) error {
 		return err
 	}
 	if len(names) != 1 {
-		userUsage()
+		subUsage(os.Stderr, "user passwd")
 		return errors.New("user passwd: give the name")
 	}
 	if *withCode && *fromStdin {
@@ -564,7 +517,7 @@ func (u *userCmd) rename(args []string) error {
 		return err
 	}
 	if len(names) != 2 {
-		userUsage()
+		subUsage(os.Stderr, "user rename")
 		return errors.New("user rename: give the name and the new name")
 	}
 	if *noPassword && *fromStdin {
@@ -620,7 +573,7 @@ func (u *userCmd) setDisabled(args []string, disabled bool) error {
 		return err
 	}
 	if len(names) != 1 {
-		userUsage()
+		subUsage(os.Stderr, "user "+verb)
 		return fmt.Errorf("user %s: give the name", verb)
 	}
 	if err := u.open(); err != nil {
@@ -649,7 +602,7 @@ func (u *userCmd) totp(args []string) error {
 		return err
 	}
 	if len(names) != 2 || names[1] != "off" && names[1] != "code" || *revoke && names[1] != "off" {
-		userUsage()
+		subUsage(os.Stderr, "user totp")
 		return errors.New("user totp: give the name and off or code")
 	}
 	if err := u.open(); err != nil {
@@ -742,7 +695,7 @@ func (u *userCmd) token(args []string) error {
 		return err
 	}
 	if len(names) != 1 || strings.TrimSpace(*label) == "" {
-		userUsage()
+		subUsage(os.Stderr, "user token")
 		return errors.New("user token: give the name and -label")
 	}
 	if strings.TrimSpace(*label) == store.BootstrapLabel {
@@ -783,7 +736,7 @@ func (u *userCmd) tokens(args []string) error {
 		return err
 	}
 	if len(names) != 1 {
-		userUsage()
+		subUsage(os.Stderr, "user tokens")
 		return errors.New("user tokens: give the name")
 	}
 	if err := u.open(); err != nil {
@@ -828,7 +781,7 @@ func (u *userCmd) revoke(args []string) error {
 		return err
 	}
 	if len(names) < 1 || len(names) > 2 {
-		userUsage()
+		subUsage(os.Stderr, "user revoke")
 		return errors.New("user revoke: give the name, and a token id to revoke one")
 	}
 	var id int64

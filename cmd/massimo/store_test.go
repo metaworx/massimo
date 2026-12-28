@@ -60,9 +60,6 @@ func relabelled(t *testing.T, path, from, to string) string {
 	return p
 }
 
-// noUsage is the usage of the store commands' tests, which print none.
-func noUsage() {}
-
 // store keygen takes no default kind (AP ServerBackup, D17-C): without
 // -kind, or with another, it is refused and makes nothing.
 func TestStoreKeygenNeedsAKind(t *testing.T) {
@@ -70,7 +67,7 @@ func TestStoreKeygenNeedsAKind(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{nil, {"-kind", "x25519"}, {"-kind", ""}, {"-out", filepath.Join(dir, "key.txt")}} {
 		var out, errOut bytes.Buffer
-		err := storeKeygen(args, noUsage, &out, &errOut)
+		err := storeKeygen(args, &out, &errOut)
 		if err == nil || !strings.Contains(err.Error(), "-kind pq") || !strings.Contains(err.Error(), "-kind classic") || out.Len() > 0 {
 			t.Errorf("%v: %v, %q", args, err, out.String())
 		}
@@ -87,7 +84,7 @@ func TestStoreKeygen(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "key.txt")
 	var out, errOut bytes.Buffer
-	if err := storeKeygen([]string{"-kind", "classic", "-out", path}, noUsage, &out, &errOut); err != nil {
+	if err := storeKeygen([]string{"-kind", "classic", "-out", path}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -105,7 +102,7 @@ func TestStoreKeygen(t *testing.T) {
 	if _, err := serverbackup.ParseIdentities(b); err != nil {
 		t.Fatal(err)
 	}
-	if err := storeKeygen([]string{"-kind", "pq", "-out", path}, noUsage, &out, &errOut); err == nil {
+	if err := storeKeygen([]string{"-kind", "pq", "-out", path}, &out, &errOut); err == nil {
 		t.Fatal("a key written over another")
 	}
 	if again, _ := os.ReadFile(path); !bytes.Equal(again, b) {
@@ -114,7 +111,7 @@ func TestStoreKeygen(t *testing.T) {
 
 	out.Reset()
 	errOut.Reset()
-	if err := storeKeygen([]string{"-kind", "pq"}, noUsage, &out, &errOut); err != nil {
+	if err := storeKeygen([]string{"-kind", "pq"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "\nAGE-SECRET-KEY-PQ-1") || !strings.Contains(errOut.String(), "public key: age1pq1") || !strings.Contains(errOut.String(), "on standard output") {
@@ -136,7 +133,7 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 	}
 	keyFile := filepath.Join(t.TempDir(), "key.txt")
 	var out, errOut bytes.Buffer
-	if err := storeKeygen([]string{"-kind", "pq", "-out", keyFile}, noUsage, &out, &errOut); err != nil {
+	if err := storeKeygen([]string{"-kind", "pq", "-out", keyFile}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	r, err := serverbackup.ParseRecipient(out.String())
@@ -151,7 +148,7 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := storeInspect([]string{backup}, noUsage, dir, &out); err != nil {
+	if err := storeInspect([]string{backup}, dir, &out); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
@@ -163,27 +160,27 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := storeInspect([]string{backup}, noUsage, t.TempDir(), &out); err != nil || !strings.Contains(out.String(), "whether it is this one is not known") {
+	if err := storeInspect([]string{backup}, t.TempDir(), &out); err != nil || !strings.Contains(out.String(), "whether it is this one is not known") {
 		t.Fatalf("without this box's key: %v\n%s", err, out.String())
 	}
-	if err := storeInspect([]string{keyFile}, noUsage, dir, &out); err == nil {
+	if err := storeInspect([]string{keyFile}, dir, &out); err == nil {
 		t.Fatal("a key file inspected as a backup")
 	}
 	// A manifest changed after it was signed: nothing of it is shown.
 	changed := relabelled(t, backup, "by hand", "By hand")
 	out.Reset()
-	if err := storeInspect([]string{changed}, noUsage, dir, &out); !errors.Is(err, serverbackup.ErrBadSignature) ||
+	if err := storeInspect([]string{changed}, dir, &out); !errors.Is(err, serverbackup.ErrBadSignature) ||
 		strings.Contains(out.String(), "By hand") || strings.Contains(out.String(), m.UUID) || !strings.Contains(out.String(), "signature:   bad") {
 		t.Fatalf("a changed manifest: %v\n%s", err, out.String())
 	}
-	if err := storeInspect(nil, noUsage, dir, &out); err == nil {
+	if err := storeInspect(nil, dir, &out); err == nil {
 		t.Fatal("no file")
 	}
 
 	opened := filepath.Join(t.TempDir(), "opened")
 	out.Reset()
 	for _, args := range [][]string{{backup, "-key", keyFile}, {"-out", opened, backup}, {backup, "-key", backup, "-out", opened}} {
-		if err := storeDecrypt(args, noUsage, dir, &out, &errOut); err == nil {
+		if err := storeDecrypt(args, dir, &out, &errOut); err == nil {
 			t.Errorf("%v: opened", args)
 		}
 	}
@@ -191,7 +188,7 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 		t.Fatal("a failed decrypt left its directory")
 	}
 	errOut.Reset()
-	if err := storeDecrypt([]string{backup, "-key", keyFile, "-out", opened}, noUsage, dir, &out, &errOut); err != nil {
+	if err := storeDecrypt([]string{backup, "-key", keyFile, "-out", opened}, dir, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "opened the backup "+m.UUID) || !strings.Contains(out.String(), "signature:   good, by this box ("+m.Node.Fingerprint+")") || errOut.Len() > 0 {
@@ -213,7 +210,7 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 	other := t.TempDir()
 	storekit.Open(t, other)
 	out.Reset()
-	if err := storeDecrypt([]string{backup, "-key", keyFile, "-out", filepath.Join(t.TempDir(), "elsewhere")}, noUsage, other, &out, &errOut); err != nil {
+	if err := storeDecrypt([]string{backup, "-key", keyFile, "-out", filepath.Join(t.TempDir(), "elsewhere")}, other, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "signature:   good, by another box ("+m.Node.Fingerprint+")") || !strings.Contains(errOut.String(), "warning: the backup was made by the box "+m.Node.Fingerprint) {

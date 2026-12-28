@@ -45,7 +45,7 @@ func linkCommand(args []string, w io.Writer, code bool) error {
 	fl := flag.NewFlagSet("link", flag.ContinueOnError)
 	noCode := fl.Bool("no-qr", false, "print the link alone, without its QR code")
 	fl.Usage = func() {
-		fmt.Fprint(os.Stderr, `usage: massimo link [-no-qr]
+		fmt.Fprint(fl.Output(), `usage: massimo link [-no-qr]
 
 The link that adds this server to the Android app, and, on a terminal, its
 QR code, which the phone's camera reads. The app asks before it adds the
@@ -61,7 +61,7 @@ service user, as store and tls.
 `)
 		fl.PrintDefaults()
 	}
-	if err := fl.Parse(args); err != nil {
+	if err := parseFlags(fl, args); err != nil {
 		return err
 	}
 	if fl.NArg() > 0 {

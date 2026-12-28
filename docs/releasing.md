@@ -164,3 +164,30 @@ and the Homebrew formula of a rolling channel takes the name as it is.
 The line is read from the commit that is built, not from the working tree,
 and a branch without the file, or a shallow clone,
 whose commits cannot be counted, keeps `git describe`'s name.
+
+## Command names a program calls
+
+Units, plists, the Homebrew formula, the Windows service's arguments,
+the update helpers and `massimo update` itself start `massimo` by name,
+`update` and a rollback also a binary of another release.
+These names and flags are therefore part of the contract between releases:
+they are never renamed, they print no note,
+and a test (`cmd/massimo/frozen_test.go`) holds them.
+The flags `-env` and `-data` before the command are frozen too.
+
+| Command | Flags its callers pass |
+|---|---|
+| `serve` | `-listen`, `-log`, `-log-process-format`, `-proxy`, `-update-request`, `-update-status` |
+| `update` | `-request`, `-status`, `-restart`, `-health` |
+| `restart` | `-service` |
+| `version` | none; the line's second word is the version |
+| `install` | none |
+| `store info` | none; `this binary: N)`, or of a store too new for it the refusal's `this one is for version N`, is its schema version |
+| `store downgrade` | `-to` |
+
+Every other name may be renamed.
+A name that was renamed still works for two minor releases,
+with a note on standard error, and is then removed;
+the table in `cmd/massimo/commands.go` holds them.
+A unit, a service argument and a helper never use a new name:
+after a rollback an older binary would meet it.

@@ -1489,7 +1489,7 @@
   "cubes.clockBehind": "Die Uhr des Cubes ging beim letzten Verbinden etwa {by} nach gegenüber der des Servers (der Cube meldete {cube}, der Server {server}): Seine Programme schalten zu spät. Uhren stellen, im Menü ⋯ oben, gibt ihm und seinen Geräten die Zeit des Servers.",
   "cubes.otherNetwork": "{address} liegt außerhalb der Netze dieses Rechners: Der Server erreicht ihn nur über einen Router.",
   "cubes.otherNetworkFix": "Ein Cube ohne DHCP-Zuweisung nimmt 192.168.0.222. Prüfe das DHCP des Routers und starte den Cube neu, oder gib ihm eine feste Adresse im Netz dieses Rechners:",
-  "cubes.netconfigLine": "die netconfig-Zeile",
+  "cubes.netconfigLine": "die Netzwerk-Zeile",
   "cubes.useFound": "Gefundene Adresse übernehmen",
   "cubes.followFound": "Der Suche folgen",
   "field.changedMeanwhile": "Inzwischen auf dem Server geändert, jetzt: {value}. Speichern behält Ihren Wert.",

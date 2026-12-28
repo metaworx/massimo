@@ -101,10 +101,10 @@ func TestCommandsRefuseALeftoverArgument(t *testing.T) {
 		command string
 		args    []string
 	}{
-		{"backup", []string{"backup", "-addr", "ADDR", stray, "-out", "DIR/out.json"}},
-		{"restore", []string{"restore", "-addr", "ADDR", "-from", backupFile, stray, "-dry-run"}},
-		{"watch", []string{"watch", "-addr", "ADDR", stray, "-poll", "0"}},
-		{"status", []string{"status", "-addr", "ADDR", stray, "-sn", "KEQ0000000"}},
+		{"cube backup", []string{"backup", "-addr", "ADDR", stray, "-out", "DIR/out.json"}},
+		{"cube restore", []string{"restore", "-addr", "ADDR", "-from", backupFile, stray, "-dry-run"}},
+		{"cube watch", []string{"watch", "-addr", "ADDR", stray, "-poll", "0"}},
+		{"cube status", []string{"status", "-addr", "ADDR", stray, "-sn", "KEQ0000000"}},
 		{"config", []string{"config", stray, "-sn", "KEQ0000000"}},
 		{"discover", []string{"discover", "-addr", "127.0.0.1", "-wait", "10ms", stray, "-json"}},
 		{"install", []string{"install", "-root", "DIR", "-no-start", "remove", "-dry-run"}},

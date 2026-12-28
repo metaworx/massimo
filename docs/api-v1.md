@@ -5187,7 +5187,7 @@ the server reaches it only through a router, if at all.
 A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
-`massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
+`massimo cube network -sn <serial> -broadcast -static …` gives it a fixed address
 (docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
@@ -5705,7 +5705,8 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
+`massimo cube network -reboot` sends the same request without the server
+(docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -7684,7 +7685,7 @@ uses the same mode (proxy.md).
 
 ### GET /api/v1/cubes/{sn}/backup?format=yaml|json
 
-A backup file as `massimo backup` writes it: rooms,
+A backup file as `massimo cube backup` writes it: rooms,
 devices with configuration and state, Cube settings, NTP servers,
 plus the raw protocol lines.
 YAML comes as an attachment named `massimo-backup-<serial>-<time>.yaml`.
@@ -7832,7 +7833,7 @@ Capability `backup`.
 
 ### POST /api/v1/cubes/{sn}/restore/plan
 
-What restoring a backup would send, the dry run of `massimo restore`.
+What restoring a backup would send, the dry run of `massimo cube restore`.
 The body is the backup file, which may be edited by hand:
 JSON with `Content-Type: application/json`,
 YAML with `application/yaml` or `text/yaml`;
@@ -10452,4 +10453,4 @@ A room is made only together with a device:
 by `room_name` of `PUT …/devices/{rf}`,
 or of the `list` repair (`…/devices/{rf}/repair/list`)
 for a room a device's C line names and the list lacks;
-`massimo restore` or `POST …/restore` from an edited backup covers the rest in bulk.
+`massimo cube restore` or `POST …/restore` from an edited backup covers the rest in bulk.
