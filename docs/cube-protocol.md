@@ -358,6 +358,26 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   its entry changes every 24 h, over a weekend after 48 h.
   Whether it follows the decalcification hour or noon itself is open.
   In auto mode it reports at the programme's switch points.
+- A temporary temperature, sent with `auto` and a temperature,
+  ended at a switch point of the week programme and at midnight
+  (2026-12-28 and 29, Cube firmware 1.1.3, one of the owner's Cubes,
+  a room of a wall thermostat and a radiator thermostat,
+  both holding one week programme:
+  17 °C until 06:00, 21 °C until 22:10, 17 °C until 24:00,
+  the next day starting at 17 °C too):
+  - Both reported `auto` with a temporary 6.0 °C at 22:07.
+    After the switch point at 22:10,
+    the radiator thermostat reported `auto` at 17.0 °C at 22:11:05,
+    the wall thermostat at 22:11:15.
+  - Sent `auto` with 6.0 °C again at about 22:12:30,
+    both reported it at 22:13:32, and still at 23:57.
+  - The server saw the wall thermostat at `auto` 17.0 °C at 00:01:05
+    and the radiator thermostat at 00:01:35,
+    nothing having been written to the room since 23:57.
+  - So midnight ended the temporary temperature
+    although the programme's temperature did not change there,
+    and both stayed in `auto`.
+  - Two adjacent periods of one temperature within a day were not observed.
 - A shutter contact reports only when the window moves.
 - A radiator thermostat's measured temperature (bytes 9 and 10 of its entry)
   stays in the L entry only for 10 s to 13 min after such a report (median 2.3 min),
