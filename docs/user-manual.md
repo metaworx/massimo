@@ -676,6 +676,10 @@ asks whoever runs the server.
 Where every API key was ended too, an app's login by fingerprint
 and an integration stop working:
 sign in again in the app, and have the integration connected again.
+Whoever may see the audit log is also warned under **☰** → **Maintenance** →
+**Server backups**:
+a backup made before that day restores no password.
+The warning goes once somebody settles its alert in the **Log**.
 Your RTs and WTs go on by their week programmes meanwhile.
 
 ## At home, in a browser

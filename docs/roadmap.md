@@ -186,8 +186,3 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     notices by mail, the command line's runs included;
     reset by mail as a way back for a user whose password a step removed;
     "Confirm your address again", with its restore rule.
-    Two leftovers of Stage 1 go with it:
-    the Android app's prober passes `/healthz`'s `maintenance` on,
-    so that the connect page on a phone says "in maintenance",
-    and the Maintenance page warns after an invalidation
-    until an owner settles it.

@@ -416,6 +416,10 @@ The mode stays on across the restart.
 `remove-passwords` and `end-keys` print a one-time code for each enabled owner,
 once.
 A step ends the maintenance key's sessions too; the key enters again.
+After the steps that remove passwords,
+the server backups' card on the **Maintenance** page warns, for `audit`,
+that a backup made before restores no password,
+until the step's alert is settled in the log.
 
 ### 4. Change the settings file's key
 
@@ -460,8 +464,6 @@ The proxies and discovery open again.
   and files put back by hand after `massimo store decrypt`,
   bring old passwords back.
 - The phone's own server has no maintenance mode.
-- The app's connect page on a real phone does not yet show a server
-  as "in maintenance".
 
 ## One name at home and away
 
