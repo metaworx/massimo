@@ -50,6 +50,13 @@ func runCube(name string, args []string) error {
 	if err := parseFlags(fs, reorderFlags(fs, args)); err != nil {
 		return err
 	}
+	// A subcommand's word here had flags before it, which leave the raw
+	// form: it is no protocol line, so say so before the Cube is dialled.
+	if name == cmdCube && fs.NArg() > 0 {
+		if sub, ok := lookup(cmdCube + " " + fs.Arg(0)); ok {
+			return fmt.Errorf("cube: flags go after the subcommand: massimo %s [flags]", sub.name)
+		}
+	}
 	if err := defaultAddr(addr, name); err != nil {
 		return err
 	}

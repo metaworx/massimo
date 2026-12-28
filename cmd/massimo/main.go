@@ -24,7 +24,8 @@ func main() {
 		usage(os.Stderr)
 		os.Exit(2)
 	}
-	args = helpForm(args)
+	// helpErr refuses what "help <command>" leaves over.
+	args, helpErr := helpForm(args)
 	useServiceDefaults()
 	startStamp = stampOf(env.File())
 	if startNotes, err = env.LoadFile(env.File()); err != nil {
@@ -50,7 +51,9 @@ func main() {
 	if old != "" {
 		fmt.Fprintln(os.Stderr, oldNameNote(old, cmd.name))
 	}
-	err = cmd.run(rest)
+	if err = helpErr; err == nil {
+		err = cmd.run(rest)
+	}
 	// -h has printed the usage and ran nothing.
 	if errors.Is(err, flag.ErrHelp) {
 		err = nil

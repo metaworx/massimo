@@ -229,6 +229,8 @@ func runStore(args []string) error {
 		return storeInspect(args[1:], dir, os.Stdout)
 	case "decrypt":
 		return storeDecrypt(args[1:], dir, os.Stdout, os.Stderr)
+	default:
+		return fmt.Errorf("store: unknown command %q", args[0])
 	}
 	return nil
 }

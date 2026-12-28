@@ -205,9 +205,87 @@ func TestCubeSendsRawLinesAndTakesSubcommands(t *testing.T) {
 	if code != 0 || !strings.HasPrefix(stdout, "cube KEQ") {
 		t.Errorf("cube status: exit %d:\n%s", code, stdout)
 	}
-	code, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, "cube", "-addr", addr, "-quiet", "-wait", testkit.Scale(200*time.Millisecond).String(), "status")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "error:") {
-		t.Errorf("cube -addr … status: exit %d:\n%s%s", code, stdout, stderr)
+	// A flag before the subcommand is refused before the Cube is dialled.
+	for _, args := range [][]string{
+		{"cube", "-sn", "KEQ0000000", "status", "-addr", "ADDR"},
+		{"cube", "-addr", "ADDR", "-quiet", "restore"},
+	} {
+		ln := testkit.Listen(t)
+		args[slices.Index(args, "ADDR")] = ln.Addr().String()
+		code, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, args...)
+		if code != 1 || stdout != "" || !strings.Contains(stderr, "error: cube: flags go after the subcommand: massimo cube ") {
+			t.Errorf("%v: exit %d:\n%s%s", args, code, stdout, stderr)
+		}
+		nobodyDialled(t, ln)
+	}
+}
+
+// help takes a command's name alone: a word after it is refused and
+// nothing is parsed as a flag, so that nothing is run, written, sent or
+// started.
+func TestHelpRunsNothing(t *testing.T) {
+	t.Parallel()
+	skipBuilt(t)
+	cases := [][]string{
+		{"help", "store", "keygen", "-kind", "pq", "-out"},
+		{"help", "cube", "-addr", "ADDR", "-wait", "200ms", "l:", "--"},
+		{"help", "status", "-addr", "ADDR", "-sn"},
+		{"help", "serve", "-listen"},
+		{"help", "update", "-version"},
+		{"help", "cube", "nosuch"},
+		{"help", "cube", "status", "x"},
+		{"help", "store", "info", "x"},
+		{"help", "store", "-x"},
+		{"-h", "version", "-x"},
+	}
+	for _, c := range commands() {
+		cases = append(cases, append(append([]string{"help"}, strings.Fields(c.name)...), "--"))
+	}
+	for _, c := range cases {
+		t.Run(strings.Join(c, " "), func(t *testing.T) {
+			t.Parallel()
+			dir, data := t.TempDir(), t.TempDir()
+			ln := testkit.Listen(t)
+			args := slices.Clone(c)
+			if i := slices.Index(args, "ADDR"); i >= 0 {
+				args[i] = ln.Addr().String()
+			}
+			code, stdout, stderr := runLeftover(t, dir, data, nil, args...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "error: ") {
+				t.Errorf("%v: exit %d:\n%s%s", c, code, stdout, stderr)
+			}
+			for _, d := range []string{dir, data} {
+				if left, err := os.ReadDir(d); err != nil || len(left) != 0 {
+					t.Errorf("written: %v %v", left, err)
+				}
+			}
+			nobodyDialled(t, ln)
+		})
+	}
+}
+
+// A subcommand's usage opens with what may follow its name, and those
+// that go through a running serve say how.
+func TestSubcommandUsage(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string]string{
+		"store push":      "usage: massimo [-data <dir>] store push <id> <target>\n\n",
+		"store backup":    "usage: massimo [-data <dir>] store backup <file>\n       massimo [-data <dir>] store backup [-target <name>] [-label <text>]\n\n",
+		"tls self-signed": "usage: massimo [-data <dir>] tls self-signed [-names <name,...>]\n\n",
+		"store info":      "usage: massimo [-data <dir>] store info\n\n",
+	} {
+		var b strings.Builder
+		subUsage(&b, name)
+		if !strings.HasPrefix(b.String(), first) {
+			t.Errorf("%s:\n%s", name, b.String())
+		}
+	}
+	for _, name := range []string{"store backup", "store backups", "store push", "store pull", "store restore"} {
+		var b strings.Builder
+		subUsage(&b, name)
+		if strings.Count(b.String(), storeThroughServe) != 1 {
+			t.Errorf("%s: not how it goes through serve:\n%s", name, b.String())
+		}
 	}
 }
 
@@ -310,7 +388,14 @@ func TestHintsUseTheNewNames(t *testing.T) {
 	for name := range oldNames() {
 		old = append(old, name)
 	}
-	stale := regexp.MustCompile(`massimo (` + strings.Join(old, "|") + `)\b([^-]|$)`)
+	// Global options, with or without a value, may stand between.
+	stale := regexp.MustCompile(`massimo( -[a-z][a-z-]*( [^ -][^ ]*)?)* (` + strings.Join(old, "|") + `)\b([^-]|$)`)
+	for s, want := range map[string]bool{"massimo -show-hidden restore": true, "massimo -sn %s status": true,
+		"run massimo watch.": true, "massimo cube restore": false, "massimo-backup-x": false, "massimo -data d store backup": false} {
+		if stale.MatchString(s) != want {
+			t.Errorf("%q: matched %v, want %v", s, !want, want)
+		}
+	}
 	for _, root := range []string{"../../cmd", "../../internal"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

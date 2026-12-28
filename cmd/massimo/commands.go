@@ -50,9 +50,10 @@ type command struct {
 	// subcommands of store, tls, user and maintenance are run by their
 	// group, which takes only those the table has.
 	run func([]string) error
-	// help is a subcommand's part of its group's usage, and more what
-	// its own usage says besides.
-	help, more string
+	// synopsis is what may follow a subcommand's name, a line for each
+	// form; help its part of its group's usage, and more what its own
+	// usage says besides.
+	synopsis, help, more string
 }
 
 // commands is the table, in the order massimo help lists it.
@@ -83,21 +84,21 @@ func commands() []command {
 		{name: "version", frozen: true, summary: "print the version (also --version)", run: runVersion},
 		{name: "help", summary: "this list, or a command's usage (help <command>, or <command> -h)", run: runHelp},
 
-		{name: "store backup", help: `  backup <file>  write a consistent copy of massimo.db, also while serve runs; plain, by hand
+		{name: "store backup", more: "\n" + storeThroughServe, synopsis: "<file>\n[-target <name>] [-label <text>]", help: `  backup <file>  write a consistent copy of massimo.db, also while serve runs; plain, by hand
   backup [-target <name>] [-label <text>]
                  make a server backup now, encrypted for the server's keys, and copy it
                  to the target named, or to every target that takes it
 `},
-		{name: "store backups", help: `  backups        the server backups, newest first, with their copies on the targets
+		{name: "store backups", more: "\n" + storeThroughServe, help: `  backups        the server backups, newest first, with their copies on the targets
 `},
-		{name: "store push", help: `  push <id> <target>
+		{name: "store push", more: "\n" + storeThroughServe, synopsis: "<id> <target>", help: `  push <id> <target>
                  copy a server backup to a target, from a copy that is there
 `},
-		{name: "store pull", help: `  pull <id> <target>
+		{name: "store pull", more: "\n" + storeThroughServe, synopsis: "<id> <target>", help: `  pull <id> <target>
                  fetch a server backup's copy on a target to the local target, where
                  it stays until it is deleted
 `},
-		{name: "store restore", help: `  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
+		{name: "store restore", synopsis: "<file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]", help: `  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
                  restore scopes of a server backup, each replaced whole, a pinned
                  backup taken first: settings, users, integrations, cubes or
                  cube:<serial>, history, all; -identity takes its node id and tenant
@@ -116,39 +117,34 @@ func commands() []command {
                  terminal; a new
                  box, without a regular user or a key, takes no backup first, and
                  through its open serve takes a file and every scope (-scope all)
-                 (backup, backups, push, pull and restore go through this box's
-                 running serve, with MASSIMO_API_TOKEN, at the address it publishes
-                 in the data directory, serve.api, else MASSIMO_LISTEN's, and only
-                 where it serves this store; otherwise they act on the store, one
-                 job at a time with serve's; a restore through serve restarts it)
-`},
+` + storeThroughServe},
 		{name: "store migrate", help: `  migrate        create massimo.db or apply its pending migrations, without starting serve;
                  a new one only where -data or MASSIMO_DATA names the directory
 `},
 		{name: "store info", frozen: true, help: `  info           the file's schema version, node and row counts
 `},
-		{name: "store downgrade", frozen: true, help: `  downgrade -to <version>
+		{name: "store downgrade", synopsis: "-to <version>", frozen: true, help: `  downgrade -to <version>
                  take massimo.db back to what a binary for that schema version opens
                  (its store info names it), for a rollback to an older release;
                  with the service stopped, a copy massimo.db.before-downgrade-<version> first
 `},
-		{name: "store new-key", help: `  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
+		{name: "store new-key", synopsis: "[-yes]", help: `  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
                  stopped: the sealed secrets are sealed again, every password and
                  sign-in is removed, API keys stay; new CA and server certificates,
                  which the apps follow by a statement; it says what stops working
                  and asks first
 `},
-		{name: "store keygen", help: `  keygen -kind pq|classic [-out <file>]
+		{name: "store keygen", synopsis: "-kind pq|classic [-out <file>]", help: `  keygen -kind pq|classic [-out <file>]
                  make a key for the server's backups: pq is post-quantum (age1pq1…,
                  about 2000 characters), classic is X25519 (age1…, 62 characters,
                  beside an ssh-ed25519 key); a server's keys are of one kind. The
                  secret key goes to <file> (mode 0600, not replaced) or to standard
                  output; the public key, which the server takes, is printed
 `},
-		{name: "store inspect", help: `  inspect <file> a server backup's manifest, who signed it and its payload's hash,
+		{name: "store inspect", synopsis: "<file>", help: `  inspect <file> a server backup's manifest, who signed it and its payload's hash,
                  read without the key
 `},
-		{name: "store decrypt", help: `  decrypt <file> -key <file> -out <dir>
+		{name: "store decrypt", synopsis: "<file> -key <file> -out <dir>", help: `  decrypt <file> -key <file> -out <dir>
                  open a server backup with its secret key (age's, or an OpenSSH
                  ssh-ed25519 key) into <dir>, empty or new: massimo.db, identity.key
                  where the backup holds it, env and tls/; age -d -i opens it as well
@@ -159,7 +155,7 @@ func commands() []command {
                fingerprint, the box's CA, its fingerprints and the names it may sign, and whom serve answers
                in plain HTTP
 `},
-		{name: "tls self-signed", help: `  self-signed  make a new server certificate for the box's names, signed by the box's CA, in <data>/tls/;
+		{name: "tls self-signed", synopsis: "[-names <name,...>]", help: `  self-signed  make a new server certificate for the box's names, signed by the box's CA, in <data>/tls/;
                a running serve takes it up at the next connection, and a browser without
                the CA installed asks once more; the CA signs the local names and addresses and those of
                MASSIMO_LOCAL_NAMES (and of MASSIMO_TLS_NAMES with off and self-signed); a name the
@@ -167,12 +163,12 @@ func commands() []command {
                (MASSIMO_LISTEN, set by its unit) goes in -names, which are kept for later
                certificates until -names is given again
 `},
-		{name: "tls ca", help: `  ca           write the box's CA certificate (PEM) to <file>, or print it, to install it in a browser
+		{name: "tls ca", synopsis: "[-renew] [<file>]", help: `  ca           write the box's CA certificate (PEM) to <file>, or print it, to install it in a browser
   ca -renew    make the CA certificate again from the current settings alone, so that names taken
                out of them go out of it, its short name kept, and write it to <file> where one is given
 `},
 
-		{name: "user add", more: userRoles, help: `  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
+		{name: "user add", synopsis: "<name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]", more: userRoles, help: `  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
                      create a user; the password is asked twice on the terminal;
                      with -code the user gets a one-time code in its place,
                      printed once, and chooses a password at the first sign-in
@@ -180,20 +176,20 @@ func commands() []command {
 		{name: "user list", help: `  list               every user, as the page shows it, with its role, state, password,
                      second factor and tokens
 `},
-		{name: "user passwd", more: userRoles, help: `  passwd <name> [-password-stdin | -code]
+		{name: "user passwd", synopsis: "<name> [-password-stdin | -code]", more: userRoles, help: `  passwd <name> [-password-stdin | -code]
                      set a user's password, which ends its sessions; with -code
                      remove it and print a one-time code the user signs in with
                      in its place
 `},
-		{name: "user rename", more: userRoles, help: `  rename <name> <new name> [-no-password | -password-stdin]
+		{name: "user rename", synopsis: "<name> <new name> [-no-password | -password-stdin]", more: userRoles, help: `  rename <name> <new name> [-no-password | -password-stdin]
                      rename a user; the password, which goes with the name,
                      is asked again, and the sessions end; API keys stay
 `},
-		{name: "user disable", help: `  disable <name>     refuse the user everything, keeping its rows
+		{name: "user disable", synopsis: "<name>", help: `  disable <name>     refuse the user everything, keeping its rows
 `},
-		{name: "user enable", help: `  enable <name>
+		{name: "user enable", synopsis: "<name>", help: `  enable <name>
 `},
-		{name: "user totp", help: `  totp <name> off [-revoke-keys]
+		{name: "user totp", synopsis: "<name> off [-revoke-keys]\n<name> code", help: `  totp <name> off [-revoke-keys]
                      take the user's second factor away, which ends its sessions,
                      for a user who lost the phone and the recovery codes; prints
                      the one-time code the user signs in with beside the password,
@@ -202,32 +198,32 @@ func commands() []command {
   totp <name> code   a new one-time code for a user without a second factor,
                      in place of any it had
 `},
-		{name: "user token", help: `  token <name> -label <text>
+		{name: "user token", synopsis: "<name> -label <text>", help: `  token <name> -label <text>
                      create an API key for the user and print it once
 `},
-		{name: "user tokens", help: `  tokens <name>      the user's live sessions and keys with their ids
+		{name: "user tokens", synopsis: "<name>", help: `  tokens <name>      the user's live sessions and keys with their ids
 `},
-		{name: "user revoke", help: `  revoke <name> [<token id>]
+		{name: "user revoke", synopsis: "<name> [<token id>]", help: `  revoke <name> [<token id>]
                      revoke one session or key of the user (the id of tokens), or every one,
                      with the keys a revoked key made, and theirs
 `},
-		{name: "user end-sessions", more: userInvalidates, help: `  end-sessions -all [-yes]
+		{name: "user end-sessions", synopsis: "-all [-yes]", more: userInvalidates, help: `  end-sessions -all [-yes]
                      end every user's sessions
 `},
-		{name: "user remove-passwords", more: userInvalidates, help: `  remove-passwords -all [-yes]
+		{name: "user remove-passwords", synopsis: "-all [-yes]", more: userInvalidates, help: `  remove-passwords -all [-yes]
                      end every session, remove every user's password and open one-time codes,
                      and print a one-time code for each enabled owner
 `},
-		{name: "user end-keys", more: "\n\"Both\" is what end-sessions and remove-passwords do." + userInvalidates, help: `  end-keys -all [-yes]
+		{name: "user end-keys", synopsis: "-all [-yes]", more: "\n\"Both\" is what end-sessions and remove-passwords do." + userInvalidates, help: `  end-keys -all [-yes]
                      both, and end every API key but the settings file's (MASSIMO_API_TOKEN)
 `},
-		{name: "user added", help: `  added -since <time>
+		{name: "user added", synopsis: "-since <time>", help: `  added -since <time>
                      list the users, API keys, linked accounts, second factors and changes of
                      who gets in since an RFC 3339 time (2026-01-02T15:04:05Z) or a date
                      (2026-01-02, from local midnight); it changes nothing
 `},
 
-		{name: "maintenance on", help: `  on [-user <name>] [-proxies keep]
+		{name: "maintenance on", synopsis: "[-user <name>] [-proxies keep]", help: `  on [-user <name>] [-proxies keep]
               shut the API: every request is answered 503 maintenance, but from
               a session of the maintenance key, printed once, which lets one
               user in until the mode ends (-user; default the first enabled
@@ -245,6 +241,16 @@ func commands() []command {
 `},
 	}
 }
+
+// storeThroughServe is the paragraph of massimo store's usage on the
+// commands that go through a running serve, which the usage of each of
+// them says.
+const storeThroughServe = `                 (backup, backups, push, pull and restore go through this box's
+                 running serve, with MASSIMO_API_TOKEN, at the address it publishes
+                 in the data directory, serve.api, else MASSIMO_LISTEN's, and only
+                 where it serves this store; otherwise they act on the store, one
+                 job at a time with serve's; a restore through serve restarts it)
+`
 
 // userInvalidates and userRoles are the paragraphs of massimo user's
 // usage that its subcommands' own usage repeats.
@@ -309,12 +315,36 @@ func resolve(args []string) (c command, rest []string, old string, ok bool) {
 }
 
 // helpForm turns "help <command>" into "<command> -h", which is how the
-// command is then run: the two print the same and end the same way.
-func helpForm(args []string) []string {
-	if len(args) < 2 || (args[0] != "help" && commandWords[args[0]] != "help") {
-		return args
+// command is then run: the two print the same and end the same way. The
+// line is made of the command's name alone, so that no word after it is
+// read as a flag or a flag's value: help runs nothing. A word left over
+// is refused, with the error returned beside the command's own -h; a
+// group is run with a word it does not know, which it refuses itself
+// before anything.
+func helpForm(args []string) ([]string, error) {
+	if len(args) < 2 || !isHelp(args[0]) {
+		return args, nil
 	}
-	return append(slices.Clone(args[1:]), "-h")
+	words := args[1:]
+	cmd, rest, _, ok := resolve(words)
+	if !ok {
+		return words[:1], nil // main says the command is unknown
+	}
+	name, n := cmd.name, len(words)-len(rest)
+	group := subHelp(cmd.name) != ""
+	if len(rest) > 0 {
+		if sub, is := lookup(cmd.name + " " + rest[0]); is && group {
+			name, n, rest, group = sub.name, n+1, rest[1:], false
+		}
+	}
+	form := append(slices.Clone(words[:n]), "-h")
+	switch {
+	case len(rest) == 0:
+		return form, nil
+	case group && !strings.HasPrefix(rest[0], "-") && !isHelp(rest[0]):
+		return []string{words[0], rest[0]}, nil
+	}
+	return form, unexpectedArgument(name, rest[0])
 }
 
 // oldNameNote is the line on stderr for a command called by an older
@@ -371,7 +401,12 @@ func subUsage(w io.Writer, name string) {
 	case "maintenance":
 		footer = "\n" + dataDirUsage("maintenance", "on")
 	}
-	fmt.Fprintf(w, "usage: massimo [-data <dir>] %s\n\n%s%s%s", name, c.help, c.more, footer)
+	lead := "usage:"
+	for _, form := range strings.Split(c.synopsis, "\n") {
+		fmt.Fprintln(w, strings.TrimRight(lead+" massimo [-data <dir>] "+name+" "+form, " "))
+		lead = "      "
+	}
+	fmt.Fprintf(w, "\n%s%s%s", c.help, c.more, footer)
 }
 
 // subHelp are the parts of a group's subcommands, in the table's order.
