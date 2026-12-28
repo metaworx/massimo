@@ -670,6 +670,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   with **Show**, for a role that may add Cubes,
   which opens them in System settings; or that none was found;
   a failed search in red, with the server's reason, for 15 seconds.
+  Where the search went well and only the list cannot be read after it,
+  the toast says what was found all the same,
+  then why the list cannot be loaded, for 15 seconds,
+  with **Show** only where the list as it stood holds one of the Cubes found.
   Cubes it finds but does not serve are listed in the choice under "Found,
   not configured",
   as long as they answer: one that a search or the server's own look no

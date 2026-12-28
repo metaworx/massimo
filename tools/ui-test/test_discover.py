@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from helpers import FOUND2, SEARCHING, choose_cube, cube_item, found_text, held_timers, open_found, safe_route, scaled_ms, scroll_width, show_view, wait_held, wait_until
+from helpers import FOUND2, SEARCHING, choose_cube, cube_item, found_text, held_timers, open_found, refuse_the_read, safe_route, scaled_ms, scroll_width, show_view, wait_held, wait_until
 
 GATEWAY = {"en": "gateway", "de": "Gateway"}
 VIA_PROXY = {"en": "via proxy at {address}", "de": "über Proxy {address}"}
@@ -291,3 +291,48 @@ def test_refused_search(page):
         and "no discovery socket" in page.locator("#toast-body").inner_text(), "a refused search shows the server's message"
     assert page.locator("#toast-action").is_hidden(), "nothing to show"
     page.unroute("**/api/v1/cubes/discover")
+
+
+def test_search_not_failed_by_the_read_after_it(page, case, watch, found_event):
+    """A search that went well, the read of the Cubes that follows refused
+    (503): the toast says what was found, then why the list cannot be
+    loaded, not that the search failed. Show is there where the list as it
+    stood holds a Cube found, and opens it. The search's answer is a stub:
+    which Cubes it names is then the test's."""
+    cube = dict(FOUND2, serial="LEQ0000509", address="192.168.1.80")
+    answer = {"found": []}
+    safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(answer)))
+    words = "the store is busy"
+
+    def search(said):
+        want = page.evaluate("([s, e]) => s + ' ' + t('msg.cannotLoad', {error: e})", [said, words])
+        if page.locator("#toast").is_visible():
+            page.locator("#toast-close").click()
+        assert page.locator("#toast").is_hidden(), "no toast before the search, so what comes is this search's"
+        choose_cube(page, "__discover")
+        assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && "
+                          f"document.getElementById('toast-body').textContent === {json.dumps(want)}", 5), \
+            f"what was found, then why the list is old: {page.locator('#toast-body').text_content()!r}"
+        assert "bad" not in page.locator("#toast").get_attribute("class").split(), "as a search that went well"
+
+    with held_timers(page, "toast"):  # shown until replaced or clicked
+        refused = refuse_the_read(page, watch, "**/api/v1/cubes", "/api/v1/cubes", words)
+        search(page.evaluate("t('discover.none')"))
+        assert wait_held(page, refused), "the Cubes are read after the search"
+        assert page.locator("#toast-action").count() == 0, "nothing found, nothing to show"
+        answer["found"] = [cube]
+        one = found_text(case.lang, 1) + "."
+        search(one)
+        assert page.locator("#toast-action").count() == 0, "no Show where the list does not hold the Cube found"
+        page.unroute("**/api/v1/cubes")
+        found_event(cube)  # the list as it stands holds it now
+        refuse_the_read(page, watch, "**/api/v1/cubes", "/api/v1/cubes", words)
+        search(one)
+        page.locator("#toast-action").click()
+        assert wait_until(page, "MassimoParts.pages.shown() === 'system'", 3), "Show opens System settings"
+        assert page.locator(".cube-found-row[data-serial='LEQ0000509']").is_visible(), "with the Cube found"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.unroute("**/api/v1/cubes")
+    page.unroute("**/api/v1/cubes/discover")
+    show_view(page, "tiles")
