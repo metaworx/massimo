@@ -19,7 +19,7 @@ not from the loopback, and is to be named too.
 What the server must learn from the proxy, and what the proxy must do,
 is below;
 the server's own TLS (`-tls files`, `-tls self-signed`,
-`-tls acme`) is in [README.md](../README.md), "Server".
+`-tls acme`) is in [docs/admin/https.md](admin/https.md).
 
 ## The client's address
 

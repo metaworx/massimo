@@ -24,7 +24,7 @@ export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.g
 export const SEARCH_MS = 5000;
 
 // DEFAULT_PORT is serve's port, tried for an address that names none
-// (README.md, "Server").
+// (docs/admin/configuration.md).
 export const DEFAULT_PORT = 8099;
 
 // APPEARANCES are the app's appearances (docs/app.md, `settings`), as

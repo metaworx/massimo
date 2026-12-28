@@ -41,6 +41,7 @@ import { session, stillSession } from "../shared/session";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
+import { SetpointsItem } from "./SetpointList";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
 
@@ -89,10 +90,9 @@ function useDetail(cube: string, d: Device, want: boolean): {
 }
 
 /**
- * Cell is one cell of the values grid: label, number, unit, an icon and
+ * Cell is one cell of the values: label, number, unit, an icon and
  * the value's age after it. The number sits right-aligned in a fixed-width
- * span so the decimal points of a column line up; an empty label makes a
- * spacer. Temperatures (an icon given) are bold. A preset, where given,
+ * span so the decimal points of a column line up. Temperatures (an icon given) are bold. A preset, where given,
  * takes the icon's place with its mark (the setpoint at the device's eco
  * or comfort temperature, D18), so that it costs no width. A cell of the
  * right column carries the class end, by which its values end at the
@@ -121,11 +121,12 @@ function Cell({ label, value, unit, icon, preset, at, stale, end }: {
 }
 
 /** A cell's values, as Cell takes them. */
-type CellOf = { label: string; value: string; unit: string; icon?: string; preset?: Preset | null; at?: string; end?: boolean };
+type CellOf = { label: string; value: string; unit: string; icon?: string; preset?: Preset | null; at?: string };
 
 /**
- * Values is a thermostat's two-column grid: valve and offset on the left,
- * set and actual on the right, a holiday's end under them; shown is the
+ * Values is a thermostat's values in two columns: valve and offset on the
+ * left, set and actual on the right, which goes under the left one where
+ * the row is too narrow for both, a holiday's end under them; shown is the
  * device as its values are shown (an out-of-date one's last report). The
  * setpoint is OFF at 4.5 °C, without a unit, as the device shows it, and
  * marked in place of its gauge where it is the device's own eco or
@@ -141,16 +142,14 @@ function Values({ d, shown, offset }: { d: Device; shown: Device; offset?: numbe
       preset: presetOf(s.setpoint, shown.eco_temp, shown.comfort_temp) },
     { label: t("val.actual"), value: fmtTemp(s.actual_temp, ""), unit: "°C", icon: "icon-is", at: received(shown, "actual_temp") },
   ];
-  const rows = Math.max(left.length, right.length);
-  const empty: CellOf = { label: "", value: "", unit: "" };
-  const cells: CellOf[] = [];
-  for (let i = 0; i < rows; i++) cells.push(left[i] || empty, { ...(right[i] || empty), end: true });
-  const cls = "device-vals" + (d.reported ? "" : " out-of-date") + (rows === 0 ? " hidden" : "") + (shown.stale ? " stale" : "");
+  const col = "vals-col" + (left.length === right.length ? " level" : ""); // a WT's one value on the left has no line to be level with
+  const cls = "device-vals" + (d.reported ? "" : " out-of-date") + (shown.stale ? " stale" : "");
   return (
     <div class={cls}>
-      {cells.map((c, i) => <Cell key={i} {...c} stale={shown.stale} />)}
+      <span class={col}>{left.map((c) => <Cell key={c.label} {...c} stale={shown.stale} />)}</span>
+      <span class={col}>{right.map((c) => <Cell key={c.label} {...c} stale={shown.stale} end />)}</span>
       {s.until && (
-        // The vacation end spans the grid, under the temperatures.
+        // The vacation end spans the row, under the temperatures.
         <span class="cell wide">
           <span class="k">{t("val.until")}</span>
           <span>{fmtUntil(s.until)}</span>
@@ -385,6 +384,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {isThermostat(d) && !virtual && can("lock") && (
             <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
           )}
+          {isThermostat(d) && !virtual && <SetpointsItem cube={serial} device={d.serial || d.rf_address} name={name} />}
           {!virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's

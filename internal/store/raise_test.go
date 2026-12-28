@@ -227,6 +227,21 @@ func sameFile(t *testing.T, want, got string, ignore map[string]map[string]strin
 	}
 }
 
+// guestWithoutConfigure takes configure from the role guest of the store
+// in dir, as 0302 does: its down part gives nothing back, so a store taken
+// down again is compared with one without it.
+func guestWithoutConfigure(t *testing.T, dir string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DELETE FROM role_capabilities WHERE capability = 'configure' AND role_id = (SELECT id FROM roles WHERE key = 'guest')`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // oldCube adds a configured Cube with SQL that every schema version
 // takes, for a store of an earlier version, whose columns this binary's
 // AddCube does not write; it returns the row's id.
@@ -294,7 +309,7 @@ func undoneFromNewest(t *testing.T) []int {
 // D14-A: each release's store, migrated to the newest version and
 // downgraded for its own release, equals the same store migrated only as
 // far as that downgrade stops, in sqlite_master and in every row, but
-// for losses0024. The migrations up to the stop are the same in both;
+// for losses0024 and the guest's configure (0302). The migrations up to the stop are the same in both;
 // they run once and the file is copied, so that the times the SQL of
 // earlier migrations writes (strftime('now'), 0021) are the same too.
 func TestReleasedStoresDownAgain(t *testing.T) {
@@ -341,6 +356,7 @@ func TestReleasedStoresDownAgain(t *testing.T) {
 			if d.To != stop {
 				t.Fatalf("downgraded to %d, want %d: %+v", d.To, stop, d)
 			}
+			guestWithoutConfigure(t, below)
 			sameFile(t, below, down, losses0024)
 		})
 	}
@@ -563,6 +579,7 @@ func TestRaiseOfAFilledStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws.Close()
+	guestWithoutConfigure(t, filled)
 	// This build's record of the keys is the box's own and stays in a
 	// file an older build reads, which ignores it.
 	dropRecord(t, dir)

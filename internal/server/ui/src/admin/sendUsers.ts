@@ -23,7 +23,7 @@
 
 import type { User } from "../api";
 import { type Run, userPath } from "../shared/account";
-import { actionRunner } from "../shared/action";
+import { actionRunner, taken } from "../shared/action";
 import { type Confirmed, dialogs } from "../shared/affected";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
@@ -94,8 +94,8 @@ let newestUsers = 0;
  * and the roles for the role choice; a user the list no longer gives
  * forgets its form (removed, here or by another client). Reads may
  * overlap, two changes in Integrations each asking for one: the answers
- * of a read older than the newest asked for are dropped, whatever order
- * they come in. A load that fails throws before it, leaves the list as
+ * of a read older than the newest asked for, a failure too, are dropped,
+ * whatever order they come in. A load that fails throws before it, leaves the list as
  * it was and marks it failed (users.failed).
  */
 export async function loadUsers(): Promise<void> {
@@ -107,7 +107,8 @@ export async function loadUsers(): Promise<void> {
   try {
     list = (await api<User[]>("GET", "api/v1/users")) || [];
   } catch (e) {
-    if (newest()) users.failed = true;
+    if (!newest()) return; // an older read's failure says nothing of the list
+    users.failed = true;
     throw e;
   }
   if (!newest()) return; // signed out meanwhile, or a later read asked for: nothing of it is shown
@@ -156,12 +157,24 @@ export function saveUser(u: User, body: Record<string, unknown>, password: strin
       if (current !== null) Object.assign(body, await currentPassword(u, current));
       Object.assign(body, await registerPassword(u.name, password));
     }
-    return confirmed((q) => api("PUT", userPath(u.name) + q, body));
+    return taken(confirmed((q) => api<User>("PUT", userPath(u.name) + q, body)), storeUser);
   };
   return run(u.name, send, t("users.saved", { name: u.name })).then((ok) => {
     if (ok && password && isMe(u.name)) loadMe();
     return ok;
   });
+}
+
+/**
+ * storeUser puts a user as a write answered it into the list, keeping what
+ * the list alone gives, its integration marks and links, and leaving out
+ * what the list does not: the caller's own one-time code, which confirmed
+ * has shown, and what ending the other sessions and keys left. The code's
+ * end (setup_code_expires_at) is the user's and the list's too.
+ */
+function storeUser(answer: User): void {
+  const { setup_code, ended, end_failed, ...now } = answer as User & { setup_code?: string; ended?: number[]; end_failed?: boolean };
+  users.list = users.list.map((u) => (u.name === now.name ? { ...now, integration: u.integration, links: u.links } : u));
 }
 
 /** removeUser deletes a user (DELETE). */
@@ -181,16 +194,29 @@ async function showCode(name: string, got: Given | null | undefined): Promise<vo
 }
 
 /**
+ * codeGiven puts into the entry of the user name what a one-time code made
+ * for it changed, as the list gives it (changed, and the code's end from
+ * the answer got, never the code), so that a read that fails afterwards
+ * leaves nothing offering to do it again over the code just handed over.
+ */
+function codeGiven(name: string, got: Given | null | undefined, changed: Partial<User>): void {
+  users.list = users.list.map((u) => (u.name === name ? { ...u, ...changed, setup_code_expires_at: got?.setup_code_expires_at } : u));
+}
+
+/**
  * resetSecondFactor takes another user's second factor away (DELETE), which
  * signs that user out, with its API keys where removeKeys says so, and
  * shows the one-time code the reset gives; the password is asked first.
  */
 export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean> {
   let left = false;
+  const n = session();
   return run(u.name, async () => {
     const got = await api<Given & { revoke_failed?: boolean }>("DELETE", userPath(u.name, "/second-factor" + (removeKeys ? "?revoke_keys=1" : "")));
     left = !!got?.revoke_failed;
     await showCode(u.name, got);
+    // the factor is gone, and the sign-in asks the password and the code
+    if (stillSession(n)) codeGiven(u.name, got, { second_factor: false, setup_code_at_sign_in: true });
   }, () => t(left ? "users.secondResetKeysLeft" : "users.secondReset", { name: u.name }));
 }
 
@@ -200,8 +226,11 @@ export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean
  * the password's place, which goes, and the user's sessions end.
  */
 export function makeCode(u: User, replacesPassword: boolean): Promise<boolean> {
+  const n = session();
   return run(u.name, async () => {
-    await showCode(u.name, await api<Given>("POST", userPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword }));
+    const got = await api<Given>("POST", userPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword });
+    await showCode(u.name, got);
+    if (stillSession(n)) codeGiven(u.name, got, replacesPassword ? { has_password: false, password_changed_at: undefined } : {});
   }, t("users.codeMade", { name: u.name }));
 }
 
