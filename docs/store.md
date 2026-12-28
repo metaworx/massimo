@@ -3168,7 +3168,11 @@ migration 0201).
   kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
   made for the user, or a password of theirs removed,
-  and nothing sets it back.
+  and nothing sets it back:
+  a restore of users keeps it for a user who is here before it
+  and in the backup under the same uuid,
+  and sets it where that user had a password here and ends without one;
+  a user new from the backup has the backup's value.
   The removals that count include those for everybody
   (`massimo user remove-passwords` and `end-keys`, a removed user's too)
   and a password a restore leaves out
