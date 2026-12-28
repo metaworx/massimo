@@ -209,6 +209,10 @@ massimo cube send [-addr <ip>] [flags] [line ...]
 | `-wait` | `duration` | `2s` | how long to wait for replies after each command |
 <!-- END GENERATED -->
 
+```bash
+massimo cube send -addr <cube-ip> l:
+```
+
 `cube send` connects to the Cube, prints its greeting,
 then sends each argument as one protocol line and prints the replies,
 and closes the session.
@@ -218,10 +222,6 @@ the lines before it have been sent by then.
 The lines are described in [The Cube protocol](../cube-protocol.md).
 What the Cube acknowledges is not what a device has done:
 a device confirms a command only later, after it wakes up.
-
-```bash
-massimo cube send -addr <cube-ip> l:
-```
 
 See also: [`cube status`](#massimo-cube-status).
 
@@ -241,18 +241,22 @@ massimo cube status [-addr <ip>] [-json]
 | `-sn` | `serial` | `MASSIMO_CUBE_SN` | serial number of the Cube to use |
 <!-- END GENERATED -->
 
-`cube status` lists every device the Cube knows, grouped by room,
-with its last state and whether the Cube holds state for it at all:
-after a Cube restart every device is "not reported" until it transmits again,
-window contacts only on a window change,
-and the Cube discards room commands while a room has such a member,
-so the room is marked not ready (`-json` for machines).
-A device's communication error shows as `ERROR`,
-with the type of the radiogram that failed, `ERROR(TimeInformation)`.
-
 ```bash
 massimo cube status
 ```
+
+It lists every device the Cube knows, grouped by room, with:
+
+- its last state;
+- whether the Cube holds state for it at all;
+- a communication error, shown as `ERROR`,
+  with the type of the radiogram that failed, `ERROR(TimeInformation)`.
+
+After a Cube restart every device is "not reported" until it transmits again,
+window contacts only on a window change.
+The Cube discards room commands while a room has such a member,
+so the room is marked not ready.
+`-json` prints the list for machines.
 
 See also: [`cube watch`](#massimo-cube-watch).
 
@@ -291,12 +295,12 @@ massimo cube backup [-addr <ip>] [-out file]
 | `-yaml` | – | – | write YAML instead of JSON when -out is not given |
 <!-- END GENERATED -->
 
-The file holds rooms, device names, thermostat settings, week programs,
-NTP servers and time zone rules, together with the raw protocol lines.
-
 ```bash
 massimo cube backup -addr <cube-ip> -out backup.yaml
 ```
+
+The file holds rooms, device names, thermostat settings, week programs,
+NTP servers and time zone rules, together with the raw protocol lines.
 
 See also: [`cube restore`](#massimo-cube-restore);
 [Backup and restore](backup.md) for the server's own backups.
@@ -323,6 +327,10 @@ massimo cube restore [-addr <ip>] -from <file> [-dry-run] [-yes] [-portal] [-sta
 | `-yes` | – | – | do not ask before sending |
 <!-- END GENERATED -->
 
+```bash
+massimo cube restore -addr <cube-ip> -from backup.yaml -dry-run
+```
+
 #### What a restore writes
 
 `cube restore` compares a backup (which may be edited by hand) with the Cube
@@ -343,10 +351,6 @@ A device shows a changed setting or week program only minutes later,
 and the command does not know what a running server has on its way:
 after a change, run it again a few minutes later,
 or restore in the web UI, which counts such changes.
-
-```bash
-massimo cube restore -addr <cube-ip> -from backup.yaml -dry-run
-```
 
 See also: [`cube backup`](#massimo-cube-backup).
 
@@ -382,45 +386,56 @@ massimo cube network (-addr <cube-ip> [-sn <serial>] | -sn <serial> -broadcast) 
 
 #### Reading
 
-`cube network` reads a Cube's network configuration over UDP 23272 (`-json` too):
-the addresses in use, and the stored static configuration,
-which with DHCP on is only the fallback.
-
 ```bash
 massimo cube network -addr <cube-ip>
 ```
 
-#### Writing
+`cube network` reads a Cube's network configuration over UDP 23272 (`-json` too):
+the addresses in use, and the stored static configuration,
+which with DHCP on is only the fallback.
 
-It writes a static address with DHCP off, or DHCP on.
-A write shows the current and the new values and asks first (`-yes` skips that),
-checks that the ip and the gateway lie in the netmask's subnet,
-keeps the Cube's encryption flag as read,
-and re-reads the result after the Cube's restart (a static address applies at
-once and is followed by a restart, as the original software does;
-DHCP makes the Cube restart by itself);
-`-dry-run` prints the frame and sends nothing.
+#### Writing
 
 ```bash
 massimo cube network -addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> -dns <dns-ip>
 massimo cube network -addr <cube-ip> -dhcp
 ```
 
-#### A Cube on a wrong address
+It writes a static address with DHCP off, or DHCP on.
+A write:
 
-A wrong configuration strands the Cube on an address nothing can reach.
-The way back is `cube network -sn <serial> -broadcast -dhcp`,
-broadcasts that only the Cube with that serial takes:
-it reads the stored configuration first and changes only the DHCP flag, or,
-when the read gets no answer, sends zeros for the addresses,
-which loses the stored fallback (192.168.0.222/16 from the factory) without restoring it;
-a Cube that moved networks may need a power cycle.
+1. shows the current and the new values and asks first (`-yes` skips that);
+2. checks that the ip and the gateway lie in the netmask's subnet;
+3. keeps the Cube's encryption flag as read;
+4. reads the result again after the Cube's restart.
+
+A static address applies at once and is followed by a restart,
+as the original software does.
+DHCP makes the Cube restart by itself.
+`-dry-run` prints the frame and sends nothing.
+
+#### A Cube on a wrong address
 
 ```bash
 massimo cube network -sn <serial> -broadcast -dhcp
 ```
 
+A wrong configuration strands the Cube on an address nothing can reach.
+The way back is this write,
+in broadcasts that only the Cube with that serial takes.
+
+- It reads the stored configuration first and changes only the DHCP flag.
+- When the read gets no answer, it sends zeros for the addresses.
+  That loses the stored fallback (192.168.0.222/16 from the factory)
+  without restoring it.
+
+A Cube that moved networks may need a power cycle.
+
 #### Restarting the Cube
+
+```bash
+massimo cube network -addr <cube-ip> -reboot
+```
 
 `-reboot` restarts the Cube with `R`,
 as **Reboot the Cube** in System settings → Cubes does (`POST /api/v1/cubes/{sn}/reboot`,
@@ -434,10 +449,6 @@ the command cannot see how many are pending (the web UI and the API show
 the server's count), so it warns and asks first (`-yes` skips that).
 On the box of a running `serve` the Cube answers `serve`'s port:
 give the serial with `-sn` there, and the answer to `R` goes to `serve`.
-
-```bash
-massimo cube network -addr <cube-ip> -reboot
-```
 
 See also: [`discover`](#massimo-discover).
 
@@ -457,6 +468,10 @@ massimo discover [-wait 3s] [-json] [-addr ip,ip]
 | `-wait` | `duration` | `3s` | how long to wait for answers |
 <!-- END GENERATED -->
 
+```bash
+massimo discover
+```
+
 It asks for Cubes with the UDP broadcast the original software uses,
 and then lists the Massimo servers that announce themselves by mDNS.
 
@@ -471,10 +486,6 @@ and its MAC is not eQ-3's `00:1a:22` or its address is an announced server's.
 
 It needs UDP port 23272 and a real LAN interface (not WSL 2).
 `-json` prints both lists.
-
-```bash
-massimo discover
-```
 
 See also: [`cube network`](#massimo-cube-network).
 
@@ -530,6 +541,11 @@ massimo [-data <dir>] store backup [-target <name>] [-label <text>]
 | `-target` | `name` | – | the target to copy the server backup to alone, by its name |
 <!-- END GENERATED -->
 
+```bash
+sudo -u _massimo massimo store backup /var/tmp/massimo-copy.db
+sudo -u _massimo massimo store backup -label "before the change"
+```
+
 With a `<file>` it writes a consistent copy of the store, also while `serve` runs.
 Copying `massimo.db` alone can miss the last writes,
 which are in `massimo.db-wal` until a checkpoint, at the latest at a clean stop.
@@ -542,11 +558,6 @@ and no sign-in provider's client secret opens
 Without a file it makes a server backup now,
 `-target <name>` to that target alone
 and `-label <text>` in plain in its manifest.
-
-```bash
-sudo -u _massimo massimo store backup /var/tmp/massimo-copy.db
-sudo -u _massimo massimo store backup -label "before the change"
-```
 
 See also: [`store restore`](#massimo-store-restore),
 [Backup and restore](backup.md).
@@ -612,16 +623,16 @@ massimo [-data <dir>] store restore <file|id> -scope <list> -key <file> [-identi
 | `-tls` | – | – | put the backup's TLS files where serve keeps its own |
 <!-- END GENERATED -->
 
+```bash
+sudo -u _massimo massimo store restore <id> -scope users -key <absolute-path-of-key.txt> -plan
+```
+
 The order of work:
 
 1. Look with `-plan`: it prints what the restore would do and changes nothing.
 2. Choose the scopes for `-scope`.
    Each scope is replaced whole, and a pinned backup of the store is taken first.
 3. Restore, with the key in `-key`: it is read into memory and written nowhere.
-
-```bash
-sudo -u _massimo massimo store restore <id> -scope users -key <absolute-path-of-key.txt> -plan
-```
 
 A file that `-env` or `-tls` replaces is kept beside as `<name>.before-restore`
 (but for the key of the server's own certificate).
@@ -671,13 +682,13 @@ massimo [-data <dir>] store info
 ```
 <!-- END GENERATED -->
 
-The web UI shows the same under ☰ → System info → Store,
-as it shows `massimo config`'s settings under Settings in effect,
-secrets and the values of unknown names left out.
-
 ```bash
 sudo -u _massimo massimo store info
 ```
+
+The web UI shows the same under ☰ → System info → Store,
+as it shows `massimo config`'s settings under Settings in effect,
+secrets and the values of unknown names left out.
 
 See also: [`store migrate`](#massimo-store-migrate).
 
@@ -695,18 +706,21 @@ massimo [-data <dir>] store downgrade -to <version>
 | `-to` | `version` | – | the schema version of the binary to go back to |
 <!-- END GENERATED -->
 
-`store downgrade -to <version>` takes the store back to what a binary for that
-schema version opens (its `store info` says "this binary: N"),
-for going back to an older release after a migration it cannot read:
-run with the newer binary and the service stopped,
-it undoes the newer migrations by their down parts,
-and leaves the file as it was as `massimo.db.before-downgrade-<version>` (docs/store.md,
-"Migrations").
-`update`'s rollback does it by itself.
-
 ```bash
 sudo -u _massimo massimo store downgrade -to <version>
 ```
+
+It takes the store back to what a binary for that schema version opens
+(that binary's `store info` says "this binary: N"),
+for going back to an older release after a migration it cannot read.
+
+1. Stop the service.
+2. Run the command with the newer binary:
+   it undoes the newer migrations by their down parts.
+3. The file as it was stays as `massimo.db.before-downgrade-<version>`
+   (docs/store.md, "Migrations").
+
+`update`'s rollback does it by itself.
 
 See also: [`store info`](#massimo-store-info), [Updates](updates.md).
 
@@ -724,11 +738,18 @@ massimo [-data <dir>] store new-key [-yes]
 | `-yes` | – | – | do not ask before the change |
 <!-- END GENERATED -->
 
+**Stop the service first.** It cannot be undone:
+no backup made before brings the passwords back.
+
+```bash
+sudo systemctl stop massimo
+sudo -u _massimo massimo store new-key
+sudo systemctl start massimo
+```
+
 For a stolen key file, or a copy of the box's data in other hands
 (["A stolen key"](backup.md#a-stolen-key)).
-**Stop the service first.**
 The command says what stops working and asks before it changes anything.
-It cannot be undone: no backup made before brings the passwords back.
 
 - Every password is removed, and every sign-in and one-time code ends.
   Each user needs a new password.
@@ -743,12 +764,6 @@ It cannot be undone: no backup made before brings the passwords back.
   and the sealed secrets are sealed again under the new key.
 - The old key file is kept beside and the server never reads it again.
   It still opens the secrets of every copy of the store made before.
-
-```bash
-sudo systemctl stop massimo
-sudo -u _massimo massimo store new-key
-sudo systemctl start massimo
-```
 
 Then give the owner a password with [`user passwd`](#massimo-user-passwd),
 and do what the command lists as next.
@@ -771,6 +786,10 @@ massimo [-data <dir>] store keygen -kind pq|classic [-out <file>]
 | `-out` | `file` | – | the file for the secret key, mode 0600; standard output without |
 <!-- END GENERATED -->
 
+```bash
+massimo store keygen -kind pq -out key.txt
+```
+
 `store keygen -kind pq` or `-kind classic` makes a key for the server's backups.
 The kind has no default, and the two are not mixed:
 `pq` is post-quantum, `age1pq1…` and about 2000 characters long;
@@ -778,10 +797,6 @@ The kind has no default, and the two are not mixed:
 With `-out key.txt` the secret key goes to that file, mode 0600, never over one,
 and the public key the server takes is printed;
 without, the secret key goes to standard output.
-
-```bash
-massimo store keygen -kind pq -out key.txt
-```
 
 See also: [`store decrypt`](#massimo-store-decrypt).
 
@@ -795,12 +810,12 @@ massimo [-data <dir>] store inspect <file>
 ```
 <!-- END GENERATED -->
 
-`store inspect <file>` prints a backup's manifest, which box signed it
-and whether its payload is intact, without the key.
-
 ```bash
 massimo store inspect <file>
 ```
+
+`store inspect <file>` prints a backup's manifest, which box signed it
+and whether its payload is intact, without the key.
 
 See also: [`store decrypt`](#massimo-store-decrypt).
 
@@ -819,13 +834,13 @@ massimo [-data <dir>] store decrypt <file> -key <file> -out <dir>
 | `-out` | `dir` | – | the dir to write into, empty or new |
 <!-- END GENERATED -->
 
-`store decrypt <file> -key key.txt -out <dir>` opens the backup into an empty directory,
-as `age -d -i key.txt` does with its `payload.age`,
-and says which box made it.
-
 ```bash
 massimo store decrypt <file> -key key.txt -out <dir>
 ```
+
+`store decrypt <file> -key key.txt -out <dir>` opens the backup into an empty directory,
+as `age -d -i key.txt` does with its `payload.age`,
+and says which box made it.
 
 See also: [`store inspect`](#massimo-store-inspect),
 [`store keygen`](#massimo-store-keygen).
@@ -923,16 +938,13 @@ massimo [-data <dir>] user add <name> [-role <key>] [-display-name <text>] [-exp
 | `-role` | `role` | `viewer` | the user's role |
 <!-- END GENERATED -->
 
-`user add <name> -role operator` asks for the password twice (`-no-password` for
-a user with keys only,
-`-password-stdin` to read it from standard input for scripts,
-`-expires <RFC 3339>` for a guest's end,
-`-code` to print a one-time code, good once for 7 days,
-with which the user signs in and chooses a password).
-
 ```bash
 sudo -u _massimo massimo user add anna -role operator
 ```
+
+It asks for the password twice.
+The code that `-code` prints is good once, for 7 days:
+the user signs in with it and chooses a password.
 
 See also: [Passwords](#passwords), [`user token`](#massimo-user-token).
 
@@ -946,14 +958,14 @@ massimo [-data <dir>] user list
 ```
 <!-- END GENERATED -->
 
+```bash
+sudo -u _massimo massimo user list
+```
+
 It shows each user as the page does.
 The column SHOWN AS names an integration's user by the chain
 "<the integration's name> › <its display name>",
 with ", as <login name>" where it is linked.
-
-```bash
-sudo -u _massimo massimo user list
-```
 
 See also: [`user tokens`](#massimo-user-tokens).
 
@@ -972,12 +984,12 @@ massimo [-data <dir>] user passwd <name> [-password-stdin | -code]
 | `-password-stdin` | – | – | read the password from standard input |
 <!-- END GENERATED -->
 
-With `-code` the password is removed and a one-time code is printed,
-as with `user add -code`.
-
 ```bash
 sudo -u _massimo massimo user passwd <name>
 ```
+
+With `-code` the password is removed and a one-time code is printed,
+as with `user add -code`.
 
 See also: [Passwords](#passwords).
 
@@ -996,12 +1008,12 @@ massimo [-data <dir>] user rename <name> <new name> [-no-password | -password-st
 | `-password-stdin` | – | – | read the new password from standard input |
 <!-- END GENERATED -->
 
-It asks for the password again since it goes with the name (`-no-password` to
-leave the user with its keys).
-
 ```bash
 sudo -u _massimo massimo user rename <name> <new name>
 ```
+
+It asks for the password again since it goes with the name (`-no-password` to
+leave the user with its keys).
 
 See also: [Passwords](#passwords).
 
@@ -1044,18 +1056,21 @@ massimo [-data <dir>] user totp <name> code
 | `-revoke-keys` | – | – | with off: revoke the user's API keys too |
 <!-- END GENERATED -->
 
-`user totp <name> off` takes the user's second factor away and ends its
-sessions, for a user who lost the phone and the recovery codes;
-it prints a one-time code, good once for 7 days,
-which the next sign-in asks beside the password, and lists the user's API
-keys, which keep working unless `-revoke-keys` removes them
-(`user list` shows who has a factor or a code;
-the web UI tells the user of the reset).
-`user totp <name> code` makes a new one-time code for a user without a factor.
-
 ```bash
 sudo -u _massimo massimo user totp <name> off
 ```
+
+`off` is for a user who lost the phone and the recovery codes. It:
+
+1. takes the user's second factor away and ends its sessions;
+2. prints a one-time code, good once for 7 days,
+   which the next sign-in asks beside the password;
+3. lists the user's API keys,
+   which keep working unless `-revoke-keys` removes them.
+
+`user list` shows who has a factor or a code,
+and the web UI tells the user of the reset.
+`user totp <name> code` makes a new one-time code for a user without a factor.
 
 See also: [`user tokens`](#massimo-user-tokens).
 
@@ -1073,11 +1088,11 @@ massimo [-data <dir>] user token <name> -label <text>
 | `-label` | `text` | – | a text saying what the key is for (required) |
 <!-- END GENERATED -->
 
-The key is printed once.
-
 ```bash
 sudo -u _massimo massimo user token <name> -label Loxone
 ```
+
+The key is printed once.
 
 See also: [`user tokens`](#massimo-user-tokens),
 [`user revoke`](#massimo-user-revoke).
@@ -1104,13 +1119,13 @@ massimo [-data <dir>] user revoke <name> [<token id>]
 ```
 <!-- END GENERATED -->
 
-`user revoke <name> [<token id>]` revokes one token or every one,
-with the keys a revoked key made and theirs, which it names by id
-where they are not among the tokens it names.
-
 ```bash
 sudo -u _massimo massimo user revoke <name> <token id>
 ```
+
+`user revoke <name> [<token id>]` revokes one token or every one,
+with the keys a revoked key made and theirs, which it names by id
+where they are not among the tokens it names.
 
 See also: [`user tokens`](#massimo-user-tokens).
 
@@ -1129,16 +1144,16 @@ massimo [-data <dir>] user end-sessions -all [-yes]
 | `-yes` | – | – | do not ask before the change |
 <!-- END GENERATED -->
 
+```bash
+sudo -u _massimo massimo user end-sessions -all
+```
+
 `end-sessions`, `remove-passwords` and `end-keys` end credentials for every user,
 each with what the ones before it end.
 `end-sessions` ends every session, with its notification subscription and every handover.
 Passwords, API keys, second factors with their recovery codes and linked accounts stay.
 It says what stops working and asks once (`-yes` skips the question)
 (["Invalidating for all"](../server.md#invalidating-for-all)).
-
-```bash
-sudo -u _massimo massimo user end-sessions -all
-```
 
 See also: [`user remove-passwords`](#massimo-user-remove-passwords),
 [`user end-keys`](#massimo-user-end-keys).
@@ -1158,17 +1173,18 @@ massimo [-data <dir>] user remove-passwords -all [-yes]
 | `-yes` | – | – | do not ask before the change |
 <!-- END GENERATED -->
 
-It ends every session, with its notification subscription,
-removes every user's password and ends every open one-time code.
-API keys, second factors with their recovery codes and linked accounts stay.
 It cannot be undone: no `store restore` brings a removed password back.
-It says what stops working, asks once,
-and then prints a one-time code for each enabled owner, shown this once
-([Invalidating for all](../server.md#invalidating-for-all)).
 
 ```bash
 sudo -u _massimo massimo user remove-passwords -all
 ```
+
+It ends every session, with its notification subscription,
+removes every user's password and ends every open one-time code.
+API keys, second factors with their recovery codes and linked accounts stay.
+It says what stops working, asks once,
+and then prints a one-time code for each enabled owner, shown this once
+([Invalidating for all](../server.md#invalidating-for-all)).
 
 See also: [`user end-keys`](#massimo-user-end-keys).
 
@@ -1187,18 +1203,19 @@ massimo [-data <dir>] user end-keys -all [-yes]
 | `-yes` | – | – | do not ask before the change |
 <!-- END GENERATED -->
 
-It does what [`remove-passwords`](#massimo-user-remove-passwords) does,
-and ends every API key, the apps' and integrations' among them,
-and every integration's open request.
 It cannot be undone: no `store restore` brings an ended key back.
-The settings file's key (`MASSIMO_API_TOKEN`) is not ended,
-where the command reads the server's settings file:
-where someone may know it, change that line and reload or restart the server.
-Second factors with their recovery codes and linked accounts stay.
 
 ```bash
 sudo -u _massimo massimo user end-keys -all
 ```
+
+It does what [`remove-passwords`](#massimo-user-remove-passwords) does,
+and ends every API key, the apps' and integrations' among them,
+and every integration's open request.
+The settings file's key (`MASSIMO_API_TOKEN`) is not ended,
+where the command reads the server's settings file:
+where someone may know it, change that line and reload or restart the server.
+Second factors with their recovery codes and linked accounts stay.
 
 See also: [`user added`](#massimo-user-added).
 
@@ -1216,13 +1233,13 @@ massimo [-data <dir>] user added -since <time>
 | `-since` | `time` | – | an RFC 3339 time, or a date |
 <!-- END GENERATED -->
 
-`massimo user added -since <date or RFC 3339 time>` lists
-what was added or changed since then, and removes nothing;
-["An incident"](../server.md#an-incident) says in which order to use these.
-
 ```bash
 sudo -u _massimo massimo user added -since 2026-01-02
 ```
+
+`massimo user added -since <date or RFC 3339 time>` lists
+what was added or changed since then, and removes nothing;
+["An incident"](../server.md#an-incident) says in which order to use these.
 
 See also: [`maintenance on`](#massimo-maintenance-on).
 
@@ -1256,14 +1273,14 @@ massimo [-data <dir>] maintenance on [-user <name>] [-proxies keep]
 | `-user` | `name` | – | the name of the user the maintenance key lets in |
 <!-- END GENERATED -->
 
+```bash
+sudo -u _massimo massimo maintenance on
+```
+
 Use it when somebody may hold a way in.
 `on` prints a maintenance key, this once, for one user
 (`-user <name>`, else the first enabled owner),
 and `-proxies keep` leaves the Cube proxies and discovery open.
-
-```bash
-sudo -u _massimo massimo maintenance on
-```
 
 See also: [`maintenance off`](#massimo-maintenance-off),
 [`user added`](#massimo-user-added).
@@ -1290,17 +1307,18 @@ massimo [-data <dir>] maintenance status
 ```
 <!-- END GENERATED -->
 
-It says also since when the mode is on, and who turned it on.
-
 ```bash
 sudo -u _massimo massimo maintenance status
 ```
 
+It says also since when the mode is on, and who turned it on.
+
 See also: [`maintenance on`](#massimo-maintenance-on).
 
-## Other commands
+## The server and its service
 
-[`legacy`](server.md#original-software) is listed with them in the [overview](#overview).
+The [overview](#overview) links the commands of this group
+that other pages describe.
 
 ### `massimo link`
 
@@ -1316,26 +1334,32 @@ massimo link [-no-qr]
 | `-no-qr` | – | – | print the link alone, without its QR code |
 <!-- END GENERATED -->
 
-`link`, on the box that runs `serve`, prints the link that adds this server
-to the Android app, and on a terminal its QR code, for the first device:
-the phone's camera opens it, or it is pasted into the app's Add form,
-and no fingerprint is compared.
-It reads the store and the settings `serve` runs with
-(docs/api-v1.md, "The link");
-a box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
-for the link to carry that address,
-or, where it is not set, gives its certificate files in `MASSIMO_PROXY_CERTS`,
-which name exactly one host,
-and `MASSIMO_LAN_ADDRESSES` names the box's addresses
-where the server cannot see them.
-System info in the web UI and the app's Server info show the same.
-
 ```bash
 sudo -u _massimo massimo link
 sudo -u _massimo massimo link -no-qr
 ```
 
+On the box that runs `serve`, it prints the link
+that adds this server to the Android app, for the first device;
+on a terminal its QR code too.
+The phone's camera opens it, or it is pasted into the app's Add form,
+and no fingerprint is compared.
+It reads the store and the settings `serve` runs with (docs/api-v1.md, "The link").
+System info in the web UI and the app's Server info show the same.
+
+The address in the link:
+
+- Behind a reverse proxy, set `MASSIMO_PUBLIC_URL` for the link to carry that address.
+- Where it is not set, give the proxy's certificate files in `MASSIMO_PROXY_CERTS`,
+  which name exactly one host.
+- `MASSIMO_LAN_ADDRESSES` names the box's addresses
+  where the server cannot see them.
+
 See also: [HTTPS and the listener](https.md).
+
+## Other commands
+
+[`legacy`](server.md#original-software) is listed with them in the [overview](#overview).
 
 ### `massimo credits`
 
@@ -1346,6 +1370,10 @@ List what a build includes with each licence.
 massimo credits [<name>]
 ```
 <!-- END GENERATED -->
+
+```bash
+massimo credits preact
+```
 
 The list covers any platform. Each entry has a line with:
 
@@ -1368,10 +1396,6 @@ the text of each of its files with the licence it is known by.
 A name the list does not hold is an error that names `massimo credits`.
 It needs no store, no settings file and no running server.
 
-```bash
-massimo credits preact
-```
-
 See also: the web UI's System info.
 
 ### `massimo decode`
@@ -1384,6 +1408,10 @@ massimo decode [file]
 ```
 <!-- END GENERATED -->
 
+```bash
+massimo decode greeting.txt
+```
+
 `decode` reads protocol lines from the file or, without one,
 from standard input, and prints as JSON what the Cube's messages say;
 a line of another kind is listed under `other`, as it is.
@@ -1391,10 +1419,6 @@ It contacts no Cube.
 A message it cannot make out is listed under `errors` in the output,
 and the command goes on with the next;
 a line that is no protocol line ends it with an error.
-
-```bash
-massimo decode greeting.txt
-```
 
 See also: [The Cube protocol](../cube-protocol.md).
 
@@ -1408,6 +1432,11 @@ massimo version
 ```
 <!-- END GENERATED -->
 
+```bash
+massimo version
+massimo help cube restore
+```
+
 `massimo --version` is the same as `massimo version`.
 
 <!-- BEGIN GENERATED command help - do not edit; run "make cli-docs" -->
@@ -1420,11 +1449,6 @@ massimo help [<command>]
 
 `massimo help <command>` prints what `massimo <command> -h` prints,
 and runs nothing.
-
-```bash
-massimo version
-massimo help cube restore
-```
 
 See also: [Overview](#overview).
 
@@ -1458,7 +1482,11 @@ massimo fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]
 | `-single-client` | – | – | serve one client at a time, as the Cube does |
 <!-- END GENERATED -->
 
-### What it serves
+```bash
+massimo fakecube -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt
+```
+
+#### What it serves
 
 It serves recorded data on port 62910, so that everything can be tried without hardware.
 
@@ -1470,11 +1498,7 @@ It serves recorded data on port 62910, so that everything can be tried without h
 - `-discovery 127.0.0.1:23273` also answers UDP discovery as a further Cube
   (`-discovery-serial`), which `serve -discover-target 127.0.0.1:23273` finds.
 
-```bash
-massimo fakecube -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt
-```
-
-### Pairing
+#### Pairing
 
 `-pair 0a010d,0abcde,TEQ0000001` adds a device that joins pairing mode
 two seconds after `n:` (a fourth field sets the delay).
@@ -1488,7 +1512,7 @@ and it joins again after it was removed.
 - An `m:` the fake can read, its blocks since `00`,
   is the room and device list of every greeting after it, as a Cube keeps it.
 
-### Memory slots and clock
+#### Memory slots and clock
 
 `-free-slots 50` makes the S replies and the greeting's H line say 50 free memory slots,
 a Cube that holds no radiogram.
@@ -1502,7 +1526,7 @@ in the Cube's own time zone, as a Cube whose clock is right.
 Without it they are the greeting's own,
 which `serve` finds off and warns of once (it checks a Cube's clock at each greeting).
 
-### Commands it carries out
+#### Commands it carries out
 
 The fake carries out the radio commands it acknowledges, as the devices do:
 
@@ -1525,7 +1549,7 @@ The device list and the C lines show the change, also in a new connection's gree
   as a device confirms it after its wakeup.
 - `-apply=false` acknowledges only.
 
-### Control over HTTP
+#### Control over HTTP
 
 `-control 127.0.0.1:62911` serves a control over HTTP, on loopback only,
 for tests that drive the fake from outside.
@@ -1552,7 +1576,7 @@ After `/reset` the clients read the greeting's devices, states, rooms and M line
 No `-pair` device has joined, nothing is silent,
 and nothing acknowledged before the reset is applied after it.
 
-### One client at a time
+#### One client at a time
 
 `-single-client` serves one client at a time, as the Cube does.
 While a client is connected, another client's dial times out on Linux;
