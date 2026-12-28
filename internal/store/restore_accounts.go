@@ -329,8 +329,13 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		accountRow
 		created string
 		expires sql.NullString
+		// begun is users.factor_begun of the account: it comes without its
+		// password, which counts as removed (passwordRemoved).
+		begun bool
 	}
-	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name
+	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name,
+			u.factor_begun = 1 OR u.password_hash <> '' OR u.opaque_record IS NOT NULL OR EXISTS (SELECT 1 FROM main.users m
+				WHERE m.uuid = u.uuid AND (m.factor_begun = 1 OR m.password_hash <> '' OR m.opaque_record IS NOT NULL))
 		FROM bk.users u JOIN bk.roles r ON r.id = u.role_id WHERE u.integration_id IS NULL AND u.deleted_at IS NULL ORDER BY u.name`)
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)
@@ -338,7 +343,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 	var all []account
 	for rows.Next() {
 		var a account
-		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName); err != nil {
+		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.begun); err != nil {
 			rows.Close()
 			return fmt.Errorf("store: restore: %w", err)
 		}
@@ -363,6 +368,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		}
 		a.RoleName, a.NewRole, a.ExpiresAt = role.name, role.fresh, a.expires.String
 		cols, vals := noCredentials()
+		vals[slices.Index(cols, "factor_begun")] = a.begun
 		now := r.s.nowText()
 		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin")
 		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID)
