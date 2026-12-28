@@ -1,4 +1,4 @@
-# AP AlertsStored v1.10: Open alerts kept on the row
+# AP AlertsStored v1.11: Open alerts kept on the row
 
 ## TL;DR
 
@@ -28,9 +28,9 @@ and the list reads only the open rows.
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
 - built locally, D9-A included; nothing pushed
-- open: the Pi 1 pass mark of the migration's statements (30 s) is not
-  clearly met: nine emulated runs took 28.7 to 34.1 s, at a host load of
-  55 to 62
+- the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
+  host load 55 to 62); the owner has Block 1's pull request opened so
+  (2026-12-28)
 
 ### Blocks
 
@@ -1053,6 +1053,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
   The host was not quiet.
   By "Measured in Block 1", Block 1's pull request waits where they pass 30 s:
   three did, so it waits for a quiet host's figure or the owner's word.
+  The owner gave the word on 2026-12-28: the pull request is opened.
 - D7-A's two details that the owner was not asked (`/me` without its alerts,
   a settle's 503) are the plan's own.
 - `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
@@ -1157,3 +1158,5 @@ Assisted-by: claude-code:claude-opus-5-6
 - v1.10 (2026-12-27): `main` merged into the blocks' branches.
   The migration is 0303, `min_reader` 303, `main` holding
   `0302_guest_without_configure` (#1078), which changes nothing of this plan's.
+- v1.11 (2026-12-28): Block 1's pull request opens with the Pi 1 figure as
+  it stands (the owner's word).
