@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -78,14 +77,14 @@ func runNetconfig(args []string) error {
 // netconfig is runNetconfig with the waits of the reads and the write
 // (the zero value: their defaults) and its streams given, for tests.
 func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdout, stderr io.Writer, stdin io.Reader) error {
-	fs := flag.NewFlagSet(cmdCubeNetwork, flag.ContinueOnError)
+	fs := newFlagSet(cmdCubeNetwork)
 	fs.SetOutput(stderr)
-	addr := fs.String("addr", "", "the Cube's address, host[:port] (port 23272); with -broadcast the target to send to (default 255.255.255.255)")
+	addr := fs.String("addr", "", "the Cube's address, `host[:port]` (port 23272); with -broadcast the target to send to (default 255.255.255.255)")
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
-	static := fs.String("static", "", "write this static IPv4 address, DHCP off (needs -gateway and -netmask)")
-	gateway := fs.String("gateway", "", "the gateway for -static")
-	netmask := fs.String("netmask", "", "the netmask for -static, such as 255.255.255.0")
-	dns := fs.String("dns", "", "one or two DNS servers for -static, comma separated (default: as read)")
+	static := fs.String("static", "", "write this static IPv4 `address`, DHCP off (needs -gateway and -netmask)")
+	gateway := fs.String("gateway", "", "the `address` of the gateway, for -static")
+	netmask := fs.String("netmask", "", "the netmask for -static, a `mask` such as 255.255.255.0")
+	dns := fs.String("dns", "", "one or two DNS `servers` for -static, comma separated (default: as read)")
 	dhcp := fs.Bool("dhcp", false, "write DHCP on, keeping the addresses as read")
 	broadcast := fs.Bool("broadcast", false, "send the write as a broadcast carrying the serial (-sn), without reading first: the recovery for a Cube on a wrong address")
 	encryption := fs.Bool("encryption", false, "with -broadcast and no answer to the read, send the encryption flag on (otherwise off); a flag that was read is always copied")

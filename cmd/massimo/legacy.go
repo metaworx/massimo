@@ -6,7 +6,6 @@ package main
 import (
 	"bufio"
 	"encoding/base64"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -30,7 +29,7 @@ var legacyKeep = regexp.MustCompile(`MaxLocalApi:method|CubeGateway:method|Clien
 // runLegacy starts the original MAX! software and shows only the lines
 // that matter for protocol work. The complete output can be saved.
 func runLegacy(args []string) error {
-	fs := flag.NewFlagSet("legacy", flag.ContinueOnError)
+	fs := newFlagSet("legacy")
 	java := fs.String("java", "java", "java executable")
 	dir := fs.String("dir", defaultLegacyDir(), "installation directory of the MAX! software (holds MaxLocalApp.jar and lib/)")
 	out := fs.String("out", "", "save the complete, unfiltered output to this file")

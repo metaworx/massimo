@@ -56,7 +56,7 @@ func runStore(args []string) error {
 	own := func() { subUsage(os.Stderr, "store "+args[0]) }
 	// flagSet is a set of the subcommand, whose usage is its own.
 	flagSet := func() *flag.FlagSet {
-		set := flag.NewFlagSet("store "+args[0], flag.ContinueOnError)
+		set := newFlagSet("store " + args[0])
 		set.Usage = func() { subUsage(set.Output(), set.Name()) }
 		return set
 	}
@@ -88,10 +88,10 @@ func runStore(args []string) error {
 		return newBackupCLI(ctx, os.Stdout).copy(ctx, rest[0], rest[1], args[0] == "pull")
 	case "restore":
 		set := flagSet()
-		scope := set.String("scope", "", "the scopes, separated by commas: settings, users, integrations, cubes, cube:<serial>, history, all")
-		key := set.String("key", "", "the key file that opens the backup")
+		scope := set.String("scope", "", "the `scopes`, separated by commas: settings, users, integrations, cubes, cube:<serial>, history, all")
+		key := set.String("key", "", "the key `file` that opens the backup")
 		identity := set.Bool("identity", false, "take the backup's node id and tenant id")
-		identityKey := set.String("identity-key", "", "the key file (identity.key) of the box the backup is of, for a backup that holds none")
+		identityKey := set.String("identity-key", "", "the key `file` (identity.key) of the box the backup is of, for a backup that holds none")
 		envFile := set.Bool("env", false, "put the backup's env file where serve reads its own")
 		tlsFiles := set.Bool("tls", false, "put the backup's TLS files where serve keeps its own")
 		force := set.Bool("force", false, "restore the accounts of a backup from before the box's key, once their list is confirmed")
@@ -115,8 +115,8 @@ func runStore(args []string) error {
 		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan, force: *force})
 	case "backup":
 		set := flagSet()
-		target := set.String("target", "", "the target to copy the server backup to alone, by its name")
-		label := set.String("label", "", "the server backup's label, in plain in its manifest")
+		target := set.String("target", "", "the target to copy the server backup to alone, by its `name`")
+		label := set.String("label", "", "a `text` that labels the server backup, in plain in its manifest")
 		rest, err := parseMixed(set, args[1:])
 		if err != nil {
 			return err
@@ -196,7 +196,7 @@ func runStore(args []string) error {
 		}
 	case "downgrade":
 		set := flagSet()
-		to := set.Int("to", 0, "the schema version of the binary to go back to")
+		to := set.Int("to", 0, "the schema `version` of the binary to go back to")
 		if err := parseFlags(set, args[1:]); err != nil {
 			return err
 		}
@@ -265,10 +265,10 @@ func parseMixed(set *flag.FlagSet, args []string) ([]string, error) {
 // to the file, which is not replaced, or to stdout with a warning; the
 // public key is printed.
 func storeKeygen(args []string, stdout, stderr io.Writer) error {
-	set := flag.NewFlagSet("store keygen", flag.ContinueOnError)
+	set := newFlagSet("store keygen")
 	set.Usage = func() { subUsage(set.Output(), set.Name()) }
-	kind := set.String("kind", "", "pq (post-quantum) or classic (X25519)")
-	out := set.String("out", "", "the file for the secret key, mode 0600; standard output without")
+	kind := set.String("kind", "", "the `kind`: pq (post-quantum) or classic (X25519)")
+	out := set.String("out", "", "the `file` for the secret key, mode 0600; standard output without")
 	if err := parseFlags(set, args); err != nil {
 		return err
 	}
@@ -327,7 +327,7 @@ func writeNewFile(path string, b []byte) error {
 // is in dir, and the payload checked against the manifest. A bad
 // signature or a changed payload is printed, then an error.
 func storeInspect(args []string, dir string, stdout io.Writer) error {
-	set := flag.NewFlagSet("store inspect", flag.ContinueOnError)
+	set := newFlagSet("store inspect")
 	set.Usage = func() { subUsage(set.Output(), set.Name()) }
 	rest, err := parseMixed(set, args)
 	if err != nil {
@@ -432,10 +432,10 @@ func printManifest(w io.Writer, path string, m serverbackup.Manifest) {
 // and who signed it, this box being the one whose node.key is in dir; a
 // warning where that was another box.
 func storeDecrypt(args []string, dir string, stdout, stderr io.Writer) error {
-	set := flag.NewFlagSet("store decrypt", flag.ContinueOnError)
+	set := newFlagSet("store decrypt")
 	set.Usage = func() { subUsage(set.Output(), set.Name()) }
-	keyFile := set.String("key", "", "the secret key's file")
-	out := set.String("out", "", "the directory to write into, empty or new")
+	keyFile := set.String("key", "", "the secret key's `file`")
+	out := set.String("out", "", "the `dir` to write into, empty or new")
 	rest, err := parseMixed(set, args)
 	if err != nil {
 		return err

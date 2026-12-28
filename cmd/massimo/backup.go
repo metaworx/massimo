@@ -6,7 +6,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -50,9 +49,9 @@ func fetchNTP(ctx context.Context, c *cubelan.Client) ([]string, error) {
 
 // runBackup saves everything the Cube reports into a file.
 func runBackup(args []string) error {
-	fs := flag.NewFlagSet(cmdCubeBackup, flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
-	out := fs.String("out", "", "output file; .yaml/.yml writes YAML, anything else JSON (default: massimo-backup-<serial>-<time>.json)")
+	fs := newFlagSet(cmdCubeBackup)
+	addr := fs.String("addr", "", "Cube address, `host[:port]`")
+	out := fs.String("out", "", "output `file`; .yaml/.yml writes YAML, anything else JSON (default: massimo-backup-<serial>-<time>.json)")
 	yamlOut := fs.Bool("yaml", false, "write YAML instead of JSON when -out is not given")
 	snFlag(fs)
 	fs.Usage = func() {
@@ -135,14 +134,14 @@ func printRestorePlan(w io.Writer, f *backup.File, h *cube.Hello, p *backup.Plan
 
 // runRestore compares a backup with the Cube and writes the differences.
 func runRestore(args []string) error {
-	fs := flag.NewFlagSet(cmdCubeRestore, flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
-	from := fs.String("from", "", "backup file (JSON or YAML)")
+	fs := newFlagSet(cmdCubeRestore)
+	addr := fs.String("addr", "", "Cube address, `host[:port]`")
+	from := fs.String("from", "", "backup `file` (JSON or YAML)")
 	dry := fs.Bool("dry-run", false, "only print what would be sent")
 	yes := fs.Bool("yes", false, "do not ask before sending")
 	portal := fs.Bool("portal", false, "also restore the portal URL and whether the Cube polls it")
 	state := fs.Bool("state", false, "also re-apply each thermostat's mode and setpoint from the backup's state section")
-	skip := fs.String("skip", "", "comma-separated groups to leave alone: names, settings, programs, clock")
+	skip := fs.String("skip", "", "comma-separated `groups` to leave alone: names, settings, programs, clock")
 	gap := fs.Duration("gap", 200*time.Millisecond, "pause between commands")
 	snFlag(fs)
 	fs.Usage = func() {

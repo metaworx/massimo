@@ -35,7 +35,7 @@ import (
 
 // runServe starts the HTTP API over every configured Cube.
 func runServe(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs := newFlagSet("serve")
 	listenDefault := os.Getenv("MASSIMO_LISTEN")
 	if listenDefault == "" {
 		listenDefault = "127.0.0.1:8099"

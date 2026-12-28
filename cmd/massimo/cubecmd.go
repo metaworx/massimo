@@ -33,11 +33,11 @@ func runCubeSend(args []string) error { return runCube(cmdCubeSend, args) }
 // replies. It is meant for experiments, not for continuous operation.
 // name is the command it was called as.
 func runCube(name string, args []string) error {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port] (default port 62910)")
+	fs := newFlagSet(name)
+	addr := fs.String("addr", "", "Cube address, `host[:port]` (default port 62910)")
 	wait := fs.Duration("wait", 2*time.Second, "how long to wait for replies after each command")
 	quiet := fs.Bool("quiet", false, "do not print the greeting")
-	portal := fs.String("portal", "", "'on', 'off' or a number of seconds: control the Cube's own portal polling (sends the i: command)")
+	portal := fs.String("portal", "", "'on', 'off' or a number of `seconds`: control the Cube's own portal polling (sends the i: command)")
 	snFlag(fs)
 	fs.Usage = func() {
 		if name == cmdCubeSend {
