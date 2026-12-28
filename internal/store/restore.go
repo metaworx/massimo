@@ -346,6 +346,11 @@ type RestoreSelection struct {
 	// store's schema version, and its key file, identity.key or
 	// opaque.key, which opens the backup's sealed secrets.
 	Source string
+	// OwnBackup says that this box signed the backup. Its users keep from
+	// when their passwords count for the sensitive mail settings; of any
+	// other backup every user waits from the restore, whatever it says
+	// (AP Mail v1.0, Block 11).
+	OwnBackup bool
 	// SourceKey, 96 bytes, is the key file's bytes that open the
 	// backup's sealed secrets where Source holds no key file: the key
 	// the backup's record names, from this box or from a file the admin
@@ -1458,6 +1463,8 @@ func (r *restorer) replace(ctx context.Context) error {
 			switch {
 			case slices.Contains(nulls, c.name):
 				exprs = append(exprs, "NULL")
+			case t == "users" && c.name == "password_mail_from" && !r.sel.OwnBackup:
+				exprs = append(exprs, `'`+r.s.mailWaitEnd()+`'`)
 			case t == "users" && (c.name == "email_identity" || c.name == "email_old_identity") && r.mapped["user_identities"]:
 				// The identity an address was verified through, without a
 				// foreign key: it follows the identity's new id. One that

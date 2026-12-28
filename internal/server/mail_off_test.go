@@ -49,7 +49,7 @@ func heldByRestore(t *testing.T) *noticeRig {
 	dir := backupDir(t, a)
 	a.fake.SetReply(smtpfake.MAIL, "")
 	a.step(t, "the restore", func() {
-		if _, err := a.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir}); err != nil {
+		if _, err := a.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir, OwnBackup: true}); err != nil {
 			t.Fatal(err)
 		}
 		a.s.wakeMail()

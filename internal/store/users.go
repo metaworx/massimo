@@ -138,7 +138,7 @@ var zeroTime time.Time
 
 // nullID is a row identifier, NULL for 0.
 func nullID(id int64) any {
-	if id == 0 {
+	if id <= 0 {
 		return nil
 	}
 	return id
@@ -523,6 +523,14 @@ func (s *Store) addUser(ctx context.Context, u User, c credential, by int64, fir
 		return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
 	}
 	now := s.nowText()
+	// read before the row is written: it is no way in of before
+	sets := c.changedAt(now) != nil
+	hadWayIn := false
+	if sets {
+		if hadWayIn, err = wayInOf(ctx, tx); err != nil {
+			return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
+		}
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, password_changed_at, role_id, disabled, expires_at, invited_by, bound_by_maker, created_at, updated_at, updated_by, origin)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), c.changedAt(now), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), bound, now, now, nullID(by), s.nodeID)
@@ -530,6 +538,11 @@ func (s *Store) addUser(ctx context.Context, u User, c credential, by int64, fir
 		return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
 	}
 	id, _ := res.LastInsertId()
+	if sets {
+		if err := s.noteMailWait(ctx, tx, hadWayIn, by, "id = ?", id); err != nil {
+			return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
+		}
+	}
 	for _, f := range then {
 		if err := f(tx, id); err != nil {
 			return User{}, err
@@ -605,6 +618,17 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 		u.DisplayName, role, u.Disabled, nullTime(u.ExpiresAt), s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	// a role that gives the mail settings, given to an account that has not
+	// had them: its password, whoever knows it, waits
+	if by != FromBox && changesMail(u.Role) && !changesMail(was.Role) {
+		had, err := wayInOf(ctx, tx)
+		if err == nil && had {
+			_, err = tx.ExecContext(ctx, `UPDATE users SET password_mail_from = max(coalesce(password_mail_from, ''), ?) WHERE id = ?`, s.mailWaitEnd(), u.ID)
+		}
+		if err != nil {
+			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
+		}
+	}
 	if err := s.giveOwnCode(ctx, tx, own); err != nil {
 		return User{}, err
 	}
@@ -672,8 +696,8 @@ func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect
 	}
 	now := s.nowText()
 	return s.setCredential(ctx, name, expect, password != "", true,
-		`UPDATE users SET `+noteFirstPassword+`password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
-		password != "", now, hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
+		by, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
 
 // PasswordState is a user's password as the store holds it: the three
@@ -1110,8 +1134,17 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 		return User{}, err
 	}
 	now := s.nowText()
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET `+noteFirstPassword+`name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		c.changedAt(now) != nil, now, to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
+	if c.changedAt(now) != nil {
+		had, err := wayInOf(ctx, tx)
+		if err == nil {
+			err = s.noteMailWait(ctx, tx, had, by, "id = ?", u.ID)
+		}
+		if err != nil {
+			return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := endHandovers(ctx, tx, u.ID); err != nil {

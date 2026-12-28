@@ -339,7 +339,7 @@ func (u *userCmd) add(args []string) error {
 		created, first, code, c, err = u.st.AddCommandCodeUser(u.ctx, nu)
 		detail["one_time_code"] = true
 	} else {
-		created, first, err = u.st.AddCommandUser(u.ctx, nu, pw, 0)
+		created, first, err = u.st.AddCommandUser(u.ctx, nu, pw, store.FromBox)
 		detail["password"] = pw != ""
 	}
 	u.audit("user.add", "user:"+store.NormalName(names[0]), detail, err)
@@ -564,7 +564,7 @@ func (u *userCmd) passwd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("user passwd: %w", err)
 	}
-	err = u.st.SetPasswordOpaque(u.ctx, us.Name, pw, 0)
+	err = u.st.SetPasswordOpaque(u.ctx, us.Name, pw, store.FromBox)
 	if err == nil {
 		err = u.st.RevokeSessions(u.ctx, us.ID)
 	}
@@ -637,7 +637,7 @@ func (u *userCmd) rename(args []string) error {
 			return fmt.Errorf("user rename: %w", err)
 		}
 	}
-	renamed, err := u.st.RenameUser(u.ctx, us.Name, names[1], pw, 0)
+	renamed, err := u.st.RenameUser(u.ctx, us.Name, names[1], pw, store.FromBox)
 	if err == nil {
 		err = u.st.RevokeSessions(u.ctx, us.ID)
 	}

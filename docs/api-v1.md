@@ -1564,7 +1564,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
 | `mail_needs_password` | 403 | – | where mail goes or in whose name changed, mail or its notices switched off, a restore's hold ended, a limit lowered, or the reset turned on or widened, by a user without a password |
-| `mail_password_too_new` | 403 | `until` (an instant, RFC 3339) | a change that `mail_needs_password` refuses, by a user whose first password is less than 24 hours old |
+| `mail_password_too_new` | 403 | `until` (an instant, RFC 3339) | a change that `mail_needs_password` refuses, by a user whose password does not count for it yet: "Mail", "The wait" |
 | `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
@@ -5648,13 +5648,36 @@ switching mail on over a restore's hold, and the reset turned on or widened
 ask for the password itself or a proof of it, never a session's mark,
 and a user without a password does none of them
 (`403 mail_needs_password`).
-A first password, one given to a user who had none,
-whoever gave it and however (by the user, by another, with a one-time code),
-does none of them for 24 hours either
+**The wait.**
+A password does not count for these changes for 24 hours
+where it, or the account's right to make them, is new
 (`403 mail_password_too_new`, `params.until` the time from which it does;
 refused before any password or proof is looked at).
-A change of the password within those hours leaves the time as it is;
-a password removed and given again starts them anew.
+The wait is the account's, and starts when
+
+- a user who had no password gets one, by any way
+  (their own, another's, a one-time code, a reset by mail);
+- another user sets or changes the account's password, typed or as a record;
+- another user adds the account with a password;
+- the account's role is raised to `owner`,
+  the only role that may change these settings;
+- a restore brings the account from a backup that this box did not sign,
+  whatever that backup says of it.
+  A backup of this box brings each account's own time.
+
+It never starts for
+
+- one's own change of a password one has,
+  which neither ends nor restarts a wait that runs;
+- a password written on the box (`massimo user add`, `massimo user passwd`,
+  `massimo user rename`), which also ends a wait that runs:
+  who reaches the box is trusted with everything;
+- anything written before the server has ever had a way in
+  (a password, or an account at a sign-in provider),
+  as the first owner's password on a new server.
+  Removing passwords, `massimo new-key` or a restore never brings this back.
+
+Of two waits the later end holds.
 `massimo mail off` on the box needs no password at all.
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
@@ -5716,7 +5739,7 @@ whatever a later restore of the settings brings.
 The log holds a `mail` warning of state `restored`.
 Two requests alone end the hold, each with the password itself or a proof
 (`403 mail_needs_password` for a user without one,
-`403 mail_password_too_new` within 24 hours of a first one),
+`403 mail_password_too_new` while the wait above runs),
 and the owners are told:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
@@ -5926,8 +5949,8 @@ asks for the password itself or a proof of it:
 a session that gave it a moment ago is not enough,
 and a user without a password, as one who signs in through a provider alone,
 does neither (`403 mail_needs_password`),
-nor one whose first password is less than 24 hours old
-(`403 mail_password_too_new`).
+nor one whose password does not count for it yet
+(`403 mail_password_too_new`, "The wait" above).
 Turning it off and leaving more roles out ask as any mail setting.
 Turning it on or off, or changing the roles left out,
 is told every owner (`notice_mail_changed`, a text of its own).

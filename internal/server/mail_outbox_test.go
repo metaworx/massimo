@@ -108,16 +108,6 @@ func (r *outboxRig) advance(t *testing.T, d time.Duration) {
 	}
 }
 
-// settlePassword makes the password that the user name got count for the
-// mail settings at once, as one given long ago does (firstPasswordHold):
-// for a rig whose user had none and is not about the wait.
-func settlePassword(t *testing.T, st *store.Store, name string) {
-	t.Helper()
-	if _, err := storekit.Raw(t, st).ExecContext(t.Context(), `UPDATE users SET password_first_set_at = NULL WHERE name = ?`, name); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // put changes the mail settings.
 func (r *outboxRig) put(t *testing.T, body string) {
 	t.Helper()
@@ -131,10 +121,9 @@ func (r *outboxRig) put(t *testing.T, body string) {
 			// where mail goes is changed with a password alone, which the
 			// bootstrap user gets here where a test gave it none
 			if !owner.HasPassword {
-				if err := r.st.SetPassword(t.Context(), store.BootstrapUser, "the rig's password 1", 0); err != nil {
+				if err := r.st.SetPassword(t.Context(), store.BootstrapUser, "the rig's password 1", store.FromBox); err != nil {
 					t.Fatal(err)
 				}
-				settlePassword(t, r.st, store.BootstrapUser)
 			}
 			if code, why := askedWith(t, r.ts, "PUT", mailRoute, "secret", body, proofFor(t, r.s, owner.ID)); code != 200 {
 				t.Fatalf("put: %d %s", code, why)

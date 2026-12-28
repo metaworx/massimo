@@ -196,7 +196,7 @@ func fillMail(log *slog.Logger, kind string, k mailKind, layout string, texts ma
 	if err != nil || placeholderRE.MatchString(subject) {
 		return "", "", fmt.Errorf("mail.%s.subject in %s: missing, or takes a value", kind, lang)
 	}
-	tmpl, err := template.New(kind).Funcs(template.FuncMap{"t": text}).Parse(layout)
+	tmpl, err := template.New(kind).Funcs(template.FuncMap{"t": text, "has": func(name string) bool { return clean[name] != "" }}).Parse(layout)
 	if err != nil {
 		return "", "", fmt.Errorf("mail %s: %w", kind, err)
 	}

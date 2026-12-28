@@ -733,7 +733,7 @@ CREATE TABLE "users" (
     version        INTEGER NOT NULL DEFAULT 1,
     deleted_at     TEXT,
     origin         TEXT    NOT NULL DEFAULT ''
-, provider_2fa INTEGER NOT NULL DEFAULT 0, factor_begun INTEGER NOT NULL DEFAULT 0, password_changed_at TEXT, bound_by_maker INTEGER NOT NULL DEFAULT 0, scoped INTEGER NOT NULL DEFAULT 0, lang_seen TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', email_verified_at TEXT, email_pending TEXT NOT NULL DEFAULT '', email_old TEXT NOT NULL DEFAULT '', email_old_until TEXT, email_removed INTEGER NOT NULL DEFAULT 0, email_changed_at TEXT, email_identity INTEGER, email_release_due INTEGER NOT NULL DEFAULT 0, email_old_identity INTEGER, factor_asked_at TEXT, password_first_set_at TEXT);
+, provider_2fa INTEGER NOT NULL DEFAULT 0, factor_begun INTEGER NOT NULL DEFAULT 0, password_changed_at TEXT, bound_by_maker INTEGER NOT NULL DEFAULT 0, scoped INTEGER NOT NULL DEFAULT 0, lang_seen TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', email_verified_at TEXT, email_pending TEXT NOT NULL DEFAULT '', email_old TEXT NOT NULL DEFAULT '', email_old_until TEXT, email_removed INTEGER NOT NULL DEFAULT 0, email_changed_at TEXT, email_identity INTEGER, email_release_due INTEGER NOT NULL DEFAULT 0, email_old_identity INTEGER, factor_asked_at TEXT, password_mail_from TEXT);
 
 CREATE INDEX users_integration ON users (integration_id) WHERE integration_id IS NOT NULL;
 

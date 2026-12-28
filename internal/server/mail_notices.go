@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -109,11 +110,38 @@ func noticeKinds() map[string]mailKind {
 			k.serverValues = append(k.serverValues, "role")
 		case noticeRestored:
 			k.serverValues = append(k.serverValues, "backup")
-		case noticeAddressUnvouched, noticePasswordSet:
+		case noticeAddressUnvouched:
+			k.serverValues = append(k.serverValues, "until")
+		}
+		if tellsMailWait(kind) {
 			k.serverValues = append(k.serverValues, "until")
 		}
 		out[kind] = k
 	}
+	return out
+}
+
+// tellsMailWait reports whether the notice of kind says, where the account
+// waits for the sensitive mail settings, until when (AP Mail v1.0, Block
+// 11): those of a password set or changed and of a role raised, the writes
+// that start a wait.
+func tellsMailWait(kind string) bool {
+	return kind == noticePasswordSet || kind == noticePasswordChanged || kind == noticeRoleRaised
+}
+
+// withMailWait is more with the end of the wait of the user userID, where
+// one runs.
+func (s *Server) withMailWait(userID int64, more map[string]string) map[string]string {
+	from, err := s.opts.Store.PasswordMailFrom(context.Background(), userID)
+	if err != nil {
+		s.log.Warn("mail: a security notice: the wait for the mail settings not read", "user", userID, "error", err)
+		return more
+	}
+	if !s.askNow().Before(from) {
+		return more
+	}
+	out := map[string]string{"until": from.Format(time.RFC3339)}
+	maps.Copy(out, more)
 	return out
 }
 
@@ -200,6 +228,9 @@ func (s *Server) tellAccount(userID int64, kind string, by toldBy, more map[stri
 	var to []string
 	if ok {
 		to = e.Receives(s.mailClock().Now())
+	}
+	if len(to) > 0 && tellsMailWait(kind) {
+		more = s.withMailWait(userID, more)
 	}
 	s.queueTo(userID, kind, to, nil, by, more)
 }
@@ -378,6 +409,11 @@ func (s *Server) noticeMail(ctx context.Context, userID int64, kind string, at t
 		case "by":
 			values[name] = by.actor
 		case "created", "backup", "until":
+			// no wait runs: the notice says none
+			if name == "until" && more[name] == "" && tellsMailWait(kind) {
+				values[name] = ""
+				continue
+			}
 			made, err := time.Parse(time.RFC3339, more[name])
 			if err != nil {
 				return "", "", "", fmt.Errorf("mail: a time of a security notice: %w", err)
@@ -463,20 +499,11 @@ func (s *Server) tellIdentity(r *http.Request, u store.User, kind, provider stri
 // tellPassword tells the user of userID that its password was set, changed
 // or removed.
 func (s *Server) tellPassword(userID int64, had, has bool, by toldBy) {
-	if s.opts.Store == nil {
-		return
-	}
 	switch {
 	case has && had:
 		s.tellAccount(userID, noticePasswordChanged, by, nil)
 	case has:
-		// the notice names when this password counts for the mail settings
-		at, err := s.opts.Store.PasswordFirstSetAt(context.Background(), userID)
-		if err != nil || at.IsZero() {
-			s.log.Warn("mail: a security notice: when the password was set not read", "user", userID, "error", err)
-			at = s.askNow()
-		}
-		s.tellAccount(userID, noticePasswordSet, by, map[string]string{"until": at.Add(firstPasswordHold).Format(time.RFC3339)})
+		s.tellAccount(userID, noticePasswordSet, by, nil)
 	case had:
 		s.tellAccount(userID, noticePasswordRemoved, by, nil)
 	}

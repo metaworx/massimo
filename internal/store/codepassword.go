@@ -43,27 +43,61 @@ func (s *Store) TypedPassword(ctx context.Context, password string) (NewPassword
 	return NewPassword{credential{hash: hash}}, nil
 }
 
-// noteFirstPassword is the assignment, in an UPDATE of a user's password,
-// that keeps when a user who had none got one (PasswordFirstSetAt):
-// its arguments are whether the statement sets a password, and the time. In
-// a SET clause the columns read as the row was before the statement, so it
-// stands anywhere in it. A change of a password, or of its record, leaves
-// the time as it is.
-const noteFirstPassword = `password_first_set_at = CASE WHEN password_hash = '' AND opaque_record IS NULL AND ? THEN ? ELSE password_first_set_at END, `
+// MailPasswordHold is how long a password that starts a wait counts for
+// none of the sensitive mail settings (AP Mail v1.0, Block 11).
+const MailPasswordHold = 24 * time.Hour
 
-// PasswordFirstSetAt is when the user id, who had no password, last got
-// one (migration 0320); zero for a user added with a password, and for one
-// that got it before the store kept this. It stays after the password is
-// removed, and the next one given sets it anew. A time that is stored and
-// cannot be read is an error, never zero: what waits for it stays refused.
-func (s *Store) PasswordFirstSetAt(ctx context.Context, id int64) (time.Time, error) {
+// FromBox, as the by of a write of a password or a user, says that the
+// command line makes it, on the box: who reaches the box's files is
+// trusted with everything, so such a password waits for nothing, and a wait
+// running ends. No user has this id; the write is nobody's.
+const FromBox int64 = -1
+
+// changesMail says whether a user of the role may change the sensitive mail
+// settings: that takes the capability of account mail, which the role owner
+// holds and no other can (CapabilityMail, ErrOwnerCapability).
+func changesMail(role string) bool { return role == RoleOwner }
+
+// mailWaitEnd is the end of a wait that starts now.
+func (s *Store) mailWaitEnd() string { return formatTime(s.now().Add(MailPasswordHold)) }
+
+// noteMailWait notes within tx what a write of a password by by does to the
+// wait of the user that where names; hadWayIn is wayInOf before anything of
+// the write. It runs on the row as it was before the password, or on one
+// just added. A wait starts where the user had no password, or another
+// writes it: the longer of it and one running is kept. A write on the box
+// ends the wait. Before the server has ever had a way in nothing waits, and
+// that write latches it (WayInKey), in the same transaction.
+func (s *Store) noteMailWait(ctx context.Context, tx *sql.Tx, hadWayIn bool, by int64, where string, arg any) error {
+	var err error
+	switch {
+	case by == FromBox:
+		_, err = tx.ExecContext(ctx, `UPDATE users SET password_mail_from = NULL WHERE `+where, arg)
+	case hadWayIn:
+		_, err = tx.ExecContext(ctx, `UPDATE users SET password_mail_from = max(coalesce(password_mail_from, ''), ?) WHERE `+where+`
+			AND ((password_hash = '' AND opaque_record IS NULL) OR id <> ?)`, s.mailWaitEnd(), arg, by)
+	}
+	if err == nil && !hadWayIn {
+		err = s.putSetting(ctx, tx, WayInKey, true)
+	}
+	if err != nil {
+		return fmt.Errorf("the password's wait for the mail settings: %w", err)
+	}
+	return nil
+}
+
+// PasswordMailFrom is from when the password of the user id counts for the
+// sensitive mail settings, zero where nothing waits. A time that is stored
+// and cannot be read is an error, never zero: what waits for it stays
+// refused.
+func (s *Store) PasswordMailFrom(ctx context.Context, id int64) (time.Time, error) {
 	var at sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT password_first_set_at FROM users WHERE id = ?`, id).Scan(&at); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT password_mail_from FROM users WHERE id = ?`, id).Scan(&at); err != nil {
 		return time.Time{}, fmt.Errorf("store: password of user %d: %w", id, err)
 	}
 	t := parseTime(at)
 	if at.Valid && t.IsZero() {
-		return time.Time{}, fmt.Errorf("store: password of user %d: the time it was first set cannot be read", id)
+		return time.Time{}, fmt.Errorf("store: password of user %d: from when it counts cannot be read", id)
 	}
 	return t, nil
 }
@@ -72,8 +106,17 @@ func (s *Store) PasswordFirstSetAt(ctx context.Context, id int64) (time.Time, er
 // by now.
 func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p NewPassword, by int64) error {
 	now := s.nowText()
-	_, err := tx.ExecContext(ctx, `UPDATE users SET `+noteFirstPassword+`password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
-		WHERE id = ? AND deleted_at IS NULL`, p.c.changedAt(now) != nil, now, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
+	if p.c.changedAt(now) != nil {
+		had, err := wayInOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := s.noteMailWait(ctx, tx, had, by, "id = ? AND deleted_at IS NULL", userID); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
 	if err != nil {
 		return err
 	}
@@ -188,7 +231,7 @@ func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
 // file's one write lock from its start (_txlock immediate), so that nobody,
 // another process neither, writes between the two. ErrPasswordChanged where
 // it is another. It returns the state of the password as it left it.
-func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, update string, args ...any) (PasswordState, error) {
+func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, by int64, update string, args ...any) (PasswordState, error) {
 	var none PasswordState
 	failed := func(err error) (PasswordState, error) { return none, fmt.Errorf("store: user %s: %w", name, err) }
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -203,6 +246,15 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 		}
 		if !stands {
 			return none, fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
+		}
+	}
+	if sets {
+		had, err := wayInOf(ctx, tx)
+		if err != nil {
+			return failed(err)
+		}
+		if err := s.noteMailWait(ctx, tx, had, by, "name = ? AND deleted_at IS NULL", NormalName(name)); err != nil {
+			return failed(err)
 		}
 	}
 	res, err := tx.ExecContext(ctx, update, args...)

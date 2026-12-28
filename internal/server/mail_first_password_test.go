@@ -10,6 +10,7 @@ package server
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,10 +52,10 @@ func startFirstPassword(t *testing.T) *firstRig {
 	return r
 }
 
-// given is when olaf got its password, after none.
-func (r *firstRig) given(t *testing.T) time.Time {
+// countsFrom is from when olaf's password counts for the mail settings.
+func (r *firstRig) countsFrom(t *testing.T) time.Time {
 	t.Helper()
-	at, err := r.st.PasswordFirstSetAt(t.Context(), r.olaf.ID)
+	at, err := r.st.PasswordMailFrom(t.Context(), r.olaf.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func (r *firstRig) given(t *testing.T) time.Time {
 }
 
 // refusedNew sends a request as olaf, which is refused for the password's
-// age, naming the time 24 hours after it was given.
+// age, naming the time it counts from.
 func (r *firstRig) refusedNew(t *testing.T, what, method, path, body, proof string) {
 	t.Helper()
 	got := r.call(t, method, path, r.session, body, proof)
@@ -73,7 +74,7 @@ func (r *firstRig) refusedNew(t *testing.T, what, method, path, body, proof stri
 	}
 	json.Unmarshal([]byte(got.text), &answer)
 	// the answer's time is to the second
-	want := r.given(t).Add(day).UTC().Truncate(time.Second)
+	want := r.countsFrom(t).UTC().Truncate(time.Second)
 	if got.status != 403 || got.code != "mail_password_too_new" || !answer.Params.Until.Equal(want) {
 		t.Errorf("%s: %d %s, want 403 mail_password_too_new until %v", what, got.status, got.text, want)
 	}
@@ -92,13 +93,13 @@ func TestMailFirstPasswordWaits(t *testing.T) {
 	r.refusedNew(t, "switching off", "PUT", mailRoute, `{"on":false}`, "")
 	r.refusedNew(t, "the dismissal", "POST", mailRoute+"/dismiss", "", "")
 
-	r.askAt = r.given(t).Add(day - time.Minute)
+	r.askAt = r.countsFrom(t).Add(-time.Minute)
 	r.refusedNew(t, "at 23 h 59", "PUT", mailRoute, host, proofFor(t, r.s, r.olaf.ID))
-	r.askAt = r.given(t).Add(day - time.Second)
+	r.askAt = r.countsFrom(t).Add(-time.Second)
 	proof := proofFor(t, r.s, r.olaf.ID)
 	r.refusedNew(t, "a second before", "PUT", mailRoute, host, proof)
 	// the same proof: the refusal before spent none
-	r.askAt = r.given(t).Add(day)
+	r.askAt = r.countsFrom(t)
 	r.ok(t, 200, "PUT", mailRoute, r.session, host, proof)
 
 	rows, err := r.st.AuditList(t.Context(), time.Time{}, 0, "")
@@ -118,28 +119,28 @@ func TestMailFirstPasswordChangedAndGivenAgain(t *testing.T) {
 	t.Parallel()
 	r := startFirstPassword(t)
 	r.ok(t, 200, "PUT", olafRoute, r.session, `{"password":"`+olafPassword+`"}`, "")
-	first := r.given(t)
+	first := r.countsFrom(t)
 	const host = `{"host":"other.example.org"}`
 	r.ok(t, 200, "PUT", olafRoute, r.session, `{"password":"first placeholder 2","current_password":"`+olafPassword+`"}`, "")
-	if at := r.given(t); !at.Equal(first) {
+	if at := r.countsFrom(t); !at.Equal(first) {
 		t.Errorf("after a change: %v, want %v", at, first)
 	}
 	r.refusedNew(t, "after a change", "PUT", mailRoute, host, proofFor(t, r.s, r.olaf.ID))
 
-	r.askAt = first.Add(day)
+	r.askAt = first
 	r.ok(t, 200, "PUT", mailRoute, r.session, host, proofFor(t, r.s, r.olaf.ID))
 	r.ok(t, 200, "PUT", olafRoute, r.olgaSession, `{"password":""}`, r.olgaProof(t))
 	r.ok(t, 200, "PUT", olafRoute, r.olgaSession, `{"password":"first placeholder 3"}`, r.olgaProof(t))
-	if at := r.given(t); !at.After(first) {
+	if at := r.countsFrom(t); !at.After(first) {
 		t.Fatalf("given again: %v, not after %v", at, first)
 	}
-	r.askAt = r.given(t).Add(time.Hour)
+	r.askAt = r.countsFrom(t).Add(time.Hour - day)
 	// the sessions ended with the removal
 	r.session = signedIn(t, r.st, "olaf")
 	r.refusedNew(t, "given again", "PUT", mailRoute, `{"host":"third.example.org"}`, proofFor(t, r.s, r.olaf.ID))
 }
 
-// An old password, and one an account was made with, wait for nothing.
+// One's own change of an old password starts no wait.
 func TestMailFirstPasswordNotForOthers(t *testing.T) {
 	t.Parallel()
 	r := startFirstPassword(t)
@@ -147,13 +148,6 @@ func TestMailFirstPasswordNotForOthers(t *testing.T) {
 	r.ok(t, 200, "PUT", mailRoute, r.olgaSession, `{"host":"other.example.org"}`, r.olgaProof(t))
 	r.ok(t, 200, "PUT", "/api/v1/users/olga", r.olgaSession, `{"password":"second placeholder 3","current_password":"`+olgaPassword+`"}`, "")
 	r.ok(t, 200, "PUT", mailRoute, r.olgaSession, `{"host":"third.example.org"}`, r.olgaProof(t))
-
-	r.ok(t, 201, "POST", "/api/v1/users", r.olgaSession, `{"name":"oda","role":"owner","password":"third placeholder 1"}`, r.olgaProof(t))
-	u, ok, err := r.st.User(t.Context(), "oda")
-	if err != nil || !ok {
-		t.Fatal(ok, err)
-	}
-	r.ok(t, 200, "PUT", mailRoute, signedIn(t, r.st, "oda"), `{"host":"fourth.example.org"}`, proofFor(t, r.s, u.ID))
 }
 
 // The user is told of a first password, with what it does not count for yet
@@ -166,11 +160,11 @@ func TestMailNoticeFirstPassword(t *testing.T) {
 	// until is the end of ann's wait as the notice writes a time
 	until := func() string {
 		t.Helper()
-		at, err := n.st.PasswordFirstSetAt(t.Context(), n.ann.ID)
+		at, err := n.st.PasswordMailFrom(t.Context(), n.ann.ID)
 		if err != nil || at.IsZero() {
 			t.Fatal(at, err)
 		}
-		return at.Add(day).In(zone).Format("2006-01-02 15:04 MST")
+		return at.In(zone).Format("2006-01-02 15:04 MST")
 	}
 	said := func(got []noticed, by string) {
 		t.Helper()
@@ -217,10 +211,11 @@ func TestMailNoticeFirstPassword(t *testing.T) {
 	}), atSignIn)
 }
 
-// Each of the six languages has the sentence that names the end of the wait.
+// The notices of a password set or changed and of a role raised name the end
+// of a wait that runs, in all six languages, and say nothing where none does.
 func TestMailNoticeFirstPasswordInEveryLanguage(t *testing.T) {
 	t.Parallel()
-	const key, until = "mail.notice_password_set.intro", "2026-12-02 10:00 UTC"
+	const key, until = "mail.notice.mailWait", "2026-12-02 10:00 UTC"
 	tables := mailTables(t)
 	if len(store.LabelLanguages) != 6 {
 		t.Fatal(store.LabelLanguages)
@@ -230,12 +225,67 @@ func TestMailNoticeFirstPasswordInEveryLanguage(t *testing.T) {
 		if !strings.Contains(text, "{until}") || lang != "en" && text == tables["en"][key] {
 			t.Errorf("%s: %q", lang, text)
 		}
-		_, body, err := renderMail(slog.Default(), noticePasswordSet, lang,
-			map[string]string{"user": "ann", "when": "x", "from": "x", "by": "x", "until": until})
-		if err != nil || !strings.Contains(body, until) {
-			t.Errorf("%s: %v %q", lang, err, body)
+		for kind, more := range map[string]map[string]string{noticePasswordSet: nil, noticePasswordChanged: nil, noticeRoleRaised: {"role": "owner"}} {
+			values := map[string]string{"user": "ann", "when": "x", "from": "x", "by": "x", "until": until}
+			maps.Copy(values, more)
+			sentence := strings.ReplaceAll(text, "{until}", until)
+			_, body, err := renderMail(slog.Default(), kind, lang, values)
+			if err != nil || !strings.Contains(body, "\n"+sentence+"\n\n") {
+				t.Errorf("%s, %s: %v %q", lang, kind, err, body)
+			}
+			values["until"] = ""
+			_, none, err := renderMail(slog.Default(), kind, lang, values)
+			if err != nil || none != strings.Replace(body, "\n"+sentence, "", 1) {
+				t.Errorf("%s, %s, no wait: %v %q", lang, kind, err, none)
+			}
 		}
 	}
+}
+
+// Another's change of a password, and a role raised to owner, are told with
+// the wait; one's own change of an old password is not.
+func TestMailNoticeOfAWaitByAnother(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	said := func(what, kind string, want bool, change func()) {
+		t.Helper()
+		got := n.told(t, change)
+		zone, _ := n.st.ServerZone(t.Context())
+		at, err := n.st.PasswordMailFrom(t.Context(), n.ann.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range got {
+			if m.subject != mailTables(t)["en"]["mail."+kind+".subject"] {
+				continue
+			}
+			body := strings.ReplaceAll(m.body, "\r\n", " ")
+			sentence := "counts for them only from " + at.In(zone).Format("2006-01-02 15:04 MST")
+			if has := strings.Contains(body, "counts for them only from"); has != want || want && !strings.Contains(body, sentence) {
+				t.Errorf("%s: wait said %v, want %v: %q", what, has, want, m.body)
+			}
+			return
+		}
+		t.Errorf("%s: no %s in %v", what, kind, got)
+	}
+	said("one's own change", noticePasswordChanged, false, func() {
+		n.ok(t, 200, "PUT", ownRoute, n.annSession, `{"password":"second placeholder 2","current_password":"`+annPassword+`"}`, "")
+	})
+	said("another's change", noticePasswordChanged, true, func() {
+		n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"password":"second placeholder 3"}`, n.olgaProof(t))
+	})
+	said("a role raised", noticeRoleRaised, true, func() {
+		n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"role":"owner"}`, n.olgaProof(t))
+	})
+	// the wait over, a change says none
+	end, err := n.st.PasswordMailFrom(t.Context(), n.ann.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.askAt = end
+	said("after the wait", noticePasswordChanged, false, func() {
+		n.ok(t, 200, "PUT", ownRoute, signedIn(t, n.st, "ann"), `{"password":"second placeholder 4","current_password":"second placeholder 3"}`, "")
+	})
 }
 
 // A stored time that cannot be read refuses the change, as one that does not
@@ -245,7 +295,7 @@ func TestMailFirstPasswordUnreadable(t *testing.T) {
 	r := startFirstPassword(t)
 	r.ok(t, 200, "PUT", olafRoute, r.session, `{"password":"`+olafPassword+`"}`, "")
 	for _, stored := range []string{"yesterday", ""} {
-		if _, err := storekit.Raw(t, r.st).ExecContext(t.Context(), `UPDATE users SET password_first_set_at = ? WHERE id = ?`, stored, r.olaf.ID); err != nil {
+		if _, err := storekit.Raw(t, r.st).ExecContext(t.Context(), `UPDATE users SET password_mail_from = ? WHERE id = ?`, stored, r.olaf.ID); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.call(t, "PUT", mailRoute, r.session, `{"host":"other.example.org"}`, proofFor(t, r.s, r.olaf.ID)); got.status != 500 {

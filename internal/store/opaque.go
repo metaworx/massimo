@@ -229,8 +229,8 @@ func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte,
 	if kept {
 		changed = nil // COALESCE leaves the column as it is
 	}
-	return s.setCredential(ctx, name, expect, true, !kept, `UPDATE users SET `+noteFirstPassword+`password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
-		WHERE name = ? AND deleted_at IS NULL`, true, now, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
+	return s.setCredential(ctx, name, expect, true, !kept, by, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE name = ? AND deleted_at IS NULL`, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
 }
 
 // opaqueRecordFor runs both halves of a registration in this process, in

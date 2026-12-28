@@ -3,232 +3,342 @@
 
 package store
 
-// When a user who had no password got one (migration 0320; AP Mail v1.0,
-// Block 11), which the mail settings wait for.
+// From when a password counts for the sensitive mail settings (migration
+// 0320; AP Mail v1.0, Block 11): which writes start a wait, and which never
+// do.
 
 import (
+	"context"
 	"testing"
 	"time"
 )
 
-// firstSet is s.PasswordFirstSetAt of the user id.
-func firstSet(t *testing.T, s *Store, id int64) time.Time {
+// countsFrom is s.PasswordMailFrom of the user id.
+func countsFrom(t *testing.T, s *Store, id int64) time.Time {
 	t.Helper()
-	at, err := s.PasswordFirstSetAt(t.Context(), id)
+	at, err := s.PasswordMailFrom(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return at
 }
 
-// Every write that gives a user without a password one keeps the time of it;
-// a change of the password leaves it, a removal too, and the next one given
-// sets it anew. A user added with a password has none.
+// waitBox is a server that has had its way in: root, an owner with a
+// password set on the box, and kay, an owner without one. Its clock is now.
+type waitBox struct {
+	s         *Store
+	root, kay User
+	now       time.Time
+}
+
+func startWait(t *testing.T) *waitBox {
+	t.Helper()
+	b := &waitBox{s: open(t, t.TempDir()), now: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	b.s.now = func() time.Time { return b.now }
+	b.root = b.add(t, "root", RoleOwner, "a placeholder 0", FromBox)
+	b.kay = b.add(t, "kay", RoleOwner, "", FromBox)
+	return b
+}
+
+func (b *waitBox) add(t *testing.T, name, role, password string, by int64) User {
+	t.Helper()
+	u, err := b.s.AddUser(t.Context(), User{Name: name, Role: role}, password, by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// day is the end of a wait that starts now, written out.
+func (b *waitBox) day() time.Time { return b.now.Add(24 * time.Hour) }
+
+func (b *waitBox) typed(t *testing.T, name, password string, by int64) {
+	t.Helper()
+	if err := b.s.SetPassword(t.Context(), name, password, by); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *waitBox) record(t *testing.T, name, password string, by int64) {
+	t.Helper()
+	if err := b.s.SetPasswordOpaque(t.Context(), name, password, by); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *waitBox) is(t *testing.T, what string, id int64, want time.Time) {
+	t.Helper()
+	if at := countsFrom(t, b.s, id); !at.Equal(want) {
+		t.Errorf("%s: %v, want %v", what, at, want)
+	}
+}
+
+// code gives the user a one-time code and signs in with it, choosing a
+// password.
+func (b *waitBox) code(t *testing.T, u User, by int64) {
+	t.Helper()
+	_, c, err := b.s.GivePasswordCode(t.Context(), u.ID, by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := b.s.TypedPassword(t.Context(), "a placeholder 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := finish(t, b.s, CodeSignIn{UserID: u.ID, Code: c.UUID, Password: &p}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *waitBox) reset(t *testing.T, id int64) {
+	t.Helper()
+	p, err := b.s.TypedPassword(t.Context(), "a placeholder 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := b.s.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := b.s.ResetPasswordIn(t.Context(), tx, id, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *waitBox) role(t *testing.T, name, role string, by int64) {
+	t.Helper()
+	if _, err := b.s.UpdateUser(t.Context(), name, func(u *User) error { u.Role = role; return nil }, by); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A user who had no password waits for the one it gets, by every way of
+// giving it; a change of its own neither ends nor restarts the wait; given
+// anew after a removal, it waits anew.
 func TestMailFirstPasswordTime(t *testing.T) {
 	t.Parallel()
-	for name, give := range map[string]func(t *testing.T, s *Store, u User){
-		"as typed": func(t *testing.T, s *Store, u User) {
-			if err := s.SetPassword(t.Context(), u.Name, "a placeholder 1", 0); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"as a record": func(t *testing.T, s *Store, u User) {
-			if err := s.SetPasswordOpaque(t.Context(), u.Name, "a placeholder 1", 0); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"at a sign-in with a one-time code": func(t *testing.T, s *Store, u User) {
-			_, c, err := s.GivePasswordCode(t.Context(), u.ID, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := s.TypedPassword(t.Context(), "a placeholder 1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := finish(t, s, CodeSignIn{UserID: u.ID, Code: c.UUID, Password: &p}); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"by a reset": func(t *testing.T, s *Store, u User) {
-			p, err := s.TypedPassword(t.Context(), "a placeholder 1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			tx, err := s.db.BeginTx(t.Context(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer tx.Rollback()
-			if _, err := s.ResetPasswordIn(t.Context(), tx, u.ID, p); err != nil {
-				t.Fatal(err)
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"by a rename": func(t *testing.T, s *Store, u User) {
-			// the new name, then the old one again, the password kept
-			for _, names := range [][2]string{{u.Name, "renamed"}, {"renamed", u.Name}} {
-				if _, err := s.RenameUser(t.Context(), names[0], names[1], "a placeholder 1", 0); err != nil {
-					t.Fatal(err)
-				}
-			}
-		},
+	for name, give := range map[string]func(t *testing.T, b *waitBox){
+		"as typed":                          func(t *testing.T, b *waitBox) { b.typed(t, "kay", "a placeholder 1", b.kay.ID) },
+		"as a record":                       func(t *testing.T, b *waitBox) { b.record(t, "kay", "a placeholder 1", b.kay.ID) },
+		"at a sign-in with a one-time code": func(t *testing.T, b *waitBox) { b.code(t, b.kay, b.root.ID) },
+		"by a reset":                        func(t *testing.T, b *waitBox) { b.reset(t, b.kay.ID) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s := open(t, t.TempDir())
-			now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
-			u, err := s.AddUser(t.Context(), User{Name: "kay", Role: RoleOwner}, "", 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if at := firstSet(t, s, u.ID); !at.IsZero() {
-				t.Fatalf("a user with no password: %v", at)
-			}
-			given := now
-			give(t, s, u)
-			if at := firstSet(t, s, u.ID); !at.Equal(given) {
-				t.Fatalf("the first password: %v, want %v", at, given)
-			}
-			now = now.Add(time.Hour)
-			if err := s.SetPassword(t.Context(), u.Name, "a placeholder 2", 0); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.SetPasswordOpaque(t.Context(), u.Name, "a placeholder 3", 0); err != nil {
-				t.Fatal(err)
-			}
-			if at := firstSet(t, s, u.ID); !at.Equal(given) {
-				t.Fatalf("after a change: %v, want %v", at, given)
-			}
-			now = now.Add(time.Hour)
-			if err := s.SetPassword(t.Context(), u.Name, "", 0); err != nil {
-				t.Fatal(err)
-			}
-			if at := firstSet(t, s, u.ID); !at.Equal(given) {
-				t.Fatalf("after its removal: %v, want %v", at, given)
-			}
-			now = now.Add(time.Hour)
-			give(t, s, u)
-			if at := firstSet(t, s, u.ID); !at.Equal(now) {
-				t.Fatalf("given again: %v, want %v", at, now)
-			}
+			b := startWait(t)
+			b.is(t, "a user with no password", b.kay.ID, time.Time{})
+			end := b.day()
+			give(t, b)
+			b.is(t, "the first password", b.kay.ID, end)
+			b.now = b.now.Add(time.Hour)
+			b.typed(t, "kay", "a placeholder 2", b.kay.ID)
+			b.record(t, "kay", "a placeholder 3", b.kay.ID)
+			b.is(t, "after its own change", b.kay.ID, end)
+			b.typed(t, "kay", "", b.kay.ID)
+			b.is(t, "after its removal", b.kay.ID, end)
+			b.now = b.now.Add(time.Hour)
+			give(t, b)
+			b.is(t, "given again", b.kay.ID, b.day())
 		})
 	}
 }
 
-// A user added with its password, the first owner of a new server among
-// them, never had none to get one after.
-func TestMailFirstPasswordTimeOfAUserAddedWithOne(t *testing.T) {
+// Another's hand starts a wait, whatever the account had: a password set or
+// changed, typed or as a record, an account added with one, an upgrade of a
+// record, and a role raised to owner. Of two waits the later end stays.
+func TestMailWaitByAnothersHand(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s := open(t, t.TempDir())
-	owner, err := s.AddFirstOwner(ctx, User{Name: "root"}, "a placeholder 1")
+	for name, write := range map[string]func(t *testing.T, b *waitBox) User{
+		"a change, typed": func(t *testing.T, b *waitBox) User {
+			b.typed(t, "root", "a placeholder 1", b.kay.ID)
+			return b.root
+		},
+		"a change, as a record": func(t *testing.T, b *waitBox) User {
+			b.record(t, "root", "a placeholder 1", b.kay.ID)
+			return b.root
+		},
+		"a first password": func(t *testing.T, b *waitBox) User {
+			b.typed(t, "kay", "a placeholder 1", b.root.ID)
+			return b.kay
+		},
+		"nobody's write": func(t *testing.T, b *waitBox) User {
+			b.typed(t, "root", "a placeholder 1", 0)
+			return b.root
+		},
+		"added with a password": func(t *testing.T, b *waitBox) User {
+			return b.add(t, "oda", RoleOwner, "a placeholder 1", b.root.ID)
+		},
+		"added with a record": func(t *testing.T, b *waitBox) User {
+			record, err := b.s.opaqueRecordFor(t.Context(), "oda", "a placeholder 1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := b.s.AddOpaqueUser(t.Context(), User{Name: "oda", Role: RoleOwner}, record, OpaqueKSF, b.root.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return u
+		},
+		"an upgrade by another": func(t *testing.T, b *waitBox) User {
+			record, err := b.s.opaqueRecordFor(t.Context(), "root", "a placeholder 1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.s.UpgradeOpaqueRecord(t.Context(), "root", record, OpaqueKSF, b.kay.ID); err != nil {
+				t.Fatal(err)
+			}
+			return b.root
+		},
+		"a role raised to owner": func(t *testing.T, b *waitBox) User {
+			u := b.add(t, "val", RoleViewer, "a placeholder 1", FromBox)
+			b.role(t, "val", RoleOwner, b.root.ID)
+			return u
+		},
+		"a role raised by one's own hand": func(t *testing.T, b *waitBox) User {
+			u := b.add(t, "val", RoleViewer, "a placeholder 1", FromBox)
+			b.role(t, "val", RoleOwner, u.ID)
+			return u
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := startWait(t)
+			end := b.day()
+			mo := b.add(t, "mo", RoleOwner, "", FromBox)
+			u := write(t, b)
+			b.is(t, "after the write", u.ID, end)
+			// the clock set back: the longer wait stays
+			b.now = b.now.Add(-time.Hour)
+			b.typed(t, u.Name, "a placeholder 2", mo.ID)
+			b.is(t, "a shorter one", u.ID, end)
+			b.now = b.now.Add(3 * time.Hour)
+			b.typed(t, u.Name, "a placeholder 3", mo.ID)
+			b.is(t, "a longer one", u.ID, b.day())
+		})
+	}
+}
+
+// What starts no wait: one's own change and record upgrade, a role that does
+// not give the mail settings, and a change of an owner that leaves it one.
+func TestMailNoWait(t *testing.T) {
+	t.Parallel()
+	b := startWait(t)
+	b.typed(t, "root", "a placeholder 1", b.root.ID)
+	record, err := b.s.opaqueRecordFor(t.Context(), "root", "a placeholder 1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ann := annUser(t, s)
-	for _, u := range []User{owner, ann} {
-		if err := s.SetPassword(ctx, u.Name, "a placeholder 2", 0); err != nil {
-			t.Fatal(err)
-		}
-		if at := firstSet(t, s, u.ID); !at.IsZero() {
-			t.Errorf("%s: %v", u.Name, at)
-		}
+	if err := b.s.UpgradeOpaqueRecord(t.Context(), "root", record, OpaqueKSF, b.root.ID); err != nil {
+		t.Fatal(err)
 	}
+	b.role(t, "root", RoleOwner, b.kay.ID)
+	b.is(t, "one's own", b.root.ID, time.Time{})
+	val := b.add(t, "val", RoleViewer, "", b.root.ID)
+	b.role(t, "val", "operator", b.root.ID)
+	b.is(t, "another role", val.ID, time.Time{})
 }
 
-// The time travels with a backup, so that a restore does not end the wait.
-func TestMailFirstPasswordTimeRestored(t *testing.T) {
+// The command line writes on the box: nothing it writes waits, and it ends a
+// wait that runs.
+func TestMailNoWaitFromTheBox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	from := open(t, t.TempDir())
-	u, err := from.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0)
+	b := startWait(t)
+	added, _, err := b.s.AddCommandUser(ctx, User{Name: "oda", Role: RoleOwner}, "a placeholder 1", FromBox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := from.SetPassword(ctx, u.Name, "a placeholder 1", 0); err != nil {
+	b.is(t, "added", added.ID, time.Time{})
+	b.record(t, "kay", "a placeholder 1", FromBox)
+	b.is(t, "a first password", b.kay.ID, time.Time{})
+	b.typed(t, "kay", "a placeholder 2", b.root.ID)
+	b.typed(t, "kay", "a placeholder 3", FromBox)
+	b.is(t, "over a wait, typed", b.kay.ID, time.Time{})
+	b.typed(t, "kay", "a placeholder 4", b.root.ID)
+	b.record(t, "kay", "a placeholder 5", FromBox)
+	b.is(t, "over a wait, as a record", b.kay.ID, time.Time{})
+	b.typed(t, "kay", "a placeholder 6", b.root.ID)
+	if _, err := b.s.RenameUser(ctx, "kay", "kai", "a placeholder 7", FromBox); err != nil {
 		t.Fatal(err)
 	}
-	given := firstSet(t, from, u.ID)
-	to := open(t, t.TempDir())
-	if _, err := to.AddUser(ctx, User{Name: "here", Role: RoleOwner}, "", 0); err != nil {
-		t.Fatal(err)
-	}
-	restoreScopes(t, to, backupDir(t, from), false, ScopeUsers)
-	restored, ok, err := to.User(ctx, "root")
-	if err != nil || !ok {
-		t.Fatal(ok, err)
-	}
-	if at := firstSet(t, to, restored.ID); given.IsZero() || !at.Equal(given) {
-		t.Errorf("restored %v, want %v", at, given)
-	}
+	b.is(t, "over a wait, a rename", b.kay.ID, time.Time{})
+	b.typed(t, "kai", "a placeholder 8", b.kay.ID)
+	b.is(t, "one's own change after", b.kay.ID, time.Time{})
 }
 
-// A time that is stored and cannot be read is an error, never none.
-func TestMailFirstPasswordTimeUnreadable(t *testing.T) {
-	t.Parallel()
-	s := open(t, t.TempDir())
-	ann := annUser(t, s)
-	for _, stored := range []string{"yesterday", ""} {
-		if _, err := s.db.ExecContext(t.Context(), `UPDATE users SET password_first_set_at = ? WHERE id = ?`, stored, ann.ID); err != nil {
-			t.Fatal(err)
-		}
-		if at, err := s.PasswordFirstSetAt(t.Context(), ann.ID); err == nil {
-			t.Errorf("%q: %v and no error", stored, at)
-		}
-	}
-}
-
-// The upgrade of a record leaves the time, and a one-time code given in the
-// place of a password makes the next one wait.
-func TestMailFirstPasswordTimeUpgradeAndCode(t *testing.T) {
+// Before the server has ever had a way in nothing waits, and the write
+// latches it; neither removing every password, nor a new key, nor a restore
+// brings that back.
+func TestMailNoWaitBeforeTheFirstWayIn(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := open(t, t.TempDir())
-	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-	ann := annUser(t, s)
-	upgrade := func() {
+	latched := func(t *testing.T, s *Store) bool {
 		t.Helper()
-		record, err := s.opaqueRecordFor(ctx, "ann", "ann's secret")
+		on, _, err := s.SettingBool(ctx, WayInKey)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.UpgradeOpaqueRecord(ctx, "ann", record, OpaqueKSF, 0); err != nil {
+		return on
+	}
+	// first gives a new server's owner its first password, by the write give
+	first := func(t *testing.T, give func(s *Store)) (string, *Store) {
+		t.Helper()
+		dir := t.TempDir()
+		s := open(t, dir)
+		give(s)
+		u, _, err := s.User(ctx, "root")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at := countsFrom(t, s, u.ID); !at.IsZero() || !latched(t, s) {
+			t.Fatalf("the first way in: %v, latched %v", at, latched(t, s))
+		}
+		return dir, s
+	}
+	// next is a wait for the password given to a new owner without one
+	next := func(t *testing.T, s *Store, what string) {
+		t.Helper()
+		u, ok, err := s.User(ctx, "root")
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if err := s.SetPassword(ctx, "root", "", 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetPassword(ctx, "root", "a placeholder 2", u.ID); err != nil {
+			t.Fatal(err)
+		}
+		if at := countsFrom(t, s, u.ID); at.IsZero() {
+			t.Errorf("%s: no wait", what)
+		}
+	}
+	owner := func(s *Store) {
+		if _, err := s.AddFirstOwner(ctx, User{Name: "root"}, "a placeholder 1"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	upgrade()
-	if at := firstSet(t, s, ann.ID); !at.IsZero() {
-		t.Fatalf("after an upgrade: %v", at)
-	}
-	now = now.Add(time.Hour)
-	_, c, err := s.GivePasswordCode(ctx, ann.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := s.TypedPassword(ctx, "a placeholder 1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := finish(t, s, CodeSignIn{UserID: ann.ID, Code: c.UUID, Password: &p}); err != nil {
-		t.Fatal(err)
-	}
-	if at := firstSet(t, s, ann.ID); !at.Equal(now) {
-		t.Errorf("after a code: %v, want %v", at, now)
-	}
-}
 
-// massimo new-key takes every password, so the next one given waits.
-func TestMailFirstPasswordTimeAfterANewKey(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	dir := t.TempDir()
-	s := open(t, dir)
-	ann := annUser(t, s)
+	_, s := first(t, owner)
+	next(t, s, "after every password is removed")
+
+	// the owner of the token, which gets its password by the API
+	_, s = first(t, func(s *Store) {
+		u, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetPassword(ctx, "root", "a placeholder 1", u.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	next(t, s, "after a first password given to the owner")
+
+	dir, s := first(t, owner)
+	from := backupDir(t, s)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -236,24 +346,65 @@ func TestMailFirstPasswordTimeAfterANewKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = openFresh(t, dir)
-	if err := s.SetPassword(ctx, "ann", "a placeholder 1", 0); err != nil {
+	next(t, s, "after a new key")
+
+	_, s = first(t, owner)
+	if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: from}); err != nil {
 		t.Fatal(err)
 	}
-	if at := firstSet(t, s, ann.ID); at.IsZero() {
-		t.Error("no time after a new key")
+	next(t, s, "after a restore")
+}
+
+// A restore of this box's backup brings from when each password counts; of
+// any other, every user waits from the restore, whatever the backup says.
+func TestMailWaitAfterARestore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := startWait(t)
+	b.typed(t, "kay", "a placeholder 1", b.root.ID)
+	wait := b.day()
+	// times a backup's maker chose: long past, and none
+	val := b.add(t, "val", RoleOwner, "a placeholder 1", FromBox)
+	if _, err := b.s.db.ExecContext(ctx, `UPDATE users SET password_mail_from = '2000-01-01T00:00:00.000Z' WHERE id = ?`, val.ID); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, b.s)
+	for _, own := range []bool{true, false} {
+		to := open(t, t.TempDir())
+		now := b.now.Add(time.Hour)
+		to.now = func() time.Time { return now }
+		if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, OwnBackup: own}); err != nil {
+			t.Fatal(err)
+		}
+		restored := now.Add(24 * time.Hour)
+		for name, kept := range map[string]time.Time{"root": {}, "kay": wait, "val": time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)} {
+			u, ok, err := to.User(ctx, name)
+			if err != nil || !ok {
+				t.Fatal(name, ok, err)
+			}
+			want := restored
+			if own {
+				want = kept
+			}
+			if at := countsFrom(t, to, u.ID); !at.Equal(want) {
+				t.Errorf("own %v, %s: %v, want %v", own, name, at, want)
+			}
+		}
 	}
 }
 
-// A backup from before migration 0320, which has no column, restores, its
-// users with no time.
-func TestMailFirstPasswordTimeRestoredFromBefore(t *testing.T) {
+// A backup from before migration 0320, which has no column, restores as this
+// box's with no wait.
+func TestMailWaitRestoredFromBefore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	old, err := Open(t.TempDir(), Options{Logger: quiet(), migrations: migrationsUpTo(t, 319), readerVersion: 319})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "a placeholder 1", 0); err != nil {
+	// written as a binary of that schema writes: no column, no wait
+	if _, err := old.db.ExecContext(ctx, `INSERT INTO users (uuid, name, role_id, created_at, updated_at, origin) SELECT ?, 'root', id, ?, ?, ? FROM roles WHERE key = ?`,
+		newUUID(), old.nowText(), old.nowText(), old.nodeID, RoleOwner); err != nil {
 		t.Fatal(err)
 	}
 	dir := old.Dir()
@@ -263,16 +414,30 @@ func TestMailFirstPasswordTimeRestoredFromBefore(t *testing.T) {
 	// migrated as a server's restore migrates its copy of an older backup
 	migrated := openFresh(t, dir)
 	to := open(t, t.TempDir())
-	if _, err := to.AddUser(ctx, User{Name: "here", Role: RoleOwner}, "", 0); err != nil {
+	if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, migrated), OwnBackup: true}); err != nil {
 		t.Fatal(err)
 	}
-	restoreScopes(t, to, backupDir(t, migrated), false, ScopeUsers)
 	restored, ok, err := to.User(ctx, "root")
-	if err != nil || !ok || !restored.HasPassword {
-		t.Fatal(restored, ok, err)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
 	}
-	if at := firstSet(t, to, restored.ID); !at.IsZero() {
+	if at := countsFrom(t, to, restored.ID); !at.IsZero() {
 		t.Errorf("restored: %v", at)
+	}
+}
+
+// A time that is stored and cannot be read is an error, never none.
+func TestMailFirstPasswordTimeUnreadable(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ann := annUser(t, s)
+	for _, stored := range []string{"yesterday", ""} {
+		if _, err := s.db.ExecContext(t.Context(), `UPDATE users SET password_mail_from = ? WHERE id = ?`, stored, ann.ID); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := s.PasswordMailFrom(t.Context(), ann.ID); err == nil {
+			t.Errorf("%q: %v and no error", stored, at)
+		}
 	}
 }
 
@@ -280,36 +445,25 @@ func TestMailFirstPasswordTimeRestoredFromBefore(t *testing.T) {
 // removed row of its own too: with no time.
 func TestMailFirstPasswordTimeRestricted(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s := open(t, t.TempDir())
-	if _, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
-		t.Fatal(err)
-	}
-	kay, err := s.AddUser(ctx, User{Name: "kay", Role: RoleViewer}, "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetPassword(ctx, "kay", "a placeholder 1", 0); err != nil {
-		t.Fatal(err)
-	}
-	from := backupDir(t, s)
-	if err := s.DeleteUser(ctx, "kay", 0); err != nil {
+	ctx := context.Background()
+	b := startWait(t)
+	kay := b.add(t, "val", RoleViewer, "a placeholder 1", b.root.ID)
+	from := backupDir(t, b.s)
+	if err := b.s.DeleteUser(ctx, "val", 0); err != nil {
 		t.Fatal(err)
 	}
 	sel := RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, Restricted: true, DryRun: true}
-	rep, err := s.Restore(ctx, sel)
+	rep, err := b.s.Restore(ctx, sel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sel.DryRun, sel.AccountsConfirm = false, rep.AccountsOnly.Hash
-	if _, err := s.Restore(ctx, sel); err != nil {
+	if _, err := b.s.Restore(ctx, sel); err != nil {
 		t.Fatal(err)
 	}
-	back, ok, err := s.User(ctx, "kay")
+	back, ok, err := b.s.User(ctx, "val")
 	if err != nil || !ok || back.ID != kay.ID || back.HasPassword {
 		t.Fatal(back, ok, err)
 	}
-	if at := firstSet(t, s, back.ID); !at.IsZero() {
-		t.Errorf("brought back: %v", at)
-	}
+	b.is(t, "brought back", back.ID, time.Time{})
 }

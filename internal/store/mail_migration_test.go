@@ -27,7 +27,7 @@ var mailMigrations = []struct {
 	{317, "0317_users_email_release", ""},
 	{318, "0318_users_email_old_identity", ""},
 	{319, "0319_users_factor_asked", ""},
-	{320, "0320_users_password_first_set", ""},
+	{320, "0320_users_password_mail_from", ""},
 }
 
 // Each of mail's migrations is additive: a binary for 305 reads the file,

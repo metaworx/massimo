@@ -84,7 +84,7 @@ func TestMailSetUpAfterARestoreIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := backupDir(t, n.addressRig)
-	if _, err := n.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir}); err != nil {
+	if _, err := n.st.Restore(t.Context(), store.RestoreSelection{Scopes: []string{store.ScopeUsers}, Source: dir, OwnBackup: true}); err != nil {
 		t.Fatal(err)
 	}
 	n.s.wakeMail()
