@@ -42,7 +42,10 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # Cube backups being its card; since its Block 4 the server's backups,
 # their targets and their keys, Server backups being its card, and at
 # its first showing the kinds of target, which change only with the
-# server; since AP ServerLimits D17-A Rooms shown from another page
+# server; since AP IncidentTools v1.1's Block 11 (D24-A) that card reads
+# the log's alerts too, once at each showing, for its warning of a removal
+# of all passwords (for a holder of audit, as the walk's owner is);
+# since AP ServerLimits D17-A Rooms shown from another page
 # polls, the Cubes, the log's alerts and the Cube's rooms and devices
 # (ROOMS_SHOWN; its version read, /healthz, is not under /api/v1/), and
 # starts the poll anew.
@@ -50,14 +53,14 @@ SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-t
 ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1}
 READS = (
     ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
-    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
+    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
                "server-backup-targets/kinds": 1}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1}),
     ("tiles", ROOMS_SHOWN),
     ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
-    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
+    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1}),
