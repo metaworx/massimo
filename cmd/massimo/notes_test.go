@@ -98,9 +98,12 @@ func TestCommandsTellTheSettingsNotes(t *testing.T) {
 			t.Fatalf("massimo %s: a note on stderr:\n%s", args[0], stderr)
 		}
 		// version's stdout is the version line alone, as config's
-		// stderr opens with it; help writes nothing there.
-		if want := map[string]string{"version": version + "\n", "help": ""}[args[0]]; stdout != want {
-			t.Fatalf("massimo %s: stdout\n%q, want\n%q", args[0], stdout, want)
+		// stderr opens with it; help's is the usage.
+		switch {
+		case args[0] == "version" && stdout != version+"\n":
+			t.Fatalf("massimo version: stdout\n%q, want\n%q", stdout, version+"\n")
+		case args[0] == "help" && !strings.HasPrefix(stdout, "usage: massimo "):
+			t.Fatalf("massimo help: stdout\n%q", stdout)
 		}
 	}
 }

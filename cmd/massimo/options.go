@@ -41,7 +41,7 @@ var (
 // no flag, so that the flags after it would be left unread.
 func noLeftover(fs *flag.FlagSet) error {
 	if fs.NArg() > 0 {
-		return fmt.Errorf("%s: unexpected argument %q", fs.Name(), fs.Arg(0))
+		return unexpectedArgument(fs.Name(), fs.Arg(0))
 	}
 	return nil
 }

@@ -34,10 +34,10 @@ func runConfig(args []string) error {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo config\n\nShow the settings in effect (env file, selected Cube, variables), with\nsecrets redacted.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo config\n\nShow the settings in effect (env file, selected Cube, variables), with\nsecrets redacted.\n\n")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := noLeftover(fs); err != nil {

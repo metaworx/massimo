@@ -207,7 +207,7 @@ func (u *userCmd) added(args []string) error {
 		return err
 	}
 	if len(names) > 0 || *since == "" {
-		userUsage()
+		subUsage(os.Stderr, "user added")
 		return errors.New("user added: give -since <time>, and nothing else")
 	}
 	at, err := parseSince(*since)

@@ -41,7 +41,7 @@ func runInstall(args []string) error {
 	root := fs.String("root", "", "Linux and macOS: install below this directory instead of / and run no commands (for images and tests)")
 	fs.Usage = func() {
 		win := install.WindowsPaths("", "")
-		fmt.Fprintf(os.Stderr, `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>|off] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-key-in-backups | -no-key-in-backups] [-plain-http <list>|all|off] [-no-start] [-dry-run]
+		fmt.Fprintf(fs.Output(), `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>|off] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-key-in-backups | -no-key-in-backups] [-plain-http <list>|all|off] [-no-start] [-dry-run]
        massimo install -remove [-purge]
 
 Install this binary and massimo serve as a service, or update both when
@@ -92,7 +92,7 @@ See docs/install/overview.md.
 			install.BinPath, install.DarwinUser, install.EnvPath, install.Label, install.HelperLabel, install.RebootLabel, install.DaemonDir)
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := noLeftover(fs); err != nil {

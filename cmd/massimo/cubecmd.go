@@ -7,8 +7,8 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"io"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -16,24 +16,41 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
 
+// runCubeGroup is massimo cube without a known word after it: its help,
+// else raw lines, as massimo cube send sends them.
+func runCubeGroup(args []string) error {
+	if len(args) > 0 && args[0] == "help" {
+		args = []string{"-h"}
+	}
+	return runCube(cmdCube, args)
+}
+
+// runCubeSend is massimo cube send.
+func runCubeSend(args []string) error { return runCube(cmdCubeSend, args) }
+
 // runCube is a minimal LAN client: it connects to the Cube, prints the
 // greeting, sends each argument as one protocol line and prints the
 // replies. It is meant for experiments, not for continuous operation.
-func runCube(args []string) error {
-	fs := flag.NewFlagSet("cube", flag.ContinueOnError)
+// name is the command it was called as.
+func runCube(name string, args []string) error {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	addr := fs.String("addr", "", "Cube address, host[:port] (default port 62910)")
 	wait := fs.Duration("wait", 2*time.Second, "how long to wait for replies after each command")
 	quiet := fs.Bool("quiet", false, "do not print the greeting")
 	portal := fs.String("portal", "", "'on', 'off' or a number of seconds: control the Cube's own portal polling (sends the i: command)")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo cube -addr <ip> [flags] [line ...]\n\nSend protocol lines to a Cube over the LAN and print the replies.\n\n")
+		if name == cmdCubeSend {
+			fmt.Fprint(fs.Output(), "usage: massimo cube send -addr <ip> [flags] [line ...]\n\nSend protocol lines to a Cube over the LAN and print the replies.\n\n")
+		} else {
+			cubeUsage(fs.Output())
+		}
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+	if err := parseFlags(fs, reorderFlags(fs, args)); err != nil {
 		return err
 	}
-	if err := defaultAddr(addr, "cube"); err != nil {
+	if err := defaultAddr(addr, name); err != nil {
 		return err
 	}
 	if !strings.Contains(*addr, ":") {
@@ -89,6 +106,17 @@ func runCube(args []string) error {
 	return nil
 }
 
+// cubeUsage writes what massimo cube -h says before the flags.
+func cubeUsage(w io.Writer) {
+	fmt.Fprint(w, "usage: massimo cube -addr <ip> [flags] [line ...]\n       massimo cube <command> [flags]\n\nThe commands for a Cube. Without one of them, cube sends protocol lines to\na Cube over the LAN and prints the replies, as cube send does.\n\ncommands:\n")
+	for _, c := range commands() {
+		if sub, ok := strings.CutPrefix(c.name, cmdCube+" "); ok {
+			fmt.Fprintf(w, "  %-8s %s\n", sub, c.summary)
+		}
+	}
+	fmt.Fprint(w, "\nmassimo cube <command> -h says what a command takes. Flags of cube send:\n\n")
+}
+
 // reorderFlags moves flags (and their values) in front of positional
 // arguments so that "cube -addr x 'u:...' -login a:b" works; the standard
 // flag package stops parsing at the first positional argument.
@@ -102,6 +130,12 @@ func reorderFlags(fs *flag.FlagSet, args []string) []string {
 		}
 		name, _, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
 		f := fs.Lookup(name)
+		// -h asks for the usage wherever it stands: no protocol line
+		// begins with "-".
+		if strings.HasPrefix(a, "-") && commandWords[a] == "help" {
+			flags = append(flags, a)
+			continue
+		}
 		if !strings.HasPrefix(a, "-") || f == nil {
 			pos = append(pos, a)
 			continue

@@ -37,10 +37,10 @@ func runLegacy(args []string) error {
 	all := fs.Bool("all", false, "print everything instead of the filtered lines")
 	width := fs.Int("width", 300, "shorten printed lines to this many characters (0 = no limit)")
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo legacy [-java PATH] [-dir DIR] [-out FILE] [-all] [-width N]\n\nStart the original MAX! software (needs a Java 8 runtime) and show its\nprotocol-relevant output: API and gateway calls, radiograms, send results,\nand the Cube search over the network interfaces. Stack traces and\nframework noise are dropped unless -all is given.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo legacy [-java PATH] [-dir DIR] [-out FILE] [-all] [-width N]\n\nStart the original MAX! software (needs a Java 8 runtime) and show its\nprotocol-relevant output: API and gateway calls, radiograms, send results,\nand the Cube search over the network interfaces. Stack traces and\nframework noise are dropped unless -all is given.\n\n")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := noLeftover(fs); err != nil {
