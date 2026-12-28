@@ -1,0 +1,497 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+"""The log's view of setpoint changes (AP SetpointHistory v1.3, Block 6):
+its rows folded into entries, by its address the room's changes, twenty
+entries over more rows, Older, the week programme's switch, reload and
+back, live lines, a room without a change and a load that fails; and one
+room command of the server's as one entry. The view's reads of the log
+are answered by the test (SetpointLog) but in that last one."""
+import json
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from conftest import api_call
+from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_cube, frames, has_focus, isolate_log, log_event, page_text, reads_of
+from helpers import scroll_width, settled, show_view, undo, wait_log_live, wait_until
+
+# Noon two days back: the rows are in the past and every one within "all".
+BASE = datetime.now(timezone.utc).replace(hour=10, minute=0, second=0, microsecond=0) - timedelta(days=2)
+# A room of two devices or more, its first two thermostats or contacts.
+ROOM = """() => { const r = state.rooms.find((x) => x.devices.length >= 2);
+  return { id: r.id, uid: r.room_uid, name: r.name, devices: r.devices.map((d) => ({ rf: d.rf_address, serial: d.serial, name: d.name, type: d.type })) }; }"""
+# Each room with a radiator thermostat, and that one.
+RADIATORS = """() => state.rooms.map((r) => [r, r.devices.find((d) => d.type.startsWith('radiator_thermostat'))]).filter(([, d]) => d)
+  .map(([r, d]) => ({ id: r.id, uid: r.room_uid, rf: d.rf_address, serial: d.serial, name: d.name }))"""
+ENTRIES = "[...document.querySelectorAll('#sp-lines .sp-entry')]"
+SECOND = "KEQ0000200"
+
+
+def row(n, device, seconds, to, set_by, frm=17.0, mode=None, **kw):
+    """Row n of the device, seconds after BASE: its setpoint from frm to to,
+    with frm None a row of its mode alone."""
+    changes = {} if frm is None else {"setpoint": {"from": frm, "to": to}}
+    if mode:
+        changes["mode"] = {"from": "auto", "to": mode}
+    return log_event(n, "state", source="device", time=(BASE + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z"),
+                     device=device["rf"], serial=device["serial"], set_by=set_by, changes=changes, summary=kw.pop("summary", None),
+                     state={"name": device["name"], "type": device["type"], "state": {"setpoint": to, "mode": mode or "manual"}}, **kw)
+
+
+class SetpointLog(StubLog):
+    """The view's reads of the log, as the server answers them: without the
+    week programme's changes under setpoints=no_program."""
+
+    def __init__(self, page, rows):
+        self.all = rows
+        self.holding, self.held = False, []
+        super().__init__(page, rows)
+
+    def answer(self, route):
+        if self.holding:
+            self.holding = False
+            self.held.append(route)
+            return
+        quiet = parse_qs(urlparse(route.request.url).query).get("setpoints") == ["no_program"]
+        self.lines = [x for x in self.all if not (quiet and x["set_by"] == "program")]
+        super().answer(route)
+
+
+def changes(a, b):
+    """A room's day: a command to both, a switch of the programme, a turn at
+    the first that the second follows, and a command whose mode comes later."""
+    anna = {"name": "anna", "display_name": "Anna"}
+    return [
+        row(1, a, 0, 21.0, "user", by=anna), row(2, b, 2, 21.0, "user", by=anna),
+        row(3, a, 3600, 17.0, "program", frm=21.0), row(4, b, 3610, 17.0, "program", frm=21.0),
+        row(5, a, 7200, 22.5, "device"), row(6, b, 7380, 22.5, "device"),
+        row(7, a, 10800, 30.5, "user", frm=22.5), row(8, a, 10845, 30.5, "user", frm=None, mode="manual"),
+    ]
+
+
+def send(page, line):
+    """A line as the stream brings it: without an id."""
+    line = {k: v for k, v in line.items() if k != "id"}
+    page.evaluate("(e) => state.events.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(e) }))", line)
+
+
+def since_base():
+    """Now, in the seconds after BASE that row takes."""
+    return int((datetime.now(timezone.utc) - BASE).total_seconds())
+
+
+def open_view(page, query):
+    page.evaluate("(h) => { location.hash = h; }", "#log?" + query)
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=false]')", 5), "the view, loaded"
+
+
+def entries(page, n):
+    """The view's entries, n of them: each as its values after the time."""
+    assert wait_until(page, "%s.length === %d" % (ENTRIES, n), 5), "%d entries: %s" % (n, page.locator("#sp-lines").inner_text())
+    return page.evaluate("%s.map((e) => [...e.children].slice(1).map((c) => (c.querySelector('.tip-btn') || c).innerText.trim()))" % ENTRIES)
+
+
+@pytest.mark.cases("1100-en", "390-de")
+def test_the_fold(page):
+    """The rules by themselves: one entry for a room's rows of one source and
+    value within five minutes, counted back from the newest; another value,
+    source or asker, or a device that changed in between, parts them; an
+    entry is complete once a row older by the window was read."""
+    a, b = {"rf": "0a0101", "serial": "KEQ0000101", "name": "A", "type": "radiator_thermostat"}, \
+        {"rf": "0a0102", "serial": "KEQ0000102", "name": "B", "type": "wall_thermostat"}
+    fold = """(evs) => { const s = MassimoParts.log.setpoints;
+      return s.fold(evs.map(s.row), () => 'one room').map((e) => [e.rows.length, e.from, e.to, e.mode]); }"""
+
+    def folded(*rows):
+        return page.evaluate(fold, list(rows))
+
+    assert folded(row(1, a, 0, 21, "user"), row(2, b, 299, 21, "user")) == [[2, 17, 21, ""]], "within the window"
+    assert folded(row(1, a, 0, 21, "user"), row(2, b, 301, 21, "user")) == [[1, 17, 21, ""], [1, 17, 21, ""]], "past it"
+    assert folded(row(1, a, 0, 21, "user"), row(2, b, 1, 20, "user")) == [[1, 17, 20, ""], [1, 17, 21, ""]], "another value"
+    assert folded(row(1, a, 0, 21, "user"), row(2, b, 1, 21, "device")) == [[1, 17, 21, ""], [1, 17, 21, ""]], "another source"
+    assert folded(row(1, a, 0, 21, "user", by={"name": "anna"}), row(2, b, 1, 21, "user", by={"name": "ben"})) == \
+        [[1, 17, 21, ""], [1, 17, 21, ""]], "another asker"
+    assert folded(row(1, a, 0, 21, "device"), row(2, a, 45, 21, "device", frm=None, mode="manual")) == [[2, 17, 21, "manual"]], \
+        "the mode's row of the device"
+    assert folded(row(1, a, 0, 21, "device"), row(2, a, 60, 19, "device", frm=21), row(3, a, 120, 21, "device", frm=19)) == \
+        [[1, 19, 21, ""], [1, 21, 19, ""], [1, 17, 21, ""]], "a change undone is three"
+    done = """([evs, ended]) => { const s = MassimoParts.log.setpoints; const rows = evs.map(s.row);
+      return s.complete(s.fold(rows, () => ''), Math.min(...rows.map((r) => r.time)), ended).map((e) => e.to); }"""
+    held = [row(1, a, 0, 19, "device"), row(2, a, 200, 20, "device"), row(3, a, 400, 21, "device")]
+    assert page.evaluate(done, [held, False]) == [21], "only what no unread row can join"
+    assert page.evaluate(done, [held, True]) == [21, 20, 19], "every one once the log ended"
+    assert page.evaluate("(e) => MassimoParts.log.setpoints.row(e)", log_event(1, "state")) is None, "a row without a source"
+
+    def mode(n, device, at, name, set_by="user", to=21):
+        return row(n, device, at, to, set_by, frm=None, mode=name)
+
+    for who in ("user", "device"):
+        assert folded(mode(1, a, 0, "boost", who), mode(2, a, 120, "auto", who)) == [[1, None, 21, "auto"], [1, None, 21, "boost"]], \
+            "a second mode change of a device"
+    assert folded(row(1, a, 0, 21, "user", mode="manual"), mode(2, a, 120, "auto")) == [[1, None, 21, "auto"], [1, 17, 21, "manual"]], \
+        "a mode after a setpoint with its mode"
+    assert folded(mode(1, a, 0, "boost"), mode(2, b, 1, "auto")) == [[1, None, 21, "auto"], [1, None, 21, "boost"]], "two modes in a room"
+    assert folded(row(1, a, 0, 21, "user"), row(2, b, 2, 21, "user"), mode(3, a, 45, "manual"), mode(4, b, 47, "manual")) == \
+        [[4, 17, 21, "manual"]], "a room's command, its modes later"
+    assert folded(row(1, a, 0, 21, "user"), mode(2, a, 180, "boost")) == [[1, None, 21, "boost"], [1, 17, 21, ""]], \
+        "a boost after a setpoint"
+    assert folded(mode(1, a, 0, "boost"), row(2, b, 180, 21, "user")) == [[1, 17, 21, ""], [1, None, 21, "boost"]], \
+        "a setpoint after a boost"
+    assert folded(row(1, a, 0, 21, "user", mode="boost"), mode(2, b, 2, "boost")) == [[2, 17, 21, "boost"]], \
+        "a boost that moved a setpoint itself"
+    # B's mode arrives, its setpoint still the old one, before its own setpoint
+    assert folded(row(1, a, 40, 21, "user"), mode(2, b, 42, "manual", to=17), row(3, b, 43, 21, "user")) == \
+        [[2, 17, 21, ""], [1, None, 17, "manual"]], "a row of a mode alone leaves no setpoint"
+    # A leaves 21 and comes back; B shows 21 once: B stays with A's first
+    times = """(evs) => { const s = MassimoParts.log.setpoints;
+      return s.fold(evs.map(s.row), () => 'one room').map((e) => e.rows.map((r) => r.id)); }"""
+    there = [row(1, a, 0, 21, "device"), row(2, b, 1, 21, "device"), row(3, a, 60, 19, "device", frm=21), row(4, a, 120, 21, "device", frm=19)]
+    ids = [x["id"] for x in there]
+    assert page.evaluate(times, there) == [[ids[3]], [ids[2]], [ids[0], ids[1]]], "nobody joins over a change of one of the entry's devices"
+    assert page.evaluate(times, there[1:]) == [[ids[3]], [ids[2]], [ids[1]]], "older rows read later do not regroup newer ones"
+
+    def holiday(n, at, end):
+        line = row(n, a, at, 16, "user", frm=None)
+        line["changes"] = {"until": {"from": None, "to": end}}
+        return line
+
+    holidays = """(evs) => { const s = MassimoParts.log.setpoints;
+      return s.fold(evs.map(s.row), () => '').map((e) => [e.moved, e.until, s.until(e)]); }"""
+    got = page.evaluate(holidays, [holiday(1, 0, "2030-01-03 18:00"), holiday(2, 60, "2030-01-05 18:00")])
+    assert [x[:2] for x in got] == [[False, "2030-01-05 18:00"], [False, "2030-01-03 18:00"]], got
+    assert page_text(page, "setpoints.holidayUntil", until=page.evaluate("fmtUntil('2030-01-05 18:00')")) == got[0][2], got
+
+    def source(*rows):
+        return page.evaluate("(evs) => { const s = MassimoParts.log.setpoints; return s.source(s.fold(evs.map(s.row), () => '')[0], ''); }",
+                             list(rows))
+
+    linked = {"via": "link"}
+    assert source(row(1, a, 0, 21, "user", summary=linked)) == \
+        page_text(page, "setpoints.via", source=page_text(page, "setpoints.byMassimo"), via=page_text(page, "setpoints.via.link")), "the via"
+    assert source(row(1, a, 0, 21, "user"), row(2, b, 1, 21, "user", summary=linked)) == page_text(page, "setpoints.byMassimo"), \
+        "no via where the rows differ"
+    stale = """async (ev) => { let asked = 0;
+      const got = await MassimoParts.log.setpoints.read({ rows: [], before: undefined, ended: false },
+        async () => (++asked < 3 ? [ev] : []), 1, () => false, () => true);
+      return [asked, got]; }"""
+    assert page.evaluate(stale, row(1, a, 0, 21, "user")) == [1, None], "a read nobody waits for ends at its page"
+
+
+def test_a_rooms_changes_by_the_address(page, case):
+    """The view of a room by its address: one entry for the command to both,
+    the programme's switch, the followed turn and the command, each with from,
+    to, the mode where it changed and the source; the room in the title; the
+    help of "At the device"; a reload shows the same; the programme's switch
+    takes its entries out, and the whole log leaves the view, Back returns."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    log = SetpointLog(page, changes(a, b))
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    seen = entries(page, 4)
+    kind = "WT " if a["type"] == "wall_thermostat" else "RT "
+    at_device = page_text(page, "setpoints.by.device", device=kind + a["name"])
+    num = (lambda s: s) if case.lang == "en" else (lambda s: s.replace(".", ","))
+    assert seen == [
+        [num("22.5 → 30.5 °C"), page_text(page, "log.mode.manual"), page_text(page, "setpoints.byMassimo")],
+        [num("17.0 → 22.5 °C"), at_device],
+        [num("21.0 → 17.0 °C"), page_text(page, "setpoints.by.program")],
+        [num("17.0 → 21.0 °C"), "Anna"],
+    ], seen
+    assert room["name"] in page.locator("#logview h2").inner_text(), "the room in the title"
+    for gone in ("#log-kind", "#log-device", "#log-level"):
+        assert page.locator(gone).count() == 0, gone
+    assert not page.locator("#sp-older").is_visible(), "the newest twenty have no Older"
+    page.locator("#sp-lines .sp-help").click()
+    assert wait_until(page, "!!document.querySelector('#sp-lines .tip-text:not(.hidden)')", 5), "the help"
+    assert page_text(page, "setpoints.deviceHelp")[:20] in page.locator("#sp-lines .tip-text").inner_text()
+    assert scroll_width(page) <= case.width, "nothing wider than the window"
+    page.keyboard.press("Escape")
+
+    page.reload()
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=false]')", 30), "the view after a reload"
+    assert entries(page, 4) == seen, "a reload shows the same view"
+
+    page.locator("#logview label.switch").click()
+    assert wait_until(page, "location.hash.includes('setpoints=no_program')", 5), "the switch in the address"
+    assert entries(page, 3) == [seen[0], seen[1], seen[3]], "without the programme's"
+    page.locator("#sp-whole").click()
+    assert wait_until(page, "location.hash === '#log' && !!document.querySelector('#log-kind')", 5), "the whole log"
+    assert has_focus(page, "#logview h2", 5), "the focus on the log's title"
+    page.go_back()
+    assert wait_until(page, "location.hash.includes('setpoints=no_program') && !!document.querySelector('#sp-lines')", 5), "Back"
+    assert entries(page, 3) == [seen[0], seen[1], seen[3]], "the view again"
+    show_view(page, "tiles")
+    show_view(page, "log")
+    assert wait_until(page, "location.hash === '#log' && !!document.querySelector('#log-kind')", 5), "from another page: the plain log"
+    log.off()
+
+
+def test_twenty_entries_over_more_rows(page):
+    """Thirty changes of fifteen rows each: "newest 20" asks on with before=
+    until twenty entries are complete and shows twenty; under all events the
+    first page shows its complete entries alone, and Older the rest."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    rows = [row(c * 15 + i, a if i % 2 else b, c * 600 + i, 18.0 + c % 2, "user", frm=19.0 - c % 2) for c in range(30) for i in range(15)]
+    log = SetpointLog(page, rows)
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    entries(page, 20)
+    assert len(log.asked) == 2 and "before=%d" % rows[-200]["id"] in log.asked[1], log.asked
+    log.asked.clear()
+    page.locator("#sp-range").select_option("all")
+    assert wait_until(page, "location.hash.includes('range=all')", 5), "the range in the address"
+    entries(page, 13)  # 200 rows: thirteen whole changes and five rows of one more
+    assert len(log.asked) == 1, log.asked
+    for n in (14, 26, 27, 30):
+        older = page.locator("#sp-older")
+        if not older.is_enabled():
+            break
+        before = page.evaluate(ENTRIES + ".length")
+        older.click()
+        assert wait_until(page, "%s.length > %d && !!document.querySelector('#sp-lines[aria-busy=false]')" % (ENTRIES, before), 5), "Older, %d" % n
+    entries(page, 30)
+    assert wait_until(page, "document.querySelector('#sp-older').disabled", 5), "no older events"
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_live_lines(page):
+    """A live line of a device of the room comes in on top, its mode's line
+    joins it; another room's device does not, nor the programme's while the
+    switch is off."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    log = SetpointLog(page, changes(a, b))
+    open_view(page, "setpoints=no_program&room=" + room["uid"])
+    entries(page, 3)
+    wait_log_live(page)
+    isolate_log(page)
+    other = page.evaluate("(id) => { const d = state.rooms.find((r) => r.id !== id && r.devices.length).devices[0];"
+                          " return { rf: d.rf_address, serial: d.serial, name: d.name, type: d.type }; }", room["id"])
+    now = since_base()
+    send(page, row(20, other, now, 24.0, "device"))
+    send(page, row(21, a, now, 16.0, "program"))
+    send(page, row(22, a, now, 23.0, "user", by={"name": "anna"}))
+    top = entries(page, 4)[0]
+    assert top[-1] == "anna", top
+    send(page, row(23, a, now + 45, 23.0, "user", frm=None, mode="manual", by={"name": "anna"}))
+    assert wait_until(page, "!!document.querySelector('#sp-lines .sp-entry .sp-mode')", 5), "the mode's line"
+    top = entries(page, 4)[0]
+    assert page_text(page, "log.mode.manual") in top and top[-1] == "anna", top
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_no_change_and_a_load_that_fails(page, watch):
+    """A room without a change says so; a load that fails shows as the log
+    shows it."""
+    room = page.evaluate(ROOM)
+    log = SetpointLog(page, [])
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    assert page.locator("#sp-lines .sp-none").inner_text() == page_text(page, "setpoints.none")
+    watch.expected.append(("/log?setpoints=all&limit=200&room=" + room["uid"], 503))  # the load that fails
+    log.fail = True
+    page.evaluate("MassimoParts.log.load()")
+    assert wait_until(page, "!!document.querySelector('#sp-lines .log-line.kind-error')", 5), "the failure"
+    assert "the server is starting" in page.locator("#sp-lines .log-line.kind-error").inner_text()
+    assert page.locator("#sp-lines .sp-none").count() == 0
+    wait_log_live(page)
+    isolate_log(page)
+    send(page, row(1, room["devices"][0], since_base(), 21.0, "user"))
+    entries(page, 1)
+    assert page.locator("#sp-lines .log-line.kind-error").count() == 1, "the live line beside the failure"
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_live_lines_beside_the_stored(page):
+    """A live line the page read too counts once; another device's does not
+    come into a device's view; a live entry stays where its device moves
+    to another room."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    rows = changes(a, b)
+    log = SetpointLog(page, rows)
+    open_view(page, "setpoints=all&device=" + a["serial"])
+    log.all = rows = [x for x in rows if x["device"] == a["rf"]]
+    page.evaluate("MassimoParts.log.load()")
+    entries(page, 4)
+    wait_log_live(page)
+    isolate_log(page)
+    now = since_base()
+    send(page, rows[-1])  # the command's mode, which a second time would be an entry of its own
+    send(page, row(20, b, now, 24.0, "device"))
+    send(page, row(21, a, now, 23.0, "user"))
+    seen = entries(page, 5)
+    assert [e for e in seen if page_text(page, "log.mode.manual") in e] == [seen[1]], seen
+
+    log.all = []
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    entries(page, 0)
+    send(page, row(22, b, now, 24.0, "device"))
+    entries(page, 1)
+
+    def moved(rooms):
+        gone = [d for r in rooms for d in r["devices"] if d["rf_address"] == b["rf"]]
+        for r in rooms:
+            r["devices"] = [d for d in r["devices"] if d["rf_address"] != b["rf"]]
+        next(r for r in rooms if r["room_uid"] != room["uid"])["devices"].extend(gone)
+        return rooms
+
+    reads_of(page).change(ROOMS, moved)
+    page.evaluate("loadRooms()")
+    assert wait_until(page, "!state.rooms.find((r) => r.room_uid === '%s').devices.some((d) => d.rf_address === '%s')"
+                      % (room["uid"], b["rf"]), 5), "moved"
+    entries(page, 1)
+    reads_of(page).clear(ROOMS)
+    page.evaluate("loadRooms()")
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_a_range_and_an_answer_too_late(page, watch):
+    """A time range shows no row from before it; the answer of a load that
+    another has overtaken is dropped."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    now = since_base()
+    log = SetpointLog(page, [row(1, a, now - 3700, 18.0, "user"), row(2, a, now - 3500, 19.0, "user")])
+    open_view(page, "setpoints=all&range=1h&room=" + room["uid"])
+    assert "19" in entries(page, 1)[0][0]
+
+    log.holding = True
+    page.evaluate("() => { MassimoParts.log.load(); }")  # not awaited: its answer is held
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=true]')", 5), "a load on its way"
+    log.all = [row(3, a, now - 60, 25.0, "user")]
+    page.evaluate("MassimoParts.log.load()")
+    assert "25" in entries(page, 1)[0][0]
+    log.all = [row(4, a, now - 60, 12.0, "user")]
+    with page.expect_response(lambda r: "setpoints=" in r.url) as late:
+        log.answer(log.held.pop())
+    late.value.finished()
+    frames(page)
+    assert "25" in entries(page, 1)[0][0], "the late answer dropped"
+
+    log.holding = True
+    page.evaluate("() => { MassimoParts.log.load(); }")
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=true]')", 5), "a load on its way"
+    page.evaluate("MassimoParts.log.load()")
+    entries(page, 1)
+    watch.expected.append((log.held[0].request.url, 503))
+    with page.expect_response(lambda r: "setpoints=" in r.url) as late:
+        log.held.pop().fulfill(status=503, body="busy")
+    late.value.finished()
+    frames(page)
+    assert page.locator("#sp-lines .log-line.kind-error").count() == 0, "the late failure dropped"
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_a_resync_reads_on(page, watch):
+    """At the stream's resync the view reads on from its newest line: what
+    Older fetched stays, nothing is loaded anew. Older asks first whether
+    the server still has that line."""
+    room = page.evaluate(ROOM)
+    a, b = room["devices"][:2]
+    rows = [row(c, a, c * 600, 18.0 + c % 2, "user", frm=19.0 - c % 2) for c in range(250)]
+    log = SetpointLog(page, rows)
+    open_view(page, "setpoints=all&range=all&room=" + room["uid"])
+    entries(page, 199)
+    page.locator("#sp-older").click()
+    entries(page, 250)
+    log.asked.clear()
+    log.all = rows + [row(300, b, 300 * 600, 25.0, "user")]
+    page.evaluate("state.events.dispatchEvent(new MessageEvent('resync', { data: '{}' }))")
+    assert "25" in entries(page, 251)[0][0], "the line the stream missed"
+    assert len(log.asked) == 1 and "after=%d" % rows[-1]["id"] in log.asked[0], log.asked
+
+    log.all = rows
+    open_view(page, "setpoints=all&range=month&room=" + room["uid"])
+    entries(page, 199)
+    log.all, log.gone = [row(400, a, 400 * 600, 14.0, "user")], True  # another log, which ends before the newest line read
+    watch.expected.append(("after=%d" % rows[-1]["id"], 409))
+    page.locator("#sp-older").click()
+    assert "14" in entries(page, 1)[0][0], "Older loads the view anew"
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_a_room_or_device_that_is_not_here(page):
+    """A room or device the Cube does not have, or that no Cube could, says
+    so; a room that is gone, its lines kept, shows them."""
+    room = page.evaluate(ROOM)
+    a = room["devices"][0]
+    log = SetpointLog(page, [])
+    for query, key in (("room=nothing", "noRoom"), ("room=0b0c0d0e-1111-4222-8333-444455556666", "noRoom"),
+                       ("device=KEQ0000999", "noDevice"), ("device=xyz", "noDevice")):
+        log.asked.clear()
+        open_view(page, "setpoints=all&" + query)
+        want = page_text(page, "setpoints." + key)
+        assert wait_until(page, "document.querySelector('#sp-lines .sp-none')?.textContent === %s" % json.dumps(want), 5), query
+        assert query in page.evaluate("location.hash"), "kept in the address"
+        assert bool(log.asked) == (query != "device=xyz"), log.asked
+    log.all = [row(1, a, 0, 21.0, "user")]
+    open_view(page, "setpoints=all&room=0b0c0d0e-1111-4222-8333-777788889999")
+    entries(page, 1)
+    log.off()
+    show_view(page, "tiles")
+
+
+def test_another_cube_ends_the_view(page, after_pages):
+    """The plain log on All Cubes, then a room's view, then another Cube in
+    the header: the view ends, and the plain log's address and lines come."""
+    room = page.evaluate(ROOM)
+    log = SetpointLog(page, [])
+    api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
+    after_pages(lambda: undo("the second Cube", lambda: api_call("DELETE", "api/v1/cubes/" + SECOND)))
+    page.evaluate("loadCubes()")
+    show_view(page, "log")
+    assert wait_until(page, "!document.getElementById('log-cubes').classList.contains('hidden')", 5)
+    page.locator("#log-cubes").select_option("all")
+    assert wait_until(page, "location.hash.includes('cubes=all')", 5)
+    show_view(page, "tiles")
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    with page.expect_response(lambda r: urlparse(r.url).path.endswith("/api/v1/log")):
+        choose_cube(page, SECOND)
+    assert wait_until(page, "location.hash === '#log?cubes=all' && !!document.querySelector('#log-kind')", 5), \
+        page.evaluate("location.hash")
+    assert wait_until(page, "!MassimoParts.log.state.loading && !MassimoParts.log.state.setpoints", 5)
+    page.locator("#log-clear").click()
+    choose_cube(page, "KEQ0000100")
+    log.off()
+    answered(page)  # nothing of the second Cube's still being read as it goes
+    api_call("DELETE", "api/v1/cubes/" + SECOND)
+    page.evaluate("loadCubes()")
+    show_view(page, "tiles")
+
+
+def test_a_room_command_is_one_entry(page, case):
+    """On the server: a setpoint sent to a room of two thermostats is one
+    entry of its view, and of one of its devices' view."""
+    room, other = page.evaluate(RADIATORS)[:2]
+    temp = 22.5 + (case.width < 500) + 2 * (case.lang == "de")  # a new one for each case: the file's cases share the server
+    # no room of the Cube holds two, so one moves in, without the copy of the room's settings: the server would keep those
+    # as written past the fake Cube's reset, and a later file's backup would differ from the Cube by them.
+    # A placement takes longer than the usual limit of a request: it sends the link to the device
+    api_call("PUT", "/api/v1/cubes/KEQ0000100/devices/" + other["rf"], {"room_id": room["id"], "copy": False}, seconds=60)
+    api_call("PUT", "/api/v1/cubes/KEQ0000100/rooms/%d/setpoint" % room["id"], {"mode": "manual", "temp": temp}, seconds=60)
+    def moved():
+        """Both thermostats' rows of the command, once the server has kept them."""
+        kept = api_call("GET", "/api/v1/cubes/KEQ0000100/log?setpoints=all&room=" + room["uid"])
+        return {x["device"] for x in kept if (x.get("changes") or {}).get("setpoint", {}).get("to") == temp}
+
+    def read():
+        api_call("POST", "/api/v1/cubes/KEQ0000100/refresh")  # no poll: the server reads what the Cube holds
+        return moved()
+
+    ok, seen = settled(page, read, lambda got: {room["rf"], other["rf"]} <= got, 20)
+    assert ok, seen
+    open_view(page, "setpoints=all&room=" + room["uid"])
+    mine = "%s.filter((e) => /→ %d[.,]5/.test(e.querySelector('.sp-change').innerText))" % (ENTRIES, int(temp))
+    assert wait_until(page, "%s.length === 1" % mine, 10), page.locator("#sp-lines").inner_text()
+    assert "owner" in page.evaluate(mine + "[0].innerText"), "the token's user by name"
+    open_view(page, "setpoints=all&device=" + other["serial"])
+    assert wait_until(page, "%s.length === 1" % mine, 10), page.locator("#sp-lines").inner_text()
+    assert other["name"] in page.locator("#logview h2").inner_text(), "the device in the title"
+    show_view(page, "tiles")

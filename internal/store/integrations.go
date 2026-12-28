@@ -97,7 +97,7 @@ type Integration struct {
 	// the key it collects; nil for anywhere.
 	KeyFrom []netip.Prefix
 	// UnitsToIntegrations says whether other integrations see this one's
-	// units (migration 0306; AP HeatSource, D3-A).
+	// units (migration 0500; AP HeatSource, D3-A).
 	UnitsToIntegrations bool
 }
 

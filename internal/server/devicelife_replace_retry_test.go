@@ -256,7 +256,7 @@ func TestReplaceRetryAfterAStep(t *testing.T) {
 	want = append([]string{"z:1e,G,02", "z:1e,D,0a0204"}, out[1:]...)
 	want = append(append(append(want, "z:1e,G,02", "z:1e,D,0a0208"), in...), meta, "c:0a0208", "c:0a0204")
 	sameLines(t, received, sent, want)
-	if ended := rowOf(t, r, pred.UUID); ended.EndedAt == "" || ended.ReplacedAs != store.ReplacedRoom0 || ended.RoomID != r.rt.roomRowID(2) {
+	if ended := rowOf(t, r, pred.UUID); ended.EndedAt == "" || ended.ReplacedAs != store.ReplacedRoom0 || ended.RoomID != r.rt.roomRow(2) {
 		t.Fatalf("the predecessor's life: %+v", ended)
 	}
 	if d := lifeRow(t, r, "0a0208"); d.ReplacesID != pred.ID {
@@ -349,7 +349,7 @@ func TestReplaceRetryAfterTheStore(t *testing.T) {
 	want = append(append(append(want, "z:1e,G,02", "z:1e,D,0a0208"), in...), meta, "c:0a0208", "c:0a0204")
 	sameLines(t, received, sent, want)
 	r.rt.pumpSync(t) // the metadata's sync
-	if row := rowOf(t, r, pred.UUID); row.EndedAt != "" || row.CubeName != "Heizung Schlafen 1" || row.RoomID != r.rt.roomRowID(2) {
+	if row := rowOf(t, r, pred.UUID); row.EndedAt != "" || row.CubeName != "Heizung Schlafen 1" || row.RoomID != r.rt.roomRow(2) {
 		t.Fatalf("the parked predecessor's row: %+v", row)
 	}
 	// The preview again.
@@ -367,7 +367,7 @@ func TestReplaceRetryAfterTheStore(t *testing.T) {
 	time.Sleep(testkit.Scale(100 * time.Millisecond))
 	sameLines(t, received, sent, nil)
 	gone := rowOf(t, r, pred.UUID)
-	if gone.EndedAt == "" || gone.ReplacedAs != store.ReplacedRoom0 || gone.RoomID != r.rt.roomRowID(2) || gone.CubeName != "Heizung Schlafen 1" {
+	if gone.EndedAt == "" || gone.ReplacedAs != store.ReplacedRoom0 || gone.RoomID != r.rt.roomRow(2) || gone.CubeName != "Heizung Schlafen 1" {
 		t.Fatalf("the predecessor's life: %+v", gone)
 	}
 	if d := lifeRow(t, r, "0a0208"); d.ReplacesID != pred.ID || d.UUID == life.UUID {

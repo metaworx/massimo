@@ -121,6 +121,13 @@ servers_ready() {
 		echo "app-emulator: the user was not added at server $s; its log: $out/serve-$s.log" >&2
 		return 1
 	fi
+	# and the maker of invitations (InvitationTest): the API makes no user with a password for the settings key, which has
+	# none to give, so the command line does
+	if ! printf '%s\n' "$password" | env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null \
+		"$work/massimo" -data "$work/$s" user add "$user-maker" -role owner -password-stdin >/dev/null 2>>"$out/serve-$s.log"; then
+		echo "app-emulator: the user was not added at server $s; its log: $out/serve-$s.log" >&2
+		return 1
+	fi
 	if [ -f "$work/$s/old-ca" ]; then
 		# after servers_new_key the command made the certificate, and the
 		# start makes none

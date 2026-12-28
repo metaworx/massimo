@@ -4,7 +4,7 @@
 package server
 
 // The apartments (docs/api-v1.md, "Apartments: /api/v1/apartments"; AP
-// Apartments v1.4, Block 4; docs/store.md, migration 0302): an apartment
+// Apartments v1.4, Block 4; docs/store.md, migration 0402): an apartment
 // is a name and a short key, the rooms that belong to it and the users
 // that stay in it, each stay a row with its dates, local date-times that
 // are read in the apartment's zone (D51-E): its own, else the server's
@@ -230,6 +230,16 @@ func staySubject(apartment, user string, st store.Stay) map[string]any {
 	return m
 }
 
+// reservedKey is the one apartment key that cannot be given: the path
+// /api/v1/apartments/events is Block 19's (AP Apartments v1.6, Block 13).
+const reservedKey = "events"
+
+// reservedApartmentKey reports whether key is reservedKey as the store would
+// normalise it.
+func reservedApartmentKey(key string) bool {
+	return strings.ToLower(strings.TrimSpace(key)) == reservedKey
+}
+
 // apartmentFail maps the store's errors of the apartments to a refusal.
 func apartmentFail(err error, ref, user string) error {
 	text := strings.TrimPrefix(err.Error(), "store: ")
@@ -344,6 +354,9 @@ func (s *Server) postApartment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if reservedApartmentKey(*req.Key) {
+		return refuse(http.StatusBadRequest, codeApartmentKeyReserved, reservedKey)
+	}
 	want := store.Apartment{Key: *req.Key, TimeZone: zone}
 	if req.Name != nil {
 		want.Name = *req.Name
@@ -379,6 +392,10 @@ func (s *Server) putApartment(w http.ResponseWriter, r *http.Request) error {
 	a, err := st.UpdateApartment(r.Context(), ref, func(a *store.Apartment) error {
 		before = *a
 		if req.Key != nil {
+			// one that has the key already keeps it
+			if reservedApartmentKey(*req.Key) && a.Key != reservedKey {
+				return refuse(http.StatusBadRequest, codeApartmentKeyReserved, reservedKey)
+			}
 			a.Key = *req.Key
 		}
 		if req.Name != nil {

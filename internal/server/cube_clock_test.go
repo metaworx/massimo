@@ -284,7 +284,7 @@ func TestCubeClockSet(t *testing.T) {
 
 // The estimate is 1 point per device the Cube holds a valid state for and 3
 // per device with no state or a link error, in the Cube's view and the
-// clock route's answer alike (D19-D).
+// clock route's answer alike (ClockWakeup.D19-D).
 func TestCubeClockEstimateByAnswer(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -337,7 +337,7 @@ func TestClockEstimate(t *testing.T) {
 // The v: goes at once at a duty cycle of 80 %, though its estimate, 18
 // points with all 6 devices silent, is more than the 15 left below the
 // queue's limit, which the Cube's view shows next to it; no hold comes
-// (D16-A, D19-D).
+// (ClockWakeup.D16-A, ClockWakeup.D19-D).
 func TestCubeClockGoesPastItsEstimate(t *testing.T) {
 	t.Parallel()
 	at := clockGreeting.Add(20 * time.Second)
@@ -381,15 +381,8 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	release := r.holdQueue()
-	type answer struct {
-		code int
-		out  map[string]any
-	}
-	answered := make(chan answer, 1)
-	go func() {
-		code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
-		answered <- answer{code, out}
-	}()
+	answered := make(chan reply, 1)
+	go func() { answered <- tryDo(r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "") }()
 	r.queueHeld()
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
 		t.Fatalf("sent within the hold: %v", cubewatch.Strings(got))
@@ -402,6 +395,9 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	release()
 	testkit.Eventually(t, "the clock's answer", func() bool { return len(answered) == 1 })
 	a := <-answered
+	if a.err != nil {
+		t.Fatal(a.err)
+	}
 	at := clockGreeting.Add(2*time.Minute + 20*time.Second)
 	if a.code != http.StatusOK || a.out["accepted"] != true || a.out["line"] != clockLine(at) {
 		t.Fatalf("answer %d %v, want the line with the time at the hold's end", a.code, a.out)
@@ -411,8 +407,8 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	}
 }
 
-// Setting the clocks needs the capability cubes (D2-A): without it 403,
-// nothing sent; with it the v: goes.
+// Setting the clocks needs the capability cubes (ClockWakeup.D2-A):
+// without it 403, nothing sent; with it the v: goes.
 func TestCubeClockNeedsCubes(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))

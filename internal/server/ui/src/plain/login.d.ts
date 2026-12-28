@@ -18,6 +18,13 @@ import type { User } from "../api";
 import type { Passed, Step } from "../shared/second";
 
 declare global {
+  /** The invitation the address held (boot.js), handed over once: the user's name and the code, "" for a code to be typed, null for a user who signs in by password; null for none. */
+  function takeInvited(): { user: string; code: string | null } | null;
+  /** Whether this browser can keep a step's id across the way to a provider and back (boot.js, sessionStorage). */
+  function keepsStep(): boolean;
+  /** Keeps the step's id for the way back, or answers false; and takes (reads and removes) what is kept, null for none. */
+  function keepStep(id: string): boolean;
+  function takeStep(): string | null;
   /** A link of the own account come back from a provider (oidcReturn), for My profile to show or say why there is none; null for none, set back to null once taken. */
   let oidcLinked: { confirm?: string; error?: string } | null;
   /** Whether the settings follow the one signed in: a user with the capability preferences. */
@@ -90,8 +97,8 @@ declare global {
   function signInWithCode(user: string, code: string, second: (step: Step) => Promise<Passed | null>): Promise<{ token: string }>;
   /** Sets the password a pending step asks for, made in the browser, and answers the next step or the session. */
   function passwordAtStep<T>(pending: string, password: string): Promise<T>;
-  /** Signs out as Sign out does: the page's dialog first where settings are unsaved, then a session ends and the page forgets who was in. */
-  function logout(): Promise<void>;
+  /** Signs out as Sign out does: the page's dialog first where settings are unsaved, then a session ends and the page forgets who was in. With toAccept, for an invitation accepted: the card shows to take it, in the app too; without, an invitation held is forgotten. */
+  function logout(toAccept?: boolean): Promise<void>;
   /** Reads who the page is signed in as again and applies it. */
   function loadMe(asks?: boolean): Promise<void>;
   /** A password of version 2 made in the browser for a name: the fields that set it, for POST /api/v1/users or PUT …/users/{name}, or …/me/profile for the signed-in user's own (AP Apartments v1.5, Block 10, part 10c). */

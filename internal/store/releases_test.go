@@ -90,7 +90,7 @@ func TestMigratesReleasedStores(t *testing.T) {
 					}
 				}
 			}
-			// 0305 takes configure from the built-in guest (D59-A, D60-B): the one
+			// 0405 takes configure from the built-in guest (D59-A, D60-B): the one
 			// (role, capability) pair that may be lost, in a column or a row of
 			// role_capabilities
 			lost, pairsAfter := 0, capabilityPairs(t, Path(dir))
@@ -235,7 +235,7 @@ type columnFate struct {
 // whose values a migration moves elsewhere, drops or empties on purpose
 // (AP MaintBranch v1.0, D4-A): every other column holds at least as many
 // values that are not NULL after the migration as before. A table
-// renamed as a whole is in renamedTables. All but the capabilities 0305 takes from the guest roles (guestLost) are 0024's, the raise of
+// renamed as a whole is in renamedTables. All but the capabilities 0405 takes from the guest roles (guestLost) are 0024's, the raise of
 // AP StoreRaise v1.2, whose decisions (D2-A, …) and losses (L4, L7, L8,
 // as losses0024 and 0024_raise.down.sql name them) the reasons cite.
 var columnFates = map[string]columnFate{
@@ -397,7 +397,7 @@ func schemaOf(t *testing.T, db *sql.DB) []string {
 	return out
 }
 
-// guestLost is the one (role, capability) pair migration 0305 takes from a
+// guestLost is the one (role, capability) pair migration 0405 takes from a
 // released store: the built-in guest's configure (D59-A, D60-B).
 const guestLost = "guest/configure"
 

@@ -782,11 +782,18 @@ func TestDisagreeLeavesOut(t *testing.T) {
 // hex as the Cube sends it ("121e" is 18:30).
 func withCubeTime(t *testing.T, lines []cube.Message, hhmm string) []cube.Message {
 	t.Helper()
+	return withHelloField(t, lines, 8, hhmm)
+}
+
+// withHelloField sets a field of the greeting's H line, counted from 0, as
+// the Cube writes it: 5 is the duty cycle, 8 the clock.
+func withHelloField(t *testing.T, lines []cube.Message, field int, value string) []cube.Message {
+	t.Helper()
 	out := append([]cube.Message(nil), lines...)
 	for i, g := range out {
 		if g.Type == 'H' {
 			f := strings.Split(g.Data, ",")
-			f[8] = hhmm
+			f[field] = value
 			out[i].Data = strings.Join(f, ",")
 			return out
 		}

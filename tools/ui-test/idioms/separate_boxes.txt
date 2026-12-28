@@ -1,0 +1,24 @@
+# The boxes of two elements read apart in the UI suite's files, the kit's
+# among them: a function in which two reads by bounding_box() of different
+# expressions give results that are used together, in one statement, or in
+# names that a later statement uses both, outside a settled(…) look and a
+# boxes(…) call (idioms_test.go, tornBoxReads): a file and its count a
+# line, a function counted once. The page may draw between two calls:
+# content above both moves the one that is read second and not the one that
+# was read first, and the pair is torn, so that the test fails now and then.
+# A test reads the boxes at one moment with boxes(page, a, b) of helpers.py,
+# inside settled(page, look, ok) where the layout may still be moving
+# (docs/ui-testing.md, section 1, "One moment for several boxes"). A count
+# may fall and may not rise, as in the other lists. None is left.
+#
+# Not counted, and not to be listed:
+# - a read of the same expression twice, a box before and after an action,
+#   and a box read alone against a fixed expectation or for a click;
+# - a read inside settled(…) or boxes(…), or in a function that is given to
+#   settled by its name;
+# - a function that pauses the page's clock (pause_clock, or the column
+#   fixture, which calls it): after it no timer and no frame of the page's
+#   runs by itself, which is the page's drawing between two calls (the
+#   tests of the column of messages read its boxes so);
+# - a bounding_box() beside a rect that an evaluate gave, which is not a
+#   pair of two reads of one kind.

@@ -85,7 +85,8 @@ type repairAction struct {
 	untested bool           // not yet run on hardware
 	details  map[string]any // what the preview says of the repair's own
 	// structure says the run holds the Cube's structure lock, as the
-	// moves and removals do.
+	// moves and removals do; config, the lock of the configuration
+	// writes (lockConfig).
 	structure bool
 	// after, where set, runs once every step and the metadata went
 	// through, still under the structure lock: what the run writes beside
@@ -96,6 +97,8 @@ type repairAction struct {
 	// config says the run holds the Cube's lock of the configuration
 	// writes and its lines are held as sent (lockConfig, noteSent).
 	config bool
+	// days are the days of the week programme the run writes to device.
+	days map[cube.Weekday]cube.DayProgram
 	// hold is the room a placement brings a thermostat into, whose state
 	// the run reads before its steps and holds for the room checks once
 	// its last step, the link half, reached a member (Server.roomBefore,
@@ -140,11 +143,13 @@ type repairPlan struct {
 	Plan   string       `json:"plan"`
 	Steps  []repairStep `json:"steps"`
 	// Radiograms counts the s: lines; DutyCostPct is about what they
-	// cost of the hourly radio budget, radioCostPct each.
+	// and the wakeups cost of the hourly radio budget, a high estimate
+	// (radioCostEstimate).
 	Radiograms  int     `json:"radiograms"`
 	DutyCostPct float64 `json:"duty_cost_pct"`
 	// Slots is the memory slots the radiograms take: one each, a
-	// radiogram with the room flag one per member of the room (T134);
+	// radiogram with the room flag one per member of the room
+	// (docs/cube-protocol.md, 2026-11-15);
 	// Held, those that stay taken until the members' next wakeup, about
 	// ten minutes: a room radiogram's but the addressee's.
 	Slots int `json:"slots"`
@@ -209,6 +214,13 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 			return err
 		}
 		if run {
+			// A repair that writes settings: a settings run refuses it before
+			// it says anything else.
+			if action == repairResend || action == repairLifeRestore {
+				if err := s.checkUnlocked(r.Context(), rt); err != nil {
+					return err
+				}
+			}
 			return s.runRepair(w, r, rt, build)
 		}
 		a, err := build(r, rt)
@@ -229,6 +241,13 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 		return nil
 	}
 }
+
+// The repairs that write settings: the re-send of a configuration, and a
+// device given the settings of its predecessor or of its own last life.
+const (
+	repairResend      = "config"
+	repairLifeRestore = "life_restore"
+)
 
 // repairNothing is the preview of a repair with nothing to send now:
 // no plan and no steps, nothing saying why, with why's code and params,
@@ -312,11 +331,8 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 		}
 		if st.cmd.Wakeup {
 			step.Room = st.cmd.RoomID
-			v.Wakeups++
 		}
-		if st.cmd.WakeTarget {
-			v.Wakeups++ // the device's own (engine.Command.WakeTarget)
-		}
+		v.Wakeups += wakeupsOf(st.cmd)
 		fmt.Fprintf(h, "%d %v %v %s\n", st.cmd.RoomID, st.cmd.Wakeup, st.cmd.WakeTarget, strings.Join(step.Lines, " "))
 		v.Steps = append(v.Steps, step)
 	}
@@ -327,8 +343,12 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 			v.Steps = append(v.Steps, step)
 		}
 	}
+	// A warning the preview did not show is a change of the repair too.
+	if u, ok := a.details["unconfirmed"].([]string); ok {
+		fmt.Fprintf(h, "unconfirmed %s\n", strings.Join(u, " "))
+	}
 	v.Plan = hex.EncodeToString(h.Sum(nil))
-	v.DutyCostPct = float64(v.Radiograms) * radioCostPct
+	v.DutyCostPct = radioCostEstimate(v.Wakeups, v.Radiograms)
 	if err := s.repairRefused(v); err != nil {
 		v.Refused = err.Error()
 		v.Code, v.Params = codeOf(err)
@@ -362,8 +382,12 @@ func (s *Server) repairRefused(v repairPlan) error {
 	if minFree == 0 {
 		minFree = 5
 	}
-	if float64(b.DutyCyclePct)+v.DutyCostPct >= float64(maxDuty) {
-		return refuse(http.StatusConflict, codeRepairDutyCycle, b.DutyCyclePct, v.DutyCostPct, maxDuty)
+	// The refusal counts the radiograms alone, not the preview's
+	// DutyCostPct, which errs high with the wakeups: a repair is not
+	// refused for a figure nobody measured (AP ServerLeftovers, D6-B).
+	cost := float64(v.Radiograms) * radioCostPct
+	if float64(b.DutyCyclePct)+cost >= float64(maxDuty) {
+		return refuse(http.StatusConflict, codeRepairDutyCycle, b.DutyCyclePct, cost, maxDuty)
 	}
 	if b.FreeMemorySlots-v.Held < minFree {
 		return refuse(http.StatusConflict, codeRepairSlots, b.FreeMemorySlots, v.Held, minFree)
@@ -398,14 +422,23 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		if a, err = build(r, rt); err != nil {
 			return repairRefusal(w, err)
 		}
+		if a.details["new_room"] == true {
+			if err := s.roomsInStep(ctx, rt); err != nil { // no deleted room's row for the new room
+				return err
+			}
+		}
 	}
+	// A repair that writes settings (repairResend, repairLifeRestore) waits
+	// for the settings' lock, which a settings run holds.
 	if a.config {
-		unlock, err := rt.lockConfig(ctx)
+		unlock, err := s.lockSettings(ctx, rt)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		if a, err = build(r, rt); err != nil { // with what was written meanwhile
+		// Built again under the lock: a write that ran meanwhile is on
+		// its way now.
+		if a, err = build(r, rt); err != nil {
 			return repairRefusal(w, err)
 		}
 	}
@@ -436,8 +469,10 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	// predecessor's state after the last step that went through.
 	changed, left := false, a.left
 	writer := rt.writerOf(ctx)
+	var answered []engine.Result // of the steps run, in their order
 	for i, st := range a.steps {
 		res := writer.Do(ctx, st.cmd)
+		answered = append(answered, res)
 		if a.hold != 0 && i == len(a.steps)-1 {
 			was.hold(rt, cubeio.Reached(st.cmd, res)) // the link half reached the room
 		}
@@ -474,9 +509,6 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		if failed != nil {
 			break
 		}
-		if a.config {
-			rt.noteSent(st.cmd.Lines)
-		}
 	}
 	if failed == nil && a.metadata != nil {
 		failed = s.writeMetadata(ctx, rt, a.metadata)
@@ -502,6 +534,11 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		results = append(results, sr)
 	}
 	if v.Radiograms > 0 {
+		if a.config {
+			for i, res := range answered { // before the follow-up, which waits for it
+				rt.recordRepair(a, a.steps[i].cmd, res)
+			}
+		}
 		for _, rf := range a.reread {
 			rt.writer().Reread(ctx, rf)
 		}
@@ -545,6 +582,79 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	s.log.Info("repair sent", append(a.logAttrs(rt), "steps", len(results))...)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
+}
+
+// recordRepair records what a repair's step sent to its device: held as a
+// copy's lines are (noteSent), so that a later configuration write builds
+// on it and the follow-up waits for every value of it, and not reported as
+// a write of the API is (AP ConfigWrites v1.1, D5-A); the days count as
+// written (programs.note) where the whole step was taken.
+func (rt *runtime) recordRepair(a *repairAction, cmd engine.Command, res engine.Result) {
+	if res.Err == nil && !res.Discarded && len(a.days) > 0 {
+		if prog, _, ok := rt.programOf(cmd.Target); ok {
+			for d, p := range a.days {
+				prog[d] = p
+			}
+			rt.programs.note(cmd.Target, prog)
+		}
+	}
+	rt.noteSent(takenLines(cmd, res))
+}
+
+// takenLines are the lines of cmd the Cube may have taken: those sent,
+// but for one it answered discarded; all where the wait ended before the
+// command did, their fate unknown.
+func takenLines(cmd engine.Command, res engine.Result) []cube.Message {
+	if errors.Is(res.Err, context.Canceled) || errors.Is(res.Err, context.DeadlineExceeded) {
+		return cmd.Lines
+	}
+	var out []cube.Message
+	for i, l := range cmd.Lines[:min(res.Sent, len(cmd.Lines))] {
+		if i < len(res.Replies) {
+			if sr, err := cube.ParseSendResult(res.Replies[i].Data); err == nil && sr.Discarded {
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// unconfirmedConfig reports whether a configuration write to rf was not
+// seen taken by its follow-up's last re-read: its write is open and late,
+// or its C line never changed (unseen). followedRooms counts neither.
+func (rt *runtime) unconfirmedConfig(rf cube.RFAddress) bool {
+	c := &rt.confirms
+	c.mu.Lock()
+	late := slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
+		_, open := w.open[rf]
+		return open && w.byConfig && w.late
+	})
+	c.mu.Unlock()
+	f := rt.follow
+	if f == nil {
+		return late
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, unseen := f.unseen[rf]
+	return late || unseen
+}
+
+// givenUp reports whether rf has an unconfirmed change (unconfirmedConfig)
+// and nothing follows it: a newer write is followed, and counts as on its
+// way.
+func (rt *runtime) givenUp(rf cube.RFAddress) bool {
+	if !rt.unconfirmedConfig(rf) {
+		return false
+	}
+	f := rt.follow
+	if f == nil {
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.devices[rf] == nil
 }
 
 // logAttrs are the key-value pairs that name a repair in the log: the
@@ -633,8 +743,8 @@ func resetAction(rt *runtime, name string, devices []cube.RFAddress, key string)
 // buildMaster names a thermostat of the room its master in the metadata,
 // its wall thermostat, else its first radiator thermostat, a dead one
 // passed over (cubeio.MasterCandidate, RoomMajority.D9, in place of
-// D167), where the metadata's master is no thermostat of the room
-// (item 3). An empty room, with no RT or WT by its C lines and the
+// DeviceUnPairingFix.D167), where the metadata's master is no thermostat of the
+// room (item 3). An empty room, with no RT or WT by its C lines and the
 // metadata alike, hidden devices counted (cubeio.RoomEmpty), gets none,
 // 000000, where it names another master (AP FakeGroup v1.2, Block 7),
 // the metadata alone, as a move that empties a room writes it. A room
@@ -704,8 +814,8 @@ func (s *Server) buildRelink(r *http.Request, rt *runtime) (*repairAction, error
 }
 
 // buildUnlinkRelink is "unlink all and re-link" of a room (Block 12,
-// D163-B): every link removed, then built again. It needs structure as
-// well as repair, its preview included.
+// RadioHealth.D163-B): every link removed, then built again.
+// It needs structure as well as repair, its preview included.
 func (s *Server) buildUnlinkRelink(r *http.Request, rt *runtime) (*repairAction, error) {
 	if err := s.require(r, "structure"); err != nil {
 		return nil, err
@@ -764,11 +874,18 @@ func (s *Server) repairDevice(r *http.Request, rt *runtime) (*cube.DeviceConfig,
 
 // buildResend re-sends a thermostat's configuration, its temperatures
 // and the days of its week programme that differ, from its room's by
-// their C lines (item 2; cubeio.RoomAgreement, the one rule of AP
-// RoomMajority's D9 over the room's thermostats, the device's included,
-// as the report of members that differ decides it: what most of them
-// share, else the first of the room's order's, those the Cube holds no
-// valid state for passed over).
+// their C lines (item 2; cubeio.RoomAgreement). With two or more other
+// thermostats it is the one rule of AP RoomMajority's D9 over the room's,
+// the device's included, as the report of members that differ decides
+// it: what most of them share, else the first of the room's order's,
+// those the Cube holds no valid state for passed over. With one other it
+// is that one's (AP SetpointModes, D6-B), and the preview names it
+// (details, source); such a repair is refused while a configuration
+// write to the room is still on its way (followedRooms: a C line
+// followed, a programme pending), since the C lines lag one to four
+// minutes and both directions, run one after the other, would swap the
+// two configurations. For that its run holds the lock of the
+// configuration writes, and is built again under it.
 func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error) {
 	c, listed, _, err := s.repairDevice(r, rt)
 	if err != nil {
@@ -784,7 +901,20 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	if listed != nil && listed.RoomID != room {
 		return nil, refuse(http.StatusConflict, codeRepairRoomsDiffer, c.RFAddress.String(), room, listed.RoomID)
 	}
-	cmds, sent, agree, others, err := cubeio.ResendCommands(rt.client.Snapshot(), c.RFAddress, room, rt.hidden(), rt.written)
+	snap := rt.client.Snapshot()
+	// The writes still on their way count (written), but not for a
+	// thermostat that has not shown its last change by the follow-up's
+	// last re-read (D3-A), what a repair sent to it included, while no
+	// newer write is followed: it counts as its C line shows it.
+	config := func(rf cube.RFAddress) *cube.DeviceConfig {
+		if rt.givenUp(rf) {
+			return snap.Config(rf)
+		}
+		return rt.written(rf)
+	}
+	cmds, sent, agree, others, err := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden(), config)
+	// What would be sent by the C lines alone, which lag what is written.
+	byLines, _, _, _, _ := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden(), nil)
 	var none *cubeio.NoMajorityError
 	switch {
 	case errors.As(err, &none) && none.Dead == 0:
@@ -793,6 +923,11 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 		return nil, refuseSaying(http.StatusConflict, err.Error(), codeRepairNoneValid, none.Room, none.Dead)
 	case err != nil:
 		return nil, passed(http.StatusBadRequest, err, codeRepairNotResendable, c.RFAddress.String())
+	// Of two thermostats either is copied to the other (sent.Source), so
+	// that while a write to one is on its way both directions could be run
+	// and swap them.
+	case sent.Source != 0 && len(cmds)+len(byLines) > 0 && rt.followedRooms(snap)[room]:
+		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	case len(cmds) == 0:
 		return nil, refuse(http.StatusConflict, codeRepairConfigSame, c.RFAddress.String(), room, agree.Others)
 	}
@@ -803,6 +938,24 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	a := &repairAction{name: "config", config: true, device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress},
 		details: map[string]any{"room": room, "others": others, "thermostats": agree.Others, "temperatures_by": agree.TempsBy, "program_by": agree.ProgramBy(),
 			"temperatures": sent.Temperatures, "days": days, "agreed_temperatures": agree.Temps}}
+	if sent.Source != 0 {
+		a.details["source"] = sent.Source.String()
+	}
+	if len(sent.Days) > 0 {
+		a.days = map[cube.Weekday]cube.DayProgram{}
+		for _, d := range sent.Days {
+			a.days[d] = agree.Program[d]
+		}
+	}
+	var unconfirmed []string
+	for _, d := range cubeio.ConfigMembers(snap, room, rt.hidden()) {
+		if d.Type.IsThermostat() && rt.unconfirmedConfig(d.RFAddress) {
+			unconfirmed = append(unconfirmed, d.RFAddress.String())
+		}
+	}
+	if len(unconfirmed) > 0 {
+		a.details["unconfirmed"] = unconfirmed
+	}
 	for _, cmd := range cmds {
 		what := "temperatures of " + c.RFAddress.String()
 		if len(days) > 0 {
@@ -856,8 +1009,8 @@ func (s *Server) buildPlace(r *http.Request, rt *runtime) (*repairAction, error)
 // buildList lists a device in the room its C line names, metadata only
 // (item 3): its entry moved there, or one made for a device the list
 // does not have, named as the request's name says, else by
-// defaultDeviceName (D185). A room the list does not have is made with
-// room_name, its master the room's wall thermostat, else its first
+// defaultDeviceName (RadioHealth.D185). A room the list does not have is made
+// with room_name, its master the room's wall thermostat, else its first
 // radiator thermostat, a dead one passed over (cubeio.MasterCandidate);
 // without the name the request is refused. A room left whose master
 // was the device, and a room entered at 000000, have their masters
@@ -966,14 +1119,14 @@ func roomDeviceNames(md *cube.Metadata, room uint8) []string {
 	return out
 }
 
-// defaultDeviceName is the name a device listed into a room (D185), or
-// put into one (D200-A), gets where the request names none: "<room
-// name> <type> <n>", the type in English (deviceTypeWords), n the
+// defaultDeviceName is the name a device listed into a room (RadioHealth.D185),
+// or put into one (RadioHealth.D200-A), gets where the request names none:
+// "<room name> <type> <n>", the type in English (deviceTypeWords), n the
 // lowest number from 1 that no name of the room's (taken) has in that
 // form, which a name matches whatever its case. Where the whole would
 // pass maxNameBytes, the room's name is dropped, "<type> <n>", n the
 // lowest free in that form: nobody is there to shorten it, as the web
-// UI asks its user to (D201).
+// UI asks its user to (RadioHealth.D201).
 func defaultDeviceName(room string, typ cube.DeviceType, taken []string) string {
 	word, ok := deviceTypeWords[typ]
 	if !ok {

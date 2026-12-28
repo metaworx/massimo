@@ -279,7 +279,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
     <form {...form.props} class="vwt-settings needs-configure" onSubmit={submit}>
       <Select label={t("vwt.method")} id={id("method")} hint={t("vwt.methodHint")} name="temp_method" draft={method} disabled={!ready}
         options={["median", "mean"].map((m) => [m, t("vwt." + m)])} />
-      <TextField label={t("vwt.address")} id={id("address")} hint={t("vwt.addressHint")} name="rf_address" wide={false} maxLength={6}
+      <TextField label={t("vwt.address")} id={id("address")} hint={t("vwt.addressHint")} name="rf_address" maxLength={6}
         pattern="[0-9a-fA-F]{6}" placeholder={v.rf_address} draft={addr} disabled={!ready} />
       <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!ready || !changed} />
       <ResultLine res={result || failed} cls="tile-result" />
@@ -379,11 +379,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   return (
     <ListRow cls={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} rootRef={row} rootProps={{ "data-rf": d.rf_address }}
       fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")]}
-      focusBack={repairing || replacing || restoring || historic} onMenu={lifeItemsRead} headCls="device-head" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
+      focusBack={repairing || replacing || restoring || historic} onMenu={lifeItemsRead} headCls="device-head head-row" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
       whoCls="device-who"
       title={<span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>}
       badges={(
-        <span class="device-badges">
+        <span class="device-badges head-end">
           <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
           {(d.mismatches || []).map((m, i) => (
             <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />

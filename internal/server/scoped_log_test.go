@@ -33,7 +33,7 @@ import (
 // roomRowID is the rooms.id of the room of the Cube.
 func (v viewRig) roomRowID(t *testing.T, cube string, room uint8) int64 {
 	t.Helper()
-	id := v.s.runtimeOfSerial(cube).roomRowID(room)
+	id := v.s.runtimeOfSerial(cube).roomRow(room)
 	if id == 0 {
 		t.Fatalf("no row id of room %d of %s", room, cube)
 	}

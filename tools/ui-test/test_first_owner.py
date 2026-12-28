@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, server_holds_settings
-from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
+from helpers import (answered, safe_route, show_view, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
                      pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_toast, wait_until, sign_in, is_read, own_page, stub_creation,
                      DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed, each_language, mismatch_said_once,
                      owner_card, requests_noted, toast_gone, toast_unguarded, toasts_placed, TOAST)
@@ -194,6 +194,35 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     wait_toast(page, done, kind="success")
     assert page.evaluate("!document.getElementById('menu-logout').classList.contains('hidden')"), "signed in: Sign out in ☰"
     assert page.locator("#open-banner").is_hidden(), "no banner"
+
+
+def test_the_log_lists_the_users_once_the_first_owner_is_made(new_context, case, watch, guard):
+    """On a server without users the log has no who choice and reads no
+    users; once the first owner is made from the banner, the log asks
+    again for who is in now and offers the users. Fails where
+    logLoadUsers keeps the list it has whoever is in."""
+    stage = {"me": OPEN_SERVER}
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
+    owner_card(page)
+    page.locator("#setup-skip").click()
+    wait_rooms(page)
+    assert wait_until(page, "state.eventsOpen", 10), "the page started"
+    show_view(page, "log")
+    assert wait_until(page, "Array.isArray(MassimoParts.log.state.users)", 5), "the who choice looked for"
+    answered(page)
+    assert page.locator("#log-user").is_hidden(), "no who choice on a server without users"
+    assert not requests_noted(page, "GET", "/api/v1/users"), "no users read"
+    page.locator("#open-banner-create").click()
+    owner_card(page)
+    stub_creation(page, stage=stage)
+    page.locator("#setup-user").fill(f"owner-{case.width}-{case.lang}")
+    page.locator("#setup-password").fill("own-secret-1")
+    page.locator("#setup-again").fill("own-secret-1")
+    page.locator("#setup-form button[type=submit]").click()
+    assert wait_until(page, f"!({DIALOG_OPEN})", 5), "the card closes"
+    show_view(page, "log")
+    assert wait_until(page, "!document.getElementById('log-user').classList.contains('hidden')", 5), "the who choice, for the owner"
+    assert wait_until(page, "MassimoParts.log.state.users.length > 0", 5), "with the users"
 
 
 @pytest.mark.parametrize("refusal", ["401", "409"])

@@ -15,49 +15,49 @@ import (
 	"time"
 )
 
-// Migration 0305 raises min_reader to 305 (D57-A): the file is copied first,
-// a binary for 304 refuses it naming the downgrade, and the down part takes it
-// back to the schema of 304, so that a rollback fails closed (below).
+// Migration 0405 raises min_reader to 405 (D57-A): the file is copied first,
+// a binary for 404 refuses it naming the downgrade, and the down part takes it
+// back to the schema of 404, so that a rollback fails closed (below).
 func TestScopeBoundMigrationRaises(t *testing.T) {
 	t.Parallel()
 	clock := fixedClock()
 	at304 := t.TempDir()
-	migrateOnly(t, at304, migrationsUpTo(t, 304), clock)
+	migrateOnly(t, at304, migrationsUpTo(t, 404), clock)
 	dir := copyStore(t, at304)
-	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 305)}
+	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 405)}
 	s, err := Open(dir, up)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, mr := s.SchemaVersion(); v != 305 || mr != 305 {
+	if v, mr := s.SchemaVersion(); v != 405 || mr != 405 {
 		t.Fatalf("schema %d min_reader %d", v, mr)
 	}
-	if _, err := os.Stat(Path(dir) + ".before-305"); err != nil {
-		t.Fatalf("no copy before 0305: %v", err)
+	if _, err := os.Stat(Path(dir) + ".before-405"); err != nil {
+		t.Fatalf("no copy before 0405: %v", err)
 	}
 	s.Close()
-	for _, reader := range []int{304, 202} {
+	for _, reader := range []int{404, 202} {
 		old := Options{Logger: quiet(), migrations: migrationsUpTo(t, reader), readerVersion: reader}
 		if _, err := Open(dir, old); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), fmt.Sprintf("store downgrade -to %d", reader)) {
 			t.Fatalf("a binary for %d: %v", reader, err)
 		}
 	}
-	d, err := Downgrade(dir, 304, up)
-	if err != nil || d.To != 304 || d.MinReader != 202 {
+	d, err := Downgrade(dir, 404, up)
+	if err != nil || d.To != 404 || d.MinReader != 202 {
 		t.Fatalf("downgrade %+v %v", d, err)
 	}
 	if want, got := fileSchema(t, rawDB(t, at304)), fileSchema(t, rawDB(t, dir)); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("after the down part:\n%v\nwant the schema of 304:\n%v", got, want)
+		t.Fatalf("after the down part:\n%v\nwant the schema of 404:\n%v", got, want)
 	}
-	// and a binary for 304 opens it
-	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 304), readerVersion: 304})
+	// and a binary for 404 opens it
+	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 404), readerVersion: 404})
 	if err != nil {
-		t.Fatalf("a binary for 304 after the downgrade: %v", err)
+		t.Fatalf("a binary for 404 after the downgrade: %v", err)
 	}
 	old.Close()
 }
 
-// The down part of 0305 disables every user that 305 scopes (D57-A), as the
+// The down part of 0405 disables every user that 405 scopes (D57-A), as the
 // store's ScopeOf decides before it: a user that is not removed, not an
 // owner and not disabled already, with a scope that is not nil. The test
 // asks ScopeOf of each user, so that a later change to 9a's rules fails it.
@@ -68,9 +68,9 @@ func TestScopeBoundDownDisablesTheScopedUsers(t *testing.T) {
 	ctx := context.Background()
 	clock := fixedClock()
 	at304 := t.TempDir()
-	migrateOnly(t, at304, migrationsUpTo(t, 304), clock)
+	migrateOnly(t, at304, migrationsUpTo(t, 404), clock)
 	dir := copyStore(t, at304)
-	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 305)}
+	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 405)}
 	s, err := Open(dir, up)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestScopeBoundDownDisablesTheScopedUsers(t *testing.T) {
 		}
 		secrets[u.name] = []string{sess, key}
 	}
-	// what 305 decides, by ScopeOf, for each user, and what the rows hold
+	// what 405 decides, by ScopeOf, for each user, and what the rows hold
 	type was struct {
 		id               int64
 		scoped, disabled bool
@@ -169,10 +169,10 @@ func TestScopeBoundDownDisablesTheScopedUsers(t *testing.T) {
 	}
 	s.Close()
 
-	if d, err := Downgrade(dir, 304, up); err != nil || d.To != 304 {
+	if d, err := Downgrade(dir, 404, up); err != nil || d.To != 404 {
 		t.Fatalf("downgrade %+v %v", d, err)
 	}
-	// read by SQL: this binary's queries name the columns 305 added
+	// read by SQL: this binary's queries name the columns 405 added
 	db := rawDB(t, dir)
 	for _, u := range users {
 		var disabled, version, live int
@@ -197,12 +197,12 @@ func TestScopeBoundDownDisablesTheScopedUsers(t *testing.T) {
 
 // The migration flags the built-in guest role, and every user that holds a
 // stay row, and no other; the rows it finds keep what they had.
-func TestMigration0305FindsTheRows(t *testing.T) {
+func TestMigration0405FindsTheRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	clock := fixedClock()
-	migrateOnly(t, dir, migrationsUpTo(t, 304), clock)
+	migrateOnly(t, dir, migrationsUpTo(t, 404), clock)
 	at := formatTime(clock())
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 	if err != nil {
@@ -226,7 +226,7 @@ func TestMigration0305FindsTheRows(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	migrateOnly(t, dir, migrationsUpTo(t, 305), clock)
+	migrateOnly(t, dir, migrationsUpTo(t, 405), clock)
 
 	s := open(t, dir)
 	roles, err := s.Roles(ctx)

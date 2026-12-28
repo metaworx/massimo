@@ -8,7 +8,7 @@ package store
 // apartment may name for itself, and the local date-times of the stays,
 // which carry no zone and are read in the apartment's zone as it is at each
 // check; and the Cube's last time-zone rules, which the apartments' zone
-// check reads (cubes.tz_rules, migration 0302).
+// check reads (cubes.tz_rules, migration 0402).
 
 import (
 	"context"

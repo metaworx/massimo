@@ -284,3 +284,154 @@ test('read: a name keeps two combining marks on a character at most, and its spa
   assert.equal(name('a   b\t c'), 'a b c');
   assert.equal(name('x￾y'), 'xy');
 });
+
+// An invitation's link (AP Apartments v1.6, Block 16): a login name and a
+// one-time code besides, which come from anyone.
+const CODE = 'abcde-fgh23';
+const invitation = `${good}&invite=${CODE}&user=anna`;
+const LINK_PACKAGE = '#Intent;scheme=massimo;package=ch.metaworx.massimo;end';
+// an invitation's data is in the intent's fragment, any other link's in its query
+const INVITED = 'intent://add#';
+
+test('an invitation is named, and handed to the app in the intent that names its package alone', () => {
+  const p = page({ hash: '#' + invitation });
+  for (const lang of ['en', 'de']) {
+    assert.equal(p.elements['invited-' + lang].hidden, false, lang);
+    assert.equal(p.elements['intro-' + lang].hidden, true, lang);
+    assert.equal(p.elements['invited-name-' + lang].textContent, 'anna', lang);
+  }
+  const href = p.elements.open.attributes.href;
+  assert.equal(href, `${INVITED}${good}&invite=${CODE}&user=anna${LINK_PACKAGE}`);
+  // nothing in the query, which Android writes into the system's log, and no # but the data's and the intent's
+  assert.ok(!href.includes('?'));
+  assert.equal(href.split('#').length, 3);
+  // every place the code goes: the pasted link (the page's own address), the two buttons; never a bare massimo: address
+  for (const el of Object.values(p.elements)) {
+    for (const v of [el.value, el.textContent, ...Object.values(el.attributes)]) {
+      assert.ok(!v.startsWith('massimo:'), el.id + ' ' + v);
+      if (el.id !== 'link' && el.id !== 'open' && el.id !== 'browser-open') {
+        assert.ok(!v.includes(CODE), el.id + ' shows the code');
+      }
+    }
+  }
+  assert.deepEqual(p.calls, []);
+});
+
+test('an invitation\'s name is escaped in the intent and in the browser\'s address, and a bare one says no code', () => {
+  const user = "a.b+c@example.invalid'x";
+  const p = page({ hash: `#${good}&invite=&user=${encodeURIComponent(user)}` });
+  assert.equal(p.elements['invited-name-en'].textContent, user);
+  assert.equal(
+    p.elements.open.attributes.href,
+    `${INVITED}${good}&invite=&user=a.b%2Bc%40example.invalid%27x${LINK_PACKAGE}`,
+  );
+  assert.equal(p.elements['browser-open'].attributes.href, "https://heating.example.invalid/#invite=&user=a.b%2Bc%40example.invalid'x");
+});
+
+test('Open in the browser goes to the first public address, on an iPhone too', () => {
+  const hash = `#v=1&n=${NODE}&a=https://192.0.2.7:62910/&a=https://massimo-00000001.local:62910/&a=https://heating.example.invalid/&invite=${CODE}&user=anna`;
+  // 192.0.2.7 is a documentation address, public by the rule
+  for (const ua of ['Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', undefined]) {
+    const p = page(ua ? { hash, ua } : { hash });
+    assert.equal(p.elements.browser.hidden, false);
+    assert.equal(p.elements['browser-open'].attributes.href, `https://192.0.2.7:62910/#invite=${CODE}&user=anna`);
+    assert.equal(p.elements['browser-place'].hidden, true);
+    assert.equal(p.elements['browser-host'].textContent, '192.0.2.7:62910');
+    assert.equal(p.elements['browser-host-de'].textContent, '192.0.2.7:62910');
+  }
+  const named = page({ hash: `#v=1&n=${NODE}&a=https://10.0.0.7/&a=https://heating.example.invalid/&invite=${CODE}&user=anna` });
+  assert.equal(named.elements['browser-open'].attributes.href, `https://heating.example.invalid/#invite=${CODE}&user=anna`);
+});
+
+test('with private addresses alone, the page says so and offers the first', () => {
+  const hash = `#v=1&n=${NODE}&a=https://192.168.1.20:62910/&a=https://massimo-00000001.local:62910/&a=https://10.1.2.3/&a=https://172.20.0.1/&a=https://%5Bfd00::1%5D/&a=https://box/&invite=${CODE}&user=anna`;
+  const p = page({ hash });
+  assert.equal(p.elements['browser-open'].attributes.href, `https://192.168.1.20:62910/#invite=${CODE}&user=anna`);
+  assert.equal(p.elements['browser-place'].hidden, false);
+  assert.equal(p.elements['browser-place-de'].hidden, false);
+});
+
+test('an address with a user, a query or a fragment is no place to send a code to', () => {
+  for (const a of ['https://u:p@evil.example.invalid/', 'https://h.example.invalid/?x=1', 'https://h.example.invalid/#x']) {
+    const p = page({ hash: `#v=1&n=${NODE}&a=${encodeURIComponent(a)}&invite=${CODE}&user=anna` });
+    assert.equal(p.elements.browser.hidden, true, a);
+    assert.equal(p.elements['browser-open'].attributes.href, undefined, a);
+  }
+});
+
+test('a link that is no invitation is the link of before', () => {
+  const p = page();
+  assert.equal(p.elements['invited-en'].hidden, true);
+  assert.equal(p.elements['intro-en'].hidden, false);
+  assert.equal(p.elements.browser.hidden, true);
+  assert.equal(p.elements.open.attributes.href, `intent://add?${good}${LINK_PACKAGE}`);
+});
+
+test('a malformed code or name refuses the link, and is shown nowhere', () => {
+  const bad = [
+    'invite=ABCDE-FGH23&user=anna',
+    'invite=abcdefgh23&user=anna',
+    'invite=abcde-fgh231&user=anna',
+    'invite=abcde-fgh23%20&user=anna',
+    `invite=${CODE}`,
+    `invite=${CODE}&user=`,
+    `invite=${CODE}&user=Anna`,
+    `invite=${CODE}&user=.anna`,
+    `invite=${CODE}&user=a%20b`,
+    `invite=${CODE}&user=%3Cimg%3E`,
+    `invite=${CODE}&user=${'a'.repeat(255)}`,
+    `invite=${CODE}&user=%zz`,
+    'invite=nonsense&user=anna',
+    'user=',
+    'invite=',
+  ];
+  for (const extra of bad) {
+    const p = page({ hash: `#${good}&${extra}` });
+    assert.equal(p.elements.server.hidden, true, extra);
+    assert.equal(p.elements['problem-bad'].hidden, false, extra);
+    for (const el of Object.values(p.elements)) {
+      assert.equal(el.textContent + el.value + Object.values(el.attributes).join(''), '', extra + ' ' + el.id);
+    }
+  }
+  assert.equal(add.read(`${good}&invite=${CODE}&user=${'a'.repeat(254)}`).state, 'ok');
+});
+
+test('the first of two codes or names counts', () => {
+  const data = add.read(`${good}&invite=${CODE}&user=anna&invite=zzzzz-zzzzz&user=eve`);
+  assert.deepEqual([data.invite, data.user], [CODE, 'anna']);
+});
+
+test('v stays 1, and the server of an invitation\'s link is the one of the link without it', () => {
+  const { invite, user, ...server } = add.read(invitation);
+  const { invite: none, user: nobody, ...plain } = add.read(good);
+  assert.deepEqual(server, plain);
+  assert.deepEqual([invite, user, none, nobody], [CODE, 'anna', null, '']);
+});
+
+test('the home network\'s addresses, by the app\'s rule', () => {
+  const place = (host) => {
+    const p = page({ hash: `#v=1&n=${NODE}&a=${encodeURIComponent('https://' + host + '/')}&invite=${CODE}&user=anna` });
+    return !p.elements['browser-place'].hidden;
+  };
+  for (const host of ['172.16.0.1', '172.31.255.1', '169.254.1.1', '[fe80::1]', '[febf::1]', '[fc00::1]']) {
+    assert.equal(place(host), true, host);
+  }
+  for (const host of ['172.15.0.1', '172.32.0.1', '[fec0::1]', '[2001:db8::1]']) {
+    assert.equal(place(host), false, host);
+  }
+});
+
+test('the intent of an invitation has its data in the fragment, that of a plain link in the query', () => {
+  assert.equal(add.intentLink(add.read(invitation)), `${INVITED}${invitation}${LINK_PACKAGE}`);
+  assert.equal(add.intentLink(add.read(good)), `intent://add?${good}${LINK_PACKAGE}`);
+});
+
+test('a guest who signs in already: the name alone, handed on in the form it came', () => {
+  const p = page({ hash: `#${good}&user=anna` });
+  assert.equal(p.elements['invited-en'].hidden, false);
+  assert.equal(p.elements['invited-name-de'].textContent, 'anna');
+  assert.equal(p.elements.open.attributes.href, `${INVITED}${good}&user=anna${LINK_PACKAGE}`);
+  assert.equal(p.elements['browser-open'].attributes.href, 'https://heating.example.invalid/#user=anna');
+  assert.equal(add.read(`${good}&user=anna`).invite, null);
+  assert.equal(add.read(`${good}&invite=&user=anna`).invite, '');
+});

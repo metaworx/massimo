@@ -15,7 +15,10 @@
  * - setup_code: after a reset of the factor, the one-time code
  *   (SetupCodeForm);
  * - password: after a sign-in with a one-time code, a new password, or
- *   "Use one-time codes instead" (PasswordForm);
+ *   "Use one-time codes instead" (PasswordForm), or an account at a provider
+ *   in its place (ProviderRows; AP Apartments v1.6, Block 18): the page leaves
+ *   for the provider and, coming back, asks to link the account
+ *   (ProviderConfirm) or says what went wrong (ProviderFailed);
  * - enrol: a factor to set up, now or later with a code (SetupForm), with
  *   the reset that led there.
  *
@@ -36,7 +39,7 @@
 import { type Signal, signal } from "@preact/signals";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { SecondCodeStep, SecondPasswordStep, SecondSetupStep, SecondStep } from "../api";
+import type { SecondCodeStep, SecondPasswordStep, SecondSetupStep, SecondStep, SecondStepAccount, SignInInvitation } from "../api";
 import { Notice, ResultLine, useError } from "./badge";
 import { RecoveryCodes, Secret } from "./factor";
 import { Switch } from "./field";
@@ -65,6 +68,40 @@ export interface Passed {
 /** A pending step. */
 export type Step = SecondStep | SecondSetupStep | SecondCodeStep | SecondPasswordStep;
 
+/**
+ * What a provider's way back left at the password step: the account it holds,
+ * with the code that links it, or why there is none.
+ */
+export type ProviderBack =
+  | { account: SecondStepAccount["account"]; confirm: string }
+  /** same says that the provider that failed is still among the step's, so that a single one is it. */
+  | { failed: string; same: boolean }
+  /** The step could not be read again, the server or the network failing: why, and what there was to say. */
+  | { unread: string; then: string };
+
+/**
+ * failedBack is what the step says of a way to a provider that gave no
+ * account: reason the way back's (denied, group, taken, failed), or off for a
+ * provider gone, expired for an account held no more.
+ */
+export function failedBack(reason: string): { failed: string; same: boolean } {
+  const keys: Record<string, string> = {
+    denied: "login.oidcError.denied",
+    group: "login.oidcError.group",
+    taken: "second.providerTaken",
+    off: "second.providerOff",
+    expired: "second.providerExpired",
+  };
+  // denied is said before the server looks the provider up, so it may be gone, as after failed
+  return { failed: t(keys[reason] || "second.providerFailed"), same: reason === "group" || reason === "taken" };
+}
+
+/** Whether a failed request may work at another try: the server or the network failing, or too many tries for now. */
+export function passing(e: unknown): boolean {
+  const status = (e as { status?: number }).status;
+  return !status || status >= 500 || status === 429;
+}
+
 /** A sign-in being waited for; id tells one wait's form from the next's. */
 export interface CodeWait {
   readonly id: number;
@@ -76,6 +113,10 @@ export interface CodeWait {
   readonly shown: Signal<Passed | null>;
   /** True while a request is under way whose answer shows codes once: the step is then not to be left. */
   readonly sending: Signal<boolean>;
+  /** What a provider's way back left, for the password step; null for none. */
+  readonly back: Signal<ProviderBack | null>;
+  /** True once the wait has settled: nothing more is to come of it. */
+  over(): boolean;
   /** The user chose to stay with one-time codes in this sign-in. */
   tookCode: boolean;
   /** Takes the server's answer to a step: the next step, or the end, whose codes are shown first. */
@@ -127,10 +168,15 @@ export function codeWait(first: Step, host: AskHost = webHost()): { wait: CodeWa
     step: signal(first),
     shown,
     sending: signal(false),
+    back: signal(null),
+    over: () => over,
     tookCode: false,
     answered(a) {
       if ("second" in a) {
-        if (!over) wait.step.value = a;
+        if (!over) {
+          wait.back.value = null;
+          wait.step.value = a;
+        }
         return;
       }
       if (!a.recovery_codes && !a.setup_code) wait.passed(a);
@@ -159,13 +205,33 @@ export function codeWait(first: Step, host: AskHost = webHost()): { wait: CodeWa
   return { wait, answer };
 }
 
+/** The refusals that leave the step at its password, which is read again, each with what failedBack says of it: an account another user has by now, a provider gone, a confirm code the step holds no more. */
+const BACK_TO_PASSWORD: Record<string, string> = { identity_taken: "taken", provider_unknown: "off", identity_link_unknown: "expired" };
+
+/**
+ * readAgain reads the password step again (resume), after a refusal that put
+ * it back there or a return from the provider with no more news; reason is
+ * failedBack's, "" for nothing to say. A step that is gone ends the wait;
+ * where the server or the network failed, the step is kept and Retry offered.
+ */
+export async function readAgain(wait: CodeWait, reason: string): Promise<void> {
+  try {
+    wait.answered(await wait.host.send({ pending: wait.step.peek().pending, resume: true }));
+    if (reason) wait.back.value = failedBack(reason);
+  } catch (e) {
+    const err = e as Error & { code?: string };
+    if (passing(err)) wait.back.value = { unread: t("login.failed", { error: err.message }), then: reason };
+    else wait.ended(err.code === "2fa_not_started" ? t("login.providerGone") : err.message);
+  }
+}
+
 /** The title of what a wait shows, where it has one of its own: the next one-time code, or the step's; null for the code of a factor, which the sign-in's or the dialog's title covers. */
 export function stepTitle(wait: CodeWait): string | null {
   const got = wait.shown.value;
   if (got?.setup_code && !got.recovery_codes) return t("code.label");
   const step = wait.step.value;
   if (step.second === "enrol") return t("second.setupTitle");
-  if (step.second === "password") return t("second.passwordTitle");
+  if (step.second === "password") return wait.back.value ? null : t("second.passwordTitle");
   if (step.second === "setup_code") return t("second.setupCodeTitle");
   return null;
 }
@@ -186,25 +252,28 @@ function useStep(wait: CodeWait, field: RefObject<HTMLElement | null>) {
   const [error, say] = useError();
   const setError = (text: string) => say(text, field.current);
   const [busy, setBusy] = useState(false);
-  const post = async (request: () => Promise<Passed | Step>, codes: boolean, refused?: (e: Refusal) => boolean) => {
+  const act = async (run: () => Promise<void>, codes: boolean, refused?: (e: Refusal) => boolean) => {
     if (busy) return;
     setBusy(true);
     if (codes) wait.sending.value = true;
     setError("");
     try {
-      wait.answered(await request());
+      await run();
     } catch (e) {
       const err = e as Refusal;
       if (err.code === "2fa_not_started") wait.ended(t("second.expired"));
       // 2fa_on_no_session: the factor is on and the step spent
       else if (err.code === "2fa_factor_lost" || err.code === "login_password_off" || err.code === "2fa_on_no_session") wait.ended(err.message);
+      else if (err.code && BACK_TO_PASSWORD[err.code]) await readAgain(wait, BACK_TO_PASSWORD[err.code]);
       else if (!refused?.(err)) setError(err.message);
     } finally {
       wait.sending.value = false;
       setBusy(false);
     }
   };
-  return { error, setError, busy, post };
+  const post = (request: () => Promise<Passed | Step>, codes: boolean, refused?: (e: Refusal) => boolean) =>
+    act(async () => wait.answered(await request()), codes, refused);
+  return { error, setError, busy, act, post };
 }
 
 /** Skew says that the browser's clock and the server's differ by more than 30 s, where they do. */
@@ -228,9 +297,15 @@ export function StepForm(props: FormProps) {
   const got = props.wait.shown.value;
   const step = props.wait.step.value;
   if (got) return <Codes wait={props.wait} got={got} />;
+  const back = props.wait.back.value;
+  if (back && "unread" in back) return <Unread {...props} back={back} />;
   if (step.second === "enrol") return <SetupForm key="enrol" {...props} step={step} />;
   if (step.second === "setup_code") return <SetupCodeForm key="setup_code" {...props} step={step} />;
-  if (step.second === "password") return <PasswordForm key="password" {...props} step={step} />;
+  if (step.second === "password") {
+    if (back && "account" in back) return <ProviderConfirm key="confirm" {...props} step={step} back={back} />;
+    if (back) return <ProviderFailed key="failed" {...props} step={step} back={back} />;
+    return <PasswordForm key="password" {...props} step={step} />;
+  }
   return <CodeForm key="code" {...props} step={step} />;
 }
 
@@ -425,6 +500,155 @@ function SetupCodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps &
   );
 }
 
+/** Invited says who invited the user that signs in with a code, and to which apartments, each as text. */
+function Invited({ invitation, at }: { invitation: SignInInvitation; at: RefObject<HTMLDivElement | null> }) {
+  return (
+    <div ref={at} tabIndex={-1} class="second-invited">
+      <p>{t(invitation.apartments.length ? "second.invitedTo" : "second.invitedBy", { name: invitation.by })}</p>
+      {invitation.apartments.length > 0 && (
+        <ul>
+          {invitation.apartments.map((a) => <li key={a.key}>{a.name}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The providers a password step offers on this page: none in the app, whose WebView the providers refuse and whose way back would end in a browser that keeps no step, nor where the host has no start. */
+function offered(wait: CodeWait, step: SecondPasswordStep): SecondPasswordStep["providers"] {
+  return wait.host.startAtStep && !wait.host.inApp() ? step.providers || [] : [];
+}
+
+/**
+ * ProviderRows are "Sign in with <provider>" per provider of the step; retry
+ * labels a single one Retry, where it is the one that failed. The start keeps
+ * the step's id and leaves the page. A browser that cannot keep it says so in
+ * one sentence instead, and in the app, which offers none, one sentence names
+ * the providers a browser would.
+ */
+function ProviderRows({ wait, step, busy, act, retry, fail }: { wait: CodeWait; step: SecondPasswordStep; busy: boolean; act: (run: () => Promise<void>, codes: boolean) => void; retry?: boolean; fail: (text: string) => void }) {
+  const providers = offered(wait, step);
+  if (wait.host.inApp() && step.providers?.length) {
+    return <p class="notice small second-in-app" role="note">{t("second.providerInApp", { names: step.providers.map((p) => p.name).join(", ") })}</p>;
+  }
+  if (!providers.length) return null;
+  if (!wait.host.keepsStep?.()) return <p class="notice small second-no-provider" role="note">{t("second.providerStorage")}</p>;
+  const start = (key: string) => act(async () => {
+    const url = await wait.host.startAtStep?.(step.pending, key);
+    // left, Back or the card closed, meanwhile: the page stays
+    if (url && !wait.over() && !wait.host.leaveForStep?.(step.pending, url)) fail(t("second.providerStorage"));
+  }, false);
+  return (
+    <div class="login-provider-buttons second-providers">
+      {providers.map((p) => (
+        <button key={p.key} type="button" class="second-provider" data-provider={p.key} disabled={busy} onClick={() => start(p.key)}>
+          {retry && providers.length === 1 ? t("second.retry") : t("login.with", { name: p.name })}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Unread says that the step could not be read again, and reads it once more at Retry. */
+function Unread({ wait, back, cancel, onCancel }: FormProps & { back: Extract<ProviderBack, { unread: string }> }) {
+  const [busy, setBusy] = useState(false);
+  const said = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    said.current?.focus();
+  }, []);
+  return (
+    <div class="second-form second-unread">
+      <p ref={said} tabIndex={-1} class="notice second-why-failed" role="alert">{back.unread}</p>
+      <div class="actions">
+        <button type="button" class="second-cancel" disabled={busy} onClick={onCancel}>{cancel}</button>
+        <button type="button" {...busyProps("primary second-read-again", busy)} onClick={() => {
+          setBusy(true);
+          readAgain(wait, back.then).finally(() => setBusy(false));
+        }}>{t("second.retry")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** ForUser names whose step this is, where the step says so (read again after the way to a provider), so that no password or account goes to another's user unnoticed. */
+function ForUser({ user }: { user?: string }) {
+  return user ? <p class="second-for">{t("second.forUser", { user })}</p> : null;
+}
+
+/** What a view of the way back is given. */
+type BackProps<B> = FormProps & { step: SecondPasswordStep; back: B };
+
+/**
+ * ProviderConfirm shows the account that came back before anything is stored,
+ * as My profile does, with what it replaces: Link stores it and ends the
+ * step, Cancel returns to the password. Every value is the provider's, shown
+ * as text.
+ */
+function ProviderConfirm({ wait, step, back }: BackProps<Extract<ProviderBack, { confirm: string }>>) {
+  const a = back.account;
+  const title = useRef<HTMLParagraphElement>(null);
+  const invited = useRef<HTMLDivElement>(null);
+  const { error, busy, post } = useStep(wait, title);
+  useLayoutEffect(() => {
+    (invited.current || title.current)?.focus();
+  }, []);
+  const rows: [string, string][] = [["profile.confirm.email", a.email], ["profile.confirm.name", a.name]];
+  const replaces = a.replaces.map((i) => i.email || i.username || i.subject).join(", ");
+  return (
+    <div class="second-form second-confirm" role="group">
+      {step.invitation && <Invited invitation={step.invitation} at={invited} />}
+      <p ref={title} class="link-confirm-title" tabIndex={-1}>{t("second.linkTitle", { account: a.email || a.name || a.username || a.subject, provider: a.provider_name, user: step.user || "" })}</p>
+      <dl class="link-confirm-details">
+        {rows.filter(([, v]) => v).map(([k, v]) => [<dt key={k + ":t"}>{t(k)}</dt>, <dd key={k + ":d"}>{v}</dd>])}
+      </dl>
+      {replaces && <p class="link-confirm-replaces small">{t("profile.confirm.replaces", { accounts: replaces })}</p>}
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
+      <div class="actions">
+        <button type="button" class="second-cancel" disabled={busy} onClick={() => {
+          wait.back.value = null;
+        }}>{t("action.cancel")}</button>
+        <button type="button" {...busyProps("primary second-link", busy)} onClick={() => post(() => wait.host.send({ pending: step.pending, confirm: back.confirm, link: true }), true)}>
+          {t("profile.confirm.link")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ProviderFailed says why the way to the provider gave no account, and offers
+ * the ways on: the providers again, a password, or a new one-time code.
+ */
+function ProviderFailed({ wait, step, back, cancel, onCancel }: BackProps<Extract<ProviderBack, { failed: string }>>) {
+  const said = useRef<HTMLParagraphElement>(null);
+  const { error, setError, busy, act, post } = useStep(wait, said);
+  useLayoutEffect(() => {
+    said.current?.focus();
+  }, []);
+  return (
+    <div class="second-form second-failed">
+      {step.invitation && <Invited invitation={step.invitation} at={{ current: null }} />}
+      <p ref={said} tabIndex={-1} class="notice second-why-failed" role="alert">{back.failed}</p>
+      <ForUser user={step.user} />
+      <p class="muted small">{t("second.providerCodeStays")}</p>
+      <ProviderRows wait={wait} step={step} busy={busy} act={act} fail={setError} retry={back.same} />
+      <div class="login-provider-buttons">
+        <button type="button" class="second-password" disabled={busy} onClick={() => {
+          wait.back.value = null;
+        }}>{t("second.passwordTitle")}</button>
+        <button type="button" class="second-codes" disabled={busy} onClick={() => {
+          wait.tookCode = true;
+          post(() => wait.host.send({ pending: step.pending, new_code: true }), true);
+        }}>{t("second.newCode")}</button>
+      </div>
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
+      <div class="actions">
+        <button type="button" class="second-cancel" disabled={busy} onClick={onCancel}>{cancel}</button>
+      </div>
+    </div>
+  );
+}
+
 /** PasswordForm asks for a new password, twice, after a sign-in with a one-time code, or takes "Use one-time codes instead". */
 function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: SecondPasswordStep }) {
   const [password, setPassword] = useState("");
@@ -432,10 +656,12 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
   const [refused, setRefused] = useState(0);
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
-  const { error, setError, busy, post } = useStep(wait, newRef);
+  const { error, setError, busy, act, post } = useStep(wait, newRef);
   const listWait = useListWait();
+  const invited = useRef<HTMLDivElement>(null);
+  // where the step says who invited, the focus there first, so that a screen reader and a phone say it before the field
   useLayoutEffect(() => {
-    newRef.current?.focus();
+    (invited.current || newRef.current)?.focus();
   }, []);
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -456,11 +682,14 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
   };
   return (
     <form class="second-form" onSubmit={submit}>
+      {step.invitation && <Invited invitation={step.invitation} at={invited} />}
+      <ForUser user={step.user} />
       <p class="second-text">{t("second.passwordText")}</p>
       <NewPassword ids={[id, id + "-again"]} label={t("users.password")} value={password} set={setPassword} again={again} setAgain={setAgain}
         inputRef={newRef} againRef={againRef} context={() => []} refused={refused} suggest />
       {listWait.question}
       <ResultLine cls="small second-error" role="alert" res={error} kept />
+      <ProviderRows wait={wait} step={step} busy={busy} act={act} fail={setError} />
       <p class="second-other">
         <button type="button" class="second-codes" disabled={busy} onClick={() => {
           wait.tookCode = true;

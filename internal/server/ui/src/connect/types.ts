@@ -151,7 +151,9 @@ export interface Probe {
 
 /**
  * A link that adds a server (readLink, followLink, takeLink): its data, or an error ("newer", "bad", "empty") with none of
- * it, which addLink answers before it reads the addresses; null for none.
+ * it, which addLink answers before it reads the addresses; null for none. An invitation (contract version 14) has the
+ * guest's login name, user, and invite: the one-time code; "" where the code comes another way; absent for a guest who
+ * signs in already. A link that is none has neither.
  */
 export interface LinkData {
   error?: string;
@@ -159,6 +161,8 @@ export interface LinkData {
   ca?: string;
   name?: string;
   addresses: string[];
+  invite?: string;
+  user?: string;
 }
 
 /** What readLink, followLink and takeLink answer: the link, or null for none. */
@@ -224,21 +228,43 @@ export interface AppLinkAnswer {
   unsupported?: boolean;
 }
 
-/** The status of the server on the phone (docs/app.md, "The core's status"). */
+/** The status of the server on the phone (docs/app.md, "The server on the phone's status"). */
 export interface CoreStatus {
+  /** "off", "foreground" or "permanent". */
+  mode?: string;
+  /** Other devices may connect. */
+  lan?: boolean;
+  /** Starts when the phone starts, in the mode "permanent". */
+  boot?: boolean;
   running?: boolean;
-  /** The URL the page opens it at. */
+  starting?: boolean;
+  /** The URL the page opens it at, at the loopback address. */
+  url?: string;
+  /** host:port. */
   address?: string;
   version?: string;
   /** Where it stopped by itself. */
   error?: string;
+  notifications?: boolean;
+  battery?: boolean;
+  /** The add-on app: "ok", "absent", "untrusted", "update_addon", "update_app" or "unreachable". */
+  addon?: string;
+  /** "permanent" is chosen and the add-on does not run in the background yet. */
+  needs_setup?: boolean;
+  owner?: boolean;
 }
 
-/** The server on the phone's calls, `massimo.core`, absent where it is not built in. */
+/** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge"). */
 export interface CoreCalls {
-  start(): Promise<CoreStatus>;
-  stop(): Promise<CoreStatus>;
   status(): Promise<CoreStatus>;
+  setMode(mode: string): Promise<CoreStatus>;
+  setLan(on: boolean): Promise<CoreStatus>;
+  setBoot(on: boolean): Promise<CoreStatus>;
+  install(): Promise<null>;
+  setup(): Promise<null>;
+  users(): Promise<string[]>;
+  createOwner(name: string, password: string): Promise<{ refused?: string }>;
+  setPassword(name: string, password: string, secondFactorOff: boolean): Promise<{ refused?: string; code?: string; code_expires_at?: string }>;
 }
 
 /** The app's bridge, window.massimo (docs/app.md). The calls a contract version may lack are optional here, and the page tests for them (can) before it uses them: about,
@@ -252,7 +278,7 @@ export interface Bridge {
   version?: number;
   /** The app's push, absent where it has none (docs/app.md); the page reads whether it is there. */
   push?: unknown;
-  /** The server on the phone, absent where the app has none built in. */
+  /** The server on the phone, absent where the app cannot have it (within contract version 13). */
   core?: CoreCalls;
   servers(): Promise<Server[] | null>;
   save(server: Partial<Server>): Promise<Server>;
@@ -260,7 +286,7 @@ export interface Bridge {
   discover(ms: number): Promise<null>;
   probe(urls: string[], fp: string, id?: string): Promise<ProbeResult[] | null>;
   trust(id: string, fp: string, added?: boolean): Promise<null>;
-  open(id: string, url: string, opts?: { signIn?: boolean }): Promise<boolean>;
+  open(id: string, url: string, opts?: { signIn?: boolean; ca?: string }): Promise<boolean>;
   forget(id: string, url: string): Promise<ForgetAnswer>;
   forgetAll(): Promise<ForgetAllAnswer>;
   session(id: string, url: string): Promise<string | null>;
@@ -501,5 +527,9 @@ declare module "../index" {
     watch: (fn: () => void) => () => void;
     /** The list's ☰ (listmenu.tsx), its entries calling the actions given. */
     menu: (host: HTMLElement, act: ListMenuActions) => ListMenuHandle;
+    /** The dialog that makes the phone's server's first owner, drawn into host: whether it was made (coredialogs.tsx, D205-C). */
+    phoneOwner: (host: HTMLElement, calls: CoreCalls) => Promise<boolean>;
+    /** The dialog that sets a password of the phone's server again, drawn into host: whose it set, null for none (D206-C). */
+    phonePassword: (host: HTMLElement, calls: CoreCalls) => Promise<string | null>;
   }
 }

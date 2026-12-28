@@ -70,6 +70,7 @@ import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
 import type { Passed, Step } from "./shared/second";
 import { askHandover } from "./signin/Handover";
+import { askInvitation, closeInvitation } from "./signin/Invitation";
 import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
@@ -167,6 +168,8 @@ export interface MassimoParts {
   askUnlock: typeof askUnlock;
   /** "Continue as <name>?" for a page opened with a session handed over: take runs on Continue; with refused, the box's words why not, instead (signin/Handover.tsx; login.js takeHandover). */
   askHandover: typeof askHandover;
+  askInvitation: typeof askInvitation;
+  closeInvitation: typeof closeInvitation;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** An instant (ms) as day, month and time, in the page's language (shared/time.ts fmtShortTime): app.js' linkText. */
@@ -260,6 +263,17 @@ setWebHost({
     return enabled.filter((p) => ids.some((i) => i.provider === p.key));
   },
   startProvider: (key) => startProvider(key),
+  startAtStep: async (pending, key) =>
+    (await apiRequest<{ url: string }>("POST", "api/v1/login/second", { pending, provider: key, redirect: pageBase() }, { auth: false })).url,
+  keepsStep: () => keepsStep(),
+  leaveForStep: (pending, url) => {
+    if (!keepStep(pending)) return false;
+    location.assign(url);
+    return true;
+  },
+  forgetStep: () => {
+    takeStep();
+  },
 });
 register("language", languageChanged);
 register("icons", iconsChanged);
@@ -281,6 +295,8 @@ register("askPassword", askPassword);
 register("askCode", askCode);
 register("askUnlock", askUnlock);
 register("askHandover", askHandover);
+register("askInvitation", askInvitation);
+register("closeInvitation", closeInvitation);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);

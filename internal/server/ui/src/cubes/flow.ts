@@ -83,15 +83,20 @@ const failures = new Map<string, number>();
 /** The rooms of each Cube a device can be put into, by its serial, as GET …/rooms gave them. */
 export const cubeRooms = signal<Record<string, Room[]>>({});
 
-/** loadCubeRooms reads the rooms a device of the Cube can be put into, its devices with them for the name offered; none on an error. */
+/**
+ * loadCubeRooms reads the rooms a device of the Cube can be put into, its
+ * devices with them for the name offered. A read that failed changes
+ * nothing: the list read before stays, and where there is none the Cube's
+ * rooms stay undefined, never the empty list of a Cube without rooms.
+ */
 export async function loadCubeRooms(serial: string): Promise<void> {
   if (serial === state.roomsOf) return; // the shown Cube's are the page's own, state.rooms (UiParts D216)
   const n = session();
-  let list: Room[] = [];
+  let list: Room[];
   try {
     list = (await api<Room[] | null>("GET", cubePath(serial) + "/rooms?devices=real")) || [];
   } catch {
-    list = [];
+    return;
   }
   if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
   cubeRooms.value = { ...cubeRooms.value, [serial]: list };

@@ -18,8 +18,8 @@ Block 4).
 import json
 import re
 
-from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until, Device,
-                     change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
+from helpers import (ECO_BUTTON, OPEN, STALE, boxes, ends_by_menu, expert, look_ms, named_buttons, open_details, open_vwt, safe_route, scroll_width, settled, vwt_room,
+                     wait_held, wait_until, Device, change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js), which
 # the fixture reads answers with what a test puts in.
@@ -568,6 +568,56 @@ def test_virtual_wall_thermostat(page, case):
     page.evaluate("() => { state.settings.expert = false; applySettings(); }")
 
 
+def test_a_rows_badges_end_under_its_menu(page, case, reads):
+    """AP HomePage v1.0, Block 2, D15-A: a device's row with a long name
+    and badges. On a phone they do not fit beside the name and go under ⋯,
+    ending where ⋯ does; Tab goes from its problems to ⋯."""
+    dev = Device(page, reads)
+    reads.device(dev.rf, name="Radiator thermostat below the large window", stale=True,
+                 state={"error": False, "link_error": True, "battery_low": True, "panel_locked": True})
+    page.evaluate("loadRooms()")
+    dev.open()
+    head = dev.row.locator(".device-head")
+    assert wait_until(page, "!!document.querySelector('.room .device .device-badges .problems-sum')", 5), "the row's problems"
+    ends_by_menu(page, head, "the row's badges", under=True if case.width == 390 else None)
+    icon, name = boxes(page, head.locator(".list-row-icon"), head.locator(".device-name"))
+    assert name["x"] >= icon["x"] + icon["width"] - 0.5 and name["y"] < icon["y"] + icon["height"], f"the name beside its icon: {icon} {name}"
+    mids = head.evaluate("""(h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h.querySelector('.device-name'));
+      const line = range.getClientRects()[0], icon = h.querySelector('.list-row-icon .ni').getBoundingClientRect();
+      return [(line.top + line.bottom) / 2, (icon.top + icon.bottom) / 2];
+    }""")
+    assert abs(mids[0] - mids[1]) <= 1.5, f"the icon on the middle of the name's first line: {mids}"
+    head.locator(".problems-sum").focus()
+    page.keyboard.press("Tab")
+    assert head.locator(":scope > details.dots > summary").evaluate("(s) => s === document.activeElement"), "Tab goes from the problems to ⋯"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    try:
+        for size in (24, 32):
+            page.evaluate("(s) => { document.documentElement.style.fontSize = s + 'px'; }", size)
+            ends_by_menu(page, head, f"the row's badges at {size} px")
+    finally:
+        page.evaluate("document.documentElement.style.fontSize = ''")
+
+
+def test_the_virtual_wts_address_field_stays_in_its_row(page):
+    """The virtual wall thermostat's radio address, a text field on a line
+    of its own under its label, starts where the label does and ends
+    within its form (AP PageLeftovers, Block 7): not wide, it wrapped
+    there and went to the right of its line."""
+    expert(page)
+    form = open_vwt(page, vwt_room(page))
+    field = form.locator(".field", has=page.locator("input[name=rf_address]"))
+
+    def placed(got):
+        entry, label, around = got
+        return abs(entry["x"] - label["x"]) <= 0.5 and entry["x"] + entry["width"] <= around["x"] + around["width"] + 0.5
+
+    ok, got = settled(page, lambda: boxes(page, field.locator("input"), field.locator("label"), form), placed)
+    assert ok, f"the input, its label and the form: {got}"
+
+
 def test_battery_levels(page, case, reads):
     """The battery's level, the server's (AP LegacyLogs v1.0, Block 11):
     weak in amber with its word, low in red with its own; the flag alone
@@ -744,6 +794,104 @@ def test_mismatch_marks(page, case, reads):
     page.evaluate("loadRooms()")
     sliders.wait_for(state="detached")
     assert tile.locator(".device .mismatch-badge").count() == 0, "the device's badges gone with the findings"
+
+
+# The week programme of a room as the test tells it, its Monday the test's.
+def week(monday, **fields):
+    days = {day: [{"temp": 17, "until": "24:00"}] for day in ("tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}
+    return dict(days, monday=monday, source="", etag="ptest", pending=False, **fields)
+
+
+SHOWN_MONDAY = [{"temp": 19, "until": "06:00"}, {"temp": 17, "until": "24:00"}]
+
+
+def test_make_them_match(page, case, reads):
+    """A room's own week programme in the problem list opens the week
+    programme tab, the temperatures' finding stays plain; where the
+    programme names days on which the thermostats differ (differing_days,
+    AP SetpointModes v1.0, Block 3) a notice there offers Make them match,
+    off while the editor holds a change; it writes those days of the
+    programme shown to the room, with its tag. The programme is loaded
+    again by the list's button where the tab is open already; the days
+    that differ are read again after Make them match and after a Send. The
+    programmes are the test's and the writes are stubbed; nothing reaches
+    the Cube."""
+    names = page.evaluate("""() => {
+      const r = state.rooms.find((r) => r.devices.some((d) => isThermostat(d) && !d.virtual));
+      const d = r.devices.find((d) => isThermostat(d) && !d.virtual);
+      const since = new Date(Date.now() - 600e3).toISOString();
+      const found = (finding) => ({ finding, device: d.rf_address, name: d.name, room: r.id, room_name: r.name, since });
+      return { id: r.id, rf: d.rf_address, findings: [found("programme"), found("temperatures")] };
+    }""")
+
+    def found(room):
+        room["mismatches"] = names["findings"]
+        for d in room.get("devices") or []:
+            if d.get("rf_address") == names["rf"]:
+                d["mismatches"] = names["findings"]
+
+    writes, differing, after_writes = [], [], [[], ["monday"]]
+
+    def room_program(route):
+        if route.request.method != "GET":
+            writes.append((route.request.post_data_json, route.request.headers.get("if-match")))
+            differing[:] = after_writes.pop(0)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
+            return
+        answer = week(SHOWN_MONDAY, program_consistent=not differing, differing_days=list(differing))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    reads.change(ROOMS, change_room(names["id"], found))
+    reads.keep(names["rf"])
+    room_route = safe_route(page, "**/rooms/*/program", room_program)
+    try:
+        page.evaluate("loadRooms()")
+        tile = page.locator(".room[data-id='%d']" % names["id"])
+        tile.locator(".room-problems .problems-sum use[href='#icon-sliders']").wait_for(state="attached")
+        words = page.evaluate("[t('mismatchBadge.programme'), t('mismatchBadge.temperatures'), t('prog.match'), t('prog.matchEdited')]")
+        actions = tile.locator(".room-problems .problems-list .problem-action")
+
+        def choose():
+            open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
+            actions.first.click()
+
+        open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
+        assert actions.count() == 1 and words[0] in actions.first.inner_text(), "one button, the programme's: the temperatures' stays plain"
+        assert words[1] in tile.locator(".room-problems .problems-list").inner_text(), "the temperatures' finding is listed"
+        named_buttons(page, "a problem list with a finding's button")
+        actions.first.click()
+        time_input = tile.locator(".prog-point input[type=time]").first
+        time_input.wait_for(state="visible")
+        notice = tile.locator(".config-body .prog-differs")
+        assert tile.locator(".config-tabs [role=tab][data-tab=program]").get_attribute("aria-selected") == "true", "on the week programme"
+        assert notice.count() == 0, "no notice where no day differs"
+        differing[:] = ["monday"]
+        choose()  # the configuration is open already
+        notice.wait_for(state="visible")
+        match = notice.locator(".prog-match")
+        assert match.inner_text() == words[2] and match.is_enabled(), "Make them match offered"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
+        time_input.focus()
+        page.keyboard.type("0115A")
+        assert match.is_disabled() and words[3] in notice.inner_text(), "off while the editor holds a change"
+        tile.locator(".prog-reset-all").click()
+        assert match.is_enabled() and words[3] not in notice.inner_text(), "on again once reset"
+        match.click()
+        notice.wait_for(state="detached")
+        assert writes == [({"monday": SHOWN_MONDAY}, '"ptest"')], f"the day that differs alone, with the programme's tag: {writes}"
+        label = page.evaluate("t('prog.label', {days: t('dayShort.monday')})")
+        result = tile.locator(".config-body .tile-result")
+        assert result.inner_text().startswith(label), f"the write said: {result.inner_text()!r}"
+        time_input.focus()
+        page.keyboard.type("0115A")
+        tile.locator(".config-body .cfg-form button[type=submit]").click()
+        notice.wait_for(state="visible")  # what differs read again after the Send
+        assert len(writes) == 2, f"the Send wrote: {writes}"
+        tile.locator(".config-tabs .close").click()
+    finally:
+        page.unroute("**/rooms/*/program", room_route)
+        reads.clear(ROOMS)
+        page.evaluate("loadRooms()")
 
 
 def test_an_age_moves_on_with_the_minute(page, case, reads):

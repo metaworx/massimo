@@ -441,7 +441,7 @@ function WithNone({ a }: { a: Asking }) {
   return (
     <div class="password-ask-form">
       <p class="password-ask-lead">{t("passwordAsk.lead")}</p>
-      <p class="password-ask-text">{t("passwordAsk.noneText", { user: a.user })}</p>
+      <p class="password-ask-text">{t("passwordAsk.noneText", { user: a.user, arg: a.user.includes("'") ? '"' + a.user + '"' : a.user })}</p>
       <FormFooter cancel={() => a.done(null)} cancelLabel={t("action.close")} />
     </div>
   );

@@ -41,8 +41,8 @@ var losses0024 = map[string]map[string]string{
 }
 
 // giveBackGuestConfigure puts configure back into the built-in guest of the
-// file in dir, which a store taken up through 0305 and down again lacks:
-// 0305 takes it from the guest roles (D59-A, D60-B) and its down part does
+// file in dir, which a store taken up through 0405 and down again lacks:
+// 0405 takes it from the guest roles (D59-A, D60-B) and its down part does
 // not give it back (a guest with fewer capabilities, whose users are
 // disabled). Only where the built-in guest of the file in from, the one
 // compared with, held it: any other file is left as it is.
@@ -650,7 +650,7 @@ func TestRaiseDownLosses(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE cubes SET deleted_at = ? WHERE id = ?`, s.nowText(), old.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,7 +778,7 @@ func TestRaiseDownKeepsBothRowsOfASerial(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true})
+	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +786,7 @@ func TestRaiseDownKeepsBothRowsOfASerial(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE cubes SET deleted_at = ? WHERE id = ?`, s.nowText(), old.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

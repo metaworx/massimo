@@ -41,7 +41,7 @@ func newApartmentBoxAt(t *testing.T, day time.Time) apartmentBox {
 			t.Fatal(err)
 		}
 	}
-	if b.cube, err = s.AddCube(ctx, Cube{Serial: "KEQ0000000", Configured: true, Name: "cube"}); err != nil {
+	if b.cube, err = s.AddCube(ctx, Cube{Serial: "KEQ0000000", Configured: true, Name: "cube"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if b.rooms, err = s.SyncRooms(ctx, b.cube.ID, []uint8{1, 2}); err != nil {

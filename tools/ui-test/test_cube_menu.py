@@ -5,6 +5,7 @@ Panel.tsx; AP Dropdowns v1.3, Block 12), on Cube settings and in System
 settings → Cubes alike: one ⋯, the head's right-most item, right of the
 problems pill, top right at 390 px as well (D28-B; D28-A had it left of the
 pill), holding Pair a device, Set the clocks, Refresh the Cube,
+Search again (while the Cube is not connected; AP HomePage v1.0, Block 4),
 Repair…, a separator and Reboot the Cube and Remove, each where the role
 holds what it needs; the body's row of buttons is gone. The pill is the
 last item of the name's box, at its right end, on a line of its own under
@@ -25,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import api_call
-from helpers import (CUBES, boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
+from helpers import (ends_by_menu, CUBES, answered, boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
                      show_view, stub_me, undo, unhold, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
@@ -78,15 +79,15 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     pill and at its top right, at 390 px too, and the body has no row of
     buttons; the pill is in the name's box and comes before ⋯ in the
     markup, so that the Tab key goes as the head is drawn, and it is left
-    of ⋯ by its place, not by its top (it may be on a line of its own, AP
-    Dropdowns v1.4, Block 15). A click in its box, on its padding, folds
+    of ⋯ or under it (it may be on a line of its own, AP HomePage v1.0,
+    Block 2); Tab from the pill goes to ⋯. A click in its box, on its padding, folds
     nothing; Escape gives ⋯ the focus."""
     panel = panel_at(page, where)
     button = dots_button(panel, own=True)
     pill = panel.locator(":scope > summary .cube-pill")
     head = panel.locator(":scope > summary")
     d, p, h = boxes(page, button, pill, head)
-    assert p["x"] + p["width"] <= d["x"] + 1, f"the pill left of ⋯: {p} {d}"
+    ends_by_menu(page, panel.locator(":scope > summary .cube-head-who"), "the pill")
     assert d["y"] < h["y"] + 12, f"⋯ at the top of the head: {d} {h}"
     assert abs(d["x"] + d["width"] - h["x"] - h["width"]) < 2, f"⋯ at the head's right end: {d} {h}"
     right = head.evaluate(
@@ -95,6 +96,9 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     assert pill.evaluate("(e) => e.parentElement.matches('.cube-head-who') && e === e.parentElement.lastElementChild"), "the pill the last item of the name's box"
     assert pill.evaluate("(e) => !!(e.compareDocumentPosition(e.closest('summary').querySelector(':scope > details.dots')) & Node.DOCUMENT_POSITION_FOLLOWING)"), \
         "the pill before ⋯ in the markup, the Tab order"
+    panel.locator(":scope > summary .cube-pill .problems-sum").focus()
+    page.keyboard.press("Tab")
+    assert has_focus(page, PANELS[where] + OWN_DOTS + " > summary"), "Tab goes from the pill to ⋯"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     assert panel.locator(".cube-actions, .cube-refresh, .cube-reboot, .cube-clock, .cube-remove, .cube-repair").count() == 0, "no row of buttons in the body"
     assert menu_of(panel) == ALL, f"the menu: {menu_of(panel)}"
@@ -152,15 +156,16 @@ LIST_LOOK = """([sel, list]) => {
 
 
 def top_right_dots(g, width):
-    """⋯ the head's right-most item at its top, the pile and the name's box left of it, nothing sticking out of the window."""
-    return (g["dots"]["top"] < g["head"]["top"] + 12 and abs(g["dots"]["right"] - g["head"]["right"]) < 2 and g["who"]["right"] <= g["dots"]["left"] + 1
-            and g["pile"]["right"] <= g["dots"]["left"] + 1 and g["scroll"] <= width)
+    """⋯ the head's right-most item at its top, the pile left of it or under it, nothing sticking out of the window."""
+    return (g["dots"]["top"] < g["head"]["top"] + 12 and abs(g["dots"]["right"] - g["head"]["right"]) < 2
+            and g["who"]["right"] <= g["dots"]["right"] + 1
+            and (g["pile"]["right"] <= g["dots"]["left"] + 1 or g["pile"]["top"] >= g["dots"]["bottom"] - 1) and g["scroll"] <= width)
 
 
-def on_its_own_line(g):
-    """The pile under everything else in the name's box, at its right edge."""
-    return (all(o["bottom"] <= g["pile"]["top"] + 1 for o in g["others"]) and abs(g["pile"]["right"] - g["who"]["right"]) <= 1
-            and g["pile"]["left"] >= g["who"]["left"] - 1)
+def under_the_menu(g):
+    """The pile under the name and under ⋯, ending where ⋯ does."""
+    return (g["pile"]["top"] >= g["name"]["bottom"] - 1 and g["pile"]["top"] >= g["dots"]["bottom"] - 1
+            and abs(g["pile"]["right"] - g["dots"]["right"]) <= 1 and g["pile"]["left"] >= g["who"]["left"] - 1)
 
 
 def middle(box):
@@ -169,9 +174,9 @@ def middle(box):
 
 
 def on_the_names_line(g):
-    """The pile on the name's line, right of the name, at the box's right end."""
+    """The pile on the name's line, right of the name, just left of ⋯."""
     return (abs(middle(g["pile"]) - middle(g["name"])) <= 4 and g["pile"]["left"] >= g["name"]["right"] - 1
-            and abs(g["pile"]["right"] - g["who"]["right"]) <= 1)
+            and 0 <= g["dots"]["left"] - g["pile"]["right"] <= 12)
 
 
 @pytest.mark.parametrize("where", ["list", "page"])
@@ -179,10 +184,10 @@ def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, rea
     """AP Dropdowns v1.4, Block 15 (D39-E), for the owner: a Cube with
     several problems. On a phone, with a long name, the pile does not fit
     beside the name, serial and radio budget and is on a line of its own
-    under them, right-aligned, its right edge left of ⋯'s left edge, ⋯ the
-    head's right-most item at its top, no horizontal scroll; its list opens
+    under them and under ⋯, ending where ⋯ does (AP HomePage v1.0, Block 2),
+    ⋯ the head's right-most item at its top, no horizontal scroll; its list opens
     inside the window and not over ⋯. Where it fits (1100 px, the Cube's
-    own name) it stays on the name's line, at the box's right end."""
+    own name) it stays on the name's line, left of ⋯."""
     phone = case.width < 600
     reads.cube(SERIAL, **(dict(SEVERAL, name=LONG_NAME) if phone else SEVERAL))
     try:
@@ -191,7 +196,7 @@ def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, rea
         sel = PANELS[where]
         assert wait_until(page, f"!!document.querySelector(\"{sel} > summary .cube-pill .problems-sum .conn-sign.tone-bad\")", 5), "the pile with its problems"
         assert not phone or wait_until(page, f"document.querySelector(\"{sel} .panel-name\").textContent === {json.dumps(LONG_NAME)}", 5), "the long name"
-        place = on_its_own_line if phone else on_the_names_line
+        place = under_the_menu if phone else on_the_names_line
         ok, got = settled(page, lambda: page.evaluate(HEAD_LOOK, sel), lambda g: place(g) and top_right_dots(g, case.width))
         assert ok, f"the pile {'on a line of its own under the name' if phone else 'on the name line, at its right end'}, ⋯ right-most at the top: {got}"
         page.locator(sel + " > summary .cube-pill .problems-sum").click()
@@ -205,6 +210,35 @@ def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, rea
         page.keyboard.press("Escape")
     finally:
         reads.clear(CUBES)
+    load_cubes(page)
+    show_view(page, "tiles")
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_a_head_without_a_menu_keeps_no_place_for_one(page, case, reads):
+    """AP HomePage v1.0, Block 2: a Cube head without ⋯ (a role that holds
+    none of its items) keeps no place for one, and a long name has the
+    head's whole width."""
+    stub_me(page, ["read", "roles"])
+    try:
+        reads.cube(SERIAL, name=LONG_NAME)
+        page.evaluate("MassimoParts.cubes.render()")
+        show_view(page, "system")
+        load_cubes(page)
+        sel = PANELS["list"]
+        assert wait_until(page, f"document.querySelector(\"{sel} .panel-name\")?.textContent === {json.dumps(LONG_NAME)}", 5), "the long name"
+        look = """(sel) => {
+          const s = document.querySelector(sel + ' > summary'), who = s.querySelector('.cube-head-who');
+          return { dots: !!s.querySelector('details.dots'), kept: getComputedStyle(who, '::before').content,
+                   spare: who.getBoundingClientRect().width - who.querySelector('.panel-name').getBoundingClientRect().width,
+                   gap: parseFloat(getComputedStyle(who).getPropertyValue('--hr-gap')) };
+        }"""
+        ok, got = settled(page, lambda: page.evaluate(look, sel), lambda g: not g["dots"] and g["kept"] == "none" and g["spare"] <= g["gap"] + 1)
+        assert ok, f"the name at the head's whole width: {got}"
+    finally:
+        reads.clear(CUBES)
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
     load_cubes(page)
     show_view(page, "tiles")
 
@@ -484,6 +518,178 @@ def test_refresh_turns_the_menu(page, case, where):
         assert wait_until(page, "!document.querySelector(%s).classList.contains('busy')" % json.dumps(dots), 5), "⋯ back"
     finally:
         unhold(page, pattern, held)
+    show_view(page, "tiles")
+
+
+# What the search answers for the Cube, which the test tells: heard at the
+# fake Cube's host, or not at all; and what the list says of the Cube then.
+HEARD = [{"serial": SERIAL, "address": "127.0.0.1", "configured": True}]
+ELSEWHERE = {"address": "192.0.2.9:62910", "configured": "127.0.0.1", "since": "2026-12-25T10:00:00Z"}
+OUTCOMES = [
+    ("heard", HEARD, {"state": "offline"}, None, "cubes.searchAnswered"),
+    ("not found", [], {"state": "offline"}, None, "cubes.searchMissed"),
+    ("elsewhere", HEARD, {"state": "offline"}, ELSEWHERE, "cubes.searchElsewhere"),
+    ("held", HEARD, {"state": "held", "until": "2026-12-25T10:45:00Z"}, None, "cubes.searchHeld"),
+]
+
+
+def searched(ran=()):
+    """A search's answer, with the Cubes of ran heard."""
+    return {"status": 200, "content_type": "application/json", "body": json.dumps({"ran_at": "2026-12-25T10:00:00Z", "found": list(ran)})}
+
+
+def says(page, line, want, what):
+    """The message line says want. The page's clock is moved on at each
+    look, past the pauses and the limit of Search again, which the test
+    does not wait out (a page under the mark clock)."""
+    def look():
+        page.clock.fast_forward(1000)
+        return page.locator(line).text_content() or ""
+
+    ok, got = settled(page, look, lambda said: want in said, 10)
+    assert ok, f"{what}: {got!r}, want {want!r}"
+
+
+@pytest.mark.clock
+@pytest.mark.parametrize("where", ["list", "page"])
+def test_search_again_says_what_came_of_it(page, case, reads, where):
+    """While the Cube is not connected, ⋯ holds Search again, which searches
+    the LAN and says under the list, or under Cube settings' panel, what came
+    of it: still not found, heard but not connected, found at another address
+    than its fixed one, its held connection not dialled anew; and connected,
+    once the Cube is, after which the item is gone; a refused search says the
+    server's reason. The search is stubbed and
+    the Cube's entry told: nothing is sent to the fake Cube."""
+    panel = panel_at(page, where)
+    assert "cube-search-btn" not in menu_of(panel), "no search for a connected Cube"
+    line = "#cube-page-msg" if where == "page" else "#cubes-msg"
+    now = {}
+
+    def search(route):
+        if now["refused"]:
+            route.fulfill(status=503, content_type="application/json", body='{"error": "no discovery socket"}')
+            return
+        if now["connects"]:
+            reads.cube(SERIAL)  # the server's own entry again: connected
+        route.fulfill(**searched(now["found"]))
+
+    safe_route(page, "**/api/v1/cubes/discover", search)
+    values = {"serial": SERIAL, "address": "127.0.0.1", "found": ELSEWHERE["address"], "configured": ELSEWHERE["configured"]}
+    for name, found, link, elsewhere, key in ([("refused", [], {"state": "offline"}, None, "cubes.failed")] + OUTCOMES
+                                              + [("connected", HEARD, {"state": "offline"}, None, "cubes.searchConnected")]):
+        now.update(found=found, connects=name == "connected", refused=name == "refused")
+        reads.cube(SERIAL, connected=False, link=link, found_elsewhere=elsewhere)
+        load_cubes(page)
+        assert "cube-search-btn" in menu_of(panel), f"{name}: Search again while not connected"
+        choose_dots(panel, ".cube-search-btn", own=True)
+        want = page.evaluate("([k, v]) => t(k, v)", [key, dict(values, error="no discovery socket")])
+        says(page, line, want, name)
+        if name == "held":
+            assert page.evaluate("t('cubes.searchAt', { address: '127.0.0.1' })") in page.locator(line).text_content(), "and that it answered"
+        assert scroll_width(page) <= case.width, f"{name}: no horizontal scroll"
+    assert wait_until(page, "!document.querySelector(\"%s .cube-search-btn\")" % PANELS[where].replace('"', "'"), 5), "the item gone once connected"
+    reads.clear(CUBES)
+    page.unroute("**/api/v1/cubes/discover")
+    show_view(page, "tiles")
+
+
+@pytest.mark.clock
+def test_search_again_looks_again_after_a_failed_look(page, case, reads, watch):
+    """A read of the Cubes that fails while Search again waits is read again:
+    the Cube found connected then is said to be so; where the reads fail until
+    the wait is over, the server's reason is said under the Cube's serial."""
+    watch.expected.append(("/api/v1/cubes", 500))
+    reads.cube(SERIAL, connected=False, link={"state": "offline"})
+    load_cubes(page)
+    panel = panel_at(page, "list")
+    failing = {"left": 0}
+
+    def cubes(route):
+        if route.request.method != "GET" or not failing["left"]:
+            route.fallback()
+            return
+        failing["left"] -= 1
+        route.fulfill(status=500, content_type="application/json", body='{"error": "the store is busy"}')
+
+    def search(route):
+        if failing["connects"]:
+            reads.cube(SERIAL)
+        failing["left"] = failing["next"]
+        route.fulfill(**searched(HEARD))
+
+    failed_looks = safe_route(page, CUBES, cubes)
+    safe_route(page, "**/api/v1/cubes/discover", search)
+    failing.update(next=1, connects=True)
+    choose_dots(panel, ".cube-search-btn", own=True)
+    says(page, "#cubes-msg", page.evaluate("t('cubes.searchConnected', { serial: '%s' })" % SERIAL), "one failed look")
+    reads.cube(SERIAL, connected=False, link={"state": "offline"})
+    load_cubes(page)
+    failing.update(next=1000, connects=False)
+    choose_dots(panel, ".cube-search-btn", own=True)
+    says(page, "#cubes-msg", page.evaluate("t('cubes.failed', { serial: '%s', error: 'the store is busy' })" % SERIAL), "every look failed")
+    failing["left"] = 0
+    page.unroute(CUBES, failed_looks)
+    page.unroute("**/api/v1/cubes/discover")
+    reads.clear(CUBES)
+    show_view(page, "tiles")
+
+
+def test_search_again_says_nothing_of_a_cube_removed_meanwhile(page, case, reads):
+    """A Cube removed while Search again is under way: the search ends without
+    a word, so that the line keeps saying that the Cube was removed. The
+    search and the removal are stubbed: the server keeps the Cube."""
+    removed = []
+    reads.cube(SERIAL, connected=False, link={"state": "offline"})
+    reads.change(CUBES, lambda cubes: [c for c in cubes if not (removed and c["serial"] == SERIAL)])
+    load_cubes(page)
+    panel = panel_at(page, "list")
+    held, sent = [], []
+    pattern = "**/api/v1/cubes/discover"
+    hold(page, pattern, "POST", held, sent)
+
+    def remove(route):
+        if route.request.method != "DELETE":
+            route.fallback()
+            return
+        removed.append(True)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    removal = safe_route(page, f"**/api/v1/cubes/{SERIAL}", remove)
+    try:
+        choose_dots(panel, ".cube-search-btn", own=True)
+        assert wait_held(page, held), "the search sent"
+        choose_dots(panel, ".remove-cube", own=True)
+        panel.locator(".confirm-yes").click()
+        want = page.evaluate("t('cubes.removed', { serial: '%s' })" % SERIAL)
+        assert wait_until(page, "document.querySelector('#cubes-msg').textContent.includes(%s)" % json.dumps(want), 5), "removed"
+        released(page, held[0], **searched())
+        answered(page)
+        assert want in page.locator("#cubes-msg").text_content(), "and the line still says so"
+    finally:
+        unhold(page, pattern, held)
+    page.unroute(f"**/api/v1/cubes/{SERIAL}", removal)
+    reads.clear(CUBES)
+    load_cubes(page)
+    show_view(page, "tiles")
+
+
+def test_search_again_takes_discover(page, case, reads):
+    """A role without discover has no Search again for a Cube that is not
+    connected; one with discover has it."""
+    reads.cube(SERIAL, connected=False, link={"state": "offline"})
+    load_cubes(page)
+    panel = panel_at(page, "list")
+    try:
+        for caps, has in ((["read", "pair"], False), (["read", "pair", "discover"], True)):
+            stub_me(page, caps)
+            page.evaluate("MassimoParts.cubes.render()")
+            assert wait_until(page, "!!document.querySelector(\"%s .cube-search-btn\") === %s"
+                              % (PANELS["list"].replace('"', "'"), json.dumps(has)), 5), f"{caps}: {menu_of(panel)}"
+            page.unroute("**/api/v1/me")
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
+    reads.clear(CUBES)
     show_view(page, "tiles")
 
 

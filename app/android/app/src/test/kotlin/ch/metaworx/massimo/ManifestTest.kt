@@ -11,6 +11,7 @@ import org.w3c.dom.Element
 import java.io.File
 import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
+import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
  * ManifestTest reads the manifest the build merged from the app's and its
@@ -77,6 +78,64 @@ class ManifestTest {
                 f.children("category").map { it.name() }.toSet(),
             )
         }
+    }
+
+    // The server on the phone is the add-on's (AP MobileApp v2.0, Block 7): the app has no service and no receiver for it,
+    // only the profile installer's receiver, the libraries' one, which is exported.
+    @Test
+    fun theAppHasNoneOfTheServersParts() {
+        assertEquals(emptyList<String>(), merged().children("service").map { it.name() })
+        val receivers = merged().children("receiver")
+        assertEquals(emptyList<String>(), receivers.map { it.name() }.filter { it.startsWith("ch.metaworx.massimo.") })
+        val exported = receivers.filter { it.getAttributeNS(android, "exported") != "false" }.map { it.name() }
+        assertEquals(listOf("androidx.profileinstaller.ProfileInstallReceiver"), exported)
+    }
+
+    // The one other package the app sees is its add-on: the one whose signature it checks and whose service it binds.
+    @Test
+    fun theAppSeesItsAddonAlone() {
+        val packages = merged().children("queries").flatMap { it.children("package") }.map { it.name() }
+        assertEquals(listOf(ServerLink.addonOf(BuildConfig.APPLICATION_ID)), packages)
+    }
+
+    // The app asks for no permission of the server's: the foreground service, the boot, the notification, the Wi-Fi lock are
+    // the add-on's. Beyond the libraries' (the biometric prompt's two and the one androidx.core adds for the app's own dynamic
+    // receivers) there is what the connect page needs.
+    @Test
+    fun noPermissionBeyondTheList() {
+        val names = merged().children("uses-permission").map { it.name() }.toSet()
+        assertEquals(
+            setOf(
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+                "android.permission.USE_BIOMETRIC",
+                "android.permission.USE_FINGERPRINT",
+                "ch.metaworx.massimo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            ),
+            names,
+        )
+    }
+
+    // The tokens are sealed by a key that stays in this phone's Keystore: nothing of the app goes to a backup or to a new
+    // phone. The rules exclude every domain besides, as allowBackup="false" does for the whole app.
+    @Test
+    fun nothingIsBackedUp() {
+        val app = merged().children("application").single()
+        assertEquals("false", app.getAttributeNS(android, "allowBackup"))
+        assertEquals("@xml/data_extraction_rules", app.getAttributeNS(android, "dataExtractionRules"))
+        assertEquals("@xml/backup_rules", app.getAttributeNS(android, "fullBackupContent"))
+        val domains = setOf("root", "file", "database", "sharedpref", "external")
+        fun excluded(part: Element) = part.children("exclude").map { it.getAttribute("domain") to it.getAttribute("path") }.toSet()
+        val factory = DocumentBuilderFactory.newInstance()
+        val rules = factory.newDocumentBuilder().parse(File("src/main/res/xml/data_extraction_rules.xml")).documentElement
+        for (part in listOf("cloud-backup", "device-transfer")) {
+            assertEquals(part, domains.map { it to "." }.toSet(), excluded(rules.children(part).single()))
+            assertEquals("$part takes no include", emptyList<String>(), rules.children(part).single().children("include").map { it.name() })
+        }
+        val full = factory.newDocumentBuilder().parse(File("src/main/res/xml/backup_rules.xml")).documentElement
+        assertEquals("full-backup-content", domains.map { it to "." }.toSet(), excluded(full))
+        assertEquals(emptyList<String>(), full.children("include").map { it.name() })
     }
 
     // No font asked of a provider at the start either: no preloaded fonts,

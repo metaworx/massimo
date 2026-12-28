@@ -15,6 +15,7 @@
  * it reads the preview again, and Run… asks again about the new one.
  */
 
+import type { ComponentChildren } from "preact";
 import { useLang } from "./lang";
 import type { RepairPlan, RepairResult } from "../api";
 import { outcomeOf } from "./action";
@@ -61,7 +62,8 @@ export function repairOutcome(res: RepairResult): string {
 /**
  * PlanPreview is a preview p: its cost, its notes, the lines of its steps
  * in expert mode (a fold kept in st), a refusal for now (refused, its
- * text in the page's language, "" for none), and Run…, which asks before
+ * text in the page's language, "" for none), what the run says more of
+ * itself under its cost (info), and Run…, which asks before
  * it sends, naming the cost (Question, whose Cancel puts the focus back
  * on Run…). what names the run in the question ("Run Re-link?"); question
  * gives its own text and Yes where the run says more than that (the
@@ -72,7 +74,7 @@ export function repairOutcome(res: RepairResult): string {
  * halfway leaves), and Continue asks once more, in the same box. run
  * sends the run with the plan; busy turns Run… while it is sent.
  */
-export function PlanPreview({ p, st, what, kind, warn, question, refused, busy, run }: {
+export function PlanPreview({ p, st, what, kind, warn, question, refused, info, busy, run }: {
   p: RepairPlan;
   st: PlanState;
   what: string;
@@ -80,6 +82,7 @@ export function PlanPreview({ p, st, what, kind, warn, question, refused, busy, 
   warn?: boolean;
   question?: { text: string; yes: string };
   refused?: string;
+  info?: ComponentChildren;
   busy: boolean;
   run: () => Promise<void>;
 }) {
@@ -107,6 +110,7 @@ export function PlanPreview({ p, st, what, kind, warn, question, refused, busy, 
   return (
     <>
       <p class="small repair-cost">{cost}</p>
+      {info}
       {p.notes.map((n, i) => <p key={i} class="muted small repair-note">{n}</p>)}
       {lines.length > 0 && (
         <Fold cls="repair-lines expert-only" open={st.lines} onToggle={(o) => {

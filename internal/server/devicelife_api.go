@@ -339,7 +339,7 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 		// the rooms' rows as they are now; a room whose row is not known
 		// yet (the Cube's list not read again) is tried again, the move
 		// kept
-		from, to := rt.roomRowID(mv.left), rt.roomRowID(mv.room)
+		from, to := rt.roomRow(mv.left), rt.roomRow(mv.room)
 		if to == 0 || mv.left != 0 && from == 0 {
 			return refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
 		}
@@ -536,7 +536,9 @@ func (s *Server) runtimeOfRow(id int64) *runtime {
 // default) or "new", which ends the device's life at the move and
 // starts its next one in the new room. life goes with a room_id of a
 // room, 1..255: a move. It returns whether the move starts a new life.
-func lifeOnMove(life *string, roomID *int) (bool, error) {
+// newRoom says the body has room_name in place of room_id: a move into a
+// room made with it.
+func lifeOnMove(life *string, roomID *int, newRoom bool) (bool, error) {
 	if life == nil {
 		return false, nil
 	}
@@ -548,10 +550,10 @@ func lifeOnMove(life *string, roomID *int) (bool, error) {
 	default:
 		return false, fail(http.StatusBadRequest, "life must be \"keep\" or \"new\"")
 	}
-	if roomID == nil {
+	if roomID == nil && !newRoom {
 		return false, fail(http.StatusBadRequest, "life goes with room_id: it answers a move")
 	}
-	if newLife && (*roomID < 1 || *roomID > 255) {
+	if newLife && !newRoom && (*roomID < 1 || *roomID > 255) {
 		return false, fail(http.StatusBadRequest, "life new needs a room_id of a room, 1..255: the new life starts there")
 	}
 	return newLife, nil
@@ -645,7 +647,7 @@ func (s *Server) newLifeOnMove(ctx context.Context, rt *runtime, d store.Device,
 	}
 	rt.livesMu.Lock()
 	defer rt.livesMu.Unlock()
-	nd, err := rt.store.NewLifeOnMove(ctx, d.ID, d.RoomID, rt.roomRowID(room))
+	nd, err := rt.store.NewLifeOnMove(ctx, d.ID, d.RoomID, rt.roomRow(room))
 	labelsChanged()
 	if err != nil {
 		return "", fmt.Errorf("device %s: new life: %w", d.RFAddress, err)

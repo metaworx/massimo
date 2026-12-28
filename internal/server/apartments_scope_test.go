@@ -82,8 +82,8 @@ func (v viewRig) stayNow(t *testing.T, now time.Time, apt, who string) store.Sta
 	return s
 }
 
-// roomUIDs are the uids of the rooms an apartment's rooms route lists.
-func roomUIDs(rooms []map[string]any) []string {
+// listedRoomUIDs are the uids of the rooms an apartment's rooms route lists.
+func listedRoomUIDs(rooms []map[string]any) []string {
 	var out []string
 	for _, r := range rooms {
 		out = append(out, r["room_uid"].(string))
@@ -134,7 +134,7 @@ func TestScopedApartmentRoutes(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &rooms); err != nil {
 		t.Fatal(err)
 	}
-	if got := roomUIDs(rooms); !slices.Equal(got, casa) {
+	if got := listedRoomUIDs(rooms); !slices.Equal(got, casa) {
 		t.Fatalf("the guest's rooms %v, want %v", got, casa)
 	}
 	for _, sn := range []string{"KEQ0000100", "KEQ0000300", "KEQ0000400"} {
@@ -221,7 +221,7 @@ func TestScopedApartmentRoutes(t *testing.T) {
 		t.Errorf("the keeper's apartments: %d %v", code, all)
 	}
 	// and its rooms of casa and the keeper's are as they were
-	if got := roomUIDs(v.roomsOfCasa(t, v.keeper, "")); !slices.Equal(got, casa) {
+	if got := listedRoomUIDs(v.roomsOfCasa(t, v.keeper, "")); !slices.Equal(got, casa) {
 		t.Errorf("the keeper's rooms %v, want %v", got, casa)
 	}
 }
@@ -240,7 +240,7 @@ func TestScopedApartmentRoomsAreTheIntersection(t *testing.T) {
 	shared := v.room["KEQ0000300"][2] // duo holds it and casa too: the only room both have
 	code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments/duo/rooms", kimKey, "")
 	var rooms []map[string]any
-	if code != 200 || json.Unmarshal([]byte(text), &rooms) != nil || !slices.Equal(roomUIDs(rooms), []string{shared}) {
+	if code != 200 || json.Unmarshal([]byte(text), &rooms) != nil || !slices.Equal(listedRoomUIDs(rooms), []string{shared}) {
 		t.Errorf("kim's rooms of duo: %d %s", code, text)
 	}
 	// casa, which holds the room too, is its maker's apartment, not kim's

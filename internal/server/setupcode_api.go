@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -80,6 +81,21 @@ func codeAnswer(code string, c store.SetupCode) map[string]any {
 type factorCodeRequest struct {
 	// ReplacesPassword gives the code in place of the password, which goes.
 	ReplacesPassword bool `json:"replaces_password"`
+	// Life is how long the code is good for, in seconds (codeLife).
+	Life *int64 `json:"life"`
+}
+
+// codeLife is the life a request asks of a one-time code, in seconds; zero,
+// the store's SetupCodeLife, where it asks none (AP Apartments v1.6, D40-A).
+func codeLife(seconds *int64) (time.Duration, error) {
+	if seconds == nil {
+		return 0, nil
+	}
+	min, max := int64(store.SetupCodeMinLife/time.Second), int64(store.SetupCodeMaxLife/time.Second)
+	if *seconds < min || *seconds > max {
+		return 0, refuse(http.StatusBadRequest, codeCodeLifeBad, min, max)
+	}
+	return time.Duration(*seconds) * time.Second, nil
 }
 
 // postFactorCode handles POST /api/v1/users/{name}/second-factor/code: a
@@ -99,6 +115,10 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
+	}
+	life, err := codeLife(req.Life)
+	if err != nil {
+		return err
 	}
 	// whoever may set the password may make the plain code too (Block 31)
 	may := s.mayReset
@@ -130,9 +150,9 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 	if req.ReplacesPassword {
 		// Read before the sessions end, which takes what they subscribed.
 		told = s.partingPush(ctx, u.ID, factorCode, by)
-		code, c, err = st.GivePasswordCode(ctx, u.ID, p.user.ID)
+		code, c, err = st.GivePasswordCode(ctx, u.ID, p.user.ID, life)
 	} else {
-		code, c, err = st.MakeSetupCode(ctx, u.ID, store.SetupCodeUse{})
+		code, c, err = st.MakeSetupCode(ctx, u.ID, store.SetupCodeUse{Life: life})
 	}
 	if errors.Is(err, store.ErrHasFactor) {
 		return refuse(http.StatusConflict, code2FAExists)
@@ -148,7 +168,13 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	s.log.Info("one-time code made", "user", u.Name, "by", p.user.Name, "remote", s.clientIP(r))
 	s.tellFactor(u.ID, factorCode, by)
-	writeJSON(w, http.StatusOK, codeAnswer(code, c))
+	out := codeAnswer(code, c)
+	// A guest's new code in place of the password is shown as an invitation
+	// is, with the links and the QR code.
+	if req.ReplacesPassword && u.GuestRole {
+		s.invitationLinksOf(applink.ByCode(code), u.Name).into(out)
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 

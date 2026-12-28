@@ -4,7 +4,7 @@
 package server
 
 // What massimo store info and massimo config show, for a holder of the
-// capability settings (System settings → Maintenance): GET /api/v1/store
+// capability settings (☰ → System info): GET /api/v1/store
 // the store's file, schema, identities and rows; GET /api/v1/config the
 // settings in effect, which cmd/massimo gathers (SetConfigView) since it
 // knows the flags and the settings file. A secret's value never leaves

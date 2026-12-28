@@ -15,6 +15,8 @@ package server
 //	                                    of the user's own account; the callback
 //	                                    sends the page back with #oidc-link-confirm=<code>
 //	                                    or #oidc-link-error=<reason>
+//	POST /api/v1/login/second           {pending, provider, redirect} → {url}, a link
+//	                                    at the first sign-in (signin_provider.go)
 //	GET, POST, DELETE /api/v1/users/{name}/identities/link/pending/{code}
 //	                                    the link come back: shown, stored, dropped
 //
@@ -43,6 +45,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -107,6 +110,8 @@ type oidcStarted struct {
 	verifier string
 	redirect string // the page's address
 	linkUser int64  // a link of this user's, not a sign-in
+	step     string // a link for this pending step, not a sign-in
+	flow     int    // which of the step's starts this is
 	expires  time.Time
 }
 
@@ -346,19 +351,29 @@ func pageAddress(v string) (string, bool) {
 // none on a server without users.
 func (s *Server) loginProviders(w http.ResponseWriter, r *http.Request) error {
 	out := []map[string]string{}
-	if st := s.opts.Store; st != nil && s.authMode(r.Context()) == modeUsers {
-		list, err := st.Providers(r.Context())
-		if err != nil {
+	if s.opts.Store != nil && s.authMode(r.Context()) == modeUsers {
+		var err error
+		if out, err = s.enabledProviders(r.Context()); err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
-		}
-		for _, p := range list {
-			if p.Enabled {
-				out = append(out, map[string]string{"key": p.Key, "name": cmpOr(p.Name, p.Key)})
-			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// enabledProviders are the providers switched on, by key and name.
+func (s *Server) enabledProviders(ctx context.Context) ([]map[string]string, error) {
+	list, err := s.opts.Store.Providers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []map[string]string{}
+	for _, p := range list {
+		if p.Enabled {
+			out = append(out, map[string]string{"key": p.Key, "name": cmpOr(p.Name, p.Key)})
+		}
+	}
+	return out, nil
 }
 
 // cmpOr is the first of the strings that is not empty.
@@ -406,13 +421,13 @@ func (s *Server) oidcStartLogin(w http.ResponseWriter, r *http.Request) error {
 	if !ok || !p.Enabled {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
-	return s.oidcStartFlow(w, r, p, redirect, 0)
+	return s.oidcStartFlow(w, r, p, redirect, oidcStarted{})
 }
 
-// oidcStartFlow keeps a sign-in, or the link of the user linkUser,
-// started at the provider p and answers its authorization URL, with its
-// state, nonce and PKCE challenge.
-func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.AuthProvider, redirect string, linkUser int64) error {
+// oidcStartFlow keeps a sign-in, or the link what names (a user's, or a
+// pending step's), started at the provider p and answers its authorization
+// URL, with its state, nonce and PKCE challenge.
+func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.AuthProvider, redirect string, what oidcStarted) error {
 	ctx := r.Context()
 	d, err := s.oidcDiscover(ctx, p)
 	if err != nil {
@@ -420,8 +435,9 @@ func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.A
 		return refuseSaying(http.StatusBadGateway, fmt.Sprintf("provider %s: %v", p.Key, err), codeProviderUnreached, p.Key, err.Error())
 	}
 	now := time.Now()
-	started := &oidcStarted{provider: p.Key, nonce: randomID(), verifier: randomID() + randomID(), redirect: redirect, linkUser: linkUser,
-		expires: now.Add(oidcStartTTL)}
+	what.provider, what.nonce, what.verifier = p.Key, randomID(), randomID()+randomID()
+	what.redirect, what.expires = redirect, now.Add(oidcStartTTL)
+	started := &what
 	state, ok := s.oidc.start(started, now)
 	if !ok {
 		return passwordBusy(store.ErrBusy)
@@ -684,18 +700,18 @@ func autoRoleAllowed(ctx context.Context, st *store.Store, key string) error {
 }
 
 // nameChars are the characters a login name may not have.
-var nameChars = regexp.MustCompile(`[^a-z0-9._@-]+`)
+var nameChars = regexp.MustCompile(`[^a-z0-9` + regexp.QuoteMeta(store.UserNameSigns) + `]+`)
 
 // newUserName makes a login name of a provider's claim: lower case, the
-// characters a name may not have replaced, at most 60 bytes, starting
+// characters a name may not have replaced, at most store.MaxUserName, starting
 // with a letter or a digit; empty where nothing is left.
 func newUserName(v string) string {
 	v = nameChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(v)), "-")
-	v = strings.TrimLeft(v, "._@-")
-	if len(v) > 60 {
-		v = v[:60]
+	v = strings.TrimLeft(v, store.UserNameSigns)
+	if len(v) > store.MaxUserName {
+		v = v[:store.MaxUserName]
 	}
-	return strings.TrimRight(v, "._@-")
+	return strings.TrimRight(v, store.UserNameSigns)
 }
 
 // oidcUser finds the user of a provider's claims: by its subject, else
@@ -739,6 +755,13 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 		return store.User{}, 0, oidcRefused, nil
 	}
 	role := cmpOr(p.AutoRole, store.RoleViewer)
+	level, err := st.UserNames(ctx)
+	if err != nil {
+		return store.User{}, 0, "", err
+	}
+	if level != store.UserNamesAny {
+		return s.newAddressUser(ctx, p, c, role)
+	}
 	name := newUserName(c.PreferredUsername)
 	if name == "" {
 		name = newUserName(c.Email[:strings.LastIndexByte(c.Email, '@')])
@@ -758,6 +781,45 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 	return u, i.ID, "", nil
 }
 
+// newAddressUser creates the user of a provider's claims where
+// auth.user_names asks for an e-mail address: its name is the verified
+// e-mail, as it is, or no user is made. An address that is no name and
+// one that is taken are refused, none changed or suffixed to fit. Its
+// domain is not looked up, under email_mx neither: the provider has
+// verified the mailbox, and a DNS that fails would refuse the sign-in,
+// which counts against the caller's address.
+func (s *Server) newAddressUser(ctx context.Context, p store.AuthProvider, c oidcClaims, role string) (store.User, int64, string, error) {
+	st := s.opts.Store
+	refused := func(reason string, why error) (store.User, int64, string, error) {
+		s.log.Warn("api: a provider's user not created", "provider", p.Key, "error", why)
+		return store.User{}, 0, reason, nil
+	}
+	// Judged before it is lower-cased: a letter outside ASCII may fold to
+	// one inside it, and make another's address of this one.
+	name := ""
+	if !strings.ContainsFunc(c.Email, func(r rune) bool { return r > unicode.MaxASCII }) {
+		name = store.NormalName(c.Email)
+	}
+	if !store.EmailName(name) {
+		return refused(oidcRefused, fmt.Errorf("%w: %q", store.ErrNameNotEmail, c.Email))
+	}
+	if _, taken, err := st.User(ctx, name); err != nil {
+		return store.User{}, 0, "", err
+	} else if taken {
+		return refused(oidcRefused, fmt.Errorf("%w: %s", store.ErrUserExists, name))
+	}
+	u, i, err := st.AddIdentityUser(ctx, store.User{Name: name, DisplayName: strings.TrimSpace(c.Name), Role: role}, p.ID, c.Subject, c.Email)
+	switch {
+	case errors.Is(err, store.ErrUserExists):
+		return refused(oidcRefused, err)
+	case err != nil:
+		return store.User{}, 0, "", err
+	}
+	s.noteWayIn(ctx)
+	s.log.Info("user created by an OpenID Connect sign-in", "provider", p.Key, "user", u.Name, "role", u.Role)
+	return u, i.ID, "", nil
+}
+
 // oidcCallback handles GET /api/v1/login/oidc/callback, where the
 // provider sends the browser: the code traded, the user found, and the
 // browser sent back to the page with a one-time code in the fragment, or
@@ -769,6 +831,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	started, ok := s.oidc.takeStarted(q.Get("state"), time.Now())
 	if !ok {
 		return fail(http.StatusBadRequest, "no sign-in started under this state, or it took too long; sign in again from the page")
+	}
+	if started.step != "" {
+		return s.oidcStepCallback(w, r, started)
 	}
 	ip := s.clientIP(r)
 	back := func(fragment string) error {
@@ -911,7 +976,7 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	st := s.opts.Store
 	v := pendingLinkView{Provider: p.provider, ProviderName: p.provider, Subject: p.subject, Email: p.details.Email, Name: p.details.Name,
-		Username: p.details.Username, Groups: p.details.Groups, Replaces: []identityView{}, ExpiresAt: p.expires}
+		Username: p.details.Username, Groups: p.details.Groups, ExpiresAt: p.expires}
 	if v.Groups == nil {
 		v.Groups = []string{}
 	}
@@ -922,13 +987,21 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
-	for _, i := range list {
-		if i.ProviderID == p.providerID && i.Subject != p.subject {
-			v.Replaces = append(v.Replaces, viewIdentity(i))
-		}
-	}
+	v.Replaces = replacedBy(list, p.providerID, p.subject)
 	writeJSON(w, http.StatusOK, v)
 	return nil
+}
+
+// replacedBy are the identities of list that a link of the account subject
+// at the provider replaces (store.LinkIdentity); empty, not null, for none.
+func replacedBy(list []store.Identity, providerID int64, subject string) []identityView {
+	out := []identityView{}
+	for _, i := range list {
+		if i.ProviderID == providerID && i.Subject != subject {
+			out = append(out, viewIdentity(i))
+		}
+	}
+	return out
 }
 
 // confirmPendingLink handles POST /api/v1/users/{name}/identities/link/pending/{code}:
@@ -1012,7 +1085,7 @@ func (s *Server) oidcStartLink(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
 	auditSubject(r, map[string]any{"provider": p.Key, "user": u.Name})
-	return s.oidcStartFlow(w, r, p, redirect, u.ID)
+	return s.oidcStartFlow(w, r, p, redirect, oidcStarted{linkUser: u.ID})
 }
 
 // oidcFinishRequest is the body of POST /api/v1/login/oidc/finish.
