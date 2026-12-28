@@ -108,6 +108,7 @@ async function readToken() {
 // app's storage, is never written over (setToken, login.js).
 const MAINT_KEY = "massimo.maintenance";
 const MAINT_POLL_MS = 5000;
+const MAINT_STAYED_MS = 1000; // a page still here then after its reload() was not left
 
 // maintKept is the maintenance session of this tab, "" for none.
 function maintKept() {
@@ -211,8 +212,11 @@ async function watchMaintenance() {
     // out of reach: asked again
   }
   if (h && !h.maintenance) {
-    keepForReload(); // login.js
+    const takeBack = keepForReload(); // login.js
     location.reload();
+    // a reload the person refuses (unsaved changes) leaves the page: the
+    // browser's question holds the timer until it is answered
+    if (takeBack) setTimeout(takeBack, MAINT_STAYED_MS);
     return;
   }
   setTimeout(watchMaintenance, MAINT_POLL_MS);
@@ -1640,11 +1644,19 @@ function scopeDelay(until, now, skew, backoff) {
 // who is in again when it fires (rereadScope), and has the user's stays read where it holds some (ui/src/stays/). No timer runs for who
 // is not bounded or has no change coming, and none after a sign-out; there is no poll of who is in beside it. A new instant resets the
 // backoff (scopeDelay).
+let scopeSeen = null; // who is in at the last read: its apartments' uids, false for a user not limited; null before one and after a sign-out
 let cubelessSeen = null; // whether the page read no Cube route at the last read of who is in; null before one and after a sign-out
 function followScope() {
   if (scopeTimer) clearTimeout(scopeTimer);
   scopeTimer = null;
   if (MassimoParts.stays) MassimoParts.stays.follow();
+  const own = scopeApartments();
+  const uids = own && own.map((a) => a.uid);
+  // limited meanwhile, or an apartment less than before, drawn or not
+  if (uids && scopeSeen !== null && (scopeSeen === false || scopeSeen.some((uid) => !uids.includes(uid)))) forgetLost(scopeSeen);
+  // rooms drawn that are not the user's to see go whatever was read before (a read that failed in between, a sign-in again)
+  if (state.roomsOf && lostView(state.roomsOf)) forgetView(state.roomsOf);
+  scopeSeen = state.me ? uids || false : null;
   cubeModeFollows();
   const until = state.me && state.me.scope ? Date.parse(state.me.scope_until || "") : NaN;
   if (isNaN(until)) {
@@ -1698,8 +1710,7 @@ function rereadScope() {
       if (!ownsApartment(state.apt.uid)) await apartmentGone(false); // who is in was just read
       return;
     }
-    const own = scopeApartments();
-    if (own && own.length === 1 && hasCap("read")) selectApartment(own[0].uid, own[0].name || own[0].key);
+    selectOnlyApartment();
   })().finally(() => {
     if (scopeRead && scopeRead.promise === run) scopeRead = null;
   });
@@ -1858,6 +1869,80 @@ function selectCube(serial) {
   MassimoParts.backups.cubeChanged();
 }
 
+// refusedView is the view of the apartment the server refused (apartmentGone) while who is in has not been read since, which may still
+// name it; a read of who is in that answers clears it (takeMe, login.js).
+let refusedView = null;
+let refusedTimer = null;
+
+// lostView says whether the view, a Cube's serial or "apt:<uid>", is not who is in's to see: for a user limited to apartments alone, every
+// view but its apartments', and the one just refused. Whoever still reads the Cubes is told of every view.
+function lostView(view) {
+  return cubeless() && (view === refusedView || !scopeApartments().some((a) => "apt:" + a.uid === view));
+}
+
+// selectOnlyApartment shows the one apartment a bounded user has, never the one just refused; it says whether it did.
+function selectOnlyApartment() {
+  const own = scopeApartments();
+  if (!own || own.length !== 1 || !hasCap("read") || lostView("apt:" + own[0].uid)) return false;
+  selectApartment(own[0].uid, own[0].name || own[0].key);
+  return true;
+}
+
+// awaitWho reads who is in again after a refusal that no read has followed, waiting as for an instant passed (scopeDelay), until a read
+// answers, and goes on from there.
+function awaitWho(n, backoff) {
+  const d = scopeDelay(0, Date.now(), 0, backoff);
+  clearTimeout(refusedTimer);
+  refusedTimer = setTimeout(async () => {
+    if (!MassimoParts.stillSession(n)) return;
+    await loadMe(false).catch(() => {});
+    if (!MassimoParts.stillSession(n) || !state.me) return; // signed out meanwhile: the next sign-in reads who is in
+    if (refusedView) return awaitWho(n, d.backoff);
+    MassimoParts.header.loadApartments().catch(() => {});
+    if (!state.apt) selectOnlyApartment();
+  }, d.delay);
+}
+
+// forgetLost forgets, for a user limited to apartments that has lost some (a stay ended, an apartment taken away, the user limited
+// meanwhile: before is scopeSeen), what the page holds of them beside the tiles drawn (forgetView): the unsaved forms, what the messages
+// say, a stepped value still waiting (never sent), a wait for the thermostats and the log's lines. An outcome still on its way is not
+// said (showTileResult, rooms.js). A room that is also one of a view drawn and not lost keeps what is open on its tile.
+function forgetLost(before) {
+  const views = before ? before.map((uid) => "apt:" + uid) : [...state.cubes.map((c) => c.serial), state.roomsOf, viewOf()];
+  for (const view of views) if (view && lostView(view)) MassimoParts.rooms.forgetForms(view);
+  const drawn = new Set(state.roomsOf && !lostView(state.roomsOf) ? state.rooms.map(roomKey) : []); // rooms.js
+  for (const [key, ui] of Object.entries(state.ui)) {
+    if (!ui.at || !lostView(ui.at.view)) continue;
+    dropValue(ui); // rooms.js
+    if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
+    if (drawn.has(key)) Object.assign(ui, { awaiting: null, awaitTimer: null, result: null, at: null, room: null });
+    else delete state.ui[key];
+  }
+  clearToasts(); // components.js
+  forgetElsewhere(); // rooms.js
+  showMessage("");
+  showResult($("unlisted-msg"), "");
+  MassimoParts.log.apartmentGone();
+}
+
+// forgetView forgets the view, gone for who is in, where its rooms are the ones drawn: the tiles and what is open in them, the unsaved
+// forms, a stepped value still waiting (never sent) and a wait for the thermostats; and draws the page without it. Another view's rooms,
+// drawn while the one gone was only chosen, stay as they are.
+function forgetView(view) {
+  if (!view || state.roomsOf !== view) return;
+  for (const key of state.rooms.map(roomKey)) { // rooms.js
+    const ui = state.ui[key];
+    if (!ui) continue;
+    if (ui.timer) clearTimeout(ui.timer);
+    if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
+    delete state.ui[key];
+  }
+  Object.assign(state, { rooms: [], unlisted: [], roomsOf: null, details: {} });
+  MassimoParts.rooms.forget(view);
+  renderRooms(); // rooms.js
+  renderHomeNotice(); // the header with it (home.js)
+}
+
 // selectApartment chooses an apartment in place of a Cube, by its uid and its name as the picker's list gave it; the Cube chosen last stays
 // state.serial, and a reload restores the apartment (init). Its rooms load and its stream opens as a Cube's do.
 function selectApartment(uid, name) {
@@ -1882,19 +1967,19 @@ function selectApartment(uid, name) {
 // taken away): who is in and the picker's list are read again, and the one apartment a bounded user has now is shown, else the Cube chosen
 // last, the first where that is gone too; with read false who is in was read just now.
 async function apartmentGone(read = true) {
+  const gone = state.apt ? "apt:" + state.apt.uid : null;
   closeAptEvents();
   state.apt = null;
+  if (read) refusedView = gone; // the server said so; who is in may name it until read again
   MassimoParts.log.apartmentChosen(); // the view of setpoint changes ends with the apartment it was of
   forgetApartmentChoice();
+  forgetView(gone); // at once: nothing of it stays while the next view is read, or where there is none
   const n = MassimoParts.session();
   if (read) await loadMe(false).catch(() => {});
   await MassimoParts.header.loadApartments().catch(() => {});
-  if (!MassimoParts.stillSession(n) || state.apt) return;
-  const own = scopeApartments();
-  if (own && own.length === 1 && hasCap("read")) {
-    selectApartment(own[0].uid, own[0].name || own[0].key);
-    return;
-  }
+  if (!MassimoParts.stillSession(n)) return;
+  if (refusedView && cubeless()) awaitWho(n, 0); // who is in could not be read
+  if (state.apt || selectOnlyApartment()) return;
   await loadCubes().catch(() => {});
   if (state.serial) selectCube(state.serial);
   else refresh().catch(() => {});

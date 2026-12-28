@@ -2111,25 +2111,28 @@ Every room has a tile:
   the week programme's among them.
   They are read from the server's log at each opening,
   of the Cube that the tile is of,
+  or in an apartment's view of the apartment (never of a Cube),
+  as the log's view reads them there,
   so an offline Cube's stored ones show,
   and the box does not follow new ones while it is open.
   It says **Loading…**, **No setpoint changes**,
   or that the log cannot be loaded, with **Try again**.
   **More …** opens the log's view of the room or the device,
   the focus on its title;
-  where the header has another Cube chosen meanwhile, the tile's is chosen again.
+  where the header has another Cube or apartment chosen meanwhile,
+  the tile's own is chosen again.
   The focus is on **More …** as the box opens,
   the arrow keys move between the box's buttons,
   and Escape closes the box alone.
   A virtual WT, a window contact and an eco button have no such item,
   nor a room without a uid.
-  A chosen apartment's view has no such item, and so none for a user limited
-  to apartments, since a Cube's log is refused there
-  (the log's view reads the apartment's own).
+  In an apartment's view everyone who reads its log has the item,
+  a user limited to apartments too,
+  who sees the changes of the time of its stays
+  and reads "Someone else" for another user's.
   A role that may not lock, restructure or repair, a viewer or a guest,
   has this item in a room's or device's menu all the same:
   a viewer sees it alone.
-  A guest is limited to apartments and has none (above).
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
@@ -2168,8 +2171,9 @@ Every room has a tile:
   the row reads what greys them, the device's detail and the lives it may replace,
   only as its ⋯ opens, and nothing for a row whose menu stays shut;
   a row with no item has no ⋯, a role without a capability does not see its item.
-  A room's ⋯ in an apartment's view holds Boost, Lock and Unlock alone,
-  and is there where the role holds `setpoint` or `lock`.
+  A room's ⋯ in an apartment's view holds Boost, Lock, Unlock
+  and Setpoint changes alone, each for its role,
+  and is there where the room has an RT or WT.
   The log's line of the level says so, and who marked them:
   "Batteries ok (new batteries, before: low), by Anna".
   A device the Cube has not heard for some minutes keeps the values of its last report,
@@ -7365,6 +7369,13 @@ A read or ticket answered 404, or 403 with the code `capability_required`
 (`leavesApartment`): `apartmentGone` reads who is in and the choice's list again
 and shows the one apartment a bounded user has now, else the Cube chosen last;
 any other 403 keeps the choice.
+Where that read of who is in fails,
+a bounded user is not shown the refused apartment again:
+`awaitWho` reads who is in by the backoff of the scope's timer (`scopeDelay`)
+until a read answers, and no outcome for that apartment is said meanwhile (`lostView`).
+A bounded user who has lost an apartment, or is bounded meanwhile,
+loses what the page holds of it: the tiles (`forgetView`),
+the unsaved forms, the messages, a value still waiting and the log's lines (`forgetLost`).
 **The page of a user a stay bounds** (AP Apartments v1.4, Block 9, part 9f)
 is drawn from `me.scope`, `me.scope_until` and `me.has_stays` of `GET /api/v1/me`
 and from `GET /api/v1/me/stays`
@@ -7437,7 +7448,7 @@ the device rows' New batteries, Repair…, Replaces…, Restore settings
 and the life history, the virtual thermostat's row, a device's detail,
 and the configuration's Room, Devices and Copy tabs
 (`tabHidden` of `configuration.ts`);
-what is left is Boost, Lock and Unlock, the modes, the presets, Holiday,
+what is left is Boost, Lock, Unlock and Setpoint changes, the modes, the presets, Holiday,
 a device's Lock, and the Temperatures and Week programme tabs.
 
 **A user a stay bounds asks for no Cube**

@@ -18,6 +18,7 @@ import { computed, signal } from "@preact/signals";
 import { minuteNow } from "../shared/clock";
 import { cubelessOf } from "../shared/me";
 import { setAddress } from "../shared/pages";
+import { type RoomRead, roomSize, roomsPage } from "../shared/roomlog";
 import { session, stillSession } from "../shared/session";
 import { completeEntries, foldSetpoints, readSetpoints, rowKey, type SetpointEntry, type SetpointPages, type SetpointRow, setpointRow } from "../shared/setpoints";
 import { deviceKey } from "./address";
@@ -27,19 +28,6 @@ import { type SetpointsView, logState } from "./state";
 import { logRangeStart } from "./text";
 
 const NONE: SetpointPages = { rows: [], before: undefined, ended: false };
-
-/** ROOM_PAGE_MIN is the least a room's read backwards asks for, however many rooms share the page. */
-const ROOM_PAGE_MIN = 20;
-
-/** RoomRead is one room's log read backwards: the rows fetched and not yet shown, oldest first, the id to read before, and whether no more are. */
-interface RoomRead {
-  url: string;
-  room: string;
-  size: number;
-  held: LogEvent[];
-  before: number | undefined;
-  done: boolean;
-}
 
 /** ViewPages are what was read; of an apartment's view, how far each room is (RoomRead). */
 type ViewPages = SetpointPages & { rooms?: RoomRead[] };
@@ -154,7 +142,7 @@ function viewReads(v: SetpointsView, limit = LOG_PAGE): { url: string; room?: st
 /**
  * viewPage is one page of the view under the cursor and range of extra: a
  * Cube's, or forward an apartment's, its reads' rows by id, the oldest
- * LOG_PAGE of them (an apartment's backwards is roomsPage).
+ * LOG_PAGE of them (an apartment's backwards is shared/roomlog.ts roomsPage).
  */
 async function viewPage(v: SetpointsView, extra: string): Promise<LogEvent[]> {
   const pages = await Promise.all(viewReads(v).map(async (r) => {
@@ -168,39 +156,11 @@ async function viewPage(v: SetpointsView, extra: string): Promise<LogEvent[]> {
 
 /**
  * roomReads are the reads backwards of an apartment's view, none begun: each
- * room asks for its share of a page, ROOM_PAGE_MIN at least.
+ * room asks for its share of a page (shared/roomlog.ts roomSize).
  */
 function roomReads(v: SetpointsView): RoomRead[] {
-  const size = Math.max(ROOM_PAGE_MIN, Math.ceil(LOG_PAGE / Math.max(1, viewReads(v).length)));
+  const size = roomSize(viewReads(v).length);
   return viewReads(v, size).map((r) => ({ url: r.url, room: r.room || "", size, held: [], before: undefined, done: false }));
-}
-
-/**
- * roomsPage is the next page backwards of an apartment's view, oldest first,
- * empty at the end. A room is read on, from its own oldest row, once none of
- * its rows is held; and the rows given out are those down to the id to which
- * every room with more is read, so that none lies between two pages. It
- * writes what is held into rooms.
- */
-async function roomsPage(rooms: RoomRead[], extra: string): Promise<LogEvent[]> {
-  let out: LogEvent[] = [];
-  do {
-    await Promise.all(rooms.filter((r) => !r.done && !r.held.length).map(async (r) => {
-      const evs = (await api<LogEvent[]>("GET", r.url + extra + (r.before ? "&before=" + r.before : ""))) || [];
-      r.held = evs.map((e) => ({ ...e, apt_room: r.room }));
-      r.before = evs[0]?.id || r.before;
-      r.done = evs.length < r.size || !evs[0]?.id;
-    }));
-    const floor = Math.max(0, ...rooms.filter((r) => !r.done).map((r) => r.before || 0));
-    out = rooms.flatMap((r) => {
-      const at = r.held.findIndex((e) => (e.id || 0) >= floor);
-      if (at < 0) return [];
-      const given = r.held.slice(at);
-      r.held = r.held.slice(0, at);
-      return given;
-    });
-  } while (!out.length && rooms.some((r) => !r.done || r.held.length));
-  return out.sort((a, b) => (a.id || 0) - (b.id || 0));
 }
 
 /** read reads on from held until the view has want complete entries or the log ends; null where the answer came too late. */

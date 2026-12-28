@@ -29,7 +29,7 @@ export interface SetpointEvent {
   summary?: Record<string, any>;
   by?: { name: string; display_name?: string };
   real_user?: { display?: string };
-  /** The uid of the apartment's room the line was read for (log/setpointsStore.ts); the server sends none. */
+  /** The uid of the apartment's room the line was read for (shared/roomlog.ts); the server sends none. */
   apt_room?: string;
 }
 

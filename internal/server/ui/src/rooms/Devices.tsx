@@ -420,8 +420,8 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {isThermostat(d) && !virtual && can("lock") && (
             <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
           )}
-          {/* a device of an apartment's view, and a user limited to apartments, have no log of a Cube to read the list from */}
-          {!apt && !state.apt && isThermostat(d) && !virtual && <SetpointsItem cube={serial} device={d.serial || d.rf_address} name={name} />}
+          {/* an apartment's device is named by its radio address, the one name a scoped reader's lines have */}
+          {isThermostat(d) && !virtual && <SetpointsItem cube={apt ? undefined : serial} apt={room?.apt} device={apt ? d.rf_address : d.serial || d.rf_address} name={name} />}
           {!apt && !virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's

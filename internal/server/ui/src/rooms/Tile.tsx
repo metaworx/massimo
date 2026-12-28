@@ -48,7 +48,6 @@ import { inApartment, roomDom, roomScope } from "./route";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
 import { SetpointsItem } from "./SetpointList";
-import { can } from "../shared/me";
 import { SetValue } from "./SetValue";
 
 /** The tile's writes that set the room's setpoint (tileWrite's keys), beside those that lock. */
@@ -164,8 +163,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   });
   return (
     <>
-      {/* an apartment's room has Boost, Lock and Unlock alone: its ⋯ is there where the role holds one of them */}
-      <Dots cls={apt ? "apt-menu" + hid(!thermostats || !(can("setpoint") || can("lock"))) : thermostats === 0 && room.devices.length > 0 && !master ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
+      {/* an apartment's room has Boost, Lock, Unlock and Setpoint changes, all for its thermostats: its ⋯ is there where it has one */}
+      <Dots cls={apt ? "apt-menu" + hid(!thermostats) : thermostats === 0 && room.devices.length > 0 && !master ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
         summaryRef={remove.ref} busy={MENU_WRITES.has(ui.sending || "") || remove.sending.busy}>
         <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
           // A boost opens the valves by the thermostats' boost settings for
@@ -178,8 +177,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
-        {/* a chosen apartment's room, and a user limited to apartments, have no log of a Cube to read the list from */}
-        {!apt && !state.apt && thermostats > 0 && room.room_uid && <SetpointsItem cube={room.cubeSerial} room={room.room_uid} name={room.name} />}
+        {/* an apartment's room is read from the apartment's log, a Cube's from the Cube's */}
+        {thermostats > 0 && room.room_uid && <SetpointsItem cube={apt ? undefined : room.cubeSerial} apt={room.apt} room={room.room_uid} name={room.name} />}
         {!apt && (
           <>
             <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {

@@ -83,6 +83,11 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
  */
 let opening: { view: string; key: string; then: (room: PageRoom) => void } | null = null;
 
+/** dropOpening drops the request still waiting, at a view that is left for good. */
+export function dropOpening(): void {
+  opening = null;
+}
+
 /** viewNow names what the page shows the rooms of: "apt:<uid>" where an apartment is chosen, else the Cube's serial. */
 function viewNow(): string {
   return state.apt ? "apt:" + state.apt.uid : state.serial || "";

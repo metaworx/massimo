@@ -888,8 +888,6 @@ the page goes back to the Cube you chose before.
 Some things stay in the Cube's own view, which you reach by choosing the Cube:
 deleting a room, **Wake up**, **Repair…**, renaming a room,
 a device's New batteries, its replacement, its settings restore and its history,
-**Setpoint changes** in a room's or device's ⋯
-(an apartment's changes are in the log, at the address `#log?setpoints=all`),
 the **Devices**, **Room** and **Copy** tabs of a tile's cog,
 and the devices that are in no room.
 The header's Cube information (its clock, its radio budget and its problems)
@@ -1047,6 +1045,9 @@ The page never offers it the list of all apartments: it is shown its own.
   The view of setpoint changes (address `#log?setpoints=all`) lists who or what
   changed the temperatures in the apartment's rooms; a change by anyone but the
   guest or a user it made reads **Someone else**.
+  **Setpoint changes** in the ⋯ of a room, an RT or a WT lists the last three
+  of that room or device, and all of the last hour, in the same words;
+  **More …** opens the view of it.
   Other lines of the same moment in the log can show whether that was a person
   using Massimo or another program, but never who.
   The lines show no serial number, no name the Cube holds, no address or
