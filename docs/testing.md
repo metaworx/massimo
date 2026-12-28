@@ -58,6 +58,11 @@ the packages' tests), which a niceness does not reach.
 Nice inside WSL does not reach Windows,
 which schedules the whole virtual machine.
 
+`TestCommandReference` of `cmd/massimo` holds the command line's page,
+[docs/admin/cli.md](admin/cli.md), to the program:
+its generated parts, and every command, subcommand and flag its text names.
+`make cli-docs` rewrites the generated parts.
+
 CI on a branch needs no pull request:
 `gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
 `-f only='go ui'` runs the groups of jobs it names and
