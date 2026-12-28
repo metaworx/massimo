@@ -285,7 +285,7 @@ has fallen: where the budget that discards is older than ten minutes,
 the server reads it again by reconnecting, which takes no air time,
 once in ten minutes at most.
 
-A `massimo restore` through the proxy is a client too, held to the limits below.
+A `massimo restore -direct` through the proxy is a client too, held to the limits below.
 Its first radio command answered as discarded ends it,
 as at 80 % duty cycle or above,
 or while a settings run or a restore has the settings locked.
@@ -323,7 +323,7 @@ repeated ones counted as described above.
 A client with many addresses is not held back by these limits.
 
 Massimo's own senders keep to the rate of radio commands,
-so that a server or a `massimo restore` whose Cube is another server's proxy
+so that a server or a `massimo restore -direct` whose Cube is another server's proxy
 is not cut off:
 the queue sends 30 at once, then one each two seconds,
 its own `r:` resets and retries among them.
