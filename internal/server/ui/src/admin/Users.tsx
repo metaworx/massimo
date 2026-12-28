@@ -525,8 +525,8 @@ function UserPanel({ u }: { u: User }) {
       )}
       {ask.asking && what === "reset" && (
         <Question ask={ask} kind="warning" text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
-          const taken = await resetSecondFactor(u, removeKeys);
-          ask.done(!taken); // taken, the item is gone with the factor
+          await resetSecondFactor(u, removeKeys);
+          ask.done(); // taken, ⋯ stays though the item is gone with the factor
         }}>
           <ResetKeys name={u.name} remove={removeKeys} set={setRemoveKeys} />
         </Question>
