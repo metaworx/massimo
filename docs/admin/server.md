@@ -295,7 +295,7 @@ and announces itself on it at once.
 - The fixed proxy addresses added with `nmcli` stay on the interface when the box moves.
   On the new network they must be free and outside the router's DHCP range:
   remove them with `-ipv4.addresses` and add new ones as in
-[Install by hand](../install/linux.md#install-by-hand).
+  [Install by hand](../install/linux.md#install-by-hand).
   The address from DHCP itself follows the new router.
 - A Cube that was moved may still answer ping but not TCP 62910 or UDP
   23272 until it is power-cycled.

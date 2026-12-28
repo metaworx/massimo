@@ -10,7 +10,7 @@ Each release has a **flavour**, from the least stable to the most:
 `devel`, every commit of `main` whose tests passed;
 `nightly`, once a day the newest of those;
 `alpha`, the `vX.Y.Z-alpha.N` releases;
-later `beta` (`-beta.N`) and `stable` (a plain `vX.Y.Z`).
+later `beta` (`-beta.N`), `rc` (`-rc.N`) and `stable` (a plain `vX.Y.Z`).
 `devel` and `nightly` are one GitHub release each,
 `release/devel` and `release/nightly`, replaced in place by the next build;
 the others are a release per tag.
@@ -109,6 +109,8 @@ of any channel: the helper follows the channel the request names,
 `devel` and `nightly` included.
 Starting updates from the API needs a user created, or `MASSIMO_API_TOKEN` set.
 
+By hand, with the two files from `packaging/systemd/` of a checkout:
+
 ```bash
 sudo install -m 0644 massimo-update.path massimo-update.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -174,7 +176,8 @@ Windows needs no helper: the service runs as LocalSystem,
 which may shut the computer down,
 and only SYSTEM and the Administrators write its settings file.
 
-**By hand**, as for the update helper:
+**By hand**, as for the update helper,
+with the two files from `packaging/systemd/` of a checkout:
 
 ```bash
 sudo install -m 0644 massimo-reboot.path massimo-reboot.service /etc/systemd/system/

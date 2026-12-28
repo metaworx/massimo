@@ -119,6 +119,13 @@ then a restart, by the rule of
 as `-remove -purge` does,
 the key file and the server's local backups in `/var/lib/massimo` included;
 a local backup target in another directory is left alone.
+Before `apt purge`, copy the backups you want to keep off the box first,
+**and the key file `identity.key` with them**:
+without it a restore brings back no users and no sign-in,
+unless the backups hold it (`-key-in-backups`)
+([The key file](../admin/backup.md#the-key-file)).
+Check too that you still have the secret key that opens the backups:
+the server does not keep it.
 A box set up with `massimo install` keeps its own updater:
 the package refuses to install over it until `sudo massimo install -remove` has run,
 which keeps the settings and the store;
@@ -310,5 +317,5 @@ The file keeps its name, and the keyring package and the key stay as they are.
 
 - [Updating](../admin/updates.md): the channels, `massimo update`
   and the web UI's Update
-- [Linux](linux.md#install-with-massimo-install): `massimo install` and its options,
-  and how to uninstall
+- [Linux](linux.md), "Uninstall": removing the package or a `massimo install` service
+- [Linux](linux.md#install-with-massimo-install): `massimo install` and its options

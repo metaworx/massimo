@@ -116,7 +116,8 @@ sudo apt install ./massimo_<version>_arm64.deb
 (`0.19.0.alpha.2` for `v0.19.0-alpha.2`);
 take `_armhf` for a 32-bit Raspberry Pi OS, the Pi 1 included,
 and `_amd64` for a PC.
-The package creates the user and `/etc/massimo/env` to fill in,
+The package creates the user and `/etc/massimo/env`,
+which a first start needs nothing in,
 and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
@@ -236,6 +237,8 @@ sudo ./massimo-linux-armv6 install
 (`<tag>` is the release's tag, from the releases page;
 a `releases/latest/download/…` address skips pre-releases,
 so it finds nothing while there are only alphas.)
+Check the download against `SHA256SUMS` first, as in
+[Try it](#installing-on-linux), above.
 It installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`, its state directory `/var/lib/massimo`
 and `/etc/massimo/env` (the commented template,
@@ -441,6 +444,8 @@ and gives each call 30 seconds.
 It ran against the real API on 2026-11-08;
 the test runs it against a fake one.
 
+From a checkout of the source:
+
 ```bash
 sudo install -D -o _massimo -g _massimo -m 0755 packaging/acme-dns-hooks/infomaniak.sh /usr/local/lib/massimo/infomaniak.sh
 sudo install -o _massimo -g _massimo -m 0600 /dev/stdin /etc/massimo/infomaniak.token <<< "$INFOMANIAK_TOKEN"
@@ -458,6 +463,8 @@ a line `CLOUDFLARE_ZONE_ID=<id>` in `/etc/massimo/env` names it
 (the id is on the zone's overview page):
 the script gets every variable of the settings file but the `MASSIMO_` ones.
 The test runs it against a fake of Cloudflare's API.
+
+From a checkout of the source:
 
 ```bash
 sudo install -D -o _massimo -g _massimo -m 0755 packaging/acme-dns-hooks/cloudflare.sh /usr/local/lib/massimo/cloudflare.sh

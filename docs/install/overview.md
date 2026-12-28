@@ -28,9 +28,12 @@ and put its tag in place of `<tag>` on the platforms' pages.
 | `massimo-darwin-arm64` | Mac with Apple silicon |
 | `massimo-darwin-amd64` | Mac with an Intel processor |
 | `massimo_<version>_<arch>.deb` | the Linux binary as a Debian package: `amd64`, `arm64`, `armhf` (every 32-bit Raspberry Pi OS), see [Debian package](debian.md) |
-| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](../../app/README.md), and [Android](android.md) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it |
+| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](../../app/README.md), and [Android](android.md) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it, and the devel build's `massimo-android-devel.apk` |
 | `massimo-android-play.aab` | the same app as Google Play takes it, signed with the upload key; not for a phone |
 | `massimo-server-android.apk` | Massimo Server, the add-on to the app above that runs the server on the phone, for 64-bit ARM phones ([docs/user-manual.md](../user-manual.md#the-server-on-the-phone)); the nightly build's is `massimo-server-android-nightly.apk` and the devel build's `massimo-server-android-devel.apk`, beside the nightly app |
+
+The Android files are in a release only where the app's signing keys are set;
+the app and the add-on are signed with the app's key.
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_trust.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 **A binary is only as trustworthy as the place it came from.**
