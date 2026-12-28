@@ -2464,6 +2464,86 @@ def test_guest_role_switch(page, case, after_pages):
     show_view(page, "tiles")
 
 
+def test_guest_role_lacks_hint(page, case, after_pages):
+    """A role with guests that lacks a capability the built-in guest role
+    holds is told so under its switches, by the capability's label, in its
+    panel and in a new role's form; with the capability on, or without
+    guests, it is not (D29-D). Nothing is saved."""
+    key = f"lck{case.width}{case.lang}"
+    roles = api_call("GET", "api/v1/roles")["roles"]
+    guest = [r for r in roles if r["key"] == "guest"][0]["capabilities"]
+    assert "units.read" in guest, "the built-in guest sees the heating units"
+    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": sorted(set(guest) - {"units.read"} | {"guests"})})
+    try:
+        show_view(page, "system")
+        sel = f".role-panel[data-key='{key}']"
+        assert wait_until(page, f"!!document.querySelector(\"{sel}\")", 5), "the role is listed"
+        panel = page.locator(sel)
+        panel.locator("> summary").click()
+        open_fold(page, sel + " .role-caps-fold")
+        hint = panel.locator(".role-guest-lacks")
+        said = page.evaluate("(n) => t('roles.guestRoleLacks', { role: n, capabilities: t('cap.units.read') })",
+                             page.evaluate("() => roleLabel('guest')"))
+        assert hint.inner_text().strip() == said, f"the hint: {hint.inner_text()!r}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        units = panel.locator(".cap-grid .switch[title='units.read']")
+        units.click()
+        assert hint.count() == 0, "gone with units.read on"
+        units.click()
+        assert hint.count() == 1, "back with units.read off"
+        panel.locator(".cap-grid .switch[title='guests']").click()
+        assert hint.count() == 0, "none without guests"
+
+        card_dots(page, "sys-roles", "#role-add")
+        form = page.locator("#role-new")
+        form.wait_for()
+        lacks = form.locator(".role-guest-lacks")
+        assert lacks.count() == 0, "a new role without guests is told nothing"
+        form.locator(".cap-grid .switch[title='guests']").click()
+        assert page.evaluate("() => t('cap.units.read')") in lacks.inner_text(), f"told: {lacks.inner_text()!r}"
+        form.locator(".form-cancel").click()
+    finally:
+        after_pages(lambda: undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key)))
+    show_view(page, "tiles")
+
+
+def test_a_role_beyond_yours_is_named(page, case, watch, after_pages):
+    """A role_beyond_yours is said with the labels of the capabilities the
+    caller lacks (D29-D). The test answers the removal itself, with the
+    server's body; the server's refusal is TestBeyondYoursNamesWhatIsLacked's."""
+    name = f"byd-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "kept-pass"})
+    path = "**/api/v1/users/" + name
+
+    def refuse(route):
+        if route.request.method == "DELETE":
+            route.fulfill(status=403, content_type="application/json", body=json.dumps({
+                "error": "the role guest has capabilities yours lacks: units.read, lock",
+                "code": "role_beyond_yours", "params": {"role": "guest", "capability": ["lock", "units.read"]}}))
+        else:
+            route.continue_()
+
+    watch.expected.append(("/api/v1/users/" + name, 403))
+    safe_route(page, path, refuse)
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='%s']" % name)
+        panel.wait_for()
+        panel.locator("> summary").click()
+        choose_dots(panel, ".remove-user", own=True)
+        panel.locator(".confirm-box .confirm-yes").click()
+        said = page.evaluate("() => t('err.role_beyond_yours', { role: 'guest', capability: t('cap.lock') + '; ' + t('cap.units.read') })")
+        assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % said, 5), \
+            f"the users' line names them: {page.locator('#users-msg').text_content()}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the long words"
+    finally:
+        page.unroute(path)
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
 def name_msg(page, selector):
     """The name check's message under a field: its text, or None while
     hidden."""

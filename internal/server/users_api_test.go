@@ -777,6 +777,14 @@ func TestUsersRefusalsWithoutStorePrefix(t *testing.T) {
 	}
 }
 
+// What the rig's keeper, a holder of users, lacks of the roles operator and
+// manager, as role_beyond_yours names them.
+const (
+	operatorBeyondKeeper  = "the role operator has capabilities yours lacks: setpoint, lock, configure, discover, backup, units.control"
+	managerBeyondKeeper   = "the role manager has capabilities yours lacks: setpoint, lock, configure, rename, structure, pair, discover, backup, restore, repair, guests, passwords, restart, integrations, units.control, backup.retry"
+	managerLackedByKeeper = `{"capability":["setpoint","lock","configure","rename","structure","pair","discover","backup","restore","repair","guests","passwords","restart","integrations","units.control","backup.retry"],"role":"manager"}`
+)
+
 // The rank rule: a user changes only users whose role has no capability
 // its own lacks, and gives only such roles; nobody but an owner changes
 // an owner. passwords, the manager's by default, sets the password of
@@ -803,15 +811,15 @@ func TestRankRule(t *testing.T) {
 	}{
 		{"users, a viewer's password", keeper, "viewer1", `{"password":"v-pass-1"}`, 200, "", ""},
 		{"users, a viewer's name", keeper, "viewer1", `{"display_name":"V"}`, 200, "", ""},
-		{"users, an operator's password", keeper, "operator1", `{"password":"o-pass-1"}`, 403, "the role operator has capabilities yours lacks", "role_beyond_yours"},
-		{"users, a manager's role", keeper, "manager1", `{"role":"viewer"}`, 403, "the role manager has capabilities yours lacks", "role_beyond_yours"},
-		{"users, giving operator", keeper, "viewer1", `{"role":"operator"}`, 403, "the role operator has capabilities yours lacks", "role_beyond_yours"},
+		{"users, an operator's password", keeper, "operator1", `{"password":"o-pass-1"}`, 403, operatorBeyondKeeper, "role_beyond_yours"},
+		{"users, a manager's role", keeper, "manager1", `{"role":"viewer"}`, 403, managerBeyondKeeper, "role_beyond_yours"},
+		{"users, giving operator", keeper, "viewer1", `{"role":"operator"}`, 403, operatorBeyondKeeper, "role_beyond_yours"},
 		{"users, giving owner", keeper, "viewer1", `{"role":"owner"}`, 403, "only an owner gives the role owner", "role_owner_only"},
 		{"users, the owner's password", keeper, "owner", `{"password":"x-pass-1"}`, 403, "only an owner changes an owner", "user_owner_only"},
 		{"passwords, an operator's password", manager, "operator1", `{"password":"o-pass-2"}`, 200, "", ""},
 		{"passwords, an operator's name", manager, "operator1", `{"display_name":"O"}`, 403, `capability "users" required`, "capability_required"},
 		{"passwords, an operator's role", manager, "operator1", `{"role":"viewer"}`, 403, `capability "users" required`, "capability_required"},
-		{"passwords, a keeper's password", manager, "keeper1", `{"password":"k-pass-1"}`, 403, "the role keeper has capabilities yours lacks", "role_beyond_yours"},
+		{"passwords, a keeper's password", manager, "keeper1", `{"password":"k-pass-1"}`, 403, "the role keeper has capabilities yours lacks: users", "role_beyond_yours"},
 		{"owner, a manager's password", "secret", "manager1", `{"password":"m-pass-1"}`, 200, "", ""},
 	}
 	for _, c := range cases {
@@ -823,7 +831,7 @@ func TestRankRule(t *testing.T) {
 	if code, text := callAPI(t, ts, "POST", "/api/v1/users", keeper, `{"name":"x1","role":"owner"}`); !isRefusal(code, text, 403, "role_owner_only", "", "only an owner gives the role owner") {
 		t.Errorf("users, creating an owner: %d %s", code, text)
 	}
-	if code, text := callAPI(t, ts, "DELETE", users+"manager1", keeper, ""); !isRefusal(code, text, 403, "role_beyond_yours", `{"role":"manager"}`, "the role manager has capabilities yours lacks") {
+	if code, text := callAPI(t, ts, "DELETE", users+"manager1", keeper, ""); !isRefusal(code, text, 403, "role_beyond_yours", managerLackedByKeeper, managerBeyondKeeper) {
 		t.Errorf("users, removing a manager: %d %s", code, text)
 	}
 }
@@ -932,8 +940,9 @@ func TestAssignableRolesOfAnIntegrationsUser(t *testing.T) {
 	if got := listed(keeper)[system]; !slices.Equal(got, []string{store.RoleViewer}) {
 		t.Errorf("the keeper's choice for %s: %v, want viewer alone", system, got)
 	}
-	if code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+system, keeper, `{"role":"integration"}`); !isRefusal(code, text, 403, "role_beyond_yours", `{"role":"integration"}`,
-		"the role integration has capabilities yours lacks") {
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+system, keeper, `{"role":"integration"}`); !isRefusal(code, text, 403, "role_beyond_yours",
+		`{"capability":["setpoint","lock","configure","rename","structure","pair","discover","backup","restore","repair","guests","cubes","cubes.reboot","settings","update","restart","reboot","audit","units.control"],"role":"integration"}`,
+		"the role integration has capabilities yours lacks: setpoint, lock, configure, rename, structure, pair, discover, backup, restore, repair, guests, cubes, cubes.reboot, settings, update, restart, reboot, audit, units.control") {
 		t.Errorf("the keeper gives %s integration: %d %s", system, code, text)
 	}
 	// The integration's own key, which holds guests: guest alone, never
@@ -1264,12 +1273,12 @@ func TestWhoManagesAnIntegrationsUsers(t *testing.T) {
 	if got, text := code(holders[2], "PUT", "/api/v1/users/"+user, `{"role":"viewer"}`); got != 200 {
 		t.Errorf("the manager gives viewer: %d %s", got, text)
 	}
-	refused("the manager gives integration", holders[2], "PUT", "/api/v1/users/"+user, `{"role":"integration"}`, "the role integration has capabilities yours lacks", "role_beyond_yours")
+	refused("the manager gives integration", holders[2], "PUT", "/api/v1/users/"+user, `{"role":"integration"}`, "the role integration has capabilities yours lacks: cubes, cubes.reboot, settings, update, reboot, audit", "role_beyond_yours")
 	refused("the manager gives owner", holders[2], "PUT", "/api/v1/users/"+user, `{"role":"owner"}`, "only an owner gives the role owner", "role_owner_only")
 	refused("the manager gives operator", holders[2], "PUT", "/api/v1/users/"+user, `{"role":"operator"}`, "the role operator lies beyond the maximum of its integration", "role_beyond_integration")
 	// A holder of users and guests that does not outrank guest is told the rank.
 	refused("a holder of users and guests, an integration's guest", holder{name: "keepg", token: keepg}, "PUT", "/api/v1/users/"+guest, `{"disabled":true}`,
-		"the role guest has capabilities yours lacks", "role_beyond_yours")
+		"the role guest has capabilities yours lacks: setpoint, units.read", "role_beyond_yours")
 	// A call through an integration registers no password for a new name, which it may not add.
 	refused("the integration's key, a new name's registration", holders[5], "POST", "/api/v1/users/newname/register", `{"request":"AAAA"}`, through, "integration_own_users_only")
 	// The own name is the linked user's alone, not the call's through the integration.

@@ -1822,7 +1822,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_owner_only` | 403 | – | an owner changed by one who is no owner |
 | `user_holds_settings_key` | 409 | `user` | the removal of the user that holds the settings file's `MASSIMO_API_TOKEN` |
 | `integration_own_users_only` | 403 | – | a call through an integration for a user that is not its integration's |
-| `role_beyond_yours` | 403 | `role` | a user or a role with capabilities the caller's role lacks |
+| `role_beyond_yours` | 403 | `role`, `capability` | a user or a role with capabilities the caller's role lacks; `capability` is the list of those it lacks, in the capabilities' order (`["units.read"]`), and left out where none can be named (no such role, or a role changed while the request ran) |
 | `role_beyond_integration` | 403 | `role` | a role beyond the maximum of the user's integration |
 | `role_integration_only` | 403 | – | the role `integration` for a user that is no integration's |
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |

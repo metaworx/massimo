@@ -4849,6 +4849,13 @@ settings forms and have none of it.
   always limited to its apartments, sees nothing until it is in one and holds
   only the guest capabilities (those outside them show off and cannot be
   changed, and saving takes them out of the set);
+  below the switches, in a role's panel and in a new role's form,
+  a role with `guests` that lacks a capability the built-in guest role holds
+  (`units.read` for a role made since the units came)
+  is told that its users cannot invite or manage users of that role,
+  naming the capabilities it lacks, until they are switched on
+  (D29-D, AP HeatSource; no refusal, and Save is not held back;
+  not on the built-in guest's own panel, nor where it is no guest role);
   turning it on for a role with users asks first from **Save**, naming how
   many then see only their own apartments, and turning it off asks for the
   password

@@ -750,7 +750,10 @@ function refusalText(obj, serial, fallback) {
   const o = obj && typeof obj === "object" ? obj : {};
   if (typeof o.code === "string" && o.code) {
     // a settings lock told to a user limited to apartments names no run
-    const key = "err." + o.code + (o.code === "config_locked" && !(o.params && o.params.run) ? ".unnamed" : "");
+    // and a role beyond the caller's whose missing capabilities are not named, none
+    const unnamed = (o.code === "config_locked" && !(o.params && o.params.run)) ||
+      (o.code === "role_beyond_yours" && !(o.params && o.params.capability));
+    const key = "err." + o.code + (unnamed ? ".unnamed" : "");
     if (t(key) !== key) {
       const params = refusalParams(o.params, serial, o.code);
       const durations = Object.prototype.hasOwnProperty.call(REFUSAL_DURATIONS, o.code) ? REFUSAL_DURATIONS[o.code] : [];
@@ -795,6 +798,9 @@ function refusalParams(params, serial, code) {
       out[k] = r ? r.name : String(v);
     } else if (k === "device" && own) {
       out[k] = device(v);
+    } else if (code === "role_beyond_yours") {
+      // the capabilities by their labels, joined by ";" since a label may hold commas; the role's key as it is
+      out[k] = Array.isArray(v) ? v.map((c) => t("cap." + c)).join("; ") : String(v);
     } else if (Array.isArray(v)) {
       out[k] = v.map((x) => (k === "devices" && own ? device(x) : token(x))).join(", ");
     } else if (v && typeof v === "object") {
