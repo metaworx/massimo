@@ -16,17 +16,48 @@ saves rooms, device names, thermostat settings, week programs, NTP servers
 and time zone rules, together with the raw protocol lines, as JSON or YAML.
 
 ```bash
-massimo restore -addr <cube-ip> -from backup.yaml -dry-run
+massimo restore -from backup.yaml -dry-run
 ```
 
 compares a backup (which may be edited by hand) with the Cube and shows what
 would be written;
-without `-dry-run` it asks and then sends only the differences,
-respecting the radio duty cycle.
+without `-dry-run` it asks and then has only the differences sent.
+
+The server running on this computer does the restore, as the web UI does:
+it counts the changes it still has on their way,
+waits for the radio duty cycle and goes on by itself,
+and locks what the restore writes.
+The command finds it by the data directory (`-data`, `MASSIMO_DATA`),
+takes the Cube by `-sn`, by `-addr` (the Cube's address or its proxy's)
+or, with neither, the only one the server manages,
+and watches the restore with a line for each step and each wait.
+Ctrl-C ends only the watching; the restore goes on,
+and is aborted on the Cube's **Backup and restore** page or with
+`DELETE /api/v1/cubes/{sn}/restore`.
+It exits with a code other than 0 where the restore failed,
+was aborted or interrupted, or nothing was sent because of a refusal.
+
+The key shown to the server is `MASSIMO_API_TOKEN`,
+from the environment or the settings file:
+none on an open server, else an API key with the capability `restore`.
+`-gap` has no effect there, and `-show-hidden` none either:
+the server paces its commands and has its own list of hidden devices.
+
+`-direct` sends the restore straight to the Cube instead, without the server:
+
+```bash
+massimo restore -direct -addr <cube-ip> -from backup.yaml
+```
+
+It is needed where no server runs on this computer
+and for a Cube the server does not manage;
+without it the command is refused there and sends nothing.
+`-dry-run` works in both cases without `-direct`.
 A device shows a changed setting or week program only minutes later,
-and the command does not know what a running server has on its way:
-after a change, run it again a few minutes later,
-or restore in the web UI, which counts such changes.
+and a command that goes straight to the Cube does not know
+what a server elsewhere has on its way:
+after a change, run it again a few minutes later.
+
 Each device's live state (mode, setpoint, measured temperature,
 valve) is in the file for information;
 `-state` re-applies mode and setpoint too.

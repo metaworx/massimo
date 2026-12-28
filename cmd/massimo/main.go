@@ -175,7 +175,7 @@ commands:
   watch           stay connected to a Cube and print state changes
   status          show every device, its state and which rooms accept commands
   backup          save the Cube's configuration to a JSON or YAML file
-  restore         write a backup back to the Cube (only the differences)
+  restore         write a backup back to the Cube (only the differences), through the server here or with -direct
   fakecube        serve a recorded greeting as if it were a Cube, for tests
   discover        list the Cubes on the local network (UDP broadcast)
   netconfig       show or set a Cube's network configuration (static or DHCP; see its -h)
