@@ -9,7 +9,10 @@ package store
 // nothing a backup says of itself: who signed it, or from when its passwords
 // count.
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 // keepMailStanding notes, before the restore replaces anything, what each
 // account has that the wait rests on: its stored password, whether it is an
@@ -22,6 +25,43 @@ func (r *restorer) keepMailStanding(ctx context.Context) error {
 	return err
 }
 
+// readableMailWaits writes every time the restore brought as the store
+// writes one, since the waits are compared as text. One that cannot be read,
+// which would refuse its account until the box writes its password, becomes
+// a wait from the restore.
+func (r *restorer) readableMailWaits(ctx context.Context) error {
+	rows, err := r.tx.QueryContext(ctx, `SELECT id, password_mail_from FROM main.users WHERE password_mail_from IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	other := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var at sql.NullString
+		if err := rows.Scan(&id, &at); err != nil {
+			return err
+		}
+		want := r.s.mailWaitEnd()
+		if t := parseTime(at); !t.IsZero() {
+			want = formatTime(t)
+		}
+		if want != at.String {
+			other[id] = want
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for id, at := range other {
+		if _, err := r.exec(ctx, `UPDATE main.users SET password_mail_from = ? WHERE id = ?`, at, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // noteMailWaits writes every account's wait as the restore leaves it. The
 // account is the live one of the same uuid, not of the same name, which
 // whoever makes a backup chooses as they like. With the stored password it
@@ -30,6 +70,9 @@ func (r *restorer) keepMailStanding(ctx context.Context) error {
 // owner, waits from the restore. An exempt restore starts no wait: every
 // account keeps the later of the two.
 func (r *restorer) noteMailWaits(ctx context.Context, exempt bool) error {
+	if err := r.readableMailWaits(ctx); err != nil {
+		return err
+	}
 	const owner = `EXISTS (SELECT 1 FROM main.roles o WHERE o.id = users.role_id AND o.key = '` + RoleOwner + `')`
 	const live = `(SELECT counts FROM temp.mail_standing w WHERE w.uuid = users.uuid)`
 	// later is the later of two waits, either of them none

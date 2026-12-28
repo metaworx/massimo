@@ -5,6 +5,8 @@ package serverbackup
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,6 +26,19 @@ func olgaCounts(t *testing.T, c *Catalogue) time.Time {
 		t.Fatal(err)
 	}
 	return at
+}
+
+// writeTime writes olga's time in st's database as a backup's maker may.
+func writeTime(t *testing.T, st *store.Store, at string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(store.Path(st.Dir())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(context.Background(), `UPDATE users SET password_mail_from = ? WHERE name = 'olga'`, at); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // waits fails unless olga waits a day from a time since before.
@@ -75,6 +90,47 @@ func TestRestoreMailWait(t *testing.T) {
 		}
 		waits(t, "the second restore", side.c, before)
 	})
+
+	// on a server in use: the maker's next backup, which this box's keys
+	// then verify, ends and shortens no wait, whatever time it gives
+	for name, c := range map[string]struct {
+		time, password string
+	}{
+		"the same password, an early time": {time: "2000-01-01T00:00:00.000Z"},
+		"the same password, an empty time": {},
+		"another password":                 {time: "2000-01-01T00:00:00.000Z", password: "the maker's password 2"},
+	} {
+		t.Run("a second backup with "+name, func(t *testing.T) {
+			t.Parallel()
+			old, path, key := oldBox(t)
+			side := inUse(t)
+			before := time.Now()
+			if _, err := side.c.Restore(ctx, RestoreOptions{File: path, Key: key, Scopes: []string{ScopeUsers}}); err != nil {
+				t.Fatal(err)
+			}
+			first := olgaCounts(t, side.c)
+			side.c.Store = reopenSide(t, side)
+			if c.password != "" {
+				if err := old.SetPassword(ctx, "olga", c.password, store.FromBox); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeTime(t, old, c.time)
+			k, _ := GenerateKey(KindX25519)
+			k.Recipient.Label = "safe"
+			second, _ := write(t, old, Inputs{KeyInBackups: true}, k.Recipient)
+			before2 := time.Now()
+			if _, err := side.c.Restore(ctx, RestoreOptions{File: second, Key: k.File(time.Now()), Scopes: []string{ScopeUsers}}); err != nil {
+				t.Fatal(err)
+			}
+			waits(t, "the first restore", side.c, before)
+			if c.password != "" {
+				waits(t, "the second restore", side.c, before2)
+			} else if at := olgaCounts(t, side.c); !at.Equal(first) {
+				t.Errorf("counts from %v, the first restore gave %v", at, first)
+			}
+		})
+	}
 
 	// the command's restore on the box starts none; the same backup
 	// restored as a route does starts one

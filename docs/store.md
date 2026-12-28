@@ -4907,6 +4907,8 @@ None starts where the command restores into the store itself
 (`RestoreSelection.OnBox`), or where the server, read before anything
 is replaced, never had a way in:
 every account then keeps the later of the two waits.
+Every time the restore brought is written as the store writes one;
+one that cannot be read becomes 24 hours from the restore.
 A restore that leaves a way in latches `auth.way_in`,
 whether or not the backup had the latch
 (docs/api-v1.md, "Mail", "The wait").
