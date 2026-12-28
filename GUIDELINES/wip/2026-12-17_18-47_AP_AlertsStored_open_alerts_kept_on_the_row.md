@@ -1,4 +1,4 @@
-# AP AlertsStored v1.13: Open alerts kept on the row
+# AP AlertsStored v1.16: Open alerts kept on the row
 
 ## TL;DR
 
@@ -28,7 +28,9 @@ and the list reads only the open rows.
   and so do failed and unconfirmed commands (D13-A)
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
-- Block 1 merged (#1082); Blocks 2 and 3 built, Block 2's pull request next
+- Blocks 1 and 2 merged (#1082, #1092); Block 3 built, its pull request next
+- open, a follow-up: a proxy client's repeated failed `command` rows counted
+  in one row (D14-A); the plan does not retire without it done or carried over
 - `massimo maintenance off` settles the maintenance warning too
   (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
@@ -71,6 +73,7 @@ not how; the options below are the plan's.
 | D8-A | Pruning keeps the open alerts that a person has to settle. | 2026-12-25 |
 | D10-D | Floods of proxy alert rows from a LAN client: a rate limit with a count row, built under AP ProxyLimits; it does not hold this plan. | 2026-12-25 |
 | D13-A | Open `command` and `unconfirmed` alerts age out after `log.keep_days` too. It narrows D8-A for these two kinds. | 2026-12-28 |
+| D14-A | Block 2 merges as it is; a follow-up folds a proxy client's repeated failed `command` rows into one counted row. | 2026-12-28 |
 
 **The release.**
 v1.1 named 0.20 (the owner, 2026-12-20).
@@ -339,6 +342,33 @@ The owner, 2026-12-25: D7-A and D8-A.
   The prune does not use it: it walks `log_cube_time`
   and asks each row's kind, of a list that is two longer.
 
+### What an acknowledged command reads, taken at v1.14
+
+- **D14.
+  What bounds the open failed room commands that an acknowledged one reads?**
+  A command acknowledged settles the failed ones of its device and key.
+  A room's commands name no device, so each one acknowledged reads every open
+  failed room command of its Cube, in the transaction that writes its line.
+  Measured by the reviewer of Block 2 on 2026-12-28,
+  on the owner's workstation at `nice` 10:
+
+  | Open failed room commands | One acknowledged takes |
+  |---|---|
+  | 43 000, a day of one LAN address | about 0.9 s |
+  | 130 000 | 2.6 s |
+
+  D13-A bounds them by `log.keep_days`, not within that time.
+  The proxy's own lines are counted by `proxyCounter` (AP ProxyLimits, Block 1),
+  but the `command` rows of its clients come from the queue and do not pass it.
+  - **A (taken; the owner, 2026-12-28).**
+    Block 2 merges as it is.
+    A follow-up folds repeated failed `command` rows of proxy clients into one
+    counted row, as D10-D has it for the proxy's own lines ("Open points").
+  - B, not taken.
+    The folding is built into Block 2.
+  - C, not taken.
+    Only commands to the address 000000 are refused, before a row is written.
+
 ### Asked at v1.0
 
 Asked at v1.0 and taken at v1.1 (D1-A, D2-A, D3-A, D4-A),
@@ -486,7 +516,7 @@ the next free number as B and another block as C; B is taken, above.
     It comes from one SQL aggregate over the reader's open rows.
     Where the aggregate cannot tell, the server looks on:
     a guests' manager's failed sign-ins, whose names are in the lines' JSON,
-    and the holds and lockouts that may have ended.
+    and the holds, lockouts and settings runs that may have ended.
     This differs from today for a reader without `seen=true`,
     whose `level` was of the unseen alerts alone; the web UI sends `seen=true`.
     v1.2's reading (the level of what the request selects) is withdrawn.
@@ -867,14 +897,14 @@ merging it is the owner's (Discussion, "The run").
 - **The migration's number** is `<N>` below: 0303, `min_reader` 303
   ("The number and `main` at v1.10").
 - **What is built.**
-  Blocks 1 to 3 are built and committed locally (`claude/alertsstored-b1`,
-  `-b2`, `-b3`), with 0301 and with D9-A:
+  Blocks 1 and 2 are merged (#1082, #1092);
+  Block 3 is built and committed locally (`claude/alertsstored-b3`).
+  D9-A is built with
   the one index above, and `byAge` on the rules of `login_failed`,
   `proxy_discarded` and `proxy_delete_refused` (`settleRules`),
   which the prune reads;
   since v1.12 on `proxy_reset_refused`,
   and since v1.13 on `command` and `unconfirmed` (D13-A).
-  Block 1 is merged.
   The plan's text follows them where it says "as built".
   The Fable review's check of the last state ("merge:
   The alert store's smaller plan test into the documents' branch") found nothing
@@ -887,6 +917,7 @@ merging it is the owner's (Discussion, "The run").
   `store.sql`, `docs/store.md`, the tests, the fixture script and the fragment,
   in one commit, and the store's tests run again;
   the loader refuses two files of one number, so it cannot be missed.
+  Done: Block 1 is merged with 0303, after `main`'s 0302.
 
 ### Block 1: Store
 
@@ -1105,8 +1136,18 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 ### Open points
 
 - No decision is open.
-- The number check, against `origin/main`, stands before Block 1's pull
-  request and its merge.
+- **The follow-up of D14-A is not built, and must not be lost.**
+  Repeated failed `command` rows of a LAN proxy client become one counted row,
+  the first written at once and the equal ones of a window counted,
+  after AP ProxyLimits' D10-D and its `proxyCounter`,
+  which those rows do not pass today.
+  The counted row keeps the device and the key,
+  so that a later acknowledged command still settles it.
+  Whoever builds it measures an acknowledged room command again
+  (Discussion, D14).
+  This plan retires only once it is built,
+  or once another plan has taken it over and says so in its own text;
+  the gate that offers the retirement names it.
 - **The Pi 1 pass mark** of the migration's statements (Analysis,
   "Measured in Block 1"), 30 s.
   Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
@@ -1125,7 +1166,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.13`
+The plan: `chore(aps): +AlertsStored v1.16`
 
 Block 1:
 
@@ -1231,3 +1272,15 @@ Assisted-by: claude-code:claude-opus-5-6
   which narrows D8-A for these two kinds; the index stays.
   The server backups' card reads the alerts' pages and asks again on `pending`
   ("The command line and `main` at v1.12").
+- v1.14 (2026-12-28): D14 asked and D14-A taken:
+  Block 2 merges as it is, and a follow-up counts a proxy client's repeated
+  failed `command` rows in one row; it is an open point that the retirement
+  waits for. Block 3's documents say which kinds go by their age.
+- v1.15 (2026-12-28): Block 2 is merged (#1092), and `main` into Block 3,
+  whose pull request is next.
+  The follow-up of D14-A stays open ("Open points").
+- v1.16 (2026-12-28): the number check is no longer open,
+  Block 1 being merged with 0303.
+  Block 3's documents corrected after its review:
+  what the prune takes, how the list, `/me` and a settle each read the open rows,
+  and the three kinds that end by their time.

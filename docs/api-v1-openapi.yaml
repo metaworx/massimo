@@ -4991,8 +4991,9 @@ paths:
         Every Cube's and the server's warnings and errors that no later
         event has settled: a disconnect by the next connect, a command by
         the same command acknowledged, a failed backup by the next one;
-        a hold and a lockout once they end; a kind without a counterpart
-        or an end by a person's settle (POST
+        a hold and a lockout once they end, and a settings run
+        (config_run) as it is written, so that it is never among them; a
+        kind without a counterpart or an end by a person's settle (POST
         /api/v1/log/alerts/{id}/settle), for everyone, and such an alert
         carries settle; so do a command, an unconfirmed write and a
         wall_reset, settled by their counterpart or a person's settle,

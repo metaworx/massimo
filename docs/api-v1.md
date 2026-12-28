@@ -8455,6 +8455,7 @@ of the same Cube, or of the server for the server's own:
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below); it leaves the log after `log.keep_days` all the same |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
+| `config_run`, a settings run that ended with a room failed, partial or unknown | its own time: it has ended as it is written, and is never among the alerts |
 | `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -8538,7 +8539,7 @@ and where it found none and older ones follow, `level` is `warn`,
 though none of them may be the caller's.
 That takes more than 10,000 open failed sign-ins,
 of a caller with `guests` and without `audit` or `users`,
-or as many holds or lockouts that have ended.
+or as many holds, lockouts or settings runs that have ended.
 
 The answer is a page:
 the newest alerts, `limit` of the log's at most (1 to 1000, 1000 without it).
