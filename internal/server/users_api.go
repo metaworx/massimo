@@ -669,7 +669,8 @@ func beyondYours(role string, missing []string) error {
 	if len(missing) == 0 {
 		he := err.(*httpError)
 		delete(he.params, "capability")
-		he.msg = "the role " + role + " has capabilities yours lacks"
+		// the code's sentence without its list
+		he.msg = fmt.Sprintf(strings.TrimSuffix(codeRoleBeyondYours.format, ": %s"), role)
 	}
 	return err
 }
@@ -1799,7 +1800,8 @@ func (s *Server) keyOnlyOn(r *http.Request, was store.User, a access) func(store
 // roleMoved is the refusal of a user whose role is no longer the one the rank
 // rule was asked of: the answers of rankFail for a role the caller does not
 // outrank, given without asking the rule, which would read the role from the
-// store, and so naming no capability. The caller may ask again: the rule then reads the role it is now.
+// store, and so naming no capability. The caller may ask again: the rule then
+// reads the role it is now.
 func roleMoved(role string) error {
 	if role == store.RoleOwner {
 		return refuse(http.StatusForbidden, codeUserOwnerOnly)

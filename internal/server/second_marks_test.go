@@ -295,6 +295,14 @@ func TestLimitedSessionRefusedInside(t *testing.T) {
 		r.wantCode(t, c.what, c.method, c.path, limited, c.body, 403, c.code)
 	}
 	r.wantCode(t, "a user within the unmarked set", "PUT", "/api/v1/users/vera", limited, `{"display_name":"Vera"}`, 200, "")
+	// role_beyond_yours names what the session's role lacks (pair), not what
+	// it holds and its second factor withholds (lock).
+	r.role(t, "mixed", "read", "lock", "pair")
+	r.withPassword(t, "max", "mixed")
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/users/max", limited, `{"disabled":true}`); !isRefusal(code, text, 403, "role_beyond_yours",
+		`{"capability":["pair"],"role":"mixed"}`, "the role mixed has capabilities yours lacks: pair") {
+		t.Errorf("a role with a marked capability and one lacked: %d %s", code, text)
+	}
 }
 
 // Every refusal of a missing capability is made by refuseCapability, which

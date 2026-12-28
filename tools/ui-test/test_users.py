@@ -2510,18 +2510,21 @@ def test_guest_role_lacks_hint(page, case, after_pages):
 
 def test_a_role_beyond_yours_is_named(page, case, watch, after_pages):
     """A role_beyond_yours is said with the labels of the capabilities the
-    caller lacks (D29-D). The test answers the removal itself, with the
-    server's body; the server's refusal is TestBeyondYoursNamesWhatIsLacked's."""
+    caller lacks (D29-D), and without the parameter as the sentence alone.
+    The test answers the removal itself, with the server's body; the server's
+    refusal is TestBeyondYoursNamesWhatIsLacked's."""
     name = f"byd-{case.width}-{case.lang}"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "kept-pass"})
     path = "**/api/v1/users/" + name
+    sentence = "the role guest has capabilities yours lacks"
+    answers = [{"error": sentence + ": lock, units.read", "code": "role_beyond_yours",
+                "params": {"role": "guest", "capability": ["lock", "units.read"]}},
+               {"error": sentence, "code": "role_beyond_yours", "params": {"role": "guest"}}]
 
     def refuse(route):
         if route.request.method == "DELETE":
-            route.fulfill(status=403, content_type="application/json", body=json.dumps({
-                "error": "the role guest has capabilities yours lacks: units.read, lock",
-                "code": "role_beyond_yours", "params": {"role": "guest", "capability": ["lock", "units.read"]}}))
+            route.fulfill(status=403, content_type="application/json", body=json.dumps(answers.pop(0)))
         else:
             route.continue_()
 
@@ -2537,7 +2540,16 @@ def test_a_role_beyond_yours_is_named(page, case, watch, after_pages):
         said = page.evaluate("() => t('err.role_beyond_yours', { role: 'guest', capability: t('cap.lock') + '; ' + t('cap.units.read') })")
         assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % said, 5), \
             f"the users' line names them: {page.locator('#users-msg').text_content()}"
+        line = page.locator("#users-msg")
+        for label in page.evaluate("() => [t('cap.lock'), t('cap.units.read')]"):
+            assert label in line.text_content(), f"the label {label!r}: {line.text_content()}"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the long words"
+        choose_dots(panel, ".remove-user", own=True)
+        panel.locator(".confirm-box .confirm-yes").click()
+        unnamed = page.evaluate("() => t('err.role_beyond_yours.unnamed', { role: 'guest' })")
+        assert unnamed != "err.role_beyond_yours.unnamed" and "{" not in unnamed, f"the page has the text: {unnamed!r}"
+        assert wait_until(page, "document.getElementById('users-msg').textContent === %r" % f"{name}: {unnamed}", 5), \
+            f"the sentence alone: {line.text_content()}"
     finally:
         page.unroute(path)
         after_pages(lambda: remove_user(name))

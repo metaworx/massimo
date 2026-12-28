@@ -1,2 +1,3 @@
-- A refusal over a role beyond yours names the capabilities yours lacks,
-  and the role editor says when `guests` cannot reach built-in guests.
+- A refusal over a role beyond yours names the capabilities yours lacks;
+  the role editor says which capabilities a role with `guests` lacks to
+  manage built-in guests.
