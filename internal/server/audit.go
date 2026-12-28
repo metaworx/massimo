@@ -260,7 +260,7 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 // recipient pasted, which may be a secret key pasted by mistake; the
 // key file of a restore, identity_key.
 var secretFields = []string{"password", "current_password", "token", "record", "proof", "login", "ke1", "ke3", "client_secret", "code",
-	"secret", "identity", "key_file", "identity_key", "last_six", "recipient", "recovery", "setup_code"}
+	"secret", "identity", "key_file", "identity_key", "last_six", "recipient", "recovery", "setup_code", "factor_code"}
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.

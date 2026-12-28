@@ -224,8 +224,20 @@ func (s *Store) beginFactor(ctx context.Context, tx *sql.Tx, userID int64) error
 	return err
 }
 
+// passwordRemoved records in tx, before the password of the user that where
+// finds is removed, that there was one: users.factor_begun is set as
+// beginFactor sets it. A user who had a password does not sign in only
+// through a provider, or whoever holds the password could remove it and set
+// a factor up without the one-time code. A user without one is left as it
+// is. The caller's UPDATE, which removes the password, raises the version.
+func passwordRemoved(ctx context.Context, tx *sql.Tx, where string, arg any) error {
+	_, err := tx.ExecContext(ctx, `UPDATE users SET factor_begun = 1 WHERE `+where+` AND deleted_at IS NULL AND (password_hash <> '' OR opaque_record IS NOT NULL)`, arg)
+	return err
+}
+
 // FactorBegun reports whether a factor or a one-time code has been made for
-// the user at some time (beginFactor).
+// the user at some time (beginFactor), or a password of theirs removed
+// (passwordRemoved).
 func (s *Store) FactorBegun(ctx context.Context, userID int64) (bool, error) {
 	var begun bool
 	if err := s.db.QueryRowContext(ctx, `SELECT factor_begun FROM users WHERE id = ?`, userID).Scan(&begun); err != nil {

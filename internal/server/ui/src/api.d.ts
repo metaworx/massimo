@@ -1239,8 +1239,9 @@ export interface Me {
    */
   first_password?: boolean;
   /**
-   * The user signs in only through a provider, was never given a one-time code,
-   * and may set a second factor up without one; absent where false
+   * The user signs in only through a provider, was never given a one-time code
+   * and had no password removed, and may set a second factor up without one;
+   * absent where false
    */
   setup_without_code?: boolean;
   token?: Token;

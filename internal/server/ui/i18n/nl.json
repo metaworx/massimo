@@ -468,6 +468,7 @@
   "err.server_restore_accounts_unconfirmed": "deze back-up is van vóór de sleutel van deze box: gebruikers, aanmelding en integraties komen er alleen uit terug zonder iets om mee aan te melden, zodra u de lijst bevestigt",
   "err.server_restore_accounts_changed": "wat zou terugkomen is niet de bevestigde lijst; lees haar opnieuw",
   "err.server_restore_accounts_no_users": "de accounts zouden zonder wachtwoord terugkomen en deze server heeft geen gebruiker: hij zou om een aanmelding vragen die niemand heeft; voeg eerst de eigenaar toe",
+  "err.server_restore_accounts_role": "een rol in deze back-up is er een die deze box onder een andere rolsleutel heeft: de accounts ervan zouden die rol wijzigen, dus gebruikers en aanmelding komen er niet uit terug",
   "err.server_restore_restricted": "deze back-up is van vóór de sleutel van deze box, dus niets eruit dat toegang geeft wordt hersteld: het omgevingsbestand, de TLS-bestanden en de identiteit blijven weg",
   "err.server_identity_key_bad": "dit leest niet als een sleutelbestand: geef de tekst van identity.key",
   "err.server_restore_no_owner": "de back-up heeft geen eigenaar: de gebruikers en de aanmelding terugzetten zou deze server zonder eigenaar laten",

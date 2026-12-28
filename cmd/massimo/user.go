@@ -579,10 +579,7 @@ func (u *userCmd) rename(args []string) error {
 			return fmt.Errorf("user rename: %w", err)
 		}
 	}
-	renamed, err := u.st.RenameUser(u.ctx, us.Name, names[1], pw, 0)
-	if err == nil {
-		err = u.st.RevokeSessions(u.ctx, us.ID)
-	}
+	renamed, err := u.st.RenameUser(u.ctx, us.Name, names[1], pw, 0, store.EndSessions)
 	target := "user:" + us.Name
 	if err == nil {
 		target = "user:" + renamed.Name
