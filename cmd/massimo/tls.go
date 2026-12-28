@@ -40,6 +40,14 @@ func tlsCommand(args []string, w io.Writer) error {
 	}
 	switch args[0] {
 	case "show":
+		fs := flag.NewFlagSet("tls show", flag.ContinueOnError)
+		fs.Usage = usage
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if err := noLeftover(fs); err != nil {
+			return err
+		}
 		printTLS(w) // what massimo config prints of it
 	case "self-signed":
 		fs := flag.NewFlagSet("tls self-signed", flag.ContinueOnError)

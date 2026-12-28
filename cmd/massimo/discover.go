@@ -32,6 +32,9 @@ func runDiscover(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
 	var unicast []net.IP
 	for _, a := range strings.Split(*addrs, ",") {
 		if a = strings.TrimSpace(a); a != "" {

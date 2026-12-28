@@ -92,6 +92,9 @@ func runUpdate(args []string) (err error) {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	chFrom := "-channel"
 	last := "" // the state this run last wrote to the status file
