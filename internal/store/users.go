@@ -757,6 +757,9 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 		}
 	}
 	id := u.ID
+	if err := passwordRemoved(ctx, tx, "id = ?", id); err != nil {
+		return failed(err)
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		s.nowText(), nullID(by), s.nodeID, id); err != nil {
 		return failed(err)
@@ -1018,6 +1021,11 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 		return User{}, err
 	}
 	now := s.nowText()
+	if password == "" {
+		if err := passwordRemoved(ctx, tx, "id = ?", u.ID); err != nil {
+			return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
