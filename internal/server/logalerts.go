@@ -61,11 +61,21 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// How far back the alerts look.
 const (
-	alertScan  = 1000 // the newest warnings and errors read
-	settleScan = 1000 // the newest events of a settling kind read
-	flagScan   = 200  // a device's newest states searched for the line that set a flag
+	// maxAlertPage is the most alerts of the log's an answer lists, its
+	// page where none is asked for, and the rows read at a time.
+	maxAlertPage = store.MaxEventsPage
+	// alertPageReads is how many times an answer reads so many rows for
+	// its page: where the reader sees few of them, such as a holder of
+	// guests in a flood of failed sign-ins, the page ends there, and the
+	// next goes on (next_before), so that no question reads the whole log.
+	alertPageReads = 10
+	// flagScan is how many of a device's newest states are searched for
+	// the line that set a flag.
+	flagScan = 200
+	// alertsPendingRetry is the Retry-After, in seconds, of a settle while
+	// the alerts are pending.
+	alertsPendingRetry = 5
 )
 
 // settleRule says how a warning or an error of a kind is settled.
@@ -74,8 +84,12 @@ type settleRule struct {
 	// the same Cube (or the server's, for the server's own), below warn
 	// but with any.
 	by []string
-	// match, where set, says whether such a later event settles this
-	// one: the same command, the same user.
+	// when, where set, says of such a later event alone whether it can
+	// settle any: its state, its outcome. It is asked first, so that the
+	// store reads no alert for a line that settles none (alertSettler).
+	when func(later *event) bool
+	// match, where set, says whether an event that can settles this one:
+	// the same command, the same user.
 	match func(alert, later *event) bool
 	// ends, where set, is when it settles by itself.
 	ends func(alert *event) time.Time
@@ -85,14 +99,22 @@ type settleRule struct {
 	// hand lets a person settle it as well (bySettle), where its
 	// counterpart may never come: whichever comes first settles it.
 	hand bool
+	// device says that match asks for the alert's own device, whose rows
+	// alone the store then reads.
+	device bool
+	// byAge has the log's prune take it by its age though it is open: of a
+	// kind that a person settles and that whoever reaches the server or its
+	// proxy can have written, any number of times (D9-A), a proxy client's
+	// commands among them (D13-A). The prune spares the others a person
+	// settles.
+	byAge bool
 }
 
 // settleRules are the kinds the server writes at warn or error, with
 // what settles each; one with neither by nor ends, or missing, is
-// settled by a person (bySettle), as proxy_discarded and
+// settled by a person (bySettle), as proxy_discarded,
 // proxy_delete_refused and proxy_reset_refused are, which say what was
-// refused once, and those
-// of namedKinds, by who may (signInRights), and one with hand by a
+// refused once, and those of namedKinds, by who may (signInRights), and one with hand by a
 // person too, beside its counterpart. TestSettleRulesKnowTheirKinds
 // holds them to eventKinds.
 var settleRules = map[string]settleRule{
@@ -101,7 +123,7 @@ var settleRules = map[string]settleRule{
 	// a command retried, failed or dropped: the same command key
 	// acknowledged for the same device later, or a person, since a
 	// command may never be sent again (D15-A)
-	"command": {by: []string{"command"}, match: sameCommand, hand: true},
+	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true, byAge: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -115,10 +137,10 @@ var settleRules = map[string]settleRule{
 	// a device's clock off by clock_warn or clock_error at its switch
 	// points: the same device's next clock event, at ok, or at the other
 	// level, which is the alert then (device_clock.go)
-	"clock": {by: []string{"clock"}, match: sameClock, any: true},
+	"clock": {by: []string{"clock"}, match: ofSameDevice, device: true, any: true},
 	// a C line and the metadata, or the members of a room, that differ:
 	// the check that finds them agree again (congruence.go)
-	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
+	"mismatch": {by: []string{"mismatch"}, when: says("state", "cleared"), match: sameMismatch},
 	// an automatic backup failed: the next one taken
 	"backup": {by: []string{"backup"}},
 	// a settings run that ended with failures: said once in the log, no
@@ -129,15 +151,16 @@ var settleRules = map[string]settleRule{
 	// a server backup, or its copy to a target, that failed and is not
 	// retried: a later success of its step on the same target
 	// (serverbackups.go)
-	"server_backup": {by: []string{"server_backup"}, match: serverBackupSettles},
+	"server_backup": {by: []string{"server_backup"}, when: says("outcome", "ok"), match: serverBackupSettles},
 	// the proxy refused a client while the Cube was not yet connected
 	"proxy_refused": {by: []string{"connected", "proxy_connected"}},
 	// the proxy saw the original software's pairing go wrong
 	"proxy_warning":        {by: []string{"pairing_ended", "pairing_started", "proxy_pairing"}, match: pairingSettles},
-	"proxy_discarded":      {},
-	"proxy_delete_refused": {},
-	// a client's factory reset not passed on: until a person settles it
-	"proxy_reset_refused": {},
+	"proxy_discarded":      {byAge: true},
+	"proxy_delete_refused": {byAge: true},
+	// a client's factory reset not passed on: until a person settles it,
+	// or its age
+	"proxy_reset_refused": {byAge: true},
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},
@@ -150,15 +173,16 @@ var settleRules = map[string]settleRule{
 	// failed: its members agreeing again; a member that does not follow
 	// its week programme: the member following it again, or out of auto
 	// (drift.go)
-	"disagree": {by: []string{"disagree"}, match: roomCheckSettles},
-	"drift":    {by: []string{"drift"}, match: roomCheckSettles},
+	"disagree": {by: []string{"disagree"}, when: says("outcome", "agree"), match: sameRoom},
+	"drift":    {by: []string{"drift"}, when: says("outcome", "follows", "left_auto"), match: ofSameDevice, device: true},
 	// a failed sign-in: a person's settle alone, of who may settle it
 	// (signInRights), and no later sign-in of the name (AP FailedSignIns
 	// v1.0, D1-C)
-	"login_failed": {},
+	"login_failed": {byAge: true},
 	// a reset of a user's second factor: a person's settle, of a holder of
 	// audit (factorResetSettles; AP SecondFactor v1.20, Block 32); the
-	// user's setting a factor up settles nothing
+	// user's setting a factor up settles nothing; however old, it stays
+	// till then
 	"second_factor_reset": {},
 	// everybody's sessions, passwords or keys ended on the command line
 	// (invalidate.go of cmd/massimo): a person's settle
@@ -185,38 +209,45 @@ var settleRules = map[string]settleRule{
 	// a device's communication error back after its automatic reset, or
 	// a flag set for a day (errorwatch.go): the same flag of the same
 	// device clear again
-	"error_watch": {by: []string{"error_watch"}, match: sameFlagCleared},
+	"error_watch": {by: []string{"error_watch"}, when: says("what", watchClear), match: sameFlag, device: true},
 	// a room setpoint its members did not show in time, its re-send not
 	// shown either or failed: a later re-send to the same room that every
 	// member shows (resend.go); every write's warning by a person too,
 	// since only a room setpoint is sent again and its re-send may never
 	// come (D15-A)
-	"unconfirmed": {by: []string{"unconfirmed"}, match: resendSettles, hand: true},
+	"unconfirmed": {by: []string{"unconfirmed"}, when: says("outcome", outcomeResendOK), match: resendSettles, hand: true, byAge: true},
 	// a device's battery level low (battery.go): the same device's level
 	// ok again, by new batteries marked or by the server's rules
-	"battery": {by: []string{"battery"}, match: batteryOK},
+	"battery": {by: []string{"battery"}, when: says("level", string(battery.OK)), match: ofSameDevice, device: true},
 	// a wall thermostat back on another mode after a silence, as after
 	// new batteries (wallreset.go): its room's members agreeing again,
 	// as the room check finds once it found them differ (drift.go), or a
 	// person, since a room put right before that check, or a line
 	// without a room, has no agreement that settles it (D16-A)
-	"wall_reset": {by: []string{"disagree"}, match: wallAgreed, hand: true},
+	"wall_reset": {by: []string{"disagree"}, when: says("outcome", "agree"), match: wallAgreed, hand: true},
 }
 
-// sameClock: a later clock event of the same device.
-func sameClock(alert, later *event) bool {
+// says is a rule's when: a later event whose summary has one of the
+// values at key.
+func says(key string, values ...string) func(later *event) bool {
+	return func(later *event) bool { return slices.Contains(values, summaryText(later, key)) }
+}
+
+// canSettle reports whether a later event can settle an alert of the
+// rule's kind at all, by the event alone.
+func canSettle(rule settleRule, later *event) bool {
+	return (belowWarn(later) || rule.any) && slices.Contains(rule.by, later.Kind) && (rule.when == nil || rule.when(later))
+}
+
+// ofSameDevice: a later event of the same device.
+func ofSameDevice(alert, later *event) bool {
 	return later.Device == alert.Device
 }
 
-// batteryOK: a later battery event of the same device whose level is ok.
-func batteryOK(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "level") == string(battery.OK)
-}
-
-// resendSettles: a later re-send of a setpoint to the same room that
+// resendSettles: a later re-send of a setpoint to the same room, which
 // every member shows.
 func resendSettles(alert, later *event) bool {
-	return summaryText(later, "outcome") == outcomeResendOK && summaryText(later, "target") == summaryText(alert, "target") &&
+	return summaryText(later, "target") == summaryText(alert, "target") &&
 		summaryText(alert, "write") == writeSetpoint && summaryText(alert, "room") != ""
 }
 
@@ -269,9 +300,9 @@ func settledBy(alert, later *event) bool {
 	return later.Kind == "settled" && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
 }
 
-// sameCommand: a later command acknowledged for the same device and key.
+// sameCommand: a later command, acknowledged, for the same device and key.
 func sameCommand(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key") && summaryText(later, "state") == "acknowledged"
+	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key")
 }
 
 // pairingSettles: a pairing not stopped settles at its end, one not
@@ -286,10 +317,9 @@ func pairingSettles(alert, later *event) bool {
 	return false
 }
 
-// sameFlagCleared: a later error_watch clear of the same device's same
-// flag.
-func sameFlagCleared(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "what") == watchClear && summaryText(later, "flag") == summaryText(alert, "flag")
+// sameFlag: a later error_watch, a clear, of the same device's same flag.
+func sameFlag(alert, later *event) bool {
+	return later.Device == alert.Device && summaryText(later, "flag") == summaryText(alert, "flag")
 }
 
 // holdEnds is when a hold ends: the duty cycle's reset, or the wait for
@@ -341,9 +371,18 @@ type logAlert struct {
 
 // logAlertsView is GET /api/v1/log/alerts' answer.
 type logAlertsView struct {
-	// Level is the worst of the alerts: error, warn, or "" for none.
+	// Level is the worst of all the reader's open alerts, whatever the
+	// page and the marks: error, warn, or "" for none; warn also where
+	// older ones may be the reader's that no read reached (alertLevel).
 	Level  string     `json:"level"`
 	Alerts []logAlert `json:"alerts"` // newest first
+	// More says that older ones follow, which before=NextBefore asks for.
+	More       bool  `json:"more,omitempty"`
+	NextBefore int64 `json:"next_before,omitempty"`
+	// Pending says that the log's rows are being brought to the state the
+	// alerts are read from, after an update or a restore: there are no
+	// alerts to tell yet, not none (AP AlertsStored, D7-A).
+	Pending bool `json:"pending,omitempty"`
 }
 
 // alertOf is the alert of a line; a line's own, not a device's flag,
@@ -359,35 +398,6 @@ func alertOf(ev *event, level, flag string) logAlert {
 func belowWarn(ev *event) bool {
 	l, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 	return l < store.LevelWarn
-}
-
-// unsettled are the warnings and errors of lines (oldest first) that no
-// later event of settling, later by its id, settles, or that have not
-// ended by now; of a kind a person settles, no later settled line names
-// (settledBy), nor, where it has one, its counterpart.
-func unsettled(lines, settling []event, now time.Time) []logAlert {
-	var out []logAlert
-	for i := range lines {
-		a := &lines[i]
-		rule := settleRules[a.Kind]
-		if rule.ends != nil && !rule.ends(a).After(now) {
-			continue
-		}
-		byPerson := bySettle(a.Kind)
-		settled := false
-		for j := range settling {
-			l := &settling[j]
-			if byPerson && settledBy(a, l) ||
-				l.ID > a.ID && l.CubeSerial == a.CubeSerial && (belowWarn(l) || rule.any) && slices.Contains(rule.by, l.Kind) && (rule.match == nil || rule.match(a, l)) {
-				settled = true
-				break
-			}
-		}
-		if !settled {
-			out = append(out, alertOf(a, a.Level, ""))
-		}
-	}
-	return out
 }
 
 // namedKinds are the kinds whose line names a user, in its summary's
@@ -455,123 +465,222 @@ func (s *Server) makerReaches(ctx context.Context, st *store.Store, p *principal
 	}
 }
 
-// logAlerts are the log's unsettled warnings and errors as p reads them,
-// of every Cube with a row in the store and of the server, audit's lines
-// for a holder of audit only, but for those of namedKinds, which a
-// holder of users or guests without audit sees where it may settle them
-// by that right (AP FailedSignIns v1.0, D9-A), and the devices' flags
-// set now, newest first. One of namedKinds has settle where p may settle
-// it (signInRights). A Cube without a row keeps its lines in its ring,
-// which the alerts leave out: a mark is kept in the store, by the
-// store's ids; a Cube removed takes its row and so its alerts (D13).
-func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
-	cubes := map[int64]string{}
-	rts := map[int64]*runtime{}
+// alertQuery is a request's page of the alerts.
+type alertQuery struct {
+	after  int64 // the alerts after this id alone
+	before int64 // and before this one, 0 for the newest
+	limit  int
+	// seen are the marks whose alerts are left out, nil for none.
+	seen *seenMarks
+}
+
+// alertPage is a page of the alerts, newest first: the log's, before next
+// where older ones follow, and the devices' flags set now with the first.
+type alertPage struct {
+	alerts []logAlert
+	level  string
+	next   int64 // 0 at the end
+}
+
+// alertReader is who reads the alerts: the Cubes with a row in the store,
+// and what the reader sees and may settle.
+type alertReader struct {
+	p      *principal
+	cubes  map[int64]string
+	rts    map[int64]*runtime
+	rights signInRights
+	audit  bool
+	// named are the audit's kinds a reader without audit sees a line of
+	// where it manages the name (signInRights.manages), read among the
+	// others.
+	named   []string
+	byOther bool // auth.reset_settle_by_other
+}
+
+func (s *Server) alertReaderOf(ctx context.Context, st *store.Store, p *principal) (alertReader, error) {
+	rd := alertReader{p: p, cubes: map[int64]string{}, rts: map[int64]*runtime{}, audit: p.has("audit"), byOther: st.ResetSettleByOther(ctx)}
 	for _, rt := range s.runtimes() {
 		if id := rt.storeID.Load(); id != 0 {
-			cubes[id], rts[id] = rt.cubeSerial(), rt
+			rd.cubes[id], rd.rts[id] = rt.cubeSerial(), rt
 		}
 	}
-	rights, err := s.signInRightsOf(ctx, st, p)
-	if err != nil {
-		return nil, err
+	var err error
+	if rd.rights, err = s.signInRightsOf(ctx, st, p); err != nil {
+		return rd, err
 	}
-	audit := p.has("audit")
-	lines, err := s.storedLog(ctx, st, cubes, logQuery{minLevel: store.LevelWarn, audit: audit, limit: alertScan})
-	if err != nil {
-		return nil, err
+	if !rd.audit && (p.has("users") || p.has("guests")) {
+		// A reset of a second factor is not among them (D128-A).
+		rd.named = signInKinds
 	}
-	if !audit && (p.has("users") || p.has("guests")) {
-		// Read apart from the audit's other lines, which p does not see,
-		// so that those take no place among the lines read; a reset of a
-		// second factor is not among them (D128-A).
-		named, err := s.namedLines(ctx, st, time.Time{}, signInKinds...)
+	return rd, nil
+}
+
+// sees reports whether a line, of a row that is the audit's or not, is
+// among the reader's alerts.
+func (rd *alertReader) sees(line *event, audit bool) bool {
+	return !audit || rd.audit || slices.Contains(rd.named, line.Kind) && rd.rights.manages(line)
+}
+
+// alert is a line's alert as the reader has it: one of namedKinds has
+// settle where the reader may settle it (signInRights, factorResetSettles).
+func (s *Server) alertFor(ctx context.Context, st *store.Store, rd *alertReader, line *event) logAlert {
+	a := alertOf(line, line.Level, "")
+	switch a.Kind {
+	case kindFactorReset:
+		a.Settle = factorResetSettles(rd.p, a.line, rd.byOther, s.makerReaches(ctx, st, rd.p, a.line))
+	case "login_failed":
+		a.Settle = rd.rights.may(a.line)
+	}
+	return a
+}
+
+// logAlerts are a page of the log's unsettled warnings and errors as p
+// reads them, of every Cube with a row in the store and of the server,
+// audit's lines for a holder of audit only, but for those of signInKinds,
+// which a holder of users or guests without audit sees where it may
+// settle them by that right (AP FailedSignIns v1.0, D9-A), and the
+// devices' flags set now with the first page, newest first; and the worst
+// level of all of them. The store says which rows are open (settler.go),
+// so that how much else was logged leaves none out; one that ends by its
+// time is asked at the read. A Cube without a row keeps its lines in its
+// ring, which the alerts leave out: a mark is kept in the store, by the
+// store's ids; a Cube removed takes its row and so its alerts (D13).
+func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal, q alertQuery) (alertPage, error) {
+	var page alertPage
+	rd, err := s.alertReaderOf(ctx, st, p)
+	if err != nil {
+		return page, err
+	}
+	if page, err = s.openPage(ctx, st, &rd, q); err != nil {
+		return page, err
+	}
+	var flags []logAlert
+	for _, id := range slices.Sorted(maps.Keys(rd.rts)) {
+		set, err := s.flagAlerts(ctx, st, id, rd.rts[id])
 		if err != nil {
-			return nil, err
+			return page, err
 		}
-		for i := range named {
-			if rights.manages(&named[i]) {
-				lines = append(lines, named[i])
+		flags = append(flags, set...)
+	}
+	if q.before == 0 {
+		for _, a := range flags {
+			if a.ID > q.after && (q.seen == nil || !q.seen.seen(a.ID)) {
+				page.alerts = append(page.alerts, a)
 			}
 		}
-		slices.SortFunc(lines, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
+		slices.SortStableFunc(page.alerts, func(a, b logAlert) int { return cmp.Compare(b.ID, a.ID) })
 	}
-	settling, err := s.settlingLines(ctx, st, cubes, lines, audit)
+	page.level, err = s.alertLevel(ctx, st, &rd, page.alerts, flags)
+	return page, err
+}
+
+// openPage reads the log's part of a page of the alerts: the open rows
+// newest first, a store's page at a time, until one more than the page
+// holds is found, the rows end, or alertPageReads is reached.
+func (s *Server) openPage(ctx context.Context, st *store.Store, rd *alertReader, q alertQuery) (alertPage, error) {
+	var page alertPage
+	now := time.Now()
+	after := q.after
+	if q.seen != nil {
+		after = max(after, q.seen.All) // every one up to it is seen
+	}
+	before := q.before
+	for range alertPageReads {
+		rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, minLevel: store.LevelWarn, after: after, beforeID: before, audit: rd.audit, auditKinds: rd.named, limit: maxAlertPage})
+		if err != nil {
+			return page, err
+		}
+		audits := map[int64]bool{}
+		for _, row := range rows {
+			audits[row.ID] = row.Visibility == store.VisibilityAudit
+		}
+		lines := s.eventsOf(ctx, st, rd.cubes, rows)
+		for i := range lines {
+			line := &lines[i]
+			if ended(line, now) || !rd.sees(line, audits[line.ID]) || q.seen != nil && q.seen.seen(line.ID) {
+				continue
+			}
+			if len(page.alerts) == q.limit {
+				page.next = page.alerts[q.limit-1].ID
+				return page, nil
+			}
+			page.alerts = append(page.alerts, s.alertFor(ctx, st, rd, line))
+		}
+		if len(rows) < maxAlertPage {
+			return page, nil
+		}
+		before = rows[len(rows)-1].ID
+	}
+	page.next = before
+	return page, nil
+}
+
+// alertLevel is the worst level of all the reader's open alerts, those of
+// a page and the flags among them: of the rows the reader sees whole by
+// the store's aggregate, the kinds that end by their time and a manager's
+// failed sign-ins, which it cannot tell apart, read beside it. Those are
+// all warnings, so that they are read only where nothing else is open;
+// and where alertPageReads ends that read before one is found, the level
+// is warn, since an older one may be the reader's.
+func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReader, page, flags []logAlert) (string, error) {
+	worst, err := st.OpenLevel(ctx, slices.Sorted(maps.Keys(rd.cubes)), rd.audit, timedKinds())
 	if err != nil {
-		return nil, err
+		return "", fail(http.StatusInternalServerError, "%v", err)
 	}
-	out := unsettled(lines, settling, time.Now())
-	byOther := st.ResetSettleByOther(ctx)
-	for i := range out {
-		switch out[i].Kind {
-		case kindFactorReset:
-			out[i].Settle = factorResetSettles(p, out[i].line, byOther, s.makerReaches(ctx, st, p, out[i].line))
-		case "login_failed":
-			out[i].Settle = rights.may(out[i].line)
-		}
+	for _, a := range slices.Concat(page, flags) {
+		level, _ := store.ParseLevel(a.Level)
+		worst = max(worst, level)
 	}
-	for _, id := range slices.Sorted(maps.Keys(rts)) {
-		flags, err := s.flagAlerts(ctx, st, id, rts[id])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, flags...)
+	kinds := timedKinds()
+	if worst < store.LevelWarn {
+		kinds = append(kinds, rd.named...)
 	}
-	slices.SortFunc(out, func(a, b logAlert) int { return int(b.ID - a.ID) })
-	return out, nil
-}
-
-// settlingLines are the later lines that may settle lines (oldest
-// first), of the Cubes of cubes and the server's, logged after the
-// first of lines: after by the log's ids, as unsettled tells a later
-// line, not by the lines' times, which a clock set back between them
-// turns round (AP ClockWakeup v1.1, Block 5). They are the newest
-// settleScan of each kind that settles one of lines, audit's for an
-// auditor only; and, where one is of a kind a person settles, the
-// settled lines whatever the reader may see, those of namedKinds being
-// the audit's, so that a settle holds for everyone (AP FailedSignIns
-// v1.0, D10-A).
-func (s *Server) settlingLines(ctx context.Context, st *store.Store, cubes map[int64]string, lines []event, audit bool) ([]event, error) {
-	if len(lines) == 0 {
-		return nil, nil
-	}
-	first := lines[0].ID
-	kinds := map[string]bool{}
-	for _, ev := range lines {
-		first = min(first, ev.ID)
-		for _, k := range settleRules[ev.Kind].by {
-			kinds[k] = true
-		}
-		if bySettle(ev.Kind) {
-			kinds["settled"] = true
-		}
-	}
-	var out []event
-	for _, k := range slices.Sorted(maps.Keys(kinds)) {
-		later, err := s.storedLog(ctx, st, cubes, logQuery{kind: k, after: first, minLevel: store.LevelDebug, audit: audit || k == "settled", limit: settleScan})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, later...)
-	}
-	return out, nil
-}
-
-// namedLines are the newest lines of the kinds, each of namedKinds, at or
-// after since (the zero time for any), alertScan of each at most, oldest
-// first: lines of the server's and of the audit, read apart from its
-// other lines.
-func (s *Server) namedLines(ctx context.Context, st *store.Store, since time.Time, kinds ...string) ([]event, error) {
-	var out []event
+	now, cut := time.Now(), false
 	for _, kind := range kinds {
-		lines, err := s.storedLog(ctx, st, nil, logQuery{kind: kind, since: since, minLevel: store.LevelWarn, audit: true, limit: alertScan})
-		if err != nil {
-			return nil, err
+		var before int64
+		for n := range alertPageReads {
+			rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, kind: kind, minLevel: max(worst+1, store.LevelWarn), beforeID: before, audit: rd.audit, auditKinds: rd.named, limit: maxAlertPage})
+			if err != nil {
+				return "", err
+			}
+			found := false
+			for i := range rows {
+				line, err := rowEvent(rows[i])
+				if err != nil || ended(&line, now) || !rd.sees(&line, rows[i].Visibility == store.VisibilityAudit) {
+					continue
+				}
+				worst, found = max(worst, rows[i].Level), true
+				break
+			}
+			if found || len(rows) < maxAlertPage {
+				break
+			}
+			before = rows[len(rows)-1].ID
+			cut = cut || n == alertPageReads-1
 		}
-		out = append(out, lines...)
 	}
-	slices.SortFunc(out, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
-	return out, nil
+	if cut {
+		worst = max(worst, store.LevelWarn)
+	}
+	if worst < store.LevelWarn {
+		return "", nil
+	}
+	return store.LevelName(worst), nil
+}
+
+// namedLines are the newest lines of a kind of namedKinds at or after
+// since (the zero time for any), with open those that nobody has settled
+// alone, at most a page, newest first, and whether that cut them: lines of
+// the server's and of the audit. since is held against the page read: the
+// store would look through all of the server's lines from it on.
+func (s *Server) namedLines(ctx context.Context, st *store.Store, since time.Time, kind string, open bool) (lines []event, more bool, err error) {
+	rows, err := s.storedRows(ctx, st, nil, logQuery{kind: kind, open: open, minLevel: store.LevelWarn, audit: true, limit: maxAlertPage})
+	if err != nil {
+		return nil, false, err
+	}
+	n := len(rows)
+	rows = slices.DeleteFunc(rows, func(row store.Event) bool { return row.Time.Before(since) })
+	return s.eventsOf(ctx, st, nil, rows), n == maxAlertPage && len(rows) == n, nil
 }
 
 // signInName is the name a line of namedKinds has in its user, as the
@@ -625,33 +734,32 @@ func (r signInRights) manages(line *event) bool { return r.all || r.guests[signI
 // namedKinds: by users or guests, or as its own.
 func (r signInRights) may(line *event) bool { return r.manages(line) || ownLine(r.p, line) }
 
-// ownAlerts are the open alerts of namedKinds on p's own name (ownLine),
+// ownAlerts are the open alerts of signInKinds on p's own name (ownLine),
 // newest first, each p's to settle, whether p holds audit or not: for GET
-// /api/v1/me (AP FailedSignIns v1.0, D5-B), and for the settle of one
-// that is not among p's alerts. None for anyone but a regular user signed
-// in, not through an integration.
-func (s *Server) ownAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
-	if !p.named() || !selfOf(p, p.user.Name) {
-		return nil, nil
+// /api/v1/me (AP FailedSignIns v1.0, D5-B). None for anyone but a regular
+// user signed in, not through an integration, and none while the alerts
+// are pending. They are looked for among the newest page of all names';
+// more says that older ones were not.
+func (s *Server) ownAlerts(ctx context.Context, st *store.Store, p *principal) (own []logAlert, more bool, err error) {
+	if !p.named() || !selfOf(p, p.user.Name) || !st.AlertsSettled() {
+		return nil, false, nil
 	}
-	lines, err := s.namedLines(ctx, st, p.user.CreatedAt, signInKinds...)
-	if err != nil {
-		return nil, err
+	for _, kind := range signInKinds {
+		lines, cut, err := s.namedLines(ctx, st, p.user.CreatedAt, kind, true)
+		if err != nil {
+			return nil, false, err
+		}
+		more = more || cut
+		for i := range lines {
+			if ownLine(p, &lines[i]) {
+				own = append(own, alertOf(&lines[i], lines[i].Level, ""))
+			}
+		}
 	}
-	lines = slices.DeleteFunc(lines, func(ev event) bool { return !ownLine(p, &ev) })
-	return s.openAmong(ctx, st, lines)
-}
-
-// openAmong are the lines of namedKinds (oldest first) that nobody has
-// settled, as alerts, newest first.
-func (s *Server) openAmong(ctx context.Context, st *store.Store, lines []event) ([]logAlert, error) {
-	settling, err := s.settlingLines(ctx, st, nil, lines, false)
-	if err != nil {
-		return nil, err
+	if !st.AlertsSettled() { // a restore replaced the log meanwhile
+		return nil, false, nil
 	}
-	out := unsettled(lines, settling, time.Now())
-	slices.Reverse(out)
-	return out, nil
+	return own, more, nil
 }
 
 // factorResetsOf are the resets of u's second factor since u last set one
@@ -661,7 +769,7 @@ func (s *Server) openAmong(ctx context.Context, st *store.Store, lines []event) 
 // u has a factor, after it was made. A log that cannot be read says none.
 func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorResetNotice {
 	st := s.opts.Store
-	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
+	lines, _, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset, false)
 	var since time.Time
 	if err == nil {
 		var f store.Factor
@@ -675,8 +783,7 @@ func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorReset
 		return nil
 	}
 	var out []factorResetNotice
-	for i := len(lines) - 1; i >= 0; i-- {
-		ev := lines[i]
+	for _, ev := range lines {
 		if signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) || !since.IsZero() && !ev.Time.After(since) {
 			continue
 		}
@@ -689,24 +796,23 @@ func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorReset
 // of audit has settled, whether or not u set a factor up since: what My
 // profile keeps saying, so that the real user sees it also where someone else
 // enrolled a new factor after the reset (AP SecondFactor v1.21, D129-A). nil
-// for none, and where the log cannot be read; a settled finding goes from it,
-// as the line is read from the log (D127-A).
+// for none, where the log cannot be read, and while the alerts are pending; a
+// settled finding goes from it, as the line is read from the log (D127-A).
 func (s *Server) lastFactorResetOf(ctx context.Context, u store.User) *factorResetNotice {
 	st := s.opts.Store
-	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
-	var open []logAlert
-	if err == nil {
-		lines = slices.DeleteFunc(lines, func(ev event) bool { return signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) })
-		open, err = s.openAmong(ctx, st, lines)
+	if !st.AlertsSettled() {
+		return nil
 	}
+	lines, _, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset, true)
 	if err != nil {
 		s.log.Warn("api: the last reset of a second factor not read", "user", u.Name, "error", err)
 		return nil
 	}
-	if len(open) == 0 {
+	i := slices.IndexFunc(lines, func(ev event) bool { return signInName(&ev) == u.Name && !ev.Time.Before(u.CreatedAt) })
+	if i < 0 || !st.AlertsSettled() {
 		return nil
 	}
-	return &factorResetNotice{ID: open[0].ID, Time: open[0].Time, By: summaryText(open[0].line, "by")}
+	return &factorResetNotice{ID: lines[i].ID, Time: lines[i].Time, By: summaryText(&lines[i], "by")}
 }
 
 // flagAlerts are a Cube's devices' flags set now, each at the line that
@@ -799,21 +905,38 @@ func lineRadiogram(ev *event) *cube.RadiogramType {
 	return &r
 }
 
-// getLogAlerts handles GET /api/v1/log/alerts: the log's unsettled
-// warnings and errors after an event's id (after) that the signed-in
-// person has not marked seen (logseen.go), newest first, and the worst
-// level of those listed; none without a store. With seen=true the
+// getLogAlerts handles GET /api/v1/log/alerts: a page of the log's
+// unsettled warnings and errors, newest first, at most limit of the
+// log's, before an event's id (before) and after one (after), that the
+// signed-in person has not marked seen (logseen.go), and the worst level
+// of all of them, listed or not; none without a store. With seen=true the
 // marked ones too, each saying whether it is; with lines=true each with
-// its line (AP OpenAlerts, D2-B, D4-A).
+// its line (AP OpenAlerts, D2-B, D4-A). While the log's rows are brought
+// to their state it says pending in place of alerts (AP AlertsStored,
+// D4-A, D7-A).
 func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
-	var after int64
+	aq := alertQuery{limit: maxAlertPage}
 	if v := q.Get("after"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
 			return fail(http.StatusBadRequest, "bad after %q: an event's id", v)
 		}
-		after = n
+		aq.after = n
+	}
+	if v := q.Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			return fail(http.StatusBadRequest, "bad before %q: an event's id", v)
+		}
+		aq.before = n
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxAlertPage {
+			return fail(http.StatusBadRequest, "bad limit %q: 1 to %d", v, maxAlertPage)
+		}
+		aq.limit = n
 	}
 	withSeen, err := queryFlag(q, "seen")
 	if err != nil {
@@ -824,40 +947,89 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out := logAlertsView{Alerts: []logAlert{}}
-	if st := s.opts.Store; st != nil {
-		list, err := s.logAlerts(r.Context(), st, principalOf(r))
-		if err != nil {
+	st := s.opts.Store
+	if st == nil {
+		writeJSON(w, http.StatusOK, out)
+		return nil
+	}
+	marks := s.seenOf(r)
+	if !withSeen {
+		aq.seen = &marks
+	}
+	// Asked again after the read: a restore may have replaced the log
+	// between, whose rows say nothing yet.
+	var page alertPage
+	pending := !st.AlertsSettled()
+	if !pending {
+		if page, err = s.logAlerts(r.Context(), st, principalOf(r), aq); err != nil {
 			return err
 		}
-		marks := s.seenOf(r)
-		for _, a := range list {
-			seen := marks.seen(a.ID)
-			if a.ID <= after || seen && !withSeen {
-				continue
-			}
-			if withSeen {
-				a.Seen = &seen
-			}
-			if withLines {
-				a.Line = a.line
-			}
-			out.Alerts = append(out.Alerts, a)
-		}
+		pending = !st.AlertsSettled()
 	}
-	for _, a := range out.Alerts {
-		if a.Level == "error" || out.Level == "" {
-			out.Level = a.Level
+	if pending {
+		out.Pending = true
+		writeJSON(w, http.StatusOK, out)
+		return nil
+	}
+	out.Level, out.NextBefore, out.More = page.level, page.next, page.next != 0
+	for _, a := range page.alerts {
+		if withSeen {
+			seen := marks.seen(a.ID)
+			a.Seen = &seen
 		}
+		if withLines {
+			a.Line = a.line
+		}
+		out.Alerts = append(out.Alerts, a)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
+// alertByID is the open alert of a line's id, read by itself, so that it
+// is found however many are newer: among p's alerts, or on p's own name,
+// where it need not be among them (AP FailedSignIns v1.0); a device's
+// flag at the line that set it. ok is false for none that p sees.
+func (s *Server) alertByID(ctx context.Context, st *store.Store, p *principal, id int64) (a logAlert, ok bool, err error) {
+	if err := st.FlushEvents(ctx); err != nil {
+		s.log.Warn("api: the log's pending events not written", "error", err)
+	}
+	rd, err := s.alertReaderOf(ctx, st, p)
+	if err != nil {
+		return a, false, err
+	}
+	row, found, err := st.OpenEvent(ctx, id)
+	if err != nil {
+		return a, false, fail(http.StatusInternalServerError, "%v", err)
+	}
+	if _, served := rd.cubes[row.CubeID]; found && (served || row.CubeID == 0) {
+		lines := s.eventsOf(ctx, st, rd.cubes, []store.Event{row})
+		if len(lines) == 0 || ended(&lines[0], time.Now()) {
+			return a, false, nil
+		}
+		line := &lines[0]
+		own := slices.Contains(signInKinds, line.Kind) && ownLine(p, line)
+		if !own && !rd.sees(line, row.Visibility == store.VisibilityAudit) {
+			return a, false, nil
+		}
+		return s.alertFor(ctx, st, &rd, line), true, nil
+	}
+	for _, cube := range slices.Sorted(maps.Keys(rd.rts)) {
+		flags, err := s.flagAlerts(ctx, st, cube, rd.rts[cube])
+		if err != nil {
+			return a, false, err
+		}
+		if i := slices.IndexFunc(flags, func(f logAlert) bool { return f.ID == id }); i >= 0 {
+			return flags[i], true, nil
+		}
+	}
+	return a, false, nil
+}
+
 // settleLogAlert handles POST /api/v1/log/alerts/{id}/settle (AP
 // OpenAlerts, D10-B, D12-A, D14-A): the open alert of that id among the
-// signed-in person's alerts, or among those on their own name
-// (ownAlerts), which need not be among them (AP FailedSignIns v1.0), of a
-// kind a person settles, is settled for everyone by a settled line at
+// signed-in person's alerts, or on their own name, which need not be
+// among them (alertByID; AP FailedSignIns v1.0), of a kind a person settles, is settled for everyone by a settled line at
 // info in its log, the Cube's or the server's, with the line and its
 // kind, the person named; the settled line of one of namedKinds is the
 // audit's (D10-A).
@@ -865,8 +1037,9 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 // (signInRights) is 403. An id that is no open alert of the person's is
 // 404, also one already settled and an audit line that the person does
 // not see; one of a kind that only something else settles, a device's
-// flag among them, 409. One settle at a time, so that a second finds
-// the first's line.
+// flag among them, 409. While the log's alerts are being worked out it is
+// 503 with Retry-After. One settle at a time, so that a second finds the
+// first's line.
 func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
@@ -879,23 +1052,16 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	s.settleMu.Lock()
 	defer s.settleMu.Unlock()
 	p := principalOf(r)
-	list, err := s.logAlerts(r.Context(), st, p)
+	if !st.AlertsSettled() {
+		return withRetryAfter(refuse(http.StatusServiceUnavailable, codeAlertsPending), alertsPendingRetry)
+	}
+	a, ok, err := s.alertByID(r.Context(), st, p, id)
 	if err != nil {
 		return err
 	}
-	asked := func(a logAlert) bool { return a.ID == id }
-	i := slices.IndexFunc(list, asked)
-	if i < 0 {
-		// An alert on a person's own name is theirs to settle also where it
-		// is not among their alerts.
-		if list, err = s.ownAlerts(r.Context(), st, p); err != nil {
-			return err
-		}
-		if i = slices.IndexFunc(list, asked); i < 0 {
-			return refuse(http.StatusNotFound, codeAlertUnknown, id)
-		}
+	if !ok {
+		return refuse(http.StatusNotFound, codeAlertUnknown, id)
 	}
-	a := list[i]
 	switch {
 	case a.Settle:
 	case ofName(a.Kind):

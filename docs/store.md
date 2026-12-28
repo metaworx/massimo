@@ -4657,6 +4657,8 @@ and one whose settling line was pruned stays settled.
   took 2 to 3 ms each.
 - A store without a settler, the command line's, writes its rows open and
   settles nothing.
+  `massimo maintenance off` alone takes the server's rules before it writes,
+  since its line settles the alert of the mode that was on.
   The server's has it from its start, also where it cannot read
   how far the backfill is: the alerts are then pending until the backfill has looked.
 - The rows that end by their time, a hold, a lockout and a settings run,
@@ -4664,8 +4666,9 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are three kinds a person settles (D9-A):
-  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  Among these are six kinds a person settles (D9-A, D13-A):
+  `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+  `proxy_reset_refused`, `command` and `unconfirmed`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,

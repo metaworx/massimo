@@ -28,6 +28,38 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
+// unsettled is what the store's state must say (settler.go), worked out
+// from the lines alone, as the alerts were at every read before the row
+// kept it: the oracle of TestSettledStateEqualsTheRules. They are the
+// warnings and errors of lines (oldest first) that no
+// later event of settling, later by its id, settles, or that have not
+// ended by now; of a kind a person settles, no later settled line names
+// (settledBy), nor, where it has one, its counterpart.
+func unsettled(lines, settling []event, now time.Time) []logAlert {
+	var out []logAlert
+	for i := range lines {
+		a := &lines[i]
+		rule := settleRules[a.Kind]
+		if rule.ends != nil && !rule.ends(a).After(now) {
+			continue
+		}
+		byPerson := bySettle(a.Kind)
+		settled := false
+		for j := range settling {
+			l := &settling[j]
+			if byPerson && settledBy(a, l) ||
+				l.ID > a.ID && l.CubeSerial == a.CubeSerial && (belowWarn(l) || rule.any) && slices.Contains(rule.by, l.Kind) && (rule.when == nil || rule.when(l)) && (rule.match == nil || rule.match(a, l)) {
+				settled = true
+				break
+			}
+		}
+		if !settled {
+			out = append(out, alertOf(a, a.Level, ""))
+		}
+	}
+	return out
+}
+
 // Every kind of settleRules, and every kind that settles one, is a kind
 // the log keeps.
 func TestSettleRulesKnowTheirKinds(t *testing.T) {
@@ -348,8 +380,8 @@ func TestLogAlertsRoute(t *testing.T) {
 		t.Fatalf("the transmit error: %+v", out)
 	}
 	getJSON(t, ts, "", "/api/v1/log/alerts?after="+strconv.FormatInt(restart, 10), &out)
-	if len(out.Alerts) != 1 || out.Alerts[0].Flag != "error" || out.Level != "warn" {
-		t.Fatalf("after the restart's line: %+v", out)
+	if len(out.Alerts) != 1 || out.Alerts[0].Flag != "error" || out.Level != "error" {
+		t.Fatalf("after the restart's line: %+v, want the flag's alone, at the level of all", out)
 	}
 
 	fc.SetDeviceList(last)
@@ -585,8 +617,8 @@ func TestLogAlertsSeenAndLines(t *testing.T) {
 	}
 
 	unseen, level := alertsOf(t, ts, anna, "")
-	if got := alertIDs(unseen); slices.Contains(got, restart) || len(got) != 2 || level != "warn" {
-		t.Fatalf("without seen: %v at %q, want the two unmarked at warn", got, level)
+	if got := alertIDs(unseen); slices.Contains(got, restart) || len(got) != 2 || level != "error" {
+		t.Fatalf("without seen: %v at %q, want the two unmarked, at the level of all", got, level)
 	}
 	for _, a := range unseen {
 		if a.Seen != nil || a.Line != nil {

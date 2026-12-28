@@ -160,8 +160,10 @@ var (
 // that is no open alert of the signed-in person's, an alert whose kind
 // something else settles, a later event, its end or a device's flag
 // clear again (AP OpenAlerts, D12-A), and a failed sign-in the person
-// sees and may not settle (AP FailedSignIns v1.0, D1-C).
+// sees and may not settle (AP FailedSignIns v1.0, D1-C); and any settle
+// while the log's alerts are being worked out (AP AlertsStored, D7-A).
 var (
+	codeAlertsPending         = errorCode("alerts_pending", "the log's alerts are being worked out: try again in a moment")
 	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
 	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
 	codeAlertSettleForbidden  = errorCode("alert_settle_forbidden", "the failed sign-in of line %d is not yours to settle", "line")

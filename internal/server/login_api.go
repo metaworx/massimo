@@ -240,6 +240,10 @@ type meView struct {
 	// signed in and not through an integration; absent for anyone else
 	// and where there are none.
 	FailedSignIns []failedSignIn `json:"failed_sign_ins,omitempty"`
+	// FailedSignInsMore says that they were looked for among the newest
+	// open failed sign-ins of all names alone, and older ones may be there
+	// (AP AlertsStored, D4-A).
+	FailedSignInsMore bool `json:"failed_sign_ins_more,omitempty"`
 	// FactorResets are the resets of the person's second factor since
 	// they last set one up, settled or not, newest first (AP SecondFactor
 	// v1.8, D94-C; v1.20, Block 32, D126-A): for whom FailedSignIns is,
@@ -775,6 +779,9 @@ func (s *Server) sessionAnswer(r *http.Request, u store.User, tok store.Token, s
 	if len(me.FailedSignIns) > 0 {
 		answer["failed_sign_ins"] = me.FailedSignIns
 	}
+	if me.FailedSignInsMore {
+		answer["failed_sign_ins_more"] = true
+	}
 	if len(me.FactorResets) > 0 {
 		answer["factor_resets"] = me.FactorResets
 	}
@@ -1092,10 +1099,11 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	}
 	// A sign-in answers with them too, and does not fail over the log:
 	// where it cannot be read, the answer goes without them.
-	own, err := s.ownAlerts(ctx, st, p)
+	own, more, err := s.ownAlerts(ctx, st, p)
 	if err != nil {
 		s.log.Warn("api: the alerts on a user's name not read", "user", p.user.Name, "error", err)
 	}
+	me.FailedSignInsMore = more
 	for _, a := range own {
 		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
 	}
