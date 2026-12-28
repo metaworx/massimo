@@ -147,7 +147,9 @@ func TestFrozenNamesAreTakenAndListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, ok := strings.Cut(string(doc), "\n## Command names a program calls\n")
+	// A checkout with core.autocrlf, as on Windows, ends the lines CRLF.
+	text := strings.ReplaceAll(string(doc), "\r\n", "\n")
+	_, section, ok := strings.Cut(text, "\n## Command names a program calls\n")
 	if !ok {
 		t.Fatal("docs/releasing.md: no section on the command names a program calls")
 	}

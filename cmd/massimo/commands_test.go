@@ -105,7 +105,8 @@ func TestOldAndNewNamesDoTheSame(t *testing.T) {
 		addr := cubewatch.Address(t)
 		dir := t.TempDir()
 		files := []string{filepath.Join(dir, "old.json"), filepath.Join(dir, "new.json")}
-		created := regexp.MustCompile(`"created(_at)?": *"[^"]*"`)
+		// Each run takes its backup at its own second.
+		takenAt := regexp.MustCompile(`"taken_at": *"[^"]*"`)
 		var saved []string
 		for i, name := range []string{"backup", cmdCubeBackup} {
 			code, _, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil,
@@ -117,7 +118,10 @@ func TestOldAndNewNamesDoTheSame(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			saved = append(saved, created.ReplaceAllString(string(b), "created"))
+			if n := len(takenAt.FindAll(b, -1)); n != 1 {
+				t.Fatalf("massimo %s: %d times taken:\n%s", name, n, b)
+			}
+			saved = append(saved, takenAt.ReplaceAllLiteralString(string(b), `"taken_at": ""`))
 		}
 		if saved[0] != saved[1] {
 			t.Errorf("backups differ:\n%s\n%s", saved[0], saved[1])
