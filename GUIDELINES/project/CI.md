@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.125.0)
+# Massimo — CI Conventions (v1.125.1)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2041,7 +2041,8 @@ as the site's pages do.
 They are scripts and not Go tests,
 so that a change of documents alone stays a cheap run
 (AP ReaderDocs, Blocks 7 and 9).
-The step ends with a Go test,
+The job ends, after the guidelines' own checks,
+with the step Command line's page, a Go test,
 `go test -count=1 -run '^TestCommandReference' ./cmd/massimo/`
 with `MASSIMO_ENV_FILE=/dev/null` (AP ReaderDocs, Block 16):
 the generated regions of the command line's page, `docs/admin/cli.md`,
@@ -2053,10 +2054,12 @@ It runs here because a change of documents alone runs no Vet and test,
 which runs the same tests where code changed.
 The program embeds the web UI's bundle,
 so the job runs `.github/actions/ui-bundle` before the step.
+The step downloads the modules through `packaging/net-retry.sh`,
+and a failure names `make cli-docs`.
 The job keeps no Go cache,
 so the test's build of `cmd/massimo` is cold in every run.
 
-They are on `main` alone,
+The three scripts are on `main` alone,
 so a wrong link, citation or missing row made on a maintenance line
 shows only in its upward merge.
 

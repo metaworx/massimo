@@ -1789,15 +1789,10 @@ jobs:
           cache: false
       - name: Identifiers
         run: MASSIMO_ENV_FILE=/dev/null go test ./tools/identifiers
-      # The web UI's bundle, which the command line's test below compiles
-      # massimo with.
-      - uses: ./.github/actions/ui-bundle
       # The documents' links and cited headings, and the settings' rows
       # (tools/doccheck; GUIDELINES/project/CI.md, section 4), here as
       # scripts and not Go tests, so that a change of documents alone stays a cheap run. Each
-      # first tests itself on a throwaway repository. Last the command
-      # line's page against the program (make cli-docs), a Go test, since
-      # it reads the program's own commands and flags.
+      # first tests itself on a throwaway repository.
       - name: Documents
         run: |
           python3 tools/doccheck/links.py --self-test
@@ -1806,7 +1801,6 @@ jobs:
           python3 tools/doccheck/headings.py
           python3 tools/doccheck/settings.py --self-test
           python3 tools/doccheck/settings.py
-          MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '^TestCommandReference' ./cmd/massimo/
       # HEAD..HEAD, an empty range, reads no commit message: a push to main,
       # and a pull request of Dependabot's, whose messages cannot take the
       # project's form (GUIDELINES/project/CI.md, "Dependabot and the
@@ -1834,6 +1828,19 @@ jobs:
       - name: Checks, with the pull request's commit messages
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: GUIDELINES/shared/tools/check --commit-range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      # The command line's page against the program (docs/admin/cli.md,
+      # make cli-docs): a Go test, since it reads the program's own commands
+      # and flags, and after the guidelines' checks, which are cheap. massimo
+      # embeds the web UI's bundle. The modules' download goes through
+      # packaging/net-retry.sh, the test does not.
+      - uses: ./.github/actions/ui-bundle
+      - name: Command line's page
+        run: |
+          packaging/net-retry.sh -- go mod download
+          if ! MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '^TestCommandReference' ./cmd/massimo/; then
+            echo "::error::docs/admin/cli.md does not match the program: run make cli-docs and commit what it writes (the test's messages above say what differs)"
+            exit 1
+          fi
 
   # The site's pages and the docs of the commit (packaging/site/build.sh;
   # packaging/README.md, "The site"), without the apt repository and the
