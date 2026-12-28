@@ -336,9 +336,12 @@ func (w *confirmWrite) shownOf(snap *cubelan.Snapshot, rf cube.RFAddress, fields
 
 // beginConfirm starts confirming w, a write the Cube has just taken,
 // against devices: a device that shows it already is done, and w
-// replaces the open write of its kind to each of them. It returns the
-// write's answer, pending, or confirmed where each device shows it
-// already, and wakes the follow-up for the deadline.
+// replaces the open write of its kind to each of them. A mode it sets is
+// noted in the snapshot for each, for a boost that begins before the
+// device shows it (cubelan.Snapshot.NoteSentMode): here, since a boost
+// write replaces this one before the device may have shown either. It
+// returns the write's answer, pending, or confirmed where each device
+// shows it already, and wakes the follow-up for the deadline.
 func (rt *runtime) beginConfirm(w *confirmWrite, devices []cube.RFAddress) string {
 	now := time.Now()
 	c := &rt.confirms
@@ -351,6 +354,9 @@ func (rt *runtime) beginConfirm(w *confirmWrite, devices []cube.RFAddress) strin
 		}
 		w.devices = append(w.devices, rf)
 		c.replaceLocked(w, rf)
+		if mode, ok := w.want[fieldMode].(cube.Mode); ok {
+			snap.NoteSentMode(rf, mode, w.at, w.due)
+		}
 		if m := w.missingOf(snap, rf, nil, spanSince(snap, w.at)); len(m) > 0 {
 			w.open[rf] = m
 		} else {

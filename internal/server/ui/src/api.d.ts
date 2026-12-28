@@ -2973,11 +2973,13 @@ export interface Device {
   state?: State;
   /**
    * Read-only. A radiator or wall thermostat in a boost: the mode it had when
-   * the boost began. A device out of date right before the boost counts with
-   * its last report's mode. Present only where state.mode is boost and the
+   * the boost began, or the mode sent to it by the API or a LAN proxy client
+   * that it did not show yet (within the write's five minutes, and no third
+   * mode reported since). A device out of date right before the boost counts
+   * with its last report's mode. Present only where state.mode is boost and the
    * server saw the boost begin; absent for a boost it saw first at a connect or
-   * after a held connection resumed, or with no state right before it, and for
-   * a virtual wall thermostat
+   * after a held connection resumed, or with no state right before it and no
+   * such mode sent, and for a virtual wall thermostat
    */
   mode_before_boost?: "auto" | "manual" | "vacation";
   /**

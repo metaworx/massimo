@@ -168,8 +168,8 @@ type Device struct {
 	Reported bool   `json:"reported"`
 	State    *State `json:"state,omitempty"`
 	// ModeBeforeBoost is, for a thermostat in a boost, the mode it had
-	// when the boost began (cubelan.StateTimes): auto, manual or
-	// vacation. "" outside a boost and where the server did not see it
+	// when the boost began, or the one sent to it that it did not show
+	// yet (cubelan.StateTimes): auto, manual or vacation. "" outside a boost and where the server did not see it
 	// begin; a virtual wall thermostat has none.
 	ModeBeforeBoost string `json:"mode_before_boost,omitempty"`
 	// OutOfDate marks a device the Cube has not heard for some minutes
