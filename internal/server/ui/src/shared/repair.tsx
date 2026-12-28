@@ -387,8 +387,8 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
 }
 
 /** nameOf is the name of a device of the Cube's rooms by its radio address, else the address. */
-function nameOf(rf: string): string {
-  const d = state.rooms.flatMap((r) => r.devices).find((x) => x.rf_address === rf);
+function nameOf(cube: string, rf: string): string {
+  const d = roomsOfCube(cube).flatMap((r) => r.devices).find((x) => x.rf_address === rf);
   return d ? deviceName(d) : rf;
 }
 
@@ -412,6 +412,7 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
       item.ask = v ? (r.warn ? "warn" : "confirm") : "";
     },
   });
+  const cube = box.scope.split("|")[0];
   const lines: string[] = [];
   for (const st of p.steps) {
     if (st.room) lines.push("z:…,G," + String(st.room).padStart(2, "0"));
@@ -426,8 +427,8 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
   return (
     <>
       <p class="small repair-cost">{repairCost(p)}</p>
-      {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(String(p.details.source)) })}</p>}
-      {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(rf) })}</p>)}
+      {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(cube, String(p.details.source)) })}</p>}
+      {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(cube, rf) })}</p>)}
       {p.notes.map((n, i) => <p key={i} class="muted small repair-note">{n}</p>)}
       {lines.length > 0 && (
         <Fold cls="repair-lines expert-only" open={item.lines} onToggle={(o) => {

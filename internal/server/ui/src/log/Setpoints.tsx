@@ -43,9 +43,8 @@ function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
 /** shownDevice is the header Cube's device the view's address names, and the room that holds it; undefined where the page knows none. */
 function shownDevice(key: string) {
   const is = (d: { serial?: string; rf_address: string }) => d.serial === key || d.rf_address === key;
-  const loaded = state.roomsOf === state.serial;
-  const room = loaded ? state.rooms.find((x) => x.devices.some(is)) : undefined;
-  const d = room ? room.devices.find(is) : loaded ? state.unlisted.find(is) : undefined;
+  const room = roomsOfCube(state.serial).find((x) => x.devices.some(is));
+  const d = room ? room.devices.find(is) : unlistedOfCube(state.serial).find(is);
   return d && { d, room };
 }
 
@@ -63,7 +62,7 @@ function title(room: string, device: string): string {
 
 /** nothing says why the view is empty: its room or device is not this Cube's, or it has no change. */
 function nothing(room: string, device: string): string {
-  if (state.roomsOf === state.serial) {
+  if (cubeLoaded(state.serial || "")) {
     if (room && !roomWithUid(room)) return t("setpoints.noRoom");
     if (device && !shownDevice(device)) return t("setpoints.noDevice");
   }

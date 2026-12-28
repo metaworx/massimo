@@ -1044,13 +1044,20 @@ func alsoText(also []string) string {
 // conn (ui/src/connect/state.ts, adopt of ui/src/shared/adopt.ts; AP
 // AppPages v2.1, Block 24). A write tells the parts only as an assignment
 // of the field, so none of them is written in place.
-var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.rooms", "state.unlisted", "state.roomsOf", "state.device", "state.me",
+var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.data", "state.device", "state.me",
 	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels",
 	"conn.servers", "conn.probes", "conn.probeSeq", "conn.seen", "conn.heard", "conn.found", "conn.app", "conn.panels"}
 
 // roomDevicesInPlace is a write in place to a room's devices, by any
 // name of the room: a room's fields are signals, its devices written whole.
 var roomDevicesInPlace = regexp.MustCompile(`\.devices\[[^\]]*\](?:\.[\w$]+)*\s*=[^=]|\.devices\.length\s*=[^=]|\.devices\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin)\(`)
+
+// cubeListsInPlace is a write in place to a Cube's rooms or devices
+// without a room, got by roomsOfCube or unlistedOfCube or as .rooms or
+// .unlisted of its record: they too are written whole. A call of one of
+// the two may hold a call in its argument.
+var cubeListsInPlace = regexp.MustCompile(`(?:\b(?:roomsOfCube|unlistedOfCube)\((?:[^()]|\([^()]*\))*\)|\.(?:rooms|unlisted))` +
+	`(?:(?:` + brackets + `)(?:\.[\w$]+)*\s*` + assignOp + `|\.length\s*=[^=]|\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin)\()`)
 
 // brackets is what a bracket may hold: text, and brackets in it up to
 // three deep (conn.probes[conn.servers[ids[0]].id]).
@@ -1065,9 +1072,9 @@ const assignOp = `(?:=[^=]|[-+*/%&|^]=|\*\*=|\|\|=|&&=|\?\?=|<<=|>>>?=)`
 // ++ and -- either side too; the index may hold brackets), a property of
 // it assigned, an array's method that changes it (a map's or a set's
 // too), delete, Object.assign into it; the field may be named through
-// window; and a write in place to a room's devices.
+// window; and a write in place to a room's devices or a Cube's lists.
 func writtenInPlace(line string) bool {
-	if roomDevicesInPlace.MatchString(line) {
+	if roomDevicesInPlace.MatchString(line) || cubeListsInPlace.MatchString(line) {
 		return true
 	}
 	for _, f := range wholeFields {
@@ -1093,7 +1100,7 @@ func writtenInPlace(line string) bool {
 // written name alone: a write through another name of the same array
 // (const list = themeState.custom; list.push(…)), nor an item's
 // property written through find or for … of (for (const r of
-// state.rooms) r.devices[0].x = …), it cannot see; the drawings counted
+// roomsOfCube(s)) r.devices[0].x = …), it cannot see; the drawings counted
 // per poll at each step of Block 15 and the review cover that.
 func TestStateWrittenWhole(t *testing.T) {
 	t.Parallel()
@@ -1171,6 +1178,13 @@ func TestWrittenInPlace(t *testing.T) {
 		want bool
 	}{
 		{"themeState.custom.push(entry);", true},
+		{"state.data[serial] = d;", true},
+		{"roomsOfCube(serial).push(room);", true},
+		{"unlistedOfCube(cubeOf(r))[i] = d;", true},
+		{"cubeData(serial).unlisted.splice(i, 1);", true},
+		{"d.rooms[0] = room;", true},
+		{"cubeData(serial).rooms = rooms;", false},
+		{"const r = roomsOfCube(serial)[0];", false},
 		{"themeState.custom[i] = entry;", true},
 		{"themeState.draft.name = name;", true},
 		{"themeState.draft.light[k] = c;", true},

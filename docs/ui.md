@@ -631,7 +631,10 @@ so the session never appears in a URL.
 After an interruption the page opens a new stream that resumes after the last
 event it read, so what happened meanwhile still arrives;
 where the server no longer holds it, the page reloads the rooms (docs/api-v1.md,
-"GET …/events").
+"GET /api/v1/events").
+It is one stream of every Cube, and the page holds every Cube's rooms,
+so that a Cube chosen in the header is drawn at once
+from what the page holds where that is current ("The stream", below).
 A room's tile whose configuration has the focus is not drawn again under a click
 or the user's typing, for a state event or a reload of the rooms alike;
 it is drawn once the focus has left the configuration.
@@ -2850,9 +2853,10 @@ a Cube's own line, such as its connection, the Cube alone,
 and the server's own lines no Cube;
 the device choice lists every Cube's devices, a group for each Cube,
 and a radio address there names that address on every Cube.
-The page then loads every Cube's rooms once, for the names,
+The names are those of the rooms the page holds of each Cube ("The stream", below);
+it reads those of a Cube it holds none of yet once,
 and asks for the new lines every 10 seconds while the log is shown,
-in place of the header's Cube's stream:
+in place of the stream's lines, which are the header's Cube's and the server's:
 those after the newest line it has, by its id (`after=`),
 page after page while a page is full, ten at most,
 so that each line comes once, also where a burst brought more than a page,
@@ -6152,8 +6156,8 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the House tile's name |
 | `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known; `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
-| `state.rooms` | `loadRooms`, `clearCubeData`; a room's `devices`, `vwt`, `ready`, `stale` by `updateDevice` (rooms.js) | the list a signal, each room a `live` item, so that a state event draws its tile alone; a reader across all rooms (the House tile, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; the House tile's lowest and highest read each room's `vwt`, in a part of their own |
-| `state.unlisted`, `state.roomsOf` | `loadRooms`, `clearCubeData`; `state.unlisted` also by `updateDevice` (rooms.js) | a signal |
+| `state.data`, a record per Cube | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (the House tile, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; the House tile's lowest and highest read each room's `vwt`, in a part of their own |
+| `state.drawn` | `drawCube` (app.js), `clearCubeData` | a signal: whose tiles, devices without a room and House tile are shown |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
 | `state.me` | `loadMe` and a sign-out's `forgetSession` (login.js) | the signal `me` of `shared/me.ts` itself |
@@ -6319,34 +6323,65 @@ no script uses `innerHTML`.
 
 ### The stream
 
-`app.js` opens the event stream with a ticket,
-none while a card the user opened holds a running page still (`connectEvents`,
-AP FirstOwner D35);
-a ticket opens the stream of the Cube it was asked for alone:
-where another Cube is shown once it comes, chosen meanwhile
-or the one asked for gone from the list,
-the page drops it and asks for the shown Cube's (AP SteadyTests v1.2, Block 20).
-It hands each kind on:
-`state` to `updateDevice` and the log; `battery` to `updateBattery` (rooms.js,
-the device's level alone), the log and `MassimoParts.serverEvent`; `hello`,
-`disconnected` and `slots` to `loadCubes`, `metadata`, `device_forgotten`,
-`unconfirmed` and `mismatch` to `loadRooms`,
-`connected` and `resync` to `refresh` (with `resync` to
-`MassimoParts.backups.resynced` and `MassimoParts.serverEvent`);
-the pairing's kinds to `MassimoParts.cubes`,
-a restore's to `MassimoParts.backups`, `cube_found` to `addFound`,
-`notification`, of any Cube, to `notifyToast`,
-and every other kind the log knows (`MassimoParts.log.kinds`) to the log and to
-`MassimoParts.serverEvent`.
+`app.js` follows one stream of every Cube (`GET /api/v1/events`),
+opened with a ticket, none while a card the user opened holds a running page still
+(`connectEvents`, AP FirstOwner D35);
+a Cube chosen opens no other stream.
+The page keeps each Cube's rooms, devices without a room and whether they were read
+under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
+`roomOfCube`), and shows those of one Cube (`state.drawn`), the header's.
+A read of a Cube's rooms keeps the events of that Cube that come meanwhile
+(`duringRead`) and applies them to the answer.
+It reads the chosen Cube's at its load, first and alone,
+and the other Cubes' (`pageCubes`) once the stream opens,
+all of them again at a stream that resumes nothing,
+and a Cube the stream's cursor lacks, as one added, at its `resync`.
+The other Cubes are read in turn (`readCubes`), one after another,
+each after a read of the chosen Cube under way;
+a Cube a person chooses does not wait for the others,
+only for a read of its own under way.
+A `resync` or `connected` of another Cube has the Cubes' list read before its rooms;
+where that read fails, no rooms are read and the poll takes them up.
+A Cube chosen whose data are current (`cubeFresh`: read, no read failed
+and no event lost since, and the stream open) is drawn at once;
+else the Cube before is shown until its rooms are there.
+Either way it is read again,
+since a device's out of date is worked out as the server answers,
+and no event tells it (D5-A).
+The poll reads the chosen Cube's rooms while the stream is not open,
+and while what is held of them may be behind (a read failed);
+while the stream is open it reads the other Cubes not read or behind
+(`readMissing`), one whose read failed after a wait that doubles each time,
+up to ten minutes.
+Every event of a Cube names it (`cube_serial`).
+Its `state`, `config` and `battery` change that Cube's data (`updateDevice`,
+`updateBattery` of rooms.js),
+and `metadata`, `paired`, `device_forgotten`, `unconfirmed`, `mismatch`, `clock`
+and a `state` that reports a thermostat anew read its rooms again;
+`hello`, `disconnected`, `slots` and `cube_clock` are `loadCubes`,
+and `connected` reads the chosen Cube by `refresh`, another in turn, the list first.
+The log, the pairing, a restore and `MassimoParts.serverEvent`
+take the events of the chosen Cube and the server's own alone,
+an event without `cube_serial` only of a kind the server writes itself
+(`SERVER_KINDS`), since a Cube whose serial is not known yet sends its own without;
+`resync` of the chosen Cube is `refresh`
+with `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`,
+and of another reads first the Cubes' list and then, in turn, its rooms:
+a Cube the server has not greeted yet answers no rooms,
+and the list says so, so that what is typed for its rooms is kept.
+`cube_found` goes to `addFound`, `notification`, of any Cube, to `notifyToast`,
+and every other kind the log knows (`MassimoParts.log.kinds`) to the log
+and to `MassimoParts.serverEvent`.
 A `change` of a window limit or a stale threshold has the maintenance region
-call `loadRooms` on every page,
+call `loadAllRooms` on every page,
 so that the tiles' signs follow at once (AP ServerLimits, D5-A):
 the server sends a `change` to every stream, whatever the role holds.
 Rooms shown from another page reads them too, in a whole poll,
 `poll(true)`, then `restartPolling`,
 in `homeShown`, on the page store's `onView` (D17-A);
 the `change`'s read stays for a page that stays on Rooms,
-whose poll reads no rooms while the stream is open.
+whose poll reads none of the shown Cube's rooms while the stream is open
+and they are current.
 An event's read of a thing waits for the page's own request for it to end,
 and reads once (`burstReader` of `shared/burst.ts`).
 
@@ -6954,7 +6989,7 @@ which differs in its classes and what follows;
 a Cube's rooms read by a part of their own beside the page's,
 the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
-which could be one store of them beside `state.rooms`;
+which could be one store of them beside `state.data`;
 a room's write's outcome in words,
 built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
 `configuration.ts` `sendCopy`);
@@ -7060,20 +7095,21 @@ and the home notice's place is shown and hidden by the plain code (and by the
 pages' store, `ui/src/shared/pages.ts`), the part drawing inside it.
 The rooms (`ui/src/rooms/`) are the third:
 `index.tsx` draws the House tile's modes and panel in `#house-slot`,
-a tile per room of the chosen Cube in `#rooms`,
+a tile per room of the Cube shown in `#rooms`,
 kept by the Cube and the room's id,
 and the devices without a room in `#unlisted-devices`, and registers `render`,
 `result`, `ui`, `loaded`, `houseOpen` and `closeHouse`,
 which `rooms.js` calls in `renderRooms`, `showTileResult` and `roomUI`,
 `app.js` after a load of the rooms,
-`header.js` and `login.js` for the House tile; the rooms are `state.rooms`,
-a signal of `live` rooms (UiParts D216),
+`header.js` and `login.js` for the House tile; the rooms are those of
+`state.data`, `live` rooms (UiParts D216),
 so that a state event of a device draws its room's tile alone;
 `store.ts` holds what a tile keeps (`newUI`,
 the live object `roomUI` gives the plain actions,
-which set it as before) and what the House tile's panel keeps (`house`:
+which set it as before) and what each Cube's House panel keeps (`houseOf`:
 the mode, the duration, the temperature and the end,
-whether the user changed either, the rooms unticked, the last result),
+whether the user changed either, the rooms unticked, the last result,
+a Send under way),
 across its close too, and the timer of an open window's next state by the clock;
 `facts.ts` what the rooms alone read of a room and its devices (a mode's badge,
 the problems of a tile's head and of a device's row with their label,

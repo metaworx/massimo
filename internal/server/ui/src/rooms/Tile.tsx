@@ -182,7 +182,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => wakeRoom(room, tile())} />
         <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
           closeMenu(tile());
-          toggleRepair(repairScope(state.roomsOf || "", "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
+          toggleRepair(repairScope(room.cubeSerial, "room", room.id), "room", cubePath(room.cubeSerial) + "/rooms/" + room.id);
         }} />
       </Dots>
       {remove.asking && (
@@ -323,7 +323,7 @@ export function Tile({ room }: { room: PageRoom }) {
   const write = (cls: string, key: string) => busyProps(cls, ui.sending === key, off);
   const modeButton = (cls: string, key: string, send: () => void) => (greyed ? { class: cls, ...greyed } : { ...write(cls, key), onClick: send });
   return (
-    <article ref={ref} class="tile room" data-id={String(room.id)}>
+    <article ref={ref} class="tile room" data-cube={room.cubeSerial} data-id={String(room.id)}>
       <header class="tile-head">
         <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h3 class="room-name">{room.name}</h3></button>
         <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
@@ -379,7 +379,7 @@ export function Tile({ room }: { room: PageRoom }) {
       </div>
       {tip.box}
       <Vacation room={room} ui={ui} />
-      <RepairBox scope={repairScope(state.roomsOf || "", "room", room.id)} />
+      <RepairBox scope={repairScope(room.cubeSerial, "room", room.id)} />
       <ResultLine res={res} cls="tile-result" />
       <div class={"devices" + hid(!ui.open)}>{ui.open && <DeviceList room={room} ui={ui} />}</div>
       <Config room={room} ui={ui} />

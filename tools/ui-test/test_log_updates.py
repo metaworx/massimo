@@ -511,6 +511,7 @@ def test_a_late_cubes_rooms_reach_nothing_of_the_next(new_context, case, watch, 
     page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "log")
     page.evaluate("MassimoParts.log.state.cubeRooms.clear()")
+    page.evaluate("forgetCubeData(state.serial)")  # the log reads the rooms of a Cube the page holds none of
     held = Held(page, "**/api/v1/cubes/*/rooms?devices=all")
     held.ask("a Cube's rooms", lambda: page.evaluate("location.hash = '#log?cubes=all'"))
     sign_off(page, how)

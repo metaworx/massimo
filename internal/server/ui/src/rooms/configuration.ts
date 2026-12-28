@@ -28,7 +28,7 @@ import { liveMap } from "../shared/live";
 import { byteLength, NAME_BYTES } from "../shared/name";
 import { session, stillSession } from "../shared/session";
 import { removeFromCube } from "./send";
-import { cfgFormKey, openRoom, roomOf } from "./store";
+import { cfgFormKey, openRoom } from "./store";
 import { can } from "../shared/me";
 
 /** The common fields of a room's configuration on the Temperatures tab, as GET and PUT /rooms/{id}/config have them, in the order they are sent. */
@@ -338,7 +338,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     await api("PUT", roomPath(room.cubeSerial, room.id), { name });
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     say(cs, t("cfg.renamed", { name }), true);
-    await loadRooms().catch(() => {}); // renamed all the same: the read, of the Cube chosen by now, is not the rename's
+    await loadRooms(room.cubeSerial).catch(() => {}); // renamed all the same, whether or not the Cube's read works
     return true;
   } catch (e) {
     if (!stillSession(n)) return false;
@@ -436,9 +436,9 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   say(cs, lines.join("\n"), ok);
   if (Object.keys(meta).length) {
     // a failed reload is no failed save: sent again, a new room's name would make a second room
-    await loadRooms().catch(() => {});
+    await loadRooms(room.cubeSerial).catch(() => {});
     if (!stillSession(n)) return false;
-    const again = roomOf(room.id);
+    const again = roomOfCube(room.cubeSerial, room.id);
     if (again?.cubeSerial === room.cubeSerial && roomUI(again).config) cs.tab = "devices";
   }
   loadCubes().catch(() => {});
@@ -457,7 +457,7 @@ export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): 
   const at = tileAt(room);
   const res = await removeFromCube(room.cubeSerial, d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
-  const again = roomOf(room.id);
+  const again = roomOfCube(room.cubeSerial, room.id);
   if (again?.cubeSerial !== room.cubeSerial || !roomUI(again).config) {
     showTileResult(at, res.text, res.ok);
     return res.ok;
@@ -666,7 +666,7 @@ export async function sendCopy(room: PageRoom, cs: ConfigState, k: CopyChoice): 
   let allOk = true;
   // the Cube and its rooms' names taken before the first write: another Cube may be shown by the next
   const { cube, cubeName: named } = tileAt(room);
-  const names = new Map(state.rooms.map((r) => [r.id, r.name]));
+  const names = new Map(roomsOfCube(cube).map((r) => [r.id, r.name]));
   for (const id of ids) {
     if (!stillSession(n)) return false; // signed out meanwhile: the next rooms are not written, nothing is said
     const name = names.get(id) || String(id);

@@ -109,7 +109,7 @@ declare global {
   /** Wakes the room's devices on demand, which then listen for about a minute; el is the tile, whose menus it closes. */
   function wakeRoom(room: PageRoom, el: HTMLElement | null): Promise<void>;
   /** Locks or unlocks one device from its row, as a write of its room's tile, else with btn turning. */
-  function lockDevice(d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
+  function lockDevice(cube: string, d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
   /** Deletes a room that has no devices, and loads the rooms again. */
   function deleteRoom(room: PageRoom): Promise<void>;
 }

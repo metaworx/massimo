@@ -26,12 +26,12 @@ import { closeHouse, dropHouse, House } from "./House";
 import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
 import { useLook } from "../shared/look";
-import { cfgFormKey, house, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
+import { cfgFormKey, houseOf, newUI, takeOpening, vwtFormKey } from "./store";
 
 /** Rooms is a tile per room, kept by its Cube and its id for as long as the room is there. */
 function Rooms() {
   useLook();
-  return <>{state.rooms.map((r) => <Tile key={(state.roomsOf || "") + ":" + r.id} room={r} />)}</>;
+  return <>{roomsOfCube(state.drawn).map((r) => <Tile key={roomKey(r)} room={r} />)}</>;
 }
 
 const mounts = [mounter("house-slot", () => <House />), mounter("rooms", () => <Rooms />), mounter("unlisted-devices", () => <Unlisted />)];
@@ -52,17 +52,16 @@ const loaded = new Map<string, Map<number, Loaded>>();
  * the room no longer has: deleted, hidden, moved or removed, by this page
  * or another client. It
  * runs at loaded alone, which loadRooms calls after a load that went
- * through, with the rooms of the Cube state.roomsOf names; a load that
+ * through, with the rooms of the Cube it was of; a load that
  * fails throws before it. It forgets only where that Cube is connected
  * with its greeting (connected of the Cubes' list): a Cube the server has
  * not greeted since it started answers no rooms at all, and a draft is not
  * forgotten at a disconnect. A Cube no longer served takes its rooms'
  * forms with it (the Cubes' forgetGone); a sign-out takes every form.
  */
-function forgetGone(): void {
-  const serial = state.roomsOf;
+function forgetGone(serial: string): void {
   if (!serial || !state.cubes.find((c) => c.serial === serial)?.connected) return;
-  const now = new Map(state.rooms.map((r): [number, Loaded] => [r.id, { vwt: !!r.vwt, devices: new Set(r.devices.map((d) => d.rf_address)) }]));
+  const now = new Map(roomsOfCube(serial).map((r): [number, Loaded] => [r.id, { vwt: !!r.vwt, devices: new Set(r.devices.map((d) => d.rf_address)) }]));
   for (const [id, was] of loaded.get(serial) || []) {
     const is = now.get(id);
     if (!is) {
@@ -87,8 +86,8 @@ const rooms = register("rooms", {
    * forgotten, and a virtual thermostat's settings asked to be opened
    * before its Cube's rooms were there are opened.
    */
-  loaded(): void {
-    forgetGone();
+  loaded(serial: string): void {
+    forgetGone(serial);
     takeOpening();
   },
   /**
@@ -99,9 +98,9 @@ const rooms = register("rooms", {
    * line then says.
    */
   result(cube: string, id: number, text: string, ok?: boolean, waiting?: boolean): boolean {
-    if (cube !== state.serial || cube !== state.roomsOf) return false;
-    const room = roomOf(id);
-    if (!room || !document.querySelector('.room[data-id="' + id + '"]')) return false;
+    if (cube !== state.serial || cube !== state.drawn) return false;
+    const room = roomOfCube(cube, id);
+    if (!room || !document.querySelector('.room[data-cube="' + cube + '"][data-id="' + id + '"]')) return false;
     roomUI(room).result = text ? { text, ok: !!ok, state: waiting } : null;
     return true;
   },
@@ -109,11 +108,11 @@ const rooms = register("rooms", {
   ui: newUI,
   /** houseOpen says whether the House tile's panel is open (header.js somethingOpen, rooms.js closePanels). */
   houseOpen(): boolean {
-    return house.open;
+    return houseOf(state.drawn || "").open;
   },
   /** closeHouse closes the House tile's panel (rooms.js closePanels for Escape, login.js forgetSession). */
   closeHouse,
-  /** dropHouse closes it and forgets what was filled in, as another Cube's rooms are drawn (app.js readRooms). */
+  /** dropHouse closes a Cube's and forgets what was filled in, as another Cube's rooms are drawn (app.js drawCube). */
   dropHouse,
 });
 

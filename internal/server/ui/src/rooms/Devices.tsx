@@ -164,7 +164,7 @@ function Values({ d, shown, offset }: { d: Device; shown: Device; offset?: numbe
  * write of its room's tile, busy while it runs and off while another write of
  * the tile does; a device in no room turns by itself.
  */
-function useLock(d: Device, ui?: RoomUI) {
+function useLock(cube: string, d: Device, ui?: RoomUI) {
   const own = useBusy();
   const locked = !!d.state?.panel_locked;
   const key = "device:" + d.rf_address;
@@ -174,8 +174,8 @@ function useLock(d: Device, ui?: RoomUI) {
     busy,
     off: !!ui?.sending && !busy,
     send() {
-      if (ui) lockDevice(d, !locked, null);
-      else void own.run(() => lockDevice(d, !locked, null));
+      if (ui) lockDevice(cube, d, !locked, null);
+      else void own.run(() => lockDevice(cube, d, !locked, null));
     },
   };
 }
@@ -290,9 +290,9 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
   );
 }
 
-/** roomNames are the names of the devices of a room of the chosen Cube, as the page holds them: those a repair's listing leaves free. */
-function roomNames(id: number): string[] {
-  return (state.rooms.find((r) => r.id === id)?.devices || []).map((x) => x.name || "");
+/** roomNames are the names of the devices of a room of the Cube, as the page holds them: those a repair's listing leaves free. */
+function roomNames(cube: string, id: number): string[] {
+  return (roomOfCube(cube, id)?.devices || []).map((x) => x.name || "");
 }
 
 /**
@@ -322,11 +322,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   children?: ComponentChildren;
 }) {
   useLook();
-  const serial = state.roomsOf || ""; // the Cube the row is of, also while another one's load is on its way
+  const serial = room?.cubeSerial || state.drawn || ""; // the Cube the row is of, also while another one's load is on its way
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
-  const lock = useLock(d, ui);
+  const lock = useLock(serial, d, ui);
   const virtual = !!d.virtual;
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
@@ -390,7 +390,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
             // room by radio or in the list, under the name its room's
             // devices leave free.
             <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
-              onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
+              onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: (id: number) => roomNames(serial, id) })} />
           )}
           {items}
         </>

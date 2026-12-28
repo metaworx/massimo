@@ -9,7 +9,7 @@ the mouse and by the keys. Each test puts the server's store back as it was, sin
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (ends_by_menu, CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
+from helpers import (ends_by_menu, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -265,7 +265,7 @@ def cube_before(cubes):
     return [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Cube before")] + cubes
 
 
-def test_cube_choice_by_keyboard(page, case, reads):
+def test_cube_choice_by_keyboard(page, case, reads, watch):
     """The closed Cube choice opens at ArrowDown, Alt+ArrowDown,
     Alt+ArrowUp and F4 on it, the page not scrolling, the focus on the
     chosen Cube at once, and neither first nor after on the entry before
@@ -273,6 +273,7 @@ def test_cube_choice_by_keyboard(page, case, reads):
     outside. ArrowUp alone and a key with Shift or Ctrl leave it closed.
     The Cube before the chosen one is in the page's reads of the Cubes
     (helpers.Reads)."""
+    answer_invented_cube(page, "KEQ0000200")
     reads.change(CUBES, cube_before)
     menu = page.locator("#cube-menu")
     try:

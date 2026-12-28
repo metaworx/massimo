@@ -151,16 +151,18 @@ def test_a_failed_rooms_read_is_no_cube_without_rooms(page, case, reads, watch):
 
     def other(route):
         url = route.request.url
-        if "/rooms" in url and failing[0]:
+        # the page's own read of every Cube it lists (app.js readMissing) always fails here: it holds none of this
+        # one's rooms, and the pairing reads those a device can be put into itself
+        if "/rooms?devices=all" in url or "/rooms" in url and failing[0]:
             route.fulfill(status=500, content_type="application/json", body='{"error": "internal"}')
             return
         answer = [{"id": 1, "name": "Attic", "devices": []}] if "/rooms" in url else running(until)(None) if "/pairing" in url else []
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
 
-    watch.expected.append(("/cubes/%s/rooms?devices=real" % OTHER, 500))
+    watch.expected += [("/cubes/%s/rooms?devices=%s" % (OTHER, d), 500) for d in ("real", "all")]
     pattern = "**/api/v1/cubes/%s/**" % OTHER
     routed = safe_route(page, pattern, other)
-    rooms = lambda r: OTHER + "/rooms" in r.url  # noqa: E731 - the predicate of two waits
+    rooms = lambda r: OTHER + "/rooms?devices=real" in r.url  # noqa: E731 - the predicate of two waits
     try:
         reads.change(CUBES, lambda cubes: [*cubes, dict(cubes[0], serial=OTHER, name="Other Cube")])
         page.evaluate("loadCubes()")
@@ -185,8 +187,10 @@ def test_a_failed_rooms_read_is_no_cube_without_rooms(page, case, reads, watch):
             frames(page)
             assert options.all_inner_texts()[0] == "Attic" and form.locator(".pair-result").is_hidden(), what
     finally:
+        show_view(page, "tiles")
+        reads.clear(CUBES)
+        page.evaluate("async () => { await loadCubes(); }")  # the Cube is listed no more before its reads are let go
         page.unroute(pattern, routed)
-    show_view(page, "tiles")
 
 
 def test_the_time_typed_stays(page, case):

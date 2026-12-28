@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,6 +70,47 @@ func TestWrittenKindsAreListed(t *testing.T) {
 		}
 		if slices.Contains(eventKinds, kind) {
 			t.Errorf("%q is in eventKinds and in streamOnly", kind)
+		}
+	}
+}
+
+// cubeKinds are the kinds of event a Cube sends, or that are written for
+// one, which name it where its serial is known.
+var cubeKinds = []string{
+	"connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
+	"device_forgotten", "restore_step", "restore_done", "restore_started", "config_run", "config_run_room", "disagree", "drift",
+	"address_changed", "backup", "backup_deleted", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset",
+	"error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch",
+	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused",
+	"proxy_pairing", "proxy_warning", "proxy_reset_refused",
+}
+
+// The page takes an event without a cube_serial as the server's only where
+// its kind is in SERVER_KINDS of app.js (AP HomePage, Block 6a): every
+// kind is there or in cubeKinds, and in one of them alone, so that a new
+// kind is put into one.
+func TestEveryKindIsTheServersOrACubes(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("ui/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := regexp.MustCompile(`(?s)const SERVER_KINDS = new Set\(\[(.*?)\]\);`).FindSubmatch(b)
+	if set == nil {
+		t.Fatal("no SERVER_KINDS in ui/app.js")
+	}
+	var server []string
+	for _, m := range regexp.MustCompile(`"([a-z_]+)"`).FindAllSubmatch(set[1], -1) {
+		server = append(server, string(m[1]))
+	}
+	for _, kind := range eventKinds {
+		if slices.Contains(server, kind) == slices.Contains(cubeKinds, kind) {
+			t.Errorf("the kind %q belongs into SERVER_KINDS (ui/app.js) or into cubeKinds, one of the two", kind)
+		}
+	}
+	for _, kind := range slices.Concat(server, cubeKinds) {
+		if !slices.Contains(eventKinds, kind) {
+			t.Errorf("%q is no kind of eventKinds (log.go)", kind)
 		}
 	}
 }
