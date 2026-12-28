@@ -359,6 +359,38 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   Whether it follows the decalcification hour or noon itself is open.
   In auto mode it reports at the programme's switch points.
 - A shutter contact reports only when the window moves.
+- How a setpoint shows in the L line
+  (one of the owner's Cubes, firmware 1.1.3, read every 10 s;
+  three turns by the owner on 2026-12-28,
+  and the store of five Cubes from 2026-11-15 to 12-28):
+  - A turn at the wall thermostat, and two at the radiator thermostat linked to it,
+    each showed 5 to 7 s later, at both devices in the same reading:
+    the L line does not tell which one was turned.
+    Of 58 earlier changes in manual with no command sent near them,
+    48 showed at all devices of the room in one reading,
+    the others within 140 s.
+  - A switch point showed at the devices of a room up to 3 minutes apart
+    (243 times, half within 10 s, 95 % within 100 s),
+    and where one showed alone first, in rooms with a wall thermostat,
+    it was that one 123 times and a radiator thermostat 81 times.
+  - Where the two devices of a room held different week programmes,
+    the radiator thermostat went to its own programme's temperature
+    and 50 s to 2½ minutes later back to the wall thermostat's;
+    at the wall thermostat's switch points it followed up to 3 minutes later.
+  - A boost left alone ended 30 to 33 minutes after it showed,
+    at the devices of a room up to 2 minutes apart.
+  - A week programme sent to a device in auto, away from a switch point,
+    moved its setpoint to the new programme's temperature 4 s later
+    (once, a radiator thermostat; its wall thermostat, not reached yet,
+    set it back 50 s later).
+- After a restart of the Cube, or a loss of its connection
+  after which it held no device's state, as after a restart,
+  a wall thermostat in manual shows as auto first,
+  with its right setpoint, and as manual again 140 to 290 s later:
+  12 times, one restart asked for and three such losses
+  between 2026-11-24 and 12-24,
+  all of a Cube's within 10 s of each other, 4¾ to 5½ minutes after the loss.
+  No radiator thermostat did.
 - A radiator thermostat's measured temperature (bytes 9 and 10 of its entry)
   stays in the L entry only for 10 s to 13 min after such a report (median 2.3 min),
   then reads 0 again.
@@ -1793,11 +1825,13 @@ kept here because they cost time to learn.
 - Does the Cube's push after a `v:` with the time reach every device,
   and what does it cost each?
   A radiator thermostat shows no clock, so it was not seen (2026-11-27).
-- Do radiator thermostats in a room with a wall thermostat switch at their
-  programme's points by their own clocks, or follow the wall thermostat?
+- Whose clock does a radiator thermostat's change show
+  in a room with a wall thermostat of the same week programme?
+  With different programmes it did both:
+  it switched at its own points and took the wall thermostat's
+  ("How devices report", 2026-12-28).
   The estimate of a device's clock takes each device's changes as its own clock's;
-  a radiator thermostat that follows would show the wall thermostat's clock instead
-  (2026-12-09).
+  one that took the wall thermostat's would show that one's clock instead.
 - Which bits of byte 6 say that a window contact is open?
   Massimo reads bit 0x02;
   the original software 1.4.6 counts bits 0-1 with the value 1 or 2 as open,
