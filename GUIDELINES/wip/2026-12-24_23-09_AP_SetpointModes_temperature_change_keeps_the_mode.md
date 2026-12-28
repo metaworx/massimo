@@ -1,4 +1,4 @@
-# AP SetpointModes v1.1: A temperature keeps the mode
+# AP SetpointModes v1.4: A temperature keeps the mode
 
 ## TL;DR
 
@@ -7,17 +7,21 @@ and two thermostats that differ can be made to match again.
 
 - stepper, SET list: always manu → auto stays auto, manu stays manu
 - boost: stepper returns to the mode before it
+- boost before the thermostats show a new mode → the sent mode is kept
 - repair of two thermostats: one direction → both
 - week programme tab: **Make them match**
 - warning: held 5 minutes and more → gone once the devices agree
 - Eco, Comfort: Hold switch → sub-float: **Permanently**, or one **Until**
   (holiday's end in a holiday, else next switch point)
 - House ECO, COMFORT: "Until auto"
+- House: rooms on holiday are named before a send ends their holiday
 
 Blocks 1 to 4 go into maint/0.18,
-blocks 5 and 6 into maint/0.20 since its cut.
+block 5 into maint/0.20 since its cut,
+block 6 into main (0.21) since 0.20's freeze (D20-A),
+block 7, a fix, into maint/0.20 and upward.
 One pull request each, none merged by the run.
-Nothing has been tried on a real device.
+Real devices: tries of 2026-12-28 (D21, D26).
 
 ### Blocks
 
@@ -27,6 +31,7 @@ Nothing has been tried on a real device.
 4. A warning goes once the devices agree
 5. Eco and Comfort sub-floats, one Until entry, no Hold
 6. House ECO and COMFORT until the next switch point
+7. A mode sent and not yet shown is the mode before a boost
 
 ## Discussion
 
@@ -61,7 +66,63 @@ an end within the next 24 hours by the Cube's clock shows the time alone,
 else the date;
 in the new menu, its toast and the House tile's entry (Block 6).
 
+D19, asked on 2026-12-25 at the review of Block 6:
+what does the House tile do with a room on holiday,
+whose holiday every `auto` or `manual` send ends?
+
+| Id | Option |
+|----|--------|
+| D19-A | Keep the room's holiday. |
+| **D19-B** | **Taken**: "end it, warn: send as now, and name those rooms in the panel before you send". |
+| D19-C | Leave rooms on holiday out of the send. |
+
+The owner extended it the same day:
+"show the warning for AUTO, MANU and Permanently too".
+So the line stands wherever the panel sends `auto` or `manual`,
+and not where it sends a holiday (**Until** a date, **Holiday**).
+
+D20, asked on 2026-12-26, with 0.20 frozen and v0.20.0-alpha.2 out:
+which line does Block 6 go into?
+
+| Id | Option |
+|----|--------|
+| **D20-A** | **Taken**: Block 6 goes into `main` (0.21). |
+| D20-B | Block 6 goes into `maint/0.20`. |
+
+It replaces D10's 0.20 for the House tile; Block 5 stays in 0.20.
+0.20 therefore lacks Block 6:
+its House tile has no **Until {time} (then Auto)** for Eco and Comfort,
+and names no holiday that a send ends.
+
 The manu end of a boost that began in a holiday follows from D1-B.
+
+Taken during the run and after it:
+
+| Id | Taken |
+|----|-------|
+| D16-C | "send auto unless all where in manu": in a boost, Block 2. |
+| D21 | The owner had the check run on real devices on 2026-12-28. |
+| D22-C | The LAN proxy's writes outside the lock: dropped from this plan; the owner wants the proxy's handling decided as an open item (roadmap item 33). |
+| D23-A | The owner first dropped the three small limits, then, after the boost one was explained, took building that one (Block 7). |
+| D24-A | The load flake of `TestConfigRunAndTheServersStop` went to the session "Fix flaky tests". |
+| D25-B | A countdown of a boost, in the room's head too: roadmap item 34, not this plan. |
+| D26 | Answered by the owner's own try on real devices: setting a temperature ends a boost straight away. |
+
+D23-A's two other limits stay dropped:
+a thermostat that never takes a repair leaves both directions open
+once the follow-up has given up, the preview's warning the only guard;
+and a room whose week programme never changes its temperature
+has no time in the House tile's "Until" label,
+and is sent `auto` all the same.
+The owner's words for D23-A on the boost limit:
+"can we not store what was last selected
+(mode pending or when a change comes from the server)?"
+
+What the tries of 2026-12-28 showed is in `docs/cube-protocol.md`:
+`auto` with a temperature keeps auto,
+and a setpoint write ends a boost at once.
+They do not say whether a device leaves a temperature sent in `auto`
+at a switch point of the same temperature, such as midnight.
 
 ## Analysis
 
@@ -77,6 +138,15 @@ so it would count as confirmed at once in a room already in auto.
 
 **Boost.** The snapshot already keeps the setpoint from before a boost
 (`StateTimes.boostFrom`, `internal/cubelan/times.go`), not the mode.
+
+**Mode before a boost.** Block 2 takes it from the device's last report.
+A device's mode lags:
+change the mode and press boost before the thermostats report the new one,
+and the old mode is kept,
+so a temperature then set in the boost goes in the mode just left.
+The server tracks what it sent (`confirmWrite`, `confirm.go`),
+but the boost write replaces the older write's open mode
+before a device may have shown either.
 
 **Repair.** `ResendCommands` takes the room's configuration
 over every thermostat, the repaired one included (`RoomAgreement`),
@@ -110,14 +180,25 @@ and `programOfRoom` the room's programme.
 0.20 has been cut to `maint/0.20`, which holds Blocks 1 to 3,
 and completions for it target that branch (`AGENTS.md`,
 "Branches and pull requests").
-So blocks 5 and 6 go into `maint/0.20`
-and write their fragment under `CHANGELOG.d/0.20/`.
+So block 5 goes into `maint/0.20`
+and writes its fragment under `CHANGELOG.d/0.20/`.
+Block 6 goes into `main` instead (D20-A),
+its fragment under `CHANGELOG.d/0.21/`.
+Block 7 is a fix:
+0.20 is the lowest line that still releases and has the fault,
+so it goes into `maint/0.20` and is merged upward.
+On `main`, `runtime.ended` (`setby.go`) takes a boost that ends
+in another mode than `ModeBeforeBoost` as set by hand;
+a device that never took the sent mode would read so at the upward merge,
+which checks it.
 
 ## Implementation Plan
 
 For every block:
 
-- A worktree of its own; commits signed, naming `AP SetpointModes v1.0, Block <n>`,
+- A worktree of its own; commits signed,
+  naming `AP SetpointModes` with the revision current when the block ran
+  and `Block <n>`,
   `Assisted-by:` last, no `Co-Authored-By`.
 - Pull request titled `merge(SetpointModes/Block-<n>): <headline>`,
   its body in commit form, its lines checked; never merged by the run.
@@ -199,6 +280,9 @@ and a lost write across midnight with an unchanged temperature:
 both pending, then unconfirmed;
 no `confirmed_late` by the programme alone;
 no `resend_confirmed` for a programme re-send while the fake holds its apply.
+As run, the lost write across midnight still logs its warning,
+but the thermostat's confirmation then goes,
+as it shows its week programme past a switch point.
 A proxy case (new).
 `tools/ui-test/test_room_marks.py` (the stepper's and SET's bodies in auto,
 manu, holiday, mixed; nothing sent for the value held;
@@ -225,13 +309,15 @@ Branch `claude/setpointmodes-b2-mode-before-boost`, base Block 1's branch
 2. `view.Device` gets `mode_before_boost` (read-only, omitted outside a boost
    and where unknown); no virtual wall thermostat has it.
    OpenAPI description and `make api-types`.
-3. The stepper's body in a boost: the room thermostat's field `auto` →
-   auto; `manual`, `vacation` or none → manual (D1-B).
+3. The stepper's body in a boost (D16-C): `auto` where any boosting
+   thermostat of the room was in auto before it, else `manual`
+   (all in manual or on holiday, or none's boost seen to begin).
+   It is not the room thermostat's mode alone.
    The write ends the boost, as today.
 4. The field is held in memory only; a server started during a boost
    does not know it.
    Limit: MANU and then a boost before the device reported manu
-   can be remembered as auto.
+   can be remembered as auto (Block 7 closes it for a mode the server sent).
 
 Docs: `docs/api-v1.md` (the device's fields), `docs/ui.md` "Rooms".
 Fragment: `CHANGELOG.d/0.18/Fixed/claude-setpointmodes-b2-mode-before-boost.md`.
@@ -259,11 +345,17 @@ Branch `claude/setpointmodes-b3-two-way-repair`, base `maint/0.18`.
    (`followedRooms`, `programs.set`), with an error code of its own
    (`repair_config_pending`): C lines lag one to four minutes,
    so both directions could be run and the two would swap.
+   As built, it is refused also while a configuration write to the room
+   is on its way and the two differ;
+   programme writes and settings copies take the lock of the configuration
+   writes, so a second programme write on the old tag answers 412.
    Text in six languages; `docs/api-v1.md`'s error table.
 3. The preview names the device it copies from: details key `source`
    (`from` is taken, a room's id), added to the list in `docs/api-v1.md`.
    The preview shows no details today, so this line of `shared/repair.tsx`
    is new.
+   The preview also names the thermostats
+   that have not confirmed their last change.
    `repair.configHelp` and `err.repair_config_same` are reworded,
    in six languages.
 4. `Config.tsx`, week programme tab: where the loaded programme says
@@ -318,6 +410,9 @@ Branch `claude/setpointmodes-b4-warning-clears`, base `maint/0.18`.
    once `followUpStep` has taken the device out of `f.devices`.
    It now runs from more than the event pump:
    one mutex around the whole check, its events' emits included.
+   As built, it also runs when a pending programme or a hold runs out
+   and after a settings copy,
+   and a room is held while a device put into it is given its settings.
 
 Docs: `docs/api-v1.md` and `docs/ui.md`, where the findings are described.
 Fragment: `CHANGELOG.d/0.18/Fixed/claude-setpointmodes-b4-warning-clears.md`.
@@ -403,7 +498,8 @@ temperature, such as midnight; only a real device can say.
 ### Block 6: House until auto
 
 Branch `claude/setpointmodes-b6-house-until-auto`,
-base Block 5's branch (stacked). **Draft** (D10).
+base `main` (D20-A);
+it stands on Block 5, which reaches `main` with `maint/0.20`.
 
 1. `House.tsx`: ECO and COMFORT get a third duration beside
    "Permanently" and "Until"; MANU and Holiday keep theirs.
@@ -417,25 +513,115 @@ base Block 5's branch (stacked). **Draft** (D10).
    It is read when the panel opens, and again once a time passed;
    a read that fails leaves the text without a time.
 3. It sends `auto` with each room's eco or comfort temperature;
-   each result line names that room's time.
+   each result line names that room's time, as read at the send.
+4. A switch point is not named from a minute before it, as in Block 5;
+   where one of a ticked room has come, or its programme cannot be read,
+   the label names no time.
+5. D19-B: wherever the panel sends `auto` or `manual`,
+   a line names every ticked room on holiday, with the holiday's end,
+   one thermostat on holiday enough.
+   A holiday over by the one-minute rule is not named,
+   one with no known end is.
+   The line is told to screen readers.
+   Where a room's programme, which carries the Cube's clock, cannot be read,
+   the room is named all the same
+   and the line says that it could not be checked.
+6. With such a choice **Send** reads the rooms and programmes again,
+   and judges the rooms drawn as the answers are in.
+   Where other rooms would be on holiday, the rooms ticked would be others,
+   or the chosen label would read otherwise,
+   the panel follows, nothing is sent and the result line says so.
+   A press is dropped where the user changes the panel, mode, duration,
+   ticks or the temperature, where the mode takes it,
+   while the reads are out, and by a sign-out;
+   it does nothing for half a second after the label or the line's rooms
+   change by themselves.
+7. Every room's programme is read while ECO or COMFORT is chosen,
+   else those of the rooms on holiday, for `auto` and `manual` alone.
+8. All of it goes by the Cube whose rooms are drawn
+   (AP HomePage v1.1, Block 1):
+   programmes and Send's re-read by each room's `roomPath`,
+   what is kept of a room by `roomKey`,
+   each Cube by its own clock.
+   A Send pressed while another Cube is chosen
+   and these rooms are still drawn reads and writes the drawn one.
+   A Cube chosen while its reads are out does not drop the press:
+   it goes on to the Cube of the tile it was made on,
+   with the rooms, mode, duration and temperature of the press.
+   Where the panel has gone with the other Cube's rooms,
+   that Cube is read once more.
+   Where its reads differ or fail, nothing is sent,
+   and the message line says so with the Cube's name.
+9. A send whose panel is closed as it ends
+   says its result on the message line.
 
 Docs: `docs/ui.md` (the House tile).
-Fragment: `CHANGELOG.d/0.20/Added/claude-setpointmodes-b6-house-until-auto.md`.
+Fragment: `CHANGELOG.d/0.21/Added/claude-setpointmodes-b6-house-until-auto.md`.
 
 Tests: `tools/ui-test/test_send.py` (the panel's bodies; a mode changed
-from ECO with "until auto" to MANU sends permanently),
+from ECO with "until auto" to MANU sends permanently;
+the line for each choice, the send's re-read, a read that fails),
+`test_room_cube.py` (two Cubes with the same room numbers),
 `test_room_marks.py` and `test_room_updates.py` where they test the tile.
 
 **Verification:** with two rooms of different programmes the panel shows
-a range, sends `auto` to both and names each time.
+a range, sends `auto` to both and names each time;
+with a room on holiday it names that room before an `auto` or `manual` send.
+
+### Block 7: The sent mode is the mode before a boost
+
+Branch `claude/setpointmodes-b7-boost-sent-mode`, base `maint/0.20`,
+merged upward into `main` (D23-A).
+
+1. Where a boost begins and the server sent the device a mode
+   (auto, manual or vacation) that the Cube accepted,
+   that the device has not shown yet,
+   and whose confirmation window is not over,
+   the mode before the boost is the sent one.
+2. The snapshot keeps it (`Snapshot.NoteSentMode`,
+   `internal/cubelan/times.go`), told where a write starts to be confirmed
+   (`beginConfirm`, `confirm.go`): the API's, the web page's
+   and the LAN proxy's clients', a re-send's too,
+   each thermostat of a room write.
+   It does not depend on the open write,
+   which a boost write replaces.
+3. A report whose mode changes to one the device neither reported
+   nor was sent before is a change made elsewhere and ends it;
+   one that changes to the sent mode ends it too, the mode shown.
+   A write the Cube refused or discarded never gets there.
+4. A boost sent to a device that still reports an earlier one
+   takes the noted mode at once, since no entry will show it begin.
+5. The rules of Block 2 stay: a boost first seen in a greeting or after
+   a held connection resumed, and the 60 minutes rule. In memory only.
+   The room checks' commands, a restore's and a pairing's
+   have no confirmation window and are not noted.
+
+Docs: `docs/api-v1.md` (`mode_before_boost`) and its OpenAPI description,
+`docs/ui.md` "Rooms".
+Fragment: `CHANGELOG.d/0.20/Fixed/claude-setpointmodes-b7-boost-sent-mode.md`.
+
+Tests: `internal/cubelan/times_test.go` (`TestModeBeforeBoostSent`),
+`internal/server/confirm_test.go`
+(a boost through the server and at the devices, a proxy client's write,
+a write past its deadline).
+
+**Verification:** on the fake Cube, holding its apply,
+a room sent manual and then boosted says `manual` before the boost.
+
+`docs/cube-protocol.md` gets what the tries of 2026-12-28 showed (D21, D26).
 
 ## Proposed commit message
 
-    feat(ui/rooms): Eco and Comfort offer Permanently and one Until entry
+    chore(aps): +SetpointModes v1.4
 
-    The box of Eco or Comfort offered two Until entries in a holiday; now it offers one, the holiday's end while the room is on holiday, else the next switch point.
+    Block 7 is added: a mode sent and not yet shown is the mode before a boost, a fix for maint/0.20 (D23-A).
 
-    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.1::2026-12-25::TL;DR, Discussion, Analysis, Block 5, Block 6, Change History::D17-D to D18-E and the 24-hour rule taken, Block 5 as built, into maint/0.20
+    Key changes:
+    - The plan records D21, D22-C, D23-A, D24-A, D25-B and D26.
+    - Block 7 joins the TL;DR, the Blocks and the Implementation Plan.
+    - The NOTE on the run is folded in and removed.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.4::2026-12-28::TL;DR, Discussion, Analysis, Implementation Plan, Block 7, Change History::D23-A taken, Block 7 and the run as built
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -444,3 +630,10 @@ a range, sends `auto` to both and names each time.
 - **v1.1** (2026-12-25): D17-D, D18-D, D18-E and the owner's 24-hour rule;
   Block 5 as built, with `cube_now`, the one-minute rule and the press guard;
   blocks 5 and 6 into `maint/0.20` since its cut.
+- **v1.2** (2026-12-25): D19-B and the owner's extension
+  to AUTO, MANU and Permanently;
+  Block 6 as built, with the send's re-read.
+- **v1.3** (2026-12-26): D20-A, Block 6 into `main` (0.21).
+- **v1.4** (2026-12-28): D21, D22-C, D23-A, D24-A, D25-B and D26;
+  Block 7, the sent mode kept for a boost;
+  folds in NOTE SetpointModes v1.3: run as built.
