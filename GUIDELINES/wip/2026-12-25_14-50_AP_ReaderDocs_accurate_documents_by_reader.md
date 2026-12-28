@@ -1,4 +1,4 @@
-# AP ReaderDocs v1.0: Accurate documents by reader
+# AP ReaderDocs v1.1: Accurate documents by reader
 
 ## TL;DR
 
@@ -12,8 +12,11 @@ then splits the four reader-facing documents by reader on `main`.
 - reference documents → keep their paths
 - new start, troubleshooting and contributing pages; site navigation
 - checks → links, headings, settings and commands stay right
+- command line page: long blocks of text → a heading per command,
+  synopsis and flags made from the program
 - the release with the fixes → the session "RELEASES", after Block 5
-- open: D3, D5 to D8, D10 to D13
+- Blocks 1 to 10 merged; Block 16 runs after 11 and before 15
+- open: D22
 
 ### Blocks
 
@@ -32,12 +35,16 @@ then splits the four reader-facing documents by reader on `main`.
 13. `docs/ui.md` splits
 14. Site navigation, landing page and versions
 15. Checks for commands, screenshots and install steps
+16. A command reference made from the program
 
 ## Discussion
 
 ### Decisions
 
-Numbers are those of the evaluation of 2026-12-25; D12 and D13 are new here.
+Numbers up to D11 are those of the evaluation of 2026-12-25;
+D12 to D15 and D22 are this plan's.
+D17 to D21 are taken by questions on the command names
+that are not part of this plan.
 
 - **D1-D. Full split of the reader-facing documents only.**
   `README.md`, `packaging/README.md`, `docs/user-manual.md` and `docs/ui.md`
@@ -71,67 +78,47 @@ Numbers are those of the evaluation of 2026-12-25; D12 and D13 are new here.
   after Blocks 1 to 5 have merged up.
   This plan names no version (the owner, 2026-12-25).
 
+- **S1-A. The owner's clean-up for S1 is done**
+  (the owner, 2026-12-25).
+- **D3-A. The owner adds the `[0.19.0-alpha.1]` section**
+  to the body of `v0.19.0-alpha.2` under "Since 0.18";
+  it stays the owner's own step (the owner, 2026-12-26).
+- **D5-A, D6-A, D8-A, D10-A, D11-A and D12-A**
+  are taken as recommended (the owner, 2026-12-26):
+  the landing page keeps its install blocks, made from the fragments;
+  a short `CONTRIBUTING.md`;
+  the app host's page says what exists;
+  the integration's default is described, and changing it is a question of its own;
+  the owner stated the start page's facts;
+  this plan made the one roadmap edit.
+- **D7-B. `Homepage` and `Documentation=`
+  name `https://massimo.metaworx.ch/`;**
+  `go.metaworx.ch` gets no address (the owner, 2026-12-26).
+- **D13-B. The stubs of `docs/ui.md` and `docs/user-manual.md`
+  are kept for good** (the owner, 2026-12-26),
+  so Blocks 12 and 13 add no roadmap item for their removal.
+- **D14-A. Block 5 is the 0.19 pull request alone;**
+  T6 and X3 stay with the session "AppPages" (the owner, 2026-12-25).
+- **D15-A. "Documents move with the code"
+  names the pages under `docs/admin/` for the command line**
+  (the owner, 2026-12-26).
+
 ### Open points
 
-Not answered yet; the plan is built on option A of each.
+Not answered yet; the plan is built on option A.
 
-- **D3. The release notes of 0.19's first alpha (I3).**
-  The notes of `v0.20.0-alpha.1` carry nothing of 0.19's security block
-  (read on 2026-12-25), so I3 stands and the owner can decide now.
-  - **A (recommended).** The owner adds the `[0.19.0-alpha.1]` section
-    to the body of `v0.19.0-alpha.2` under "Since 0.18".
-    Nothing in git changes.
-  - **B.** Publish a release for the tag `v0.19.0-alpha.1`:
-    complete history, and a second 0.19 release to explain.
-  - **C.** Leave it; the next release's notes say it.
-- **D5. The landing page's install blocks.**
-  - **A (recommended).** Keep them, made from the fragments
-    the install pages use: one source, and the first screen still installs.
-  - **B.** Tiles that link into the install pages: shorter, one click more.
-- **D6. `CONTRIBUTING.md` (L3).**
-  - **A (recommended).** A short one at the root:
-    GitHub shows it on every pull request.
-  - **B.** Remove the five citations of it.
-- **D7. `go.metaworx.ch` (L2).**
-  - **A (recommended).** The owner points the name at a redirect to the site:
-    this mends installed boxes too.
-  - **B.** Change `Homepage` and `Documentation=`
-    to `https://massimo.metaworx.ch/`: new installs only.
-- **D8. The app host's page (T1).**
-  - **A (recommended).** Say what exists: the project's F-Droid repository,
-    live; Google Play and F-Droid's own, planned;
-    notifications only once the app has them.
-  - **B.** A, and drop the privacy text on Firebase and UnifiedPush
-    until push ships.
-- **D10. What a default approval gives an integration (S5).**
-  - **A (recommended).** Correct the text now,
-    and take the default as a question of its own,
-    with its own plan and tests.
-  - **B.** Text only: the page shows what is granted, and the owner approves it.
-- **D11. The facts the start page needs (P1, P2).**
-  - **A (recommended).** The owner states which Cube firmware
-    and which devices count as supported and how far,
-    what Massimo writes to a Cube without being asked,
-    and the way back to the original software.
-    A subagent drafts the list from the code and `docs/cube-protocol.md`.
-  - **B.** Write "tested with" only, from the records of the hardware days.
-- **D12. The roadmap edit (S1, T14).**
-  The contract leaves `docs/roadmap.md` to the coordinating session
-  and to a retiring plan's session.
-  On 2026-12-25 the owner gave AP DocLeftovers the roadmap edit on `main`
-  (its D1-A).
-  This plan's edit is on `maint/0.19` and merges up into the same file,
-  so two plans would hold it.
-  - **A (recommended).** The owner gives this plan the one edit on `maint/0.19`:
-    the removal of S1 and the shipped items of T14.
-    At the merges the upper line's text wins.
-  - **B.** The coordinating session makes it, and S1 and T14 leave this plan.
-- **D13. The stubs of `docs/ui.md` and `docs/user-manual.md`.**
-  - **A (recommended).** Kept for one release, removed at the next line's work,
-    as a roadmap item the owner allows.
-  - **B.** Kept for good: they cost two files and keep every old address.
+- **D22. Flag tables for `serve`, `install` and `update`.**
+  Block 16 gives these a row and a link on the command line page,
+  since other pages describe them.
+  None of those pages lists all of their flags.
+  - **A (recommended).** Leave it so: the block stays on one page,
+    and Block 15 checks the commands the other pages name.
+  - **B.** Put a generated flag table on their pages too,
+    by the same program and check:
+    complete flags for the service and the installers,
+    and three more pages for Block 16 to restructure.
 
-The owner's, outside any block: D3, D7, the clean-up for S1,
+The owner's, outside any block: D3-A's step,
 publishing the app host, and whether the default of S5
 and the update helper's channel (S10) should change.
 
@@ -143,6 +130,42 @@ adding the F-Droid repository on a phone;
 app links opening on Android;
 I4 and I7 as run commands;
 S9 and S10 as run.
+
+### Left open by Blocks 1 to 10
+
+- **The landing page** names eco buttons without the owner's limit
+  (shown and kept, not operated): Block 14.
+- **The screenshot run** (`tools/ui-test/screenshots.py`):
+  its fixed machine answer leaves out the processor count,
+  and the redirect address, the log's lines of one time
+  and the first automatic backup's row change between runs;
+  the pictures are still to compare on `main`: Block 15.
+- **Text on its way into `README.md`** from `feat/apartments`,
+  `feat/heatsource` and `feat/mail` belongs in `docs/admin/cli.md`:
+  the rollback sentence, `units` in the scopes of `store restore`
+  and the paragraph on `massimo mail off`: Block 16 names it.
+- **The upward merges** are made by the session
+  "Organize and plan the LeftOpen analyses";
+  the home page line of the packages and units and the 0.20 follow-up
+  (the privacy page's push sentence and four menu paths) wait for them.
+- **`docs/roadmap.md`:** the error texts of item 8
+  and some clauses of item 12 have shipped,
+  and it names a "Code signing policy" section that `README.md` lacks.
+- **Wording:** `app/core/core.go` places the three intervals
+  under System settings;
+  System settings' capability list says "thermostats" for RT or WT;
+  `docs/proxy.md` on the proxy's serial setting
+  does not match its row in the configuration page;
+  the install overview offers the server add-on on an Android phone,
+  which the start page's hosts do not name (the owner's).
+- **`docs/images/`:** a picture only the Windows test report names
+  is still copied to the site.
+- **Unverified:** every Windows, macOS, Homebrew, apt and Android command
+  of the new pages, a whole store downgrade between two releases,
+  "Install by hand" under systemd, the changed Homebrew formula,
+  the settings run across a restart, the portal exceptions, real removals,
+  going back to the original software (the owner's hardware test),
+  and the French, Italian, Dutch and Polish settings hint.
 
 ## Analysis
 
@@ -322,6 +345,27 @@ since `internal/server/restore_api.go` and `README.md` cite the reports,
 so the build needs a list of documents left out on purpose.
 A link to one of them then goes to GitHub at that commit.
 
+### The command line page
+
+`docs/admin/cli.md` on `main`, read on 2026-12-28:
+
+- 404 lines under four headings (the title, `store`, `maintenance`, `user`);
+  two paragraphs of 85 and 78 lines.
+- No section for `decode` or `cube`; `legacy` is in `docs/admin/server.md`,
+  "Original software".
+- Written by hand, as the help is; no check compares the two.
+- The top help, the printed flag lists and the hand-written usage blocks
+  of `store`, `user`, `tls`, `maintenance` and `netconfig` differ in form:
+  `-h` ends with 0 or 1, `tls -h` is an unknown command,
+  `tls show -h` runs `show`, `decode -h` opens a file of that name.
+- `serve -h` prints the values in effect as flag defaults,
+  the API token among them.
+- Flag sets are made in the functions that run the commands,
+  about forty of them.
+  Those read for this revision parse before they act.
+- Other documents cite or link the title "Command line"
+  and the headings of `store` and `user` by name or anchor.
+
 ### Other plans
 
 - **AP DocLeftovers** (another session's, on `maint/0.19`)
@@ -361,11 +405,16 @@ A link to one of them then goes to GitHub at that commit.
   Block 5 has a second pull request into `maint/0.20`.
 - The first step of each reads its findings again on the target line.
   Each pull request says which lines were checked.
-- Blocks 7 to 15 are pull requests into `main`, in order.
+- Blocks 7 to 16 are pull requests into `main`,
+  7 to 15 in order of number.
+  Block 16 runs after Block 11, whose pages it links,
+  and before Block 15, which builds on its reading of commands;
+  Blocks 12 to 14 neither wait for it nor hold it.
   Block 8 starts when Blocks 1 to 6 have reached `main`.
 - Each block carries its own document updates.
   A change to a shipped path has its fragment under `CHANGELOG.d/<line>/`.
-- Every commit cites `AP ReaderDocs v1.0, Block <n>`.
+- Every commit cites `AP ReaderDocs v<X.Y>, Block <n>`,
+  the revision current when the block ran.
 - **The documentation checks,** which every Verification names:
   `GUIDELINES/shared/tools/check`;
   the site, as CI's Site job builds it,
@@ -711,6 +760,158 @@ Verification: the documentation checks and `tools/doccheck/`;
 each UI test file that asserts a changed message;
 `packaging/apt/test.sh` and `packaging/fdroid/test.sh` on CI.
 
+### Block 16: A command reference made from the program
+
+Into `main`, after Block 11 and before Block 15.
+Covers P10 for the command line.
+The owner, 2026-12-28: the page is not well readable for a human,
+with little structure and very large blocks of text,
+and the generated reference block is to be added.
+
+The page, `docs/admin/cli.md`:
+
+| Part | Holds | Written |
+|---|---|---|
+| Overview | a table: command, what it does, what it acts on (a Cube, the server's store, the running service, this computer, the LAN, nothing), where described | generated |
+| Global options | the flags before the command | generated table, text by hand |
+| Commands for a Cube | `status`, `watch`, `backup`, `restore`, `netconfig`, `cube`, `discover` | a heading each |
+| "The server's store: `massimo store`" | its subcommands | the group's heading and one for each subcommand or close group |
+| "Maintenance mode: `massimo maintenance`" | `on`, `off`, `status` | as above |
+| "Users: `massimo user`" | its subcommands | as above |
+| Other commands | `link`, `credits`, `decode`, `version` and `help` | a heading each, one for the last two |
+| For development | `fakecube` | its behaviour and its HTTP control under sub-headings |
+
+Each command's heading is followed by one line on its purpose,
+its synopsis and its flag table (flag, value, default, meaning),
+all three generated,
+then the explanation, one or two examples and "See also",
+written by hand.
+`serve`, `restart`, `tls`, `config`, `install`, `update` and `legacy`
+have a row of the overview with a link to the page that describes them,
+and no second description.
+The title and the headings of `store`, `maintenance` and `user`
+keep their words, so that citations and anchors hold.
+
+The mechanism:
+
+- A table in `cmd/massimo` lists every command and subcommand:
+  path, positional arguments, one-line purpose, what it acts on,
+  where it is described, and whether it has flags.
+  The command list of `massimo help` is printed from it,
+  with today's text.
+- The flags come from the commands' own flag sets:
+  each `flag.NewFlagSet` becomes a `newFlagSet` helper that records the set,
+  and a test calls each command that has flags with `-h`,
+  which registers them and returns before anything acts.
+  A command without flags is never called
+  (`tls show -h` would run it).
+- The renderer and the check are Go tests in `cmd/massimo`.
+  `make cli-docs` rewrites the page's generated regions,
+  each between a `<!-- BEGIN GENERATED … -->`
+  and a `<!-- END GENERATED -->` comment.
+- Not taken: reading the printed `-h` text,
+  which differs in form from command to command
+  and has no flag list for a `store` or `user` subcommand;
+  a hidden subcommand, which would ship in every binary for the build's use.
+
+The output is the same everywhere:
+
+- It is rendered with every `MASSIMO_*` setting empty
+  and no settings file.
+  The test fills each setting named in `docs/admin/configuration.md`
+  with probe values: a flag whose default changes
+  must be declared with its variable,
+  and is shown as the variable's name and the built-in default,
+  never as a value.
+- A default that depends on the platform
+  (`restart -service`, `legacy -dir`)
+  is shown as a declared text that says so for all platforms.
+- No path of the running program appears: examples say `massimo`.
+- Commands stand in the table's order, flags by name, lines end with LF.
+  A flag with an empty help text is hidden.
+
+Prerequisites, which this block works around and does not decide:
+help that prints a value of the environment (`serve -h`),
+and the differing forms of help and usage.
+Fixing either changes no generated region
+unless a flag or its help text changes.
+
+The command names are under evaluation, and no decision is taken.
+The block works in either order:
+
+- A renaming before it: the table is written with the new names.
+  Where the old names stay as aliases, an entry lists them,
+  the generator writes one short table of old and new names,
+  and the check accepts them.
+- A renaming after it: the generator and the check stay.
+  Redone are the table's paths, the headings of the renamed commands,
+  the examples and text written by hand,
+  `make cli-docs`, and the anchors the link check then reports.
+
+Steps:
+
+1. Read the page, the commands and the dispatch again on `main`,
+   since commands arrive from other plans.
+2. Add the table and `newFlagSet`; change no command's behaviour.
+   Improve a flag's help text where the table would read badly.
+3. Restructure the page by hand:
+   move the text under the headings, without rewriting it,
+   cut long paragraphs at sentence ends and add sub-headings,
+   write the examples and "See also",
+   and new text for `decode` and `cube`.
+4. Add the renderer and `make cli-docs`, and generate the regions.
+   A sentence that only repeats a generated line is removed
+   and named in the pull request.
+5. Add the check, `TestCommandReference` and
+   `TestCommandReferenceFaults`, both in `serialTests` with their reason.
+   It fails where:
+   - a generated region differs from what the program gives,
+     or a marker is missing;
+   - a case of a dispatch switch of the commands or the global options
+     (read from the source) has no entry in the table,
+     or an entry has no case;
+   - an entry has neither a heading nor an overview row;
+   - outside the generated regions, a command line in a code block
+     or a code span names a command, a subcommand
+     or a flag the program does not have.
+     A flag named by itself must be one of some command.
+6. Run it in CI's Guidelines job, in the step "Documents",
+   after the UI bundle's action:
+   `go test -count=1 -run '^TestCommandReference' ./cmd/massimo/`
+   with `MASSIMO_ENV_FILE=/dev/null`.
+   The Guidelines job, because a change of documents alone
+   runs no Vet and test;
+   the bundle, because the program embeds it.
+   Vet and test runs the same tests where code changed.
+7. Documents: `CONTRIBUTING.md`, "Where the documents live",
+   and `docs/testing.md` say how to regenerate;
+   `GUIDELINES/project/CI.md` describes the step;
+   a fragment under `CHANGELOG.d/0.21/Changed/`.
+8. Tell the owner of `feat/apartments`, `feat/heatsource` and `feat/mail`
+   that a new command needs its table entry and its text in the page,
+   and that the check fails their merge until then.
+
+Verification: the documentation checks and `tools/doccheck/`;
+`go test ./cmd/massimo/` and `go test ./tools/helpers/`;
+`make actionlint`;
+the old page compared with the new sentence by sentence,
+outside the generated regions, by a throwaway script:
+each old sentence is found, or is listed in the pull request
+with where it went or why it left;
+`TestCommandReferenceFaults` plants a table changed by hand,
+a command without an entry, an unknown command, an unknown flag,
+a missing marker and a setting's value in a default,
+and the check reports each;
+`make cli-docs` twice leaves no difference,
+also with settings in the environment;
+the page read on GitHub and in the built site, at 1100 and 390 px.
+
+Unverified until run: what the step adds to the Guidelines job's time
+(its limit is 10 minutes and it keeps no Go cache);
+that no command acts before it parses `-h`
+(the test requires `flag.ErrHelp` from each and gives an empty data directory);
+the output on macOS and Windows.
+
 ### Block 12: The user manual splits
 
 Into `main`, after "AppPages"' pull request has merged.
@@ -725,9 +926,9 @@ Target tree (sections of main's `docs/user-manual.md`):
 | `docs/use/app-phone-server.md` | "The server on the phone" |
 | `docs/use/app-fingerprint.md` | the login by fingerprint, to "Forgetting a login" |
 
-`docs/user-manual.md` stays for one release as a list of "Moved to" lines
-under its headings (D13).
-While it exists, the stub stays listed in `docs/fragments/_documents.md`,
+`docs/user-manual.md` stays for good as a list of "Moved to" lines
+under its headings (D13-B).
+The stub stays listed in `docs/fragments/_documents.md`,
 in the last group, so that the site's old address answers.
 
 Steps:
@@ -757,9 +958,9 @@ Target tree (lines are main's `docs/ui.md`):
 | `docs/use/web-maintenance.md` | "Maintenance" |
 | `docs/ui-internals.md` | "How the page is built" to the end |
 
-`docs/ui.md` stays for one release as a list of "Moved to" lines
-under its headings (D13).
-While it exists, the stub stays listed in `docs/fragments/_documents.md`,
+`docs/ui.md` stays for good as a list of "Moved to" lines
+under its headings (D13-B).
+The stub stays listed in `docs/fragments/_documents.md`,
 in the last group, so that the site's old address answers.
 `docs/app.md`, `docs/proxy.md`, `docs/homeassistant.md`, `docs/ca.md`,
 `docs/oidc.md`, `docs/reverse-proxy.md` and the reference documents
@@ -796,7 +997,9 @@ Steps:
    the apt `Suites:` line set per channel on both.
 4. L4: `site.py` maps the landing page's and `_trust`'s links into the channel;
    drop the allowance of Block 7.
-5. The README says it describes its own branch and links the released docs;
+5. The landing page names eco buttons as the start page does:
+   shown and kept, not operated.
+6. The README says it describes its own branch and links the released docs;
    a newer feature is marked "(since x.y)",
    and `tools/doccheck/` refuses a version above the line's own.
 
@@ -817,9 +1020,12 @@ Into `main`. Covers K4, K5, K7.
 Steps:
 
 1. K4: every `massimo <command> -flag` in a fenced block
-   parses against that command's flags.
+   parses against that command's flags,
+   by Block 16's reading of commands and its table, old names included.
+   Block 16 holds `docs/admin/cli.md`; K4 holds every other document.
 2. K5: the UI test writes the screenshots; a release cut refreshes them;
    every image named exists.
+   What changes between runs (Discussion, "Left open") is made fixed first.
 3. K7: the Linux install blocks run in a container against the last release.
 
 Verification: the documentation checks;
@@ -828,22 +1034,32 @@ the draft pull request's CI is green.
 
 ## Proposed commit message
 
-For the plan's registration:
+For this revision:
 
 ```
-chore(aps): +ReaderDocs v1.0
+chore(aps): +ReaderDocs v1.1
 
-A plan to make the documents say what the code does and to order them by reader, from the evaluation of 2026-12-25 and the owner's decisions of that day.
+The command line page is one of little structure and long blocks of text, so a block is added that orders it by command and makes its synopses and flag tables from the program.
 
 Key changes:
-- AP ReaderDocs v1.0, fifteen blocks: six accuracy blocks on the 0.19 line and upward, then checks, the split of four reader-facing documents and the site on the development line.
-- Decisions D1-D, D2-B, D4-A and D9-A taken; D3, D5 to D8 and D10 to D13 open.
+- Block 16: a heading per command, generated regions, and a check in the Guidelines job; it runs after Block 11 and before Block 15, which builds on it.
+- The NOTEs on Blocks 1 to 10 folded in: the owner's decisions, D13-B in Blocks 12 and 13, and what was left open.
+- D22 open.
 
-File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.0::2026-12-25::All::Fifteen blocks
-Assisted-by: claude-code:claude-fable-5-2
+File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.1::2026-12-28::TL;DR, Discussion, Analysis, Blocks 12 to 16::Block 16, D22
+Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
 ## Change History
 
 - **v1.0** (2026-12-25): first revision, from the evaluation of 2026-12-25
   and the owner's D1-D, D2-B, D4-A and D9-A.
+- **v1.1** (2026-12-28): Block 16, the command reference made from the program,
+  from the owner's words of 2026-12-28 on `docs/admin/cli.md`;
+  D22 open.
+  Block 15's K4 reads commands as Block 16 does and leaves it that page,
+  so that the two do not hold one page twice.
+  Folded in: "NOTE ReaderDocs v1.0: blocks 1 to 6 as run"
+  and "NOTE ReaderDocs v1.0: blocks 7 to 10 as run":
+  the decisions, D13-B in Blocks 12 and 13,
+  Block 14's eco buttons, Block 15's screenshots and what is left open.
