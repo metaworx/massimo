@@ -131,14 +131,12 @@ The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
   `unit.label`, `unit.label_remove`, `unit.describe` and `unit.delete`
   become change lines with `unit_id` under Block 5's filter.
   Whether label writes become commands is looked at there.
-- **D29, open with the owner:**
+- **D29-D (Block 2)**, taken by the owner on 2026-12-28:
   a role made after the upgrade that holds `guests` without `units.read`
-  cannot invite or manage built-in guests,
-  and the refusal does not name the capability.
-  Options:
-  D, recommended: keep the rule, name the capability in the refusal
-  and add a hint in the role editor;
-  A, keep it as it is;
+  cannot invite or manage built-in guests;
+  the rule stays, the refusal names the capability
+  and the role editor hints at it.
+  Rejected: A, keep it as it was;
   B, leave `units.read` out of the comparison for guest roles;
   C, `read` includes `units.read`.
 - The next free decision number is D30.
