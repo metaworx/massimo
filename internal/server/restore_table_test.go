@@ -146,6 +146,12 @@ func struckMove(t *testing.T, fault string, line int, then string) {
 	if (c != list || c == 0) && step(st)["no_room"] != true {
 		t.Fatalf("C line room %d, list room %d, not said: %v", c, list, st)
 	}
+	if c == list && c != 0 && step(st)["no_room"] == true {
+		t.Fatalf("said to be in no room, but C line and list name room %d: %v", c, st)
+	}
+	if c == 2 && list != 2 {
+		t.Fatalf("the links went through, but the list was left behind at room %d: %v", list, st)
+	}
 	if st["state"] == restoreDone && step(st)["state"] == unitConfirmed && (c != 2 || list != 2) {
 		t.Fatalf("done, but C line room %d, list room %d: %v", c, list, st)
 	}

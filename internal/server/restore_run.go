@@ -391,7 +391,8 @@ func (run *configRun) owes() bool {
 			continue
 		}
 		run.mu.Lock()
-		owed := u.owedLocked() && u.attempts < stepTries
+		// The list alone costs no radio: it is not counted.
+		owed := u.owedLocked() && (u.d.Linked || u.attempts < stepTries)
 		run.mu.Unlock()
 		if owed {
 			return true
