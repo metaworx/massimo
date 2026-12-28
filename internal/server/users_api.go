@@ -1055,9 +1055,7 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 	}
 	auditSubject(r, userSubject(created))
-	if created.HasPassword {
-		s.tellOwnersOfWait(r, created.ID)
-	}
+	s.tellOwnersOfOwner(r, created.ID)
 	out := userCreated{userView: s.viewUserOf(r, st, nil, created)}
 	if code != "" {
 		out.SetupCode = code
@@ -1419,10 +1417,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	// a password set for the account or the role owner given to it, told the
 	// other owners once, however the request ends
-	ownerWaits := false
+	ownerWritten := false
 	defer func() {
-		if ownerWaits {
-			s.tellOwnersOfWait(r, u.ID)
+		if ownerWritten {
+			s.tellOwnersOfOwner(r, u.ID)
 		}
 	}()
 	writePassword := func() error {
@@ -1459,7 +1457,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			by.cause = causeUpgrade
 		}
 		s.tellPassword(u.ID, u.HasPassword, req.Record != nil || *req.Password != "", by)
-		ownerWaits = true
+		ownerWritten = true
 		switch {
 		case upgrading:
 			// The same password stored anew: what was asked with it stands.
@@ -1561,7 +1559,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// look again at once.
 		s.streamNudge.nudge()
 		s.tellUserChanged(r, roles, judged, written)
-		ownerWaits = ownerWaits || written.Role == store.RoleOwner && judged.Role != store.RoleOwner
+		ownerWritten = ownerWritten || written.Role == store.RoleOwner && judged.Role != store.RoleOwner
 		u = written
 	}
 	if clears {

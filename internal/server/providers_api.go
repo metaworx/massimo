@@ -489,6 +489,7 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity assigned", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
 	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
+	s.tellOwnersOfOwner(r, u.ID)
 	writeJSON(w, http.StatusCreated, viewIdentity(i))
 	return nil
 }
@@ -538,6 +539,7 @@ func (s *Server) putIdentity(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity changed", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
 	s.tellIdentity(r, u, noticeAccountLinked, i.Provider)
+	s.tellOwnersOfOwner(r, u.ID)
 	writeJSON(w, http.StatusOK, viewIdentity(i))
 	return nil
 }

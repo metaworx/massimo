@@ -5689,6 +5689,7 @@ who made or signed the backup plays no part.
   one whose password the restore changes,
   and one it makes an owner.
 - No time from a backup shortens a wait.
+  One that cannot be read counts as 24 hours from the restore.
 
 Two restores start no wait at all:
 
@@ -5709,17 +5710,29 @@ A restricted restore brings accounts back without a password
 and changes none that exists.
 
 **The other owners are told** (`notice_owner_wait`)
-when somebody else's write through the API makes an account an owner that waits:
-an owner added with a password, a role raised to `owner`,
-an owner's password set or changed.
-The notice names the account, who did it
-and the time from which the account may change the settings.
+when somebody else's write through the API makes an account an owner,
+or gives an owner a way in:
+
+- an owner added, with a password, without one or with a one-time code;
+- a role raised to `owner`;
+- an owner's password set or changed;
+- a one-time code made for an owner,
+  in place of its password or beside it;
+- an account at a sign-in provider linked to an owner,
+  or a linked one not yet used changed.
+
+The notice names the account and who did it.
+Where a password is set and a wait runs, it names the time
+from which the account may change the settings;
+else it says that no wait runs,
+and that a first password the account chooses will wait 24 hours.
 It goes to every owner's confirmed addresses, the writer's too,
 and not to the account itself, which has its own notices.
-It is a security notice: `security_notices` false holds it back.
+No bound of a day holds it back, and it goes whatever
+`security_notices` says, as the notices of the mail settings do.
 One request tells once.
-Nothing is told of one's own change, of a write on the box,
-or where no wait runs, as before the server's first way in.
+Nothing is told of one's own hand, of a write on the box,
+or before the server's first way in.
 
 Of two waits the later end holds.
 `massimo mail off` on the box needs no password at all;
@@ -5753,7 +5766,8 @@ which the switch alone settles.
 `reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
 is told every owner (`notice_mail_changed`),
 and so is the notices' own switch in the same request.
-These, and the notices of the switch, go whatever `security_notices` says.
+These, the notices of the switch and `notice_owner_wait` (above)
+go whatever `security_notices` says.
 Where mail was switched on, or the request lifts a restore's hold,
 these mails are sent by the settings of **before** the change,
 and one that does not go then is queued;

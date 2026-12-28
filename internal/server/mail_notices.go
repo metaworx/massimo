@@ -414,7 +414,7 @@ func (s *Server) noticeMail(ctx context.Context, userID int64, kind string, at t
 			values[name] = by.actor
 		case "created", "backup", "until":
 			// no wait runs: the notice says none
-			if name == "until" && more[name] == "" && tellsMailWait(kind) {
+			if name == "until" && more[name] == "" && (tellsMailWait(kind) || kind == noticeOwnerWait) {
 				values[name] = ""
 				continue
 			}
@@ -746,28 +746,34 @@ func (s *Server) watchProviderAddresses(ctx context.Context) func(by toldBy) {
 	}
 }
 
-// tellOwnersOfWait tells every owner but the account of userID that somebody
-// else's write made that account an owner that waits for the sensitive mail
-// settings (AP Mail v1.0, Block 11): the account has its own notices. It
-// tells nothing where the account is no owner, the writer is the account, or
-// no wait runs, as before the server's first way in.
-func (s *Server) tellOwnersOfWait(r *http.Request, userID int64) {
+// tellOwnersOfOwner tells every owner but the account of userID that
+// somebody else's write made that account an owner, or gave that owner a way
+// in: a password, a one-time code, an account at a provider (AP Mail v1.0,
+// Block 11). The account has its own notices. The notice names the end of the
+// wait for the sensitive mail settings where one runs and a password is set.
+// It goes whatever the day's bounds and the security notices' switch say, as
+// those of the mail settings do. It tells nothing where the account is no
+// owner, the writer is the account, or the server has had no way in.
+func (s *Server) tellOwnersOfOwner(r *http.Request, userID int64) {
 	st := s.opts.Store
-	if st == nil || principalOf(r).user.ID == userID {
+	if st == nil || principalOf(r).mode == modeOpen || principalOf(r).user.ID == userID {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
 	u, ok, err := st.UserByID(ctx, userID)
+	if err == nil && (!ok || u.Role != store.RoleOwner) {
+		return
+	}
 	var from time.Time
-	if err == nil && ok && u.Role == store.RoleOwner {
+	if err == nil && u.HasPassword {
 		from, err = st.PasswordMailFrom(ctx, userID)
 	}
 	var users []store.User
-	if err == nil && s.askNow().Before(from) {
+	if err == nil {
 		users, err = st.Users(ctx)
 	}
 	if err != nil {
-		s.log.Warn("mail: security notices not queued: an owner's wait not read", "mail", noticeOwnerWait, "user", userID, "error", err)
+		s.log.Warn("mail: security notices not queued: an owner not read", "mail", noticeOwnerWait, "user", userID, "error", err)
 		return
 	}
 	var ids []int64
@@ -776,7 +782,13 @@ func (s *Server) tellOwnersOfWait(r *http.Request, userID int64) {
 			ids = append(ids, o.ID)
 		}
 	}
-	s.tellUsers(ids, noticeOwnerWait, s.requestBy(r), map[string]string{"account": u.Name, "until": from.Format(time.RFC3339)}, 0)
+	more := map[string]string{"account": u.Name}
+	if s.askNow().Before(from) {
+		more["until"] = from.Format(time.RFC3339)
+	}
+	by := s.requestBy(r)
+	by.always = true
+	s.tellUsers(ids, noticeOwnerWait, by, more, 0)
 }
 
 // ownerNoticesPerDay is the most notices of a change of the mail settings
@@ -892,10 +904,11 @@ func (s *Server) ownerNoticesFull(ctx context.Context, address string, now time.
 	return n >= ownerNoticesPerDay
 }
 
-// noticeOfTheSwitch reports whether kind tells of the mail settings or of
-// the security notices' own switch, which go whatever that switch says.
+// noticeOfTheSwitch reports whether kind goes whatever the security notices'
+// switch says: those of the mail settings, of that switch itself and of an
+// owner made or given a way in by somebody else.
 func noticeOfTheSwitch(kind string) bool {
-	return kind == noticeMailChanged || kind == noticeNoticesOff || kind == noticeNoticesOn
+	return kind == noticeMailChanged || kind == noticeNoticesOff || kind == noticeNoticesOn || kind == noticeOwnerWait
 }
 
 // tellOwners queues the notice of kind to every owner's addresses, before it

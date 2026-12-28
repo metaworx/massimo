@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,34 +46,68 @@ func (r *firstRig) ownersTold(t *testing.T, do func()) ([]string, string) {
 	return to, body
 }
 
-func TestMailOwnersToldOfAnOwnersWait(t *testing.T) {
+// The other owners are told of every write by which somebody makes an account
+// an owner or gives an owner a way in, a wait running or not.
+func TestMailOwnersToldOfAnOwner(t *testing.T) {
 	t.Parallel()
 	const secret = "third placeholder 1"
+	var (
+		both = []string{olafAddress, olgaAddress}
+		olaf = []string{olafAddress}
+	)
 	// olaf writes; told are the owners but the account written, the writer
-	// among them
+	// among them, once
 	for name, c := range map[string]struct {
 		method, path, body string
 		status             int
-		account            string
+		account            string // "" for nobody told
 		want               []string
+		waits              bool // the notice names the end of a wait
+		before             func(t *testing.T, r *firstRig) string
 	}{
-		"an owner added with a password": {"POST", "/api/v1/users", `{"name":"oda","role":"owner","password":"` + secret + `"}`, 201,
-			"oda", []string{olafAddress, olgaAddress}},
-		"a role raised to owner":  {"PUT", "/api/v1/users/ann", `{"role":"owner"}`, 200, "ann", []string{olafAddress, olgaAddress}},
-		"an owner's password set": {"PUT", "/api/v1/users/olga", `{"password":"` + secret + `"}`, 200, "olga", []string{olafAddress}},
-		"raised and a password in one": {"PUT", "/api/v1/users/ann", `{"role":"owner","password":"` + secret + `"}`, 200,
-			"ann", []string{olafAddress, olgaAddress}},
-		"its own password":            {"PUT", olafRoute, `{"password":"` + secret + `"}`, 200, "", nil},
-		"an owner added without one":  {"POST", "/api/v1/users", `{"name":"oda","role":"owner"}`, 201, "", nil},
-		"a viewer added":              {"POST", "/api/v1/users", `{"name":"vic","role":"viewer","password":"` + secret + `"}`, 201, "", nil},
-		"a viewer's password":         {"PUT", "/api/v1/users/ann", `{"password":"` + secret + `"}`, 200, "", nil},
-		"an owner's name":             {"PUT", "/api/v1/users/olga", `{"display_name":"Olga"}`, 200, "", nil},
-		"an owner's password removed": {"PUT", "/api/v1/users/olga", `{"password":""}`, 200, "", nil},
+		"an owner added with a password": {method: "POST", path: "/api/v1/users", body: `{"name":"oda","role":"owner","password":"` + secret + `"}`,
+			status: 201, account: "oda", want: both, waits: true},
+		"an owner added without one": {method: "POST", path: "/api/v1/users", body: `{"name":"oda","role":"owner"}`,
+			status: 201, account: "oda", want: both},
+		"an owner added with a one-time code": {method: "POST", path: "/api/v1/users", body: `{"name":"oda","role":"owner","one_time_code":true}`,
+			status: 201, account: "oda", want: both},
+		"a role raised to owner": {method: "PUT", path: "/api/v1/users/ann", body: `{"role":"owner"}`, status: 200, account: "ann", want: both, waits: true},
+		"an owner's password set": {method: "PUT", path: "/api/v1/users/olga", body: `{"password":"` + secret + `"}`,
+			status: 200, account: "olga", want: olaf, waits: true},
+		"raised and a password in one": {method: "PUT", path: "/api/v1/users/ann", body: `{"role":"owner","password":"` + secret + `"}`,
+			status: 200, account: "ann", want: both, waits: true},
+		"a one-time code for an owner": {method: "POST", path: "/api/v1/users/olga/second-factor/code", body: `{}`,
+			status: 200, account: "olga", want: olaf},
+		"a code in place of an owner's password": {method: "POST", path: "/api/v1/users/olga/second-factor/code", body: `{"replaces_password":true}`,
+			status: 200, account: "olga", want: olaf},
+		"a provider's account linked to an owner": {method: "POST", path: "/api/v1/users/olga/identities", body: `{"provider":"idp","subject":"sub-new"}`,
+			status: 201, account: "olga", want: olaf},
+		"an owner's linked account changed": {method: "PUT", path: "/api/v1/users/olga/identities/", body: `{"subject":"sub-other"}`,
+			status: 200, account: "olga", want: olaf,
+			before: func(t *testing.T, r *firstRig) string {
+				i, err := r.st.AddSubjectIdentity(t.Context(), r.olga.ID, "idp", "sub-new", 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return strconv.FormatInt(i.ID, 10)
+			}},
+		"its own password":            {method: "PUT", path: olafRoute, body: `{"password":"` + secret + `"}`, status: 200},
+		"its own account link":        {method: "POST", path: olafRoute + "/identities", body: `{"provider":"idp","subject":"sub-new"}`, status: 201},
+		"a viewer added":              {method: "POST", path: "/api/v1/users", body: `{"name":"vic","role":"viewer","password":"` + secret + `"}`, status: 201},
+		"a viewer's password":         {method: "PUT", path: "/api/v1/users/ann", body: `{"password":"` + secret + `"}`, status: 200},
+		"a viewer's code":             {method: "POST", path: "/api/v1/users/ann/second-factor/code", body: `{}`, status: 200},
+		"a viewer's link":             {method: "POST", path: "/api/v1/users/ann/identities", body: `{"provider":"idp","subject":"sub-new"}`, status: 201},
+		"an owner's name":             {method: "PUT", path: "/api/v1/users/olga", body: `{"display_name":"Olga"}`, status: 200},
+		"an owner's password removed": {method: "PUT", path: "/api/v1/users/olga", body: `{"password":""}`, status: 200},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := startOwners(t)
-			to, body := r.ownersTold(t, func() { r.ok(t, c.status, c.method, c.path, r.session, c.body, "") })
+			path := c.path
+			if c.before != nil {
+				path += c.before(t, r)
+			}
+			to, body := r.ownersTold(t, func() { r.ok(t, c.status, c.method, path, r.session, c.body, "") })
 			if !slices.Equal(to, c.want) {
 				t.Fatalf("told %v, want %v", to, c.want)
 			}
@@ -83,14 +118,21 @@ func TestMailOwnersToldOfAnOwnersWait(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatal(ok, err)
 			}
-			from, err := r.st.PasswordMailFrom(t.Context(), u.ID)
-			if err != nil {
-				t.Fatal(err)
+			en := mailTables(t)["en"]
+			line := en["mail.notice_owner_wait.none"]
+			if c.waits {
+				from, err := r.st.PasswordMailFrom(t.Context(), u.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				zone, _ := r.st.ServerZone(t.Context())
+				line = strings.ReplaceAll(en["mail.notice_owner_wait.wait"], "{until}", from.In(zone).Format("2006-01-02 15:04 MST"))
 			}
-			zone, _ := r.st.ServerZone(t.Context())
-			for _, want := range []string{"“" + c.account + "”", from.In(zone).Format("2006-01-02 15:04 MST"), "“olaf”"} {
+			// the mail shows a login name as one no program links
+			line = strings.ReplaceAll(line, "{account}", c.account)
+			for _, want := range []string{"\n" + line + "\r\n", "“olaf”"} {
 				if !strings.Contains(body, want) {
-					t.Errorf("the body has no %s: %q", want, body)
+					t.Errorf("the body has no %q: %q", want, body)
 				}
 			}
 			if strings.Contains(body, "@") || strings.Contains(body, secret) {
@@ -102,11 +144,11 @@ func TestMailOwnersToldOfAnOwnersWait(t *testing.T) {
 			}
 			written := 0
 			for _, row := range rows {
-				if strings.HasPrefix(row.Action, "user") {
+				if row.Target == "user:"+c.account || strings.HasPrefix(row.Action, "user") {
 					written++
-				}
-				if d := string(row.Detail); strings.HasPrefix(row.Action, "user") && strings.Contains(d, "@example.org") || strings.Contains(d, secret) {
-					t.Errorf("the audit row %s: %s", row.Action, d)
+					if d := string(row.Detail); strings.Contains(d, "@example.org") || strings.Contains(d, secret) {
+						t.Errorf("the audit row %s: %s", row.Action, d)
+					}
 				}
 			}
 			if written == 0 {
@@ -116,11 +158,23 @@ func TestMailOwnersToldOfAnOwnersWait(t *testing.T) {
 	}
 }
 
-// The security notices switched off hold it back; the command line's writes
-// tell nobody, and nothing is told where no wait runs, as before the
-// server's first way in.
-func TestMailOwnersNotToldOfAWait(t *testing.T) {
+// No day's bound folds one of these notices into the one of further changes,
+// and, as the notices of the mail settings, they go with the security notices
+// switched off. The command line's writes tell nobody, and nothing is told
+// before the server's first way in.
+func TestMailOwnersToldOfAnOwnerAlways(t *testing.T) {
 	t.Parallel()
+	t.Run("more than the day's", func(t *testing.T) {
+		t.Parallel()
+		r := startOwners(t)
+		for i := range store.MailNoticesPerKind + 2 {
+			if to, _ := r.ownersTold(t, func() {
+				r.ok(t, 200, "POST", "/api/v1/users/olga/second-factor/code", r.session, `{}`, "")
+			}); !slices.Equal(to, []string{olafAddress}) {
+				t.Fatalf("write %d told %v", i+1, to)
+			}
+		}
+	})
 	t.Run("the notices switched off", func(t *testing.T) {
 		t.Parallel()
 		r := startOwners(t)
@@ -129,41 +183,27 @@ func TestMailOwnersNotToldOfAWait(t *testing.T) {
 		}
 		if to, _ := r.ownersTold(t, func() {
 			r.ok(t, 200, "PUT", "/api/v1/users/ann", r.session, `{"role":"owner"}`, "")
-		}); to != nil {
+		}); !slices.Equal(to, []string{olafAddress, olgaAddress}) {
 			t.Errorf("told %v", to)
 		}
 	})
-	t.Run("a waiting owner's password removed", func(t *testing.T) {
+	t.Run("from the box, and before the first way in", func(t *testing.T) {
 		t.Parallel()
 		r := startOwners(t)
-		if err := r.st.SetPassword(t.Context(), "olga", "fourth placeholder 1", 0); err != nil {
-			t.Fatal(err)
-		}
-		if from, err := r.st.PasswordMailFrom(t.Context(), r.olga.ID); err != nil || from.IsZero() {
-			t.Fatal(from, err)
-		}
-		if to, _ := r.ownersTold(t, func() {
-			r.ok(t, 200, "PUT", "/api/v1/users/olga", r.session, `{"password":""}`, "")
-		}); to != nil {
-			t.Errorf("told %v", to)
-		}
-	})
-	t.Run("from the box, and no wait", func(t *testing.T) {
-		t.Parallel()
-		r := startOwners(t)
-		req := withPrincipal(httptest.NewRequestWithContext(t.Context(), "PUT", olafRoute, nil), &principal{user: r.olaf})
+		req := withPrincipal(httptest.NewRequestWithContext(t.Context(), "PUT", olafRoute, nil), &principal{mode: modeOpen})
 		if to, _ := r.ownersTold(t, func() {
 			if err := r.st.SetPassword(t.Context(), "olga", "fourth placeholder 1", store.FromBox); err != nil {
 				t.Fatal(err)
 			}
-			r.s.tellOwnersOfWait(req, r.olga.ID)
+			r.s.tellOwnersOfOwner(req, r.olga.ID)
 		}); to != nil {
 			t.Errorf("told %v", to)
 		}
 	})
 }
 
-// The notice names the account and the time in all six languages.
+// The notice names the account, and the time or that none runs, in all six
+// languages.
 func TestMailOwnerWaitInEveryLanguage(t *testing.T) {
 	t.Parallel()
 	tables := mailTables(t)
@@ -171,15 +211,17 @@ func TestMailOwnerWaitInEveryLanguage(t *testing.T) {
 		t.Fatal(store.LabelLanguages)
 	}
 	for _, lang := range store.LabelLanguages {
-		subject, body, err := renderMail(slog.Default(), noticeOwnerWait, lang,
-			map[string]string{"user": "olga", "account": "oda", "when": "x", "from": "x", "by": "olaf", "until": "2026-12-02 10:00 UTC"})
-		line := strings.NewReplacer("{account}", "oda", "{until}", "2026-12-02 10:00 UTC").Replace(tables[lang]["mail.notice_owner_wait.wait"])
-		if err != nil || subject != tables[lang]["mail.notice_owner_wait.subject"] ||
-			!strings.Contains(body, tables[lang]["mail.notice_owner_wait.intro"]+"\n") || !strings.Contains(body, "\n"+line+"\n") {
-			t.Errorf("%s: %v %q %q", lang, err, subject, body)
-		}
-		if lang != "en" && subject == tables["en"]["mail.notice_owner_wait.subject"] {
-			t.Errorf("%s: the English subject", lang)
+		for until, key := range map[string]string{"2026-12-02 10:00 UTC": "wait", "": "none"} {
+			subject, body, err := renderMail(slog.Default(), noticeOwnerWait, lang,
+				map[string]string{"user": "olga", "account": "oda", "when": "x", "from": "x", "by": "olaf", "until": until})
+			line := strings.NewReplacer("{account}", "oda", "{until}", until).Replace(tables[lang]["mail.notice_owner_wait."+key])
+			if err != nil || subject != tables[lang]["mail.notice_owner_wait.subject"] ||
+				!strings.Contains(body, tables[lang]["mail.notice_owner_wait.intro"]+"\n") || !strings.Contains(body, "\n"+line+"\n") {
+				t.Errorf("%s, %s: %v %q %q", lang, key, err, subject, body)
+			}
+			if lang != "en" && subject == tables["en"]["mail.notice_owner_wait.subject"] {
+				t.Errorf("%s: the English subject", lang)
+			}
 		}
 	}
 }

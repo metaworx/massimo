@@ -152,6 +152,7 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 		cause = causeReplacesPass
 	}
 	s.tellFactor(u.ID, factorCode, toldBy{cause: cause, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, by)
+	s.tellOwnersOfOwner(r, u.ID)
 	writeJSON(w, http.StatusOK, codeAnswer(code, c))
 	return nil
 }

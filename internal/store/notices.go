@@ -64,9 +64,9 @@ const (
 	// NoticePasswordReset tells that the password was set anew by a mailed
 	// link (AP Mail v1.0, Block 10).
 	NoticePasswordReset = "notice_password_reset"
-	// NoticeOwnerWait tells the other owners that an owner was added, made
-	// one or given a password by somebody else, and waits for the sensitive
-	// mail settings (AP Mail v1.0, Block 11).
+	// NoticeOwnerWait tells the other owners that somebody else made an
+	// account an owner or gave an owner a way in, and what that means for the
+	// sensitive mail settings' wait (AP Mail v1.0, Block 11).
 	NoticeOwnerWait = "notice_owner_wait"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"

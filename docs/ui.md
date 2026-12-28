@@ -4553,7 +4553,7 @@ the address changed or removed,
 a provider's account no longer vouching for an address (kept or removed),
 the user disabled or enabled, its end later, a limit of it lifted,
 its role or its role's rights changed,
-another account made an owner that waits for the e-mail settings
+an owner added, or an account made an owner or given a way in,
 by somebody else (told the other owners),
 the second factor after a provider sign-in switched, a key widened,
 a provider's issuer or client changed, sessions ended by another or all by the user,
