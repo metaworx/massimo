@@ -1,4 +1,4 @@
-# AP HouseSettings v1.16: Programmes and settings of all rooms
+# AP HouseSettings v1.17: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,10 +14,10 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Blocks 1 to 4, the server part, are in main, for 0.21.
+Blocks 1 to 4, the server part, and Block 8 are in main, for 0.21.
 Block 5 starts after Block 6a of AP HomePage; Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
-No decision is open; Blocks 5 to 10 wait for the owner's go.
+No decision is open; Blocks 5 to 7, 9 and 10 wait for the owner's go.
 
 ### Blocks
 
@@ -110,6 +110,29 @@ and the server filters what a user may see.
 - The LAN proxy asks for the lock without holding it: a client's line
   passed on at the very moment a run registers goes before the run's first
   command, which then judges by what the device shows.
+
+### Chosen while building Block 8 (the builder's, for the owner to see)
+
+- An abort does not part a move: where the Cube is gone or its queue holds,
+  the restore waits up to 5 minutes to finish it, over a server stop too.
+  Then it ends, and the step names the device as in no room (`no_room`).
+- A move cut off every time fails after 3 full tries; a Retry starts anew.
+- After a cut, a C line that names the new room means the links went through:
+  only the list is sent.
+- A run never sends to another Cube than its own, also at the same address;
+  it waits, and a Retry is refused.
+  A Cube configured under another serial is refused at the plan.
+- In a room a move touches, only the device moved in may show another state
+  than planned; a member's own change keeps the room.
+- The clock step fails after 3 unanswered reads, and the restore goes on.
+- A later settings run takes the place of a restore's result and its Retry;
+  the backup from before stays in the list.
+- An accepted step not seen on the device after 10 minutes is `unconfirmed`.
+- A restore of the server's users or integrations leaves a Cube's restore going.
+- A server of schema 303 ends a stored restore in place of resuming it;
+  the newer one then shows it as interrupted, with Retry.
+- `counted_pct` says what the run counts with while it waits for budget:
+  the Cube's figure and what was sent since its last one.
 
 Settled by default:
 
@@ -248,7 +271,8 @@ For every block:
 - A branch from main and a pull request into main;
   CI runs for a draft pull request or a manual run.
   This file and its NOTEs are edited there.
-  Blocks 1 to 4 are in main; Blocks 5 to 9 follow in their order, for 0.21.
+  Blocks 1 to 4 and 8 are in main (the owner had Block 8 built first, 2026-12-28);
+  Blocks 5 to 7 and 9 follow in their order, for 0.21.
   Fragments in `CHANGELOG.d/0.21/`.
 - New texts in all six files of `internal/server/ui/i18n/`;
   FR, IT, NL, PL machine-translated.
@@ -708,8 +732,7 @@ Files: `config_run.go`, `config_lock.go`, `restore_api.go`, `server.go`,
 `config_api.go`, `repair_api.go`, `pairing_api.go`, `update_auto.go`,
 `drift.go`, `congruence.go`, `errcodes_cubes.go`, `internal/proxy/proxy.go`,
 `internal/backup/plan.go`, `internal/store/config_runs.go`,
-`migrations/03xx_config_run_steps.sql` with `.down.sql`
-(the next free 03xx, 0302 on 2026-12-26), `ui/src/backups/`,
+`migrations/0304_config_run_steps.sql` with `.down.sql`, `ui/src/backups/`,
 `cmd/massimo/backup.go`, `cmd/massimo/serverbackups.go`,
 the language files, documents.
 
@@ -811,8 +834,9 @@ the language files, documents.
       the `config/run` abort, retry and undo answer `409 restore_running`.
 12. **Page:**
     cost and question say that it may wait and go on by itself and what is locked;
-    then the shared progress and foot with the steps,
-    for other users and after a reload too.
+    then its own progress view in the backup card (`backups/RestoreRun.tsx`),
+    with the steps, for other users who see backups and after a reload too.
+    Block 5 may put its shared progress and foot in its place.
 13. **Command line:**
     `massimo restore` restores through this computer's running server
     (the owner's decision of 2026-12-25), and so has its waits, locks and result.
@@ -925,9 +949,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.16, a dry run needs no server, an unmanaged Cube needs -direct
+    chore(aps): HouseSettings v1.17, Block 8 as built
 
-    massimo restore -dry-run works without a running server, and a restore to a Cube the server does not manage is refused without -direct.
+    A Cube's restore is a stored run, on the page and through massimo restore; the choices made while building it are listed.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -973,3 +997,6 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.16** (2026-12-28): D16-B made exact by the owner:
   `-dry-run` works without a server,
   and a Cube the server does not manage needs `-direct` too.
+- **v1.17** (2026-12-28): Block 8 as built, before Blocks 5 to 7 by the owner's order:
+  migration 0304, a progress view of its own in the backup card,
+  and the choices made while building it.
