@@ -3,50 +3,51 @@
 
 package server
 
-// The log's unsettled problems (AP LogAlerts v1.0): GET /api/v1/log/alerts
-// answers the warnings and errors of every Cube's log and the server's
-// that nothing has settled yet, so that the web UI's log button can show
-// the worst of them. Whether one is settled is on its row in the store,
-// set as the line that settles it is written, by the rules below
-// (settler.go; AP AlertsStored; docs/store.md section 9 (d), "The open
-// alerts"): the alerts read the open rows, a page at a time, however old
-// they are, but for those whose kind the log's prune takes by its age
-// (byAge). A warning or an error is
-// settled by its counterpart, a later event that says the condition is
-// over, of the same Cube, or of the server for the server's own lines: a
-// disconnect by the next connect, also one the link held. settleRules
-// lists them, and a hold and a lockout settle by themselves once they
-// end. A kind without a counterpart or an end is settled by a person
-// (AP OpenAlerts, D10-B): POST /api/v1/log/alerts/{id}/settle writes a
-// settled line into the alert's log, naming the line and the person,
-// which settles it for everyone; so are a failed command and an
-// unconfirmed write (D15-A) and a wall thermostat's mode reset
-// (D16-A), whose counterpart may never come, by whichever comes first;
-// any other kind something else settles is not settled by hand
-// (D12-A). A failed sign-in is settled by a person alone, and no later
-// sign-in settles it, since whoever signs in need not be who failed (AP
-// FailedSignIns v1.0, D1-C): by a holder of users any name's, by a
-// holder of guests that of a guest it reaches, and by the person of the
-// name, since the account was made (D11-A). Who may settle it by users
-// or guests has it among the alerts also without audit (D9-A); a
+// The log's unsettled problems (AP LogAlerts v1.0): GET
+// /api/v1/log/alerts answers the warnings and errors of every Cube's log
+// and the server's that nothing has settled yet, so that the web UI's log
+// button can show the worst of them. Whether one is settled is on its row
+// in the store, set as the line that settles it is written, by the rules
+// below (settler.go; AP AlertsStored; docs/store.md section 9 (d), "The
+// open alerts"): the list reads the open rows, a page at a time, however
+// old they are, until the log's prune takes them: by their age all but
+// those of the kinds a person settles without byAge. A warning or an
+// error is settled by its counterpart, a later event that says the
+// condition is over, of the same Cube, or of the server for the server's
+// own lines: a disconnect by the next connect, also one the link held.
+// settleRules lists them, and a hold, a lockout and a settings run settle
+// by themselves once they end. A kind without a counterpart or an end is
+// settled by a person (AP OpenAlerts, D10-B): POST
+// /api/v1/log/alerts/{id}/settle writes a settled line into the alert's
+// log, naming the line and the person, which settles it for everyone; so
+// are a failed command and an unconfirmed write (D15-A) and a wall
+// thermostat's mode reset (D16-A), whose counterpart may never come, by
+// whichever comes first; any other kind something else settles is not
+// settled by hand (D12-A). A failed sign-in is settled by a person alone,
+// and no later sign-in settles it, since whoever signs in need not be who
+// failed (AP FailedSignIns v1.0, D1-C): by a holder of users any name's,
+// by a holder of guests that of a guest it reaches, and by the person of
+// the name, since the account was made (D11-A). Who may settle it by
+// users or guests has it among the alerts also without audit (D9-A); a
 // person's own are in GET /api/v1/me (D5-B). Its settled line is the
 // audit's, as its own line is, and settles the row whoever reads it, so
 // that a settle holds for everyone (D10-A). A reset of a user's second
-// factor (second_factor_reset) is the audit's line too, but a person with audit alone settles it, and neither
-// the user's own new factor nor users nor guests do; whoever made the reset
-// does not, an owner excepted, unless the setting says otherwise (AP
-// SecondFactor v1.20, Block 32; D59-A of AP Dropdowns). A person's mark of an alert seen hides it
-// from that person alone, unless the alerts are asked for with the
-// marked ones (seen=true), every open alert and whether it is seen
-// (D2-B), each with its line on request (lines=true, D4-A). A device's
-// communication error and link error are in the log at info, in its
-// state's changes: each is an alert at warn while the device has the
-// flag, at the line that set it, a communication error with the type of
-// the most severe radiogram that failed while it stayed set. A battery is
-// an alert by the server's level, not by the Cube's flag, which flickers
-// under the valve motor's load (internal/battery): its battery event at
-// warn once the level is low, settled by the next that has it ok; a weak
-// level's event is at info, no alert.
+// factor (second_factor_reset) is the audit's line too, but a person with
+// audit alone settles it, and neither the user's own new factor nor users
+// nor guests do; whoever made the reset does not, an owner excepted,
+// unless the setting says otherwise (AP SecondFactor v1.20, Block 32;
+// D59-A of AP Dropdowns). A person's mark of an alert seen hides it from
+// that person alone, unless the alerts are asked for with the marked ones
+// (seen=true), every open alert and whether it is seen (D2-B), each with
+// its line on request (lines=true, D4-A). A device's communication error
+// and link error are in the log at info, in its state's changes: each is
+// an alert at warn while the device has the flag, at the line that set
+// it, a communication error with the type of the most severe radiogram
+// that failed while it stayed set. A battery is an alert by the server's
+// level, not by the Cube's flag, which flickers under the valve motor's
+// load (internal/battery): its battery event at warn once the level is
+// low, settled by the next that has it ok; a weak level's event is at
+// info, no alert.
 
 import (
 	"cmp"

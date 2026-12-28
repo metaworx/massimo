@@ -4677,14 +4677,20 @@ and runs the backfill in the background as it starts
 and after each restore of the history, a failed one again after a minute.
 
 The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
-`GET /api/v1/me` and a settle read the open rows, through `log_open`:
+`GET /api/v1/me` and a settle read the open rows, each in its own way:
 
-- An open row is among them however old it is,
-  until it is settled or the prune takes it by its age.
-- The list reads a page of them, newest first,
+- The list reads a page of them through `log_open`, newest first,
   and the worst level of all of them from the groups that have open rows,
   without the rows themselves.
-  A hold or a lockout that has ended since the daily pass is left out at the read.
+  An open row is in the list however old it is,
+  until it is settled or the prune takes it.
+  A hold, a lockout or a settings run that has ended since the daily pass
+  is left out at the read.
+- `GET /api/v1/me` looks for a person's own failed sign-ins
+  among the newest 1000 open ones of all names, through `log_open` too,
+  and says `failed_sign_ins_more` where older ones were not looked at;
+  for the last reset of their second factor it looks as far, and says nothing.
+- A settle reads the one row by its id (`OpenEvent`), on whatever page it is.
 - It used to read the newest 1000 warnings and the newest 1000 lines that may
   settle one, and to work out from those which are open:
   a flood of either hid an open alert, or kept a settled one open.
@@ -4694,7 +4700,7 @@ The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
   a reader who may see few of them gets a short page and goes on from its cursor.
   The worst level is looked for as far too, where the groups cannot tell:
   a guests' manager's failed sign-ins, whose names are in the lines' JSON,
-  and the holds and lockouts that may have ended.
+  and the holds, lockouts and settings runs that may have ended.
   Where that search ends with older ones left, the level is `warn`, never empty.
 - A device's flag is no row of the log's open ones:
   it is an alert while the device has it, at the line that set it,

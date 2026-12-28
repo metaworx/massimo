@@ -1,4 +1,4 @@
-# AP AlertsStored v1.15: Open alerts kept on the row
+# AP AlertsStored v1.16: Open alerts kept on the row
 
 ## TL;DR
 
@@ -516,7 +516,7 @@ the next free number as B and another block as C; B is taken, above.
     It comes from one SQL aggregate over the reader's open rows.
     Where the aggregate cannot tell, the server looks on:
     a guests' manager's failed sign-ins, whose names are in the lines' JSON,
-    and the holds and lockouts that may have ended.
+    and the holds, lockouts and settings runs that may have ended.
     This differs from today for a reader without `seen=true`,
     whose `level` was of the unseen alerts alone; the web UI sends `seen=true`.
     v1.2's reading (the level of what the request selects) is withdrawn.
@@ -917,6 +917,7 @@ merging it is the owner's (Discussion, "The run").
   `store.sql`, `docs/store.md`, the tests, the fixture script and the fragment,
   in one commit, and the store's tests run again;
   the loader refuses two files of one number, so it cannot be missed.
+  Done: Block 1 is merged with 0303, after `main`'s 0302.
 
 ### Block 1: Store
 
@@ -1147,8 +1148,6 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
   This plan retires only once it is built,
   or once another plan has taken it over and says so in its own text;
   the gate that offers the retirement names it.
-- The number check, against `origin/main`, stands before Block 1's pull
-  request and its merge.
 - **The Pi 1 pass mark** of the migration's statements (Analysis,
   "Measured in Block 1"), 30 s.
   Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
@@ -1167,7 +1166,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.15`
+The plan: `chore(aps): +AlertsStored v1.16`
 
 Block 1:
 
@@ -1280,3 +1279,8 @@ Assisted-by: claude-code:claude-opus-5-6
 - v1.15 (2026-12-28): Block 2 is merged (#1092), and `main` into Block 3,
   whose pull request is next.
   The follow-up of D14-A stays open ("Open points").
+- v1.16 (2026-12-28): the number check is no longer open,
+  Block 1 being merged with 0303.
+  Block 3's documents corrected after its review:
+  what the prune takes, how the list, `/me` and a settle each read the open rows,
+  and the three kinds that end by their time.
