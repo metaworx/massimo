@@ -3121,6 +3121,7 @@
   "serverbackup.noKeyOwner": "Voeg er hieronder een toe onder Sleutels.",
   "serverbackup.noKeyOther": "De eigenaar stelt de sleutels in.",
   "serverbackup.schedule": "De server maakt elke nacht om {time} een back-up van zichzelf, volgens zijn eigen klok.",
+  "serverbackup.passwordsRemoved": "Alle wachtwoorden zijn op {day} verwijderd. Een back-up van daarvoor zet geen wachtwoord terug.",
   "serverbackup.now": "Nu back-up maken",
   "serverbackup.upload": "Back-up uploaden…",
   "serverbackup.uploadFile": "De serverback-up om te uploaden",

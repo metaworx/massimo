@@ -11,7 +11,9 @@ and a confirmation after its hour; a target added from the kinds' form
 and tested, a backup made onto it and checked; the form of stubbed
 kinds: a field's note while its value matches the warn its kind gives
 it, a switch's default, a secret that goes with another kind; a target
-of a kind the page does not know keeping its fields; Delete of the one
+of a kind the page does not know keeping its fields; the warning of a
+removal of all passwords, by the log's open alerts stubbed, on any page
+of them and while they are pending, until it is settled; Delete of the one
 copy there; a copy that failed, retried by a user with backup.retry
 alone, who sees the state and Retry and nothing else. The four cases
 share the server, so each test starts from nothing and takes away what
@@ -33,7 +35,7 @@ from pathlib import Path
 import pytest
 
 from conftest import api_call, backup_ids, backup_key_made, backups_cleaned, token_user
-from helpers import (OWNER_PASSWORD, VIEWER, answer_ask, choose_dots, named_buttons, proofs_of, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API,
+from helpers import (OWNER_PASSWORD, VIEWER, AlertsStub, answer_ask, answered, choose_dots, named_buttons, proofs_of, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API,
                      BACKUP_TARGETS_API, data_path, maintenance_shown, page_text, has_focus)
 
 BODY = "#sys-server-backups-body"
@@ -621,4 +623,92 @@ def test_verify_needs_its_step(page, case, watch):
     finally:
         page.unroute(check, handler)
         backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_warning_after_all_passwords_removed(page, case):
+    """The log's open alerts stubbed (AP IncidentTools v1.1, Block 11):
+    none, and the step that ends the sessions alone, give no warning; the
+    steps that remove passwords, passwords and keys, warn on the card with
+    the day of the newest of them; settled, the warning goes, at the
+    stream's event and at Maintenance shown again; a user without audit
+    (/me stubbed) reads no alert's line and gets no warning."""
+    alerts = []
+    stub = AlertsStub(page, alerts)
+    warning = page.locator("#sb-passwords-removed")
+
+    def alert(step, n, when):
+        return {"id": n, "kind": "invalidated", "level": "warn", "time": when, "settle": True,
+                "line": {"id": n, "kind": "invalidated", "level": "warn", "time": when, "source": "server",
+                         "summary": {"step": step, "via": "cli", "sessions": 1, "passwords": 1, "keys": 1}}}
+
+    def shown():
+        maintenance_shown(page)
+        answered(page)
+
+    def says(when):
+        day = page.evaluate("(iso) => new Intl.DateTimeFormat(i18n.lang, {year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(iso))", when)
+        return page_text(page, "serverbackup.passwordsRemoved", day=day)
+
+    earlier, later = "2026-11-14T12:00:00Z", "2026-11-20T12:00:00Z"
+    try:
+        shown()
+        assert any("lines=true" in url for url in stub.asked), f"the card reads the alerts with their lines: {stub.asked}"
+        assert warning.count() == 0, "no alert, no warning"
+        alerts[:] = [alert("sessions", 900401, later)]
+        shown()
+        assert warning.count() == 0, "sessions ended alone: no warning"
+        for step in ("passwords", "keys"):
+            alerts[:] = [alert("sessions", 900403, later), alert(step, 900402, earlier)]
+            shown()
+            warning.wait_for(state="visible", timeout=scaled_ms(10))
+            assert warning.inner_text() == says(earlier), f"{step}: {warning.inner_text()}"
+        alerts[:] = [alert("keys", 900404, later), alert("passwords", 900402, earlier)]
+        shown()
+        assert warning.inner_text() == says(later), "the newest removal's day"
+        # Block 2 of AP AlertsStored: the list pages, and is pending for a while
+        stub.pending = True
+        shown()
+        assert warning.count() == 1 and warning.inner_text() == says(later), "the alerts worked out: the warning stays"
+        stub.pending, stub.limit = False, 1
+        alerts[:] = [alert("sessions", 900405, later), alert("keys", 900404, later), alert("passwords", 900402, earlier)]
+        stub.asked.clear()
+        shown()
+        assert any("before=900405" in url for url in stub.asked), f"the second page asked for: {stub.asked}"
+        assert warning.inner_text() == says(later), "a removal on the second page"
+        alerts[:] = [alert("sessions", 900405, later)] + [alert("sessions", 900403, later)]
+        shown()
+        assert warning.count() == 0, "no removal on any page"
+        stub.limit = None
+        alerts[:] = [alert("keys", 900404, later), alert("passwords", 900402, earlier)]
+        shown()
+        page.evaluate("""async () => {
+          for (const id of [900404, 900402]) await api('POST', `api/v1/log/alerts/${id}/settle`);
+          MassimoParts.serverEvent({kind: 'settled'});
+        }""")
+        warning.wait_for(state="detached", timeout=scaled_ms(10))
+        alerts[:] = [alert("passwords", 900405, later)]
+        shown()
+        warning.wait_for(state="visible", timeout=scaled_ms(10))
+        alerts.clear()  # settled elsewhere
+        shown()
+        assert warning.count() == 0, "settled: gone at the next showing"
+
+        alerts[:] = [alert("passwords", 900406, later)]
+        me = dict(VIEWER, capabilities=["read", "preferences", "backup.retry"])
+        safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+        show_view(page, "tiles")
+        page.evaluate("loadMe()")
+        assert wait_until(page, "document.body.classList.contains('no-backup-server')", 5), "backup.retry without audit"
+        answered(page)
+        stub.asked.clear()
+        shown()
+        assert page.locator(BACKUPS_CARD).is_visible(), "the card for backup.retry"
+        assert warning.count() == 0, "no warning without audit"
+        assert not any("lines=true" in url for url in stub.asked), f"no line asked: {stub.asked}"
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
+        stub.off()
+    assert wait_until(page, "!document.body.classList.contains('no-backup-server')", 5), "the owner again"
     show_view(page, "tiles")

@@ -126,6 +126,12 @@ data class ProbeResult(
      */
     val appMin: Int = 0,
     val features: Map<String, String> = emptyMap(),
+    /**
+     * maintenance is `/healthz`'s `maintenance` (AP IncidentTools v1.1, Block 11): the server is in maintenance mode and takes no
+     * sign-in, which the connect page says of its row. True only for an `ok` answer that says `maintenance: true`; false for any
+     * other answer and for a redirect that was not followed.
+     */
+    val maintenance: Boolean = false,
     val movedTo: String? = null,
     val movedForGood: Boolean = false,
     /** unreached: the address, or a redirect's target, gave no `/healthz`, which is no failed proof; not part of [toJson]. */
@@ -141,6 +147,7 @@ data class ProbeResult(
         if (ok) {
             o.put("app_min", appMin).put("features", JSONObject(features))
         }
+        if (maintenance) o.put("maintenance", true)
         movedTo?.let { o.put("moved_to", it).put("moved_for_good", movedForGood) }
         if (tls != null) {
             o.put("fingerprint", tls.fingerprint).put("self_signed", tls.selfSigned).put("trusted", tls.trusted)
@@ -305,7 +312,7 @@ class Prober(
         if (pin.ca.isEmpty() && pin.id.isNotEmpty()) {
             val known = pin.followed[origin]
             val followed = known != null && tls != null && (Fingerprint.same(tls.fingerprint, known) || step.tm?.by == PinningTrustManager.By.SYSTEM)
-            if (!followed) return result.copy(ok = false, node = "", version = "", keyProof = false, passwordReveal = null, appMin = 0, features = emptyMap(), tls = tls?.copy(trusted = false))
+            if (!followed) return result.copy(ok = false, node = "", version = "", keyProof = false, passwordReveal = null, appMin = 0, features = emptyMap(), maintenance = false, tls = tls?.copy(trusted = false))
         }
         // another server at the target is none of the saved one's addresses; the saved address is replaced only where
         // the target passed without a question, which is under the server's CA
@@ -477,6 +484,7 @@ class Prober(
             keyProof = o.optJSONObject("features")?.has("key_proof") == true,
             passwordReveal = o.opt("password_reveal") != false,
             appMin = appMinOf(o), features = featuresOf(o),
+            maintenance = o.opt("maintenance") == true,
         )
     }
 

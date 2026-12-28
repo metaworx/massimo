@@ -3122,6 +3122,7 @@
   "serverbackup.noKeyOwner": "Aggiungine una sotto Chiavi qui sotto.",
   "serverbackup.noKeyOther": "Le chiavi le imposta il proprietario.",
   "serverbackup.schedule": "Il server si salva ogni notte alle {time}, secondo il proprio orologio.",
+  "serverbackup.passwordsRemoved": "Tutte le password sono state rimosse il {day}. Un backup fatto prima non ripristina nessuna password.",
   "serverbackup.now": "Esegui backup ora",
   "serverbackup.upload": "Carica un backup…",
   "serverbackup.uploadFile": "Il backup del server da caricare",

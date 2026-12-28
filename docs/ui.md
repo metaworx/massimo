@@ -5106,6 +5106,20 @@ The server's sign, when it says an update is out, opens it at Software update.
   a note that server backups are off until one is, the server making none,
   and to the owner that one is added under Keys; once one is,
   when the server backs itself up, at `serverbackup.time` on its own clock.
+  After all passwords were removed (docs/server.md, "Invalidating for all"),
+  a holder of `audit` sees there a warning:
+  all passwords were removed on <day>,
+  and a backup made before that restores no password.
+  It stands while the log's alert `invalidated`
+  of the step `passwords` or `keys` is open
+  (`GET /api/v1/log/alerts`, with its lines, which name the step,
+  page after page until one is found; the newest one's day),
+  stays as it was while the server answers `pending`,
+  and goes once it is settled under **Log**;
+  ending the sessions alone brings none.
+  The card reads the alerts each time Maintenance is shown,
+  and at a `settled` or `invalidated` event and a `resync`
+  while it is shown.
   With `backup.server` beside it **Upload a backup…**, a file made elsewhere,
   taken to the local target and kept until it is deleted,
   and **Back up now**, off while no key is set, which makes one for every target
