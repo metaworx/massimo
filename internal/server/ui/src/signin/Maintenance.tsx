@@ -18,6 +18,7 @@ import { ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
 import { hid } from "../shared/cls";
 import { useLang } from "../shared/lang";
+import { enterWithKey } from "../shared/maintkey";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { splitVersion, version } from "../shared/server";
 import { Menu } from "./Card";
@@ -45,8 +46,7 @@ export function MaintenanceCard() {
     sending.run(async () => {
       setSaid("");
       try {
-        const session = await apiRequest<{ token: string }>("POST", "api/v1/maintenance/enter", { key }, { auth: false });
-        if (!enterMaintenance(session.token)) setSaid(t("maintMode.noStorage"));
+        if (!(await enterWithKey(key))) setSaid(t("maintMode.noStorage"));
       } catch (e) {
         const err = e as Error & { status?: number };
         setSaid(err.message);

@@ -10,7 +10,8 @@ package server
 // set as the line that settles it is written, by the rules below
 // (settler.go; AP AlertsStored; docs/store.md section 9 (d), "The open
 // alerts"): the alerts read the open rows, a page at a time, however old
-// they are. A warning or an error is
+// they are, but for those whose kind the log's prune takes by its age
+// (byAge). A warning or an error is
 // settled by its counterpart, a later event that says the condition is
 // over, of the same Cube, or of the server for the server's own lines: a
 // disconnect by the next connect, also one the link held. settleRules
@@ -30,8 +31,8 @@ package server
 // or guests has it among the alerts also without audit (D9-A); a
 // person's own are in GET /api/v1/me (D5-B). Its settled line is the
 // audit's, as its own line is, and settles the row whoever reads it, so
-// that a settle holds for everyone (D10-A). A reset of a user's second factor (second_factor_reset) is the
-// audit's line too, but a person with audit alone settles it, and neither
+// that a settle holds for everyone (D10-A). A reset of a user's second
+// factor (second_factor_reset) is the audit's line too, but a person with audit alone settles it, and neither
 // the user's own new factor nor users nor guests do; whoever made the reset
 // does not, an owner excepted, unless the setting says otherwise (AP
 // SecondFactor v1.20, Block 32; D59-A of AP Dropdowns). A person's mark of an alert seen hides it
@@ -107,16 +108,17 @@ type settleRule struct {
 	device bool
 	// byAge has the log's prune take it by its age though it is open: of a
 	// kind that a person settles and that whoever reaches the server or its
-	// proxy can have written, any number of times (D9-A). The prune spares
-	// the others a person settles.
+	// proxy can have written, any number of times (D9-A), a proxy client's
+	// commands among them (D13-A). The prune spares the others a person
+	// settles.
 	byAge bool
 }
 
 // settleRules are the kinds the server writes at warn or error, with
 // what settles each; one with neither by nor ends, or missing, is
-// settled by a person (bySettle), as proxy_discarded and
-// proxy_delete_refused are, which say what was refused once, and those
-// of namedKinds, by who may (signInRights), and one with hand by a
+// settled by a person (bySettle), as proxy_discarded,
+// proxy_delete_refused and proxy_reset_refused are, which say what was
+// refused once, and those of namedKinds, by who may (signInRights), and one with hand by a
 // person too, beside its counterpart. TestSettleRulesKnowTheirKinds
 // holds them to eventKinds.
 var settleRules = map[string]settleRule{
@@ -125,7 +127,7 @@ var settleRules = map[string]settleRule{
 	// a command retried, failed or dropped: the same command key
 	// acknowledged for the same device later, or a person, since a
 	// command may never be sent again (D15-A)
-	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true},
+	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true, byAge: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -160,6 +162,9 @@ var settleRules = map[string]settleRule{
 	"proxy_warning":        {by: []string{"pairing_ended", "pairing_started", "proxy_pairing"}, match: pairingSettles},
 	"proxy_discarded":      {byAge: true},
 	"proxy_delete_refused": {byAge: true},
+	// a client's factory reset not passed on: until a person settles it,
+	// or its age
+	"proxy_reset_refused": {byAge: true},
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},
@@ -214,7 +219,7 @@ var settleRules = map[string]settleRule{
 	// member shows (resend.go); every write's warning by a person too,
 	// since only a room setpoint is sent again and its re-send may never
 	// come (D15-A)
-	"unconfirmed": {by: []string{"unconfirmed"}, when: says("outcome", outcomeResendOK), match: resendSettles, hand: true},
+	"unconfirmed": {by: []string{"unconfirmed"}, when: says("outcome", outcomeResendOK), match: resendSettles, hand: true, byAge: true},
 	// a device's battery level low (battery.go): the same device's level
 	// ok again, by new batteries marked or by the server's rules
 	"battery": {by: []string{"battery"}, when: says("level", string(battery.OK)), match: ofSameDevice, device: true},

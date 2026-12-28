@@ -16,7 +16,10 @@
  * with the settings that wait for the next start and what that
  * start refuses, which blocks nothing (with restart); the computer's
  * reboot with its delay, which asks naming it, and Take the reboot back
- * (with reboot). A load that comes in leaves the delay typed, a question and
+ * (with reboot); for an owner, the switch for the maintenance mode
+ * (Switch.tsx, AP IncidentTools v1.1, Block 10); and a Cube's factory
+ * reset, which asks for the Cube's serial to be typed (with
+ * factory.reset; FactoryReset.tsx). A load that comes in leaves the delay typed, a question and
  * the focus where they are; the card's head counts what waits for the
  * next start and says that start fails while it refuses the settings
  * file, which the restart's and the reboot's questions then say too.
@@ -27,10 +30,12 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Refusal, Setting } from "../api";
 import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { durationLabel, parseGoDuration } from "../shared/duration";
+import { MaintenanceSwitch } from "./Switch";
 import { BY_APP } from "../shared/fixedby";
 import { NumberField, Select } from "../shared/field";
 import { BusyButton, busyProps, Question, useAsk, useSetRow } from "../shared/question";
 import { StepSelect } from "../shared/steps";
+import { FactoryReset } from "./FactoryReset";
 import {
   announceLine, cancelReboot, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
 } from "./store";
@@ -272,6 +277,8 @@ export function Maintenance() {
       </div>
       <Restart />
       <Reboot />
+      <MaintenanceSwitch />
+      <FactoryReset />
     </>
   );
 }

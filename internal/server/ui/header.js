@@ -140,7 +140,7 @@ async function checkVersion() {
   }
   serverReached(true);
   if (h && h.maintenance && !state.maint) {
-    showMaintenance(); // app.js
+    maintenanceShut(""); // app.js
     return;
   }
   if (state.maint && !(h && h.maintenance)) {

@@ -2655,6 +2655,9 @@ and that settles it for everyone;
 a lost connection,
 a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
+Unsettled, a failed command, a write not confirmed,
+a failed sign-in and a refusal of the proxy still leave the log
+after the days it is kept.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
 A failed sign-in stays open until someone settles it by hand:
@@ -2791,6 +2794,7 @@ or one device, the header's Cube's,
 shown in the log's place at its own address:
 `#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
 `setpoints=no_program` without the week programme's changes,
+its own and those a linked device passes on,
 and `range=` as the log's, so that a reload and back show the same view.
 The title names the room or the device.
 An entry is one line, newest first:
@@ -2805,6 +2809,7 @@ the mode where it changed, and who or what changed it:
 | a boost or holiday that ran out | **Boost or holiday ended** |
 | a window contact | **Window** |
 | the week programme | **Week programme** |
+| another device's week programme, followed or set back to | **Follows** and that device, as **Follows WT Window**; **Follows a linked device** where the page does not know it; of an entry of several rows, the one that the first row follows |
 | nothing above | **At the device** with the device seen first, "(RT Window)", or WT, and a help tip: found by elimination, and often it cannot be told whether it was the RT or the WT |
 | a change nobody watched | **Changed while the server was not watching** |
 
@@ -3711,6 +3716,19 @@ the Cube's panel in System settings, else Cube settings with the Cube chosen,
 and puts the focus into them.
 A panel is drawn in one place at a time:
 while Cube settings is shown, System settings' list does not hold it.
+In expert mode the panel, here and in System settings, ends in a row
+for a role with `factory.reset`: whether a client of the LAN proxy
+may factory-reset the Cube (docs/proxy.md, "Factory reset").
+A time, 60 s to begin with and 300 at most, and **Allow factory reset**;
+while it is allowed, the countdown and **Stop allowing**.
+While a factory reset is on its way to the Cube the row says so,
+as **Stop allowing** is too late for it.
+The row follows the server each second, so that it goes back
+when the Cube has answered a reset or the time is over.
+The panel is shown only with `cubes` or `pair`,
+so that a role with `factory.reset` and neither of them
+has no such row and allows the reset through the API.
+
 Under the panel the Cube's **Backup and restore** (with `backup`),
 as Maintenance → Cube backups shows it for each Cube.
 
@@ -4647,7 +4665,8 @@ in five cards as wide as the page,
 under the page's row with **Sections** at its right end, as System settings has.
 It is for every role that has System settings,
 Software update being for all of them, and for one with `backup`, `update`,
-`restart`, `reboot`, `settings`, `backup.server` or `backup.retry` alone;
+`restart`, `reboot`, `settings`, `backup.server`, `backup.retry`
+or `factory.reset` alone;
 a viewer has no such entry in ☰.
 The server's sign, when it says an update is out, opens it at Software update.
 
@@ -4919,6 +4938,16 @@ The server's sign, when it says an update is out, opens it at Software update.
   the delay and the button are missing and the server's reason is shown:
   the switch is off, the helper is not installed, a server in a terminal
   (`packaging/README.md`, "Rebooting from the web UI").
+  **Factory reset of a Cube** (with `factory.reset`, the owner's)
+  has the Cube to choose and **Factory reset …**,
+  off for a Cube the server is not connected to.
+  It asks under the row, naming the Cube:
+  its rooms, devices and programmes are lost, make a backup first,
+  and type the Cube's serial, the button off until it is typed;
+  **Cancel** takes the question back.
+  The row says that the Cube answered that it accepts the reset,
+  which it says only where the Cube answered `A:`,
+  or why not (`docs/api-v1.md`, "Factory reset").
   The card is drawn in place each time Maintenance is shown and after each of its changes:
   the delay typed, a question and the focus stay.
   The announcement and the intervals are saved as they are chosen,
@@ -4963,6 +4992,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   An event's read of the settings or of the reboot waits
   while this page's own request of them is under way and is made once when it has ended,
   and its answer shows nothing where one was made meanwhile.
+  After **Reboot the computer** and before **Factory reset of a Cube**,
+  for an owner, **Maintenance mode** with its **Switch on**
+  ("Maintenance mode").
 - **Limits** (with `settings`, AP ServerLimits), after Maintenance:
   how long a thing may last before the page warns of it,
   and how long the log, the audit and the finished commands are kept,
@@ -5082,6 +5114,21 @@ The server's sign, when it says an update is out, opens it at Software update.
   a note that server backups are off until one is, the server making none,
   and to the owner that one is added under Keys; once one is,
   when the server backs itself up, at `serverbackup.time` on its own clock.
+  After all passwords were removed (docs/server.md, "Invalidating for all"),
+  a holder of `audit` sees there a warning:
+  all passwords were removed on <day>,
+  and a backup made before that restores no password.
+  It stands while the log's alert `invalidated`
+  of the step `passwords` or `keys` is open
+  (`GET /api/v1/log/alerts`, with its lines, which name the step,
+  page after page until one is found; the newest one's day),
+  stays as it was while the server answers `pending`,
+  which the card asks again every 5 seconds while it is shown,
+  and goes once it is settled under **Log**;
+  ending the sessions alone brings none.
+  The card reads the alerts each time Maintenance is shown,
+  and at a `settled` or `invalidated` event and a `resync`
+  while it is shown.
   With `backup.server` beside it **Upload a backup…**, a file made elsewhere,
   taken to the local target and kept until it is deleted,
   and **Back up now**, off while no key is set, which makes one for every target
@@ -5449,6 +5496,28 @@ and is used again once the mode has ended or the session is refused.
 A banner above the page says **Maintenance mode.**,
 with **Switch off**, which asks first;
 it ends the mode and the key's sessions.
+
+**The owner's switch** (AP IncidentTools v1.1, Block 10;
+`ui/src/maintenance/Switch.tsx`)
+is the row of the Maintenance card after **Reboot the computer**,
+there where `GET /api/v1/me` says `maintenance_switch`:
+**Maintenance mode**, a tick box **keep the Cube proxies open**, unticked,
+and **Switch on**, which asks what the mode shuts and how it ends;
+the server then asks for the password where none was entered in the last
+5 minutes.
+The answered maintenance key takes the row's place, shown once,
+with its copy and **Enter with the key**, which enters as the card does.
+The page keeps the key in no storage.
+If the page is reloaded, the tab closed, the network drops,
+or somebody signs out or in in that tab before the key is copied,
+the mode is on, nobody holds the key, and only the box ends it.
+While the key is shown the page asks `/healthz` every 5 s,
+and loads itself anew once it says the mode is over,
+so that a dead key does not stay on the screen.
+From before the request until a load of the page or a sign-out,
+`app.js` holds the maintenance card back (`holdMaintenance`):
+the first refusal stops the poll and the stream, and the key stays;
+where the switch fails, the card comes then.
 
 The apps' connect page lists a server whose probe says `maintenance` as
 **in maintenance**, and its ⋯ then offers no sign-in and no page of the server;

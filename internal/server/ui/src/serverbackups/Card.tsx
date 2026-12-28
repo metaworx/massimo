@@ -6,7 +6,9 @@
  *
  * Maintenance → Server backups as a part (AP ServerBackup, Block 4,
  * D4-A, D13-A, D14-C, D17-C): at its top, while no key is set, that the
- * server makes no backup until one is, else when it makes them; with
+ * server makes no backup until one is, else when it makes them; while an
+ * alert of a removal of all passwords is open, for a holder of audit,
+ * that a backup made before it restores none; with
  * backup.server Back up now and Upload a backup…; then the backups, the
  * targets and, for a holder of backup.server, the keys; for the owner
  * the dialog that restores a backup or checks it with the key, and, while
@@ -23,6 +25,7 @@ import { FileButton } from "../shared/file";
 import { useLook } from "../shared/look";
 import { can, ownerOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
+import { fmtDate } from "../shared/time";
 import { Backups } from "./Backups";
 import { Keys } from "./Keys";
 import { RestoreDialog } from "./Restore";
@@ -57,6 +60,7 @@ function Status() {
         {noKey && (
           <Notice id="sb-no-key" role="note" text={t("serverbackup.noKey") + " " + t(ownerOf() ? "serverbackup.noKeyOwner" : "serverbackup.noKeyOther")} />
         )}
+        {sb.removed && <Notice id="sb-passwords-removed" role="note" text={t("serverbackup.passwordsRemoved", { day: fmtDate(sb.removed) })} />}
         {l && !noKey && <p id="sb-schedule" class="muted small">{t("serverbackup.schedule", { time: l.time || "" })}</p>}
         {sb.failed && <StateLine text={t("serverbackup.readFailed", { error: sb.failed })} ok={false} cls="small cubes-msg" role="status" />}
         <ResultLine id="sb-msg" cls="small cubes-msg" role="status" res={card.backups} />

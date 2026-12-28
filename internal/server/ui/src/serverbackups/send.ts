@@ -32,7 +32,7 @@
  * dropped (shared/session.ts).
  */
 
-import type { ServerBackup, ServerBackupCopy, ServerBackupKey, ServerBackupKind, ServerBackupList, ServerBackupResult, ServerBackupStep, ServerBackupTarget, ServerBackupTargetState } from "../api";
+import type { LogAlerts, ServerBackup, ServerBackupCopy, ServerBackupKey, ServerBackupKind, ServerBackupList, ServerBackupResult, ServerBackupStep, ServerBackupTarget, ServerBackupTargetState } from "../api";
 import type { ServerEvent } from "../model/event";
 import { actionRunner, type Outcome, taken } from "../shared/action";
 import { burstReader, sharedReader } from "../shared/burst";
@@ -222,9 +222,70 @@ export async function loadKinds(): Promise<void> {
   if (!sb.kinds && can("backup.server")) await kindsReader.take();
 }
 
+/** The questions for the open alerts asked: an answer of an older one is dropped. */
+let removedAsked = 0;
+
+/** REMOVED_RETRY_MS is how long the page waits before it asks again for alerts that are being worked out: the server's Retry-After of a settle meanwhile. */
+const REMOVED_RETRY_MS = 5000;
+
+/**
+ * removedLater asks for the alerts again in a while, since no event says
+ * that they are worked out: not where a newer question (q) was asked
+ * since, the session changed, or the card is no longer shown, whose next
+ * showing asks anyway.
+ */
+function removedLater(n: number, q: number): void {
+  setTimeout(() => {
+    if (stillSession(n) && q === removedAsked && isShown("maint") && can("backup.retry")) void loadRemoved();
+  }, REMOVED_RETRY_MS);
+}
+
+/**
+ * loadRemoved reads, for a holder of audit, when all passwords were
+ * removed: the time of the newest open alert `invalidated` whose step is
+ * passwords or keys, which removes passwords too (AP IncidentTools v1.1,
+ * Block 11, P10-A); "" where none is open, so that a settled one takes
+ * the warning away. Read as the log's sign reads the alerts
+ * (GET /api/v1/log/alerts), seen ones too, with their lines, which name
+ * the step, page after page until one is found, so that no flood of newer
+ * alerts hides it. A read that fails leaves what was read before, and so
+ * does an answer that the alerts are being worked out, after which they
+ * are asked for again until they are (removedLater; AP AlertsStored, D7-A).
+ */
+export async function loadRemoved(): Promise<void> {
+  if (!can("audit")) {
+    sb.removed = "";
+    return;
+  }
+  const n = session();
+  const q = ++removedAsked;
+  try {
+    let before: number | undefined;
+    let removed = "";
+    do {
+      const a = await api<LogAlerts>("GET", "api/v1/log/alerts?seen=true&lines=true" + (before ? "&before=" + before : ""));
+      if (!stillSession(n) || q !== removedAsked) return;
+      if (a?.pending) {
+        removedLater(n, q);
+        return;
+      }
+      // the answer is newest first
+      const found = (a?.alerts || []).find((x) => {
+        const step = x.kind === "invalidated" ? (x.line as { summary?: { step?: string } } | undefined)?.summary?.step : "";
+        return step === "passwords" || step === "keys";
+      });
+      removed = found?.time || "";
+      before = a?.next_before;
+    } while (!removed && before);
+    sb.removed = removed;
+  } catch {
+    // asked again at the next showing
+  }
+}
+
 /** loadShown reads everything the card shows, as Maintenance is shown: each read asks for the capability it needs. */
 export function loadShown(): Promise<unknown> {
-  return Promise.all([loadList(), loadTargets(), loadKeys(), loadKinds()]);
+  return Promise.all([loadList(), loadTargets(), loadKeys(), loadKinds(), loadRemoved()]);
 }
 
 /** both waits for two reads, whatever either does, and fails with the first failure: its reason is said once. */
@@ -594,6 +655,7 @@ const reader = burstReader(async (what) => {
   if (what.has("list")) await loadList();
   if (what.has("targets")) await loadTargets();
   if (what.has("keys")) await loadKeys();
+  if (what.has("removed")) await loadRemoved();
 }, () => isShown("maint"));
 
 /**
@@ -602,10 +664,13 @@ const reader = burstReader(async (what) => {
  * which is how the page learns of a restart; the list and the targets'
  * last copies at a step of a job of the server's (server_backup: a
  * backup made, copied, pruned, scanned, checked or failed), not while a
- * request of this page's own runs, which reads them after it anyway.
+ * request of this page's own runs, which reads them after it anyway; the
+ * warning's alert at a line that may raise or settle it (invalidated,
+ * settled).
  */
 export function serverEvent(ev: ServerEvent): void {
   if (!isShown("maint") || !can("backup.retry")) return;
-  if (ev.kind === "resync") reader("list", "targets", "keys");
+  if (ev.kind === "resync") reader("list", "targets", "keys", "removed");
+  else if (ev.kind === "invalidated" || ev.kind === "settled") reader("removed");
   else if (ev.kind === "server_backup" && !own.n) reader("list", "targets");
 }

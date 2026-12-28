@@ -899,7 +899,8 @@ Notes on the tables:
   as a page of warnings does its level:
   a room's reads `log_set_room`, one without a room `log_set`,
   a device's `log_cube_serial`, and the week programme's changes
-  (`program`) are left out by a filter on the rows read.
+  (`program`, and `linked`, those a linked device passes on)
+  are left out by a filter on the rows read.
   A page of a room without the setpoint term has no index of its own:
   it walks the Cube's rows and filters them,
   all of them for a room with less than a page, as a deleted one;
@@ -1980,6 +1981,7 @@ The default roles, as seeded.
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
+| `factory.reset` | | | | | |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server` | | | | | |
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
@@ -1997,6 +1999,10 @@ restarting the server is not rebooting a computer that may run other services to
 nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
+nor is `factory.reset` (2026-12-26, AP ProxyLimits, D13-A):
+a Cube's factory reset loses its rooms, devices and programmes,
+so that the owner alone holds it until giving it to a role,
+and the role integration never holds it;
 `operator` runs the heating, locks, configures, discovers and takes backups;
 `guest` reads and sets temperatures;
 it had `configure`, and with it the week programmes, the settings of rooms
@@ -4641,8 +4647,9 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are three kinds a person settles (D9-A):
-  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  Among these are six kinds a person settles (D9-A, D13-A):
+  `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+  `proxy_reset_refused`, `command` and `unconfirmed`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,
@@ -4663,6 +4670,8 @@ The server's settler is `internal/server/settler.go`:
 `settleRules` of `logalerts.go`, a person's settled line beside them,
 and `settleVersion`, which a change of a rule raises
 (`TestSettleVersion` fails where it does not).
+A rule's `byAge` names a kind that a person settles
+and that the prune takes by its age all the same (above).
 The server gives it to the store in `New`,
 and runs the backfill in the background as it starts
 and after each restore of the history, a failed one again after a minute.
@@ -4670,6 +4679,8 @@ and after each restore of the history, a failed one again after a minute.
 The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
 `GET /api/v1/me` and a settle read the open rows, through `log_open`:
 
+- An open row is among them however old it is,
+  until it is settled or the prune takes it by its age.
 - The list reads a page of them, newest first,
   and the worst level of all of them from the groups that have open rows,
   without the rows themselves.

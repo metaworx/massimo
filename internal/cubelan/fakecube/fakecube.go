@@ -947,6 +947,11 @@ func (s *Server) serve(conn net.Conn) {
 			}
 		case 'e', 'd':
 			reply = fmt.Sprintf("%c:%s\r\n", m.Type-32, m.Data)
+		case 'a':
+			// The factory reset. Assumed, not observed: no real Cube was
+			// sent one (docs/cube-protocol.md), so the fake acknowledges it
+			// with A: and keeps its data.
+			reply = "A:\r\n"
 		case 'm':
 			s.writeMetadata(m.Data)
 			reply = "A:\r\n"

@@ -391,6 +391,13 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return none, refuse(http.StatusUnauthorized, code2FANotStarted)
 	}
 	auditTarget(r, "user:"+p.login.name)
+	// Before anything is written: every step of a session the maintenance
+	// key opened ends in a session the store makes, with a password or a
+	// linked account, before openSessionFrom could refuse it. A factor's
+	// code for a proof of the password alone goes on.
+	if s.fromMaintenance(r) && (p.login.purpose != purposeProof || p.asks != asksFactor || p.byCode) {
+		return none, refuse(http.StatusForbidden, codeMaintenanceSession)
+	}
 	// The lockout holds the codes as it holds the passwords, but not by
 	// what this step's own password counted.
 	held := func(key string) string {

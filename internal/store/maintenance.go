@@ -29,6 +29,10 @@ const MaintenanceKey = "maintenance"
 // is off, has no key, or another one.
 var ErrMaintenanceKey = errors.New("store: not the maintenance key of a mode that is on")
 
+// ErrMaintenanceOn is a switch-on where the mode is on already
+// (SwitchMaintenanceOn).
+var ErrMaintenanceOn = errors.New("store: the maintenance mode is on already")
+
 // ErrMaintenanceValue is a setting of the mode that is no value of one:
 // the mode counts as on. Another error of Maintenance says only that the
 // setting could not be read.
@@ -126,6 +130,25 @@ func (s *Store) SetMaintenance(ctx context.Context, m Maintenance) (int, error) 
 		return s.putSetting(ctx, tx, MaintenanceKey, m)
 	})
 	return ended, err
+}
+
+// SwitchMaintenanceOn switches the mode on with m where it is off, else
+// ErrMaintenanceOn and nothing changes (AP IncidentTools v1.1, Block 10):
+// the switch of the page, which never replaces the key of a mode that is
+// on, a command's run meanwhile among them. A setting that does not parse
+// counts as on.
+func (s *Store) SwitchMaintenanceOn(ctx context.Context, m Maintenance) error {
+	return s.maintenanceTx(ctx, func(tx *sql.Tx) error {
+		old, err := maintenanceIn(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if old.On {
+			return ErrMaintenanceOn
+		}
+		m.On, m.Sessions = true, nil
+		return s.putSetting(ctx, tx, MaintenanceKey, m)
+	})
 }
 
 // ClearMaintenance switches the mode off and ends the sessions its key

@@ -524,7 +524,7 @@ class TrustTest {
         val cert = TestCerts.selfSigned()
         val target = Site(cert, null)
         target.routes["/healthz"] = {
-            target.send(it, 200, """{"ok":true,"node_id":"$NODE","app_contract":{"min":14},"features":{"vwt":"1.0"}}""")
+            target.send(it, 200, """{"ok":true,"node_id":"$NODE","app_contract":{"min":14},"features":{"vwt":"1.0"},"maintenance":true}""")
         }
         val from = Site(cert, null)
         from.redirect("/healthz", 301, "${target.base}healthz")
@@ -541,6 +541,8 @@ class TrustTest {
         assertEquals(emptyMap<String, String>(), asked.features)
         assertFalse(asked.toJson().has("app_min"))
         assertFalse(asked.toJson().has("features"))
+        assertFalse("a redirect not followed says nothing of maintenance mode", asked.maintenance)
+        assertFalse(asked.toJson().has("maintenance"))
         assertEquals("what the user's trust takes", target.origin, proven.candidate(target.fp)!!.follow)
         assertEquals(emptyList<String>(), notes.got)
 
@@ -549,6 +551,7 @@ class TrustTest {
         assertEquals("the target's own answer, which has no field", true, followed.passwordReveal)
         assertEquals(14, followed.appMin)
         assertEquals(mapOf("vwt" to "1.0"), followed.features)
+        assertTrue("the target's own answer, in maintenance mode", followed.maintenance)
         assertEquals("the saved address stays", listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
         // a server not saved yet holds nothing to compare: any address's check
         assertTrue(probe(from, Pin(fp = from.fp)).ok)

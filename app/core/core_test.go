@@ -514,6 +514,9 @@ func TestOptionsReachTheConfiguration(t *testing.T) {
 	if err := h.start(ownedDir(t, h), "0.0.0.0:0", opts); err == nil {
 		t.Fatal("Start opened nothing and did not fail")
 	}
+	if !got.NoMaintenanceSwitch {
+		t.Error("the phone's server offers the maintenance mode's switch")
+	}
 	if got.Listen != "0.0.0.0:0" || len(got.Proxies) != 1 || got.Proxies[0] != "KEQ0000100=127.0.0.1:62910" {
 		t.Errorf("listen %q, proxies %q", got.Listen, got.Proxies)
 	}

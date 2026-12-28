@@ -1241,6 +1241,12 @@ export interface Me {
    */
   first_password?: boolean;
   /**
+   * The caller's session may switch the maintenance mode on (POST
+   * /api/v1/maintenance/on): an owner's own, on a server that has the switch,
+   * while the mode is off; absent where false
+   */
+  maintenance_switch?: boolean;
+  /**
    * The user signs in only through a provider, was never given a one-time code,
    * and may set a second factor up without one; absent where false
    */
@@ -3394,6 +3400,19 @@ export interface NewDevice {
   type: DeviceType;
   rf_address: string;
   serial: string;
+}
+
+export interface ResetWindow {
+  open: boolean;
+  /** Left, where open */
+  seconds?: number;
+  /**
+   * Where open
+   * @format date-time
+   */
+  until?: string;
+  /** An a is on its way to the Cube */
+  sending?: boolean;
 }
 
 export interface PairingState {
