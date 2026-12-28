@@ -614,8 +614,9 @@ A file that `-env` or `-tls` replaces is kept beside as `<name>.before-restore`
 (but for the key of the server's own certificate).
 
 The server's backups hold the key file only with `-key-in-backups`
-(`MASSIMO_KEY_IN_BACKUPS=on`), but for the one taken before a restore
-that needs `-identity-key` (docs/store.md, "The key file").
+(`MASSIMO_KEY_IN_BACKUPS=on`).
+One holds it all the same: the backup taken before a restore
+that changes the box's key (docs/store.md, "The key file").
 
 #### A new box
 
