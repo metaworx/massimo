@@ -7937,11 +7937,14 @@ No step begins while an earlier one of the clock, names or moves is to be sent.
   It waits for its own cost only; once the leave is accepted
   the join is sent whatever the ceiling says, and an abort does not part them.
   A move that alone costs more than the ceiling starts once the Cube reports at most 5 %.
-  A move cut off cannot be judged, the links not being read: both halves are sent again.
+  A move cut off is judged by the device's C line alone, the links not being read:
+  where it names the new room the move is through, else both halves are sent again.
 - Where the members of a room differ in the backup, the majority holds,
   on a tie the room master's; a boost is not restored.
   A state somebody changed since the plan was made is left alone
   (`skipped` `changed`), a holiday that has ended too (`skipped` `ended`).
+  A device the restore moved in that shows what its old or new room showed at the plan
+  was changed by the move, not by somebody.
 - A step the Cube discards is `failed`.
   A failed names step ends the restore; after a failed move
   that device's later steps are skipped (`move_failed`), the others go on.
@@ -7979,7 +7982,9 @@ While a run goes, nothing is sent to another Cube: it waits for its own (`waitin
 
 A move is sent as a leave, a join with the devices then in the new room,
 and the room list.
-Cut off, it is sent again after the C line is read, three times at most.
+Cut off, the C line is read first.
+Where it names the new room, the links are through and the room list alone is written;
+else both halves are sent again, three times at most.
 A move never ends parted without saying so:
 where its links are not through at the end, the step is `unknown`
 and the restore fails with `restore_move_failed`, naming the device;
@@ -8046,6 +8051,7 @@ and the rest is not sent.
 Where a move is left to finish and the Cube is not reachable, the restore stays `running`,
 `waiting: cube`, for up to five minutes, over a server's restart too;
 then it ends, naming the device.
+The five minutes hold too where the radio budget keeps the move's commands in the queue.
 `404 restore_none` where none is running or waiting.
 
 ### Repairs: GET and POST …/repair/…

@@ -519,7 +519,9 @@ func TestRestoreTimesOut(t *testing.T) {
 	t.Parallel()
 	t.Run("unreachable", func(t *testing.T) {
 		t.Parallel()
-		r := restoreRig(t, func(o *runTimes) { o.idle = testkit.Scale(500 * time.Millisecond) }, duty(65))
+		// No reading of the budget goes: a Cube paused under one would
+		// hold the run for the reading's minute.
+		r := restoreRig(t, func(o *runTimes) { o.idle, o.reread = testkit.Scale(500*time.Millisecond), time.Hour }, duty(65))
 		waitingRestore(t, r)
 		run := r.rt.runs.current()
 		r.fc.Pause()

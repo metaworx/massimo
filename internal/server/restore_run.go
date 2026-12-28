@@ -427,9 +427,14 @@ func (s *Server) finishMoves(after context.Context, rt *runtime, run *configRun,
 				res := rt.queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true}).Wait(after)
 				read = res.Err != nil
 			}
-			if !read && s.finishOwed(after, rt, run) {
-				report()
-				continue
+			if !read {
+				within, stop := context.WithDeadline(after, deadline)
+				sent := s.finishOwed(within, rt, run)
+				stop()
+				if sent {
+					report()
+					continue
+				}
 			}
 		}
 		run.set(runWaiting, whyCube)
@@ -493,6 +498,11 @@ func (s *Server) retryOf(rt *runtime, run, old *configRun) bool {
 			if c.RoomID != 0 && c.RoomID != u.d.From {
 				u.d.From = c.RoomID
 			}
+		}
+		// A move refused before anything of it was taken starts over: an
+		// abort while it waits owes it nothing.
+		if u.kind == backup.StepMove && u.state == unitFailed && !u.d.Linked && !u.noRoomLocked() {
+			u.d.Begun = false
 		}
 		switch u.state {
 		case unitConfirmed:

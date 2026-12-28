@@ -210,9 +210,12 @@ func TestRestoreAbortWhileTheCubeIsGone(t *testing.T) {
 				}
 			}
 		}, opts...)
-		id := restoreStarts(t, r, "", movedTo(backupOf(t, r.ts), moved, 2))
+		return r, restoreStarts(t, r, "", movedTo(backupOf(t, r.ts), moved, 2))
+	}
+	// waits sees the run live and waiting for the Cube.
+	waits := func(t *testing.T, r *rig) {
+		t.Helper()
 		restoreShows(t, r, "the wait for the cube", func(st map[string]any) bool { return st["waiting"] == whyCube })
-		return r, id
 	}
 	resume := func(t *testing.T, r *rig) {
 		t.Helper()
@@ -223,6 +226,7 @@ func TestRestoreAbortWhileTheCubeIsGone(t *testing.T) {
 	t.Run("it comes back", func(t *testing.T) {
 		t.Parallel()
 		r, _ := gone(t, func(*runTimes) {})
+		waits(t, r)
 		resume(t, r)
 		if st := restoreOver(t, r, restoreFailed); st["code"] != "restore_aborted" {
 			t.Errorf("%v", st)
@@ -240,6 +244,7 @@ func TestRestoreAbortWhileTheCubeIsGone(t *testing.T) {
 	t.Run("the server restarts", func(t *testing.T) {
 		t.Parallel()
 		r, _ := gone(t, func(*runTimes) {}, stored())
+		waits(t, r)
 		r.stop()
 		resume(t, r)
 		from := r.lines.Mark()
@@ -402,7 +407,7 @@ func TestRestoreMoveCutThreeTimes(t *testing.T) {
 	var on atomic.Bool
 	on.Store(true)
 	r := restoreRig(t, short)
-	cutting(r, cube.RFSetGroupAddress, &on)
+	cutting(r, cube.RFAddLinkPartner, &on)
 	from := r.lines.Mark()
 	id := restoreStarts(t, r, "", movedTo(backupOf(t, r.ts), moved, 2))
 	st := restoreOver(t, r, restoreFailed)
@@ -411,7 +416,7 @@ func TestRestoreMoveCutThreeTimes(t *testing.T) {
 	}
 	joins := 0
 	for _, m := range r.lines.Since(from, cubewatch.Type('s')) {
-		if rc, err := cube.ParseRadioCommand(m.Data); err == nil && rc.Command == cube.RFSetGroupAddress {
+		if rc, err := cube.ParseRadioCommand(m.Data); err == nil && rc.Command == cube.RFAddLinkPartner {
 			joins++
 		}
 	}

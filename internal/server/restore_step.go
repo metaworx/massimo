@@ -72,8 +72,8 @@ type stepData struct {
 	Members []cube.RFAddress       `json:"members,omitempty"`
 	Seen    map[string]*view.State `json:"seen,omitempty"`
 	// Also is what the devices of the rooms a move of this run takes from
-	// and puts into showed at the plan: a member showing one of these was
-	// changed by the run's own move.
+	// and puts into showed at the plan: a member the run moved in that
+	// shows one of these was changed by the move.
 	Also  []*view.State `json:"also,omitempty"`
 	Since time.Time     `json:"since,omitzero"`
 	Radio bool          `json:"radio,omitempty"`
@@ -511,7 +511,10 @@ func (u *stepUnit) statePart(snap *cubelan.Snapshot, hidden view.Hidden, d stepD
 		}
 		differs = append(differs, rf)
 		seen := d.Seen[rf.String()]
-		if seen != nil && !backup.SameState(now, seen) && !slices.ContainsFunc(d.Also, func(s *view.State) bool { return backup.SameState(now, s) }) {
+		// A device this run moved in may show what its old or new room
+		// showed, by the move itself; any other change is somebody's.
+		if seen != nil && !backup.SameState(now, seen) &&
+			!(u.movedInto(rf) && slices.ContainsFunc(d.Also, func(s *view.State) bool { return backup.SameState(now, s) })) {
 			changed = true
 		}
 	}
@@ -660,10 +663,13 @@ func (u *stepUnit) resolve(ctx context.Context, now time.Time) {
 			}
 			return
 		}
+		u.listAloneIfNamed()
 		u.run.mu.Lock()
-		tried, from := u.attempts, u.d.From
+		tried, from, linked := u.attempts, u.d.From, u.d.Linked
 		u.run.mu.Unlock()
-		if tried >= stepTries {
+		// The list alone costs the radio nothing, and is written however
+		// often the links were tried.
+		if tried >= stepTries && !linked {
 			u.done(unitFailed, "", asFailure(u.moveRefusal(from)))
 			break
 		}
@@ -1033,6 +1039,19 @@ func transportError(err error) bool {
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, engine.ErrSuperseded)
 }
 
+// tookRadio reports whether the Cube accepted a radiogram of cmd.
+func tookRadio(cmd engine.Command, res engine.Result) bool {
+	for i := range min(len(res.Replies), len(cmd.Lines)) {
+		if cmd.Lines[i].Type != 's' {
+			continue
+		}
+		if sr, err := cube.ParseSendResult(res.Replies[i].Data); err == nil && !sr.Discarded {
+			return true
+		}
+	}
+	return false
+}
+
 // sendMove sends a move: the leave half, the join, then the list with the
 // device in its new room. Once the leave was accepted the join goes
 // whatever happens to the run: it waits in the queue, past an abort and
@@ -1042,8 +1061,14 @@ func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func(
 	var cost float64
 	// failed ends the move as failed: the Cube refused a line of it.
 	failed := func() {
+		c := rt.client.Snapshot().Config(u.device)
 		u.run.mu.Lock()
 		from := u.d.From
+		// A try before this one may have taken the device out already,
+		// which its C line shows.
+		if c != nil && c.RoomID != from && c.RoomID != u.room {
+			u.d.Left = true
+		}
 		u.run.mu.Unlock()
 		u.done(unitFailed, "", asFailure(u.moveRefusal(from)))
 		// For a Retry to leave the room the device is then in.
@@ -1077,6 +1102,12 @@ func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func(
 			res := rt.sendWrite(withdraw, out)
 			o := u.outcomeOf(out, res, withdraw)
 			cost = o.cost
+			// A line of the leave taken: the device is out of its room.
+			if o.discarded != nil && tookRadio(out, res) {
+				u.run.mu.Lock()
+				u.d.Left = true
+				u.run.mu.Unlock()
+			}
 			switch {
 			case o.held != "":
 				sent := back(o.held)
@@ -1161,14 +1192,20 @@ func (u *stepUnit) owedLocked() bool {
 
 // finish completes, after an abort, a move whose leave was accepted and
 // whose join or list did not get through: an abort does not part a move.
-// It reports whether it sent anything. The caller holds the Cube's locks.
+// It reports whether it sent anything. The caller holds the Cube's locks;
+// after ends with the time the finishing has, which what the queue holds
+// is withdrawn at.
 func (u *stepUnit) finish(after context.Context) bool {
 	u.run.mu.Lock()
-	owed, left := u.owedLocked(), u.d.Left
+	owed := u.owedLocked()
 	u.run.mu.Unlock()
-	if !owed || !u.rt.client.Connected() {
+	if !owed || !u.rt.client.Connected() || !u.readAfterCut(time.Now()) {
 		return false
 	}
+	u.listAloneIfNamed()
+	u.run.mu.Lock()
+	left := u.d.Left
+	u.run.mu.Unlock()
 	p := u.part(after, true)
 	if p.verdict != partSend {
 		return false
@@ -1186,13 +1223,46 @@ func (u *stepUnit) finish(after context.Context) bool {
 		u.d.Linked = true
 		u.run.mu.Unlock()
 	}
-	u.sendMove(after, after, p, always, runHooks{}, func(why string) runSent {
+	sent := u.sendMove(after, after, p, always, runHooks{}, func(why string) runSent {
+		// Nothing went: the move is owed as before.
 		u.run.mu.Lock()
-		u.state = unitUnknown
+		u.state = unitWaiting
+		u.attempts--
 		u.run.mu.Unlock()
 		return runSent{held: why}
 	})
-	return true
+	return sent.held == ""
+}
+
+// readAfterCut reports whether a move cut off may be gone on with: its C
+// line was read since, or the Cube stayed silent about it. It asks for the
+// line meanwhile.
+func (u *stepUnit) readAfterCut(now time.Time) bool {
+	times := u.s.opts.run.withDefaults()
+	u.run.mu.Lock()
+	cutAt, askedAt := u.d.CutAt, u.askedAt
+	u.run.mu.Unlock()
+	if cutAt.IsZero() || u.rt.client.Snapshot().ConfigAt(u.device).After(cutAt) || now.Sub(cutAt) >= times.silent {
+		return true
+	}
+	if askedAt.IsZero() || now.Sub(askedAt) >= times.answer {
+		u.askConfig(now)
+	}
+	return false
+}
+
+// listAloneIfNamed leaves a move cut off with the room list alone to
+// write, where the C line read since names the new room: the Cube took the
+// join's last line, so the links are through.
+func (u *stepUnit) listAloneIfNamed() {
+	snap := u.rt.client.Snapshot()
+	c := snap.Config(u.device)
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	if u.d.CutAt.IsZero() || c == nil || c.RoomID != u.room || !snap.ConfigAt(u.device).After(u.d.CutAt) {
+		return
+	}
+	u.d.Linked, u.d.Left = true, false
 }
 
 // judge turns a step sent into confirmed once the devices show it, and into
