@@ -2712,18 +2712,18 @@ and the focus goes on as with **That was me**.
 There is no Hide.
 The notice goes once the user sets a new second factor up, which settles no
 finding either: only a holder of `audit` settles it, among the log's open
-alerts, and not the one who made the reset unless an owner, nor the user it
-names, nor one the maker outranks.
+alerts, never the user it names, and, while the switch below is on, only an
+owner where a user made the reset.
 
 My profile keeps a line under the second factor's notice, "2FA reset on
 <time> by <name>" ("by an administrator on the server" for the command line),
 from `last_factor_reset` of `GET /api/v1/me`, for as long as the last reset
-stands, until a holder of `audit` settles the finding, even where a factor has
+stands, until the finding is settled, even where a factor has
 been set up since; it cannot be dismissed, so that the real user sees it where
 someone else closed the notice or set the factor up (D123-A, D129-A).
 
-System settings → Users has the switch **A reset of a second factor is
-settled by someone other than whoever made it** (`auth.reset_settle_by_other`,
+System settings → Users has the switch **Only an owner settles a second
+factor's reset made by a user** (`auth.reset_settle_by_other`,
 on by default), which only an owner can use; others see it greyed.
 
 ### The second factor's warning and its dialog
