@@ -1209,7 +1209,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that a user made, the caller being no owner, while `auth.reset_settle_by_other` is on, one that names the caller, or any such reset where the call is through an integration |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -2177,8 +2177,9 @@ absent for a reset on the server's command line:
 
 They are the log's `second_factor_reset` lines of the user's name.
 The user does not settle them, and setting a factor up does not either:
-the finding is the audit's, settled by a holder of `audit` alone
-("GET /api/v1/log/alerts").
+the finding is the audit's, settled by a holder of `audit` alone,
+and, while `auth.reset_settle_by_other` is on, by an owner alone
+where a user made the reset ("GET /api/v1/log/alerts").
 The notice of them that the web UI shows is dismissed from its page alone,
 which it keeps as the preference `factor_resets.hidden`, `{"lines": [4780]}`,
 and settles nothing; the list ends with the user's next factor.
@@ -3326,7 +3327,8 @@ A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
 where it takes a factor each write a `second_factor_reset` warning into the
 log, an open alert for a holder of `audit` ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
-and it stays open until a holder of `audit` settles it,
+and it stays open until someone who may settles it
+("GET /api/v1/log/alerts"),
 which the user's setting a factor up does not
 (AP SecondFactor v1.20, Block 32, Dropdowns.D59-A).
 Making a one-time code (`POST …/second-factor/code`) writes none.
@@ -5383,8 +5385,8 @@ An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
-of a second factor is settled by someone other than whoever made the reset,
-an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
+of a second factor that a user made is settled by an owner alone
+("GET /api/v1/log/alerts"); it applies at once, and only a
 user of the role owner writes it, a value or `null` (`403 setting_owner_only`);
 each change is a row of the audit, as every settings write is.
 `auth.password_reveal`, true by default,
@@ -7794,17 +7796,26 @@ and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
 without `audit`, not the user of that name, and not the user's setting a
 factor up.
-Nor does the user who made the reset, the line's own user, unless the caller is
-an owner, who settles their own; nor the user the line names, whoever the
-caller is, nor a user whose role the maker's role outranks (the rank rule, as
-for setting a password), whom the maker could sign in as: a non-owner's
-finding is settled by an owner or by a holder of `audit` the maker cannot
-reach, and an owner's by another owner.
+Nor does the user the line names, whoever the caller is.
+A reset that a user made (the line's own user) an owner alone settles,
+their own among them, while `auth.reset_settle_by_other` is on,
+as it is by default:
+a holder of `audit` who is no owner settles none,
+since whoever made a reset could else have it made or settled
+by a user they made or know the password of.
+If the only owner left is the user the finding names,
+nobody settles it while the setting is on:
+turn the setting off or make a second owner.
 A reset on the server's command line (`via: "cli"`, no user) any holder of
 `audit` settles, but the user it names.
-That holds while `auth.reset_settle_by_other` is on, as it is by default;
-off, whoever made the reset settles it too, with `audit` all the same.
+With the setting off, whoever made the reset settles it too,
+and any other holder of `audit`, with `audit` all the same.
 Key only writes the same line and goes by the same rule.
+A call through an integration, its key or a key of one of its users,
+settles no such finding, whoever made the reset and whether
+`auth.reset_settle_by_other` is on or off:
+whoever made it could else settle it
+with the key of an integration they approved.
 A refused settle is `403 alert_settle_forbidden`.
 It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
 dismissing it settles nothing.
