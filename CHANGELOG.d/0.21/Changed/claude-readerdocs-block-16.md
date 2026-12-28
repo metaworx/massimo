@@ -1,2 +1,2 @@
-- The flags of the command line's `-h` texts name their value, such as
-  `host[:port]` or `file`, in place of `string`.
+- The command line page has an overview, a section for each command and
+  flag tables made from the program; `-h` names flags' values.
