@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.124.1)
+# Massimo — CI Conventions (v1.124.2)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1511,7 +1511,7 @@ Where CI differs, and why:
   The make targets a job runs after it build the bundle again,
   which leaves it as it is.
   The macOS job's Homebrew formula is built from `git archive`,
-  which holds no bundle: the formula builds it itself (packaging/README.md,
+  which holds no bundle: the formula builds it itself (docs/install/macos.md,
   "Homebrew").
 - UI types runs `make ui-check`, the type check and then the hooks lint,
   with the runner's Node.js and npm; no action installs them.

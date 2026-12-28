@@ -12,7 +12,7 @@ package main
 // not to, as brew upgrade itself would, then brew upgrade <formula>,
 // which builds the release from source. It then restarts the job, whose
 // plist runs the formula's opt binary, now the new one, and waits until
-// /healthz reports it. Nothing is downgraded (packaging/README.md,
+// /healthz reports it. Nothing is downgraded (docs/install/macos.md,
 // "Homebrew").
 
 import (
@@ -67,7 +67,7 @@ func (k brewKeg) linked() (string, error) {
 func brewTag(v string) string { return "v" + v }
 
 // brewTaps are the project's taps, whose formulae are on GitHub
-// (packaging/README.md, "Homebrew"); a keg from a tap of another name,
+// (docs/install/macos.md, "Homebrew"); a keg from a tap of another name,
 // such as CI's local one, leaves its formula unread.
 var brewTaps = []string{"metaworx/massimo", "metaworx/massimo-rolling"}
 

@@ -119,7 +119,7 @@ The documentation of each channel's newest build is on the site,
 <https://massimo.metaworx.ch/docs/>, with `main`'s beside it
 (see [packaging/README.md](../packaging/README.md#the-site)).
 Boxes get each release from `massimo update` or the web UI
-(see [packaging/README.md](../packaging/README.md#updating)).
+(see [docs/admin/updates.md](admin/updates.md)).
 `make` builds carry the version of `packaging/version.sh` (see "The release line", below),
 `go run` builds report the commit only with `go run -buildvcs=true`.
 

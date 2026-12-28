@@ -4,7 +4,9 @@ The commands of `massimo`, the server's store and its users among them;
 `serve` and `restart` are described in [Running the server](server.md),
 `tls` in [HTTPS and the listener](https.md),
 `config` in [Configuration](configuration.md),
-and `install` and `update` in [packaging/README.md](../../packaging/README.md).
+and `install` in
+[docs/install/linux.md](../install/linux.md#install-with-massimo-install),
+`update` in [docs/admin/updates.md](updates.md).
 
 `massimo help` lists the commands; the ones useful today:
 
@@ -235,7 +237,7 @@ secrets and the values of unknown names left out).
 The copy holds the database alone:
 `identity.key` beside it is kept with it,
 since without it no password of `auth_version` 2 signs in
-and no sign-in provider's client secret opens (packaging/README.md,
+and no sign-in provider's client secret opens (docs/admin/updates.md,
 "The store").
 Run as the service user they act on the service's store from any directory,
 for example `sudo -u _massimo massimo store info`.

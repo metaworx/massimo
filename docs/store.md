@@ -1768,7 +1768,7 @@ Rules:
   the newer one) as `store downgrade -to <N>`, else,
   after a failed health check, the binary put back,
   which is the one that ran the update and downgrades by the file's own down parts,
-  and says what it did in the update's status (packaging/README.md,
+  and says what it did in the update's status (docs/admin/updates.md,
   "The store").
   The update runs as root and opens no store itself:
   where root runs them, both binaries run as the owner of `massimo.db`.

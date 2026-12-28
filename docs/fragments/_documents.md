@@ -17,6 +17,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   installing: which binary, what its checks prove, the first settings
 - [docs/install/linux.md](docs/install/linux.md):
   installing on Linux and a Raspberry Pi
+- [docs/install/debian.md](docs/install/debian.md):
+  the Debian package and the apt repository
 - [docs/install/windows.md](docs/install/windows.md):
   installing and updating on Windows
 - [docs/install/macos.md](docs/install/macos.md):
@@ -49,8 +51,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   and `massimo user` included
 - [docs/admin/configuration.md](docs/admin/configuration.md): the settings file
   and every variable
-- [packaging/README.md](packaging/README.md): the packages and services,
-  the apt repository, Homebrew, updates
+- [docs/admin/updates.md](docs/admin/updates.md): updating, rebooting
+  from the web UI, and the store across an update
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -91,6 +93,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   proposing a change
 - [GUIDELINES/README.md](GUIDELINES/README.md): how the project is worked on:
   the guidelines, the project's contract and its coding standard
+- [packaging/README.md](packaging/README.md): packaging and publishing,
+  for maintainers: the repositories, the site, the app's host
 - [docs/releasing.md](docs/releasing.md): versions, releases and channels
 - [docs/roadmap.md](docs/roadmap.md): what comes next, in order
 - [docs/testing.md](docs/testing.md): the front page of the tests:

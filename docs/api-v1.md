@@ -9620,7 +9620,7 @@ so that a box on `beta` stays on it after installing a stable release;
 and the helper (started by `massimo-update.path` as root on Linux,
 by launchd's `ch.metaworx.massimo-update` on macOS,
 by the server itself as a detached process on Windows;
-see [packaging/README.md](../packaging/README.md)) downloads and verifies the release,
+see [docs/admin/updates.md](admin/updates.md)) downloads and verifies the release,
 test-runs it, replaces the binary,
 restarts the server and rolls back if the new version does not answer `/healthz`.
 Where `manager` is `apt`,
@@ -9628,10 +9628,10 @@ the Debian package's helper runs apt for the massimo source instead,
 having pointed the source at the channel's suite where it names another (and
 back where apt cannot fetch that suite), the package restarts the server,
 and nothing is rolled back:
-the helper's last run names the way back (packaging/README.md,
+the helper's last run names the way back (docs/install/debian.md,
 "Debian package").
 Where it is `brew`, the server starts a helper as its own user that runs
-`brew upgrade` and restarts the job (packaging/README.md, "Homebrew").
+`brew upgrade` and restarts the job (docs/install/macos.md, "Homebrew").
 The request names no version and no file,
 so the most the API can do is install the newest signed release,
 or what the box's package source has of it (`latest`).
@@ -9853,7 +9853,7 @@ It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
 or `serve -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
-installs (packaging/README.md, "Rebooting from the web UI");
+installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
 or on Linux without systemd does not reboot.

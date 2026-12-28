@@ -2,8 +2,8 @@
 
 A test plan for a person or an agent at a Windows machine.
 `massimo install` as a Windows service and `massimo update -restart massimo`
-exist since v0.3.0-alpha.1 (packaging/README.md,
-"Windows") and have so far only run on a GitHub CI runner.
+exist since v0.3.0-alpha.1 (docs/install/windows.md,
+"The Windows service in detail") and have so far only run on a GitHub CI runner.
 This plan exercises them on a real PC against a fake Cube.
 Do not change the code during the test; bugs go into the report.
 
