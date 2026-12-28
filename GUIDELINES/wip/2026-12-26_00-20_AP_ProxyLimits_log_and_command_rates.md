@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.3: Log and command rates
+# AP ProxyLimits v1.4: Log and command rates
 
 ## TL;DR
 
@@ -58,6 +58,12 @@ and each client address gets a limit on what it may ask.
   Rejected: B, grantable to an integration.
 - **A factory reset on the Maintenance page:**
   Massimo sends `a:` itself.
+- **D14-A (2026-12-28), Massimo's own radio commands are paced:**
+  the server's and `massimo restore`'s go 30 at once,
+  then one each two seconds,
+  so that a proxy in front of the Cube does not discard them;
+  with a real Cube too.
+  Rejected: B, send again after a discard only where a proxy sits between.
 
 ### Open decisions
 
@@ -241,6 +247,8 @@ What the two clients we know send:
   - The proxy's 80 % is its own; the queue stays at 95 %.
   - A discard for the rate and a refused connection are logged
     (`proxy_discarded`, `proxy_refused`) with their reason, counted by Block 1.
+  - Massimo's own radio lines are paced at the same rate (D14-A);
+    a server's LAN clients' lines are counted and not held back.
 - **Tests** (the fake Cube, an injected clock):
   each limit at and past its number; the order of replies under delay;
   a second address unaffected; the server's own command sent at 85 % duty;
@@ -329,3 +337,5 @@ The plan: `chore(aps): +ProxyLimits v1.0`
   D13 asked.
 - v1.3 (2026-12-26): D13-A and a factory reset on the Maintenance page,
   in Block 3 (the owner's words).
+- v1.4 (2026-12-28): D14-A, the pacing of Massimo's own radio commands in
+  Block 2 (the owner's word).
