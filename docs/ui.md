@@ -4507,11 +4507,16 @@ The switch **Password reset by mail** shows, while on, its warning
 and the roles left out of it; turning it on, or taking a role back in,
 by a user without a password is refused,
 and the form's line says to set one first (`mail_needs_password`).
-A first password counts for all of these only 24 hours after it was set:
+A password that is new, or an account newly an owner,
+counts for all of these only 24 hours later
+(docs/api-v1.md, "Mail", "The wait"):
 until then the form's line says from when it does, as a date and time
 (`mail_password_too_new`).
-An owner without a password is told so beforehand,
-in **Set a password** and in another owner's **Reset password…** of one.
+Once the server has had a way in, it is said beforehand:
+to an owner without a password in **Set a password**,
+and in another owner's **Reset password…**,
+in **Add a user** with the role owner, other than Key only,
+and in a user's form where the role is raised to owner.
 The password's field is always empty: the line under it says none is stored,
 one is set, or the stored one can no longer be read,
 and, while the server's fields differ, that saving forgets it.

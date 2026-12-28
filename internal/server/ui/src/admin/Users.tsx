@@ -48,7 +48,7 @@ import { loadTokens } from "../shared/account";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { useListWait } from "../shared/password";
 import { CreatePassword, useCreatePassword } from "../shared/createpassword";
-import { can, firstOwnerOf, isMe, me, ownerOf, own as ownToken } from "../shared/me";
+import { can, firstOwnerOf, isMe, mailWaitsOf, me, ownerOf, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, emailFormKey, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userUI, users } from "./store";
 import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resendEmail, resetSecondFactor, roleOptions, run, saveEmail, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, usersAdmin, usersMsg } from "./sendUsers";
@@ -231,6 +231,7 @@ function UserForm({ u, off, affected, sent, submitRef, held }: {
       <TextField label={t("users.displayName")} id={id("display_name")} name="display_name" maxLength={64} draft={display} cls={hid(!manage && !self).trim() || undefined} />
       <Select label={t("users.role")} id={id("role")} name="role" wide cls={admin} options={roleOptions(u.role, u, role.value)} draft={role} show={(k) => roleLabel(k)}
         hint={beyond ? t("users.roleAboveMax") : undefined} hintId={id("role-hint")} />
+      {manage && role.value === "owner" && u.role !== "owner" && mailWaitsOf() && <p class="small mail-waits">{t("users.mailWaits")}</p>}
       <Switch name="disabled" label={t("users.disabled")} rowCls={admin} draft={disabled} />
       <Field label={t("users.expires")} id={id("expires")} wide cls={admin} hint={t("users.expiresHint")} draft={expires}
         show={(v) => (v ? fmtShortTime(Date.parse(v)) : t("users.noEnd"))}>
@@ -431,7 +432,7 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
       <form {...form.props} class="reset-password" noValidate onSubmit={submit}>
         <p id={id + "-reset-title"} class="reset-password-title">{t("users.resetPasswordTitle", { name: userName(u) })}</p>
         <CreatePassword state={pw} id={id} variant="reset" name={userName(u)} hasPassword={!!u.has_password} provider={!!u.has_provider} context={words} reset={open} />
-        {!u.has_password && u.role === "owner" && !pw.keysOnly && <p class="small first-password-waits">{t("users.firstPasswordMail")}</p>}
+        {u.role === "owner" && !pw.keysOnly && mailWaitsOf() && <p class="small mail-waits">{t("users.mailWaits")}</p>}
         {listWait.question}
         <FormFooter submit={t("action.save")} submitRef={keys.ref} look={form.look} off={!ready} held={saving} cancel={() => {
           form.reset();
@@ -621,6 +622,7 @@ function NewUser() {
       <TextField label={t("users.displayName")} id="user-new-display_name" name="display_name" maxLength={64} value={display} set={setDisplay} />
       <Select label={t("users.role")} id="user-new-role" name="role" wide options={roleOptions()} value={role} onChange={setRole} />
       <CreatePassword state={pw} id="user-new" variant="new" context={words} />
+      {role === "owner" && !pw.keysOnly && mailWaitsOf() && <p class="small mail-waits">{t("users.mailWaits")}</p>}
       <Field label={t("users.expires")} id="user-new-expires" wide>
         <DateTime id="user-new-expires" cls="field-control" step={60} value={expires} set={setExpires} />
       </Field>

@@ -3093,6 +3093,7 @@
   "users.identityRemoveAddress": "Supprimer aussi l’adresse {address} que ce compte a confirmée",
   "users.keptAddressWaits": "Une adresse conservée n’a jamais été prouvée par un lien envoyé par e-mail : la réinitialisation du mot de passe par e-mail à cette adresse n’est possible qu’après un jour.",
   "users.firstPasswordMail": "Un premier mot de passe ne vaut pour les réglages e-mail que 24 heures après sa définition.",
+  "users.mailWaits": "Ce compte ne peut modifier les réglages e-mail sensibles que 24 heures après.",
 
   "users.identityBound": "liée",
 

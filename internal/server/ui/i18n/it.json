@@ -3093,6 +3093,7 @@
   "users.identityRemoveAddress": "Rimuovi anche l’indirizzo {address} confermato da questo account",
   "users.keptAddressWaits": "Un indirizzo mantenuto non è mai stato provato da un link inviato per e-mail: la reimpostazione della password via e-mail a quell’indirizzo è possibile solo dopo un giorno.",
   "users.firstPasswordMail": "Una prima password vale per le impostazioni e-mail solo 24 ore dopo essere stata impostata.",
+  "users.mailWaits": "Questo account può modificare le impostazioni e-mail sensibili solo 24 ore dopo.",
 
   "users.identityBound": "collegata",
 

@@ -3091,6 +3091,7 @@
   "users.identityRemoveAddress": "Auch die Adresse {address} entfernen, die dieses Konto bestätigt hat",
   "users.keptAddressWaits": "Eine behaltene Adresse wurde nie durch einen zugesandten Link bestätigt: Ein Zurücksetzen des Passworts per E-Mail an sie ist erst nach einem Tag möglich.",
   "users.firstPasswordMail": "Ein erstes Passwort gilt für die E-Mail-Einstellungen erst 24 Stunden, nachdem es gesetzt wurde.",
+  "users.mailWaits": "Die heiklen E-Mail-Einstellungen ändert dieses Konto erst 24 Stunden danach.",
 
   "users.identityBound": "verknüpft",
 

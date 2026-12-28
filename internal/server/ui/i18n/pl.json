@@ -3184,6 +3184,7 @@
   "users.identityRemoveAddress": "Usuń także adres {address} potwierdzony przez to konto",
   "users.keptAddressWaits": "Zachowanego adresu nigdy nie potwierdzono linkiem wysłanym e-mailem: zresetowanie hasła e-mailem na ten adres będzie możliwe dopiero po upływie doby.",
   "users.firstPasswordMail": "Pierwsze hasło obowiązuje dla ustawień poczty dopiero 24 godziny po ustawieniu.",
+  "users.mailWaits": "To konto może zmieniać wrażliwe ustawienia poczty dopiero 24 godziny później.",
 
   "users.identityBound": "powiązana",
 

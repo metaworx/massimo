@@ -3092,6 +3092,7 @@
   "users.identityRemoveAddress": "Ook het adres {address} verwijderen dat dit account heeft bevestigd",
   "users.keptAddressWaits": "Een behouden adres is nooit met een gemailde link bewezen: je wachtwoord per e-mail naar dat adres opnieuw instellen kan pas na een dag.",
   "users.firstPasswordMail": "Een eerste wachtwoord geldt voor de e-mailinstellingen pas 24 uur nadat het is ingesteld.",
+  "users.mailWaits": "Dit account kan de gevoelige e-mailinstellingen pas 24 uur daarna wijzigen.",
 
   "users.identityBound": "gekoppeld",
 

@@ -3091,6 +3091,7 @@
   "users.identityRemoveAddress": "Also remove the address {address} that this account confirmed",
   "users.keptAddressWaits": "An address that is kept was never proved by a mailed link: a password reset by mail to it waits a day.",
   "users.firstPasswordMail": "A first password counts for the e-mail settings only 24 hours after it is set.",
+  "users.mailWaits": "This account changes the sensitive e-mail settings only 24 hours after this.",
 
   "users.identityBound": "bound",
 

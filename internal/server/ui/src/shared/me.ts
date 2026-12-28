@@ -161,6 +161,15 @@ export function settingsPageOf(m: Me | null = me.value): boolean {
 }
 
 /** isMe reports whether a user is the one signed in (isSelf of login.js). */
+/**
+ * Whether a first password, one another sets, or a role raised to owner now
+ * counts for the sensitive mail settings only a day later: on a server with
+ * users that has had its way in (AP Mail v1.0, Block 11).
+ */
+export function mailWaitsOf(m: Me | null = me.value): boolean {
+  return !!m && m.mode === "users" && !m.first_password;
+}
+
 export function isMe(name: string, m: Me | null = me.value): boolean {
   return !!(m && m.user && m.user.name === name);
 }
