@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,7 +23,7 @@ import (
 // says what stops working, asks once, has the store take the key
 // (store.NewKey) and makes the certificates under the new CA.
 func storeNewKey(ctx context.Context, args []string, out io.Writer) error {
-	set := flag.NewFlagSet("store new-key", flag.ContinueOnError)
+	set := newFlagSet("store new-key")
 	set.Usage = func() { subUsage(set.Output(), set.Name()) }
 	yes := set.Bool("yes", false, "do not ask before the change")
 	if err := parseFlags(set, args); err != nil {

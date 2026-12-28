@@ -74,6 +74,10 @@ var serialTests = map[string]string{
 	"TestRollbackStoreRunsAsTheStoresOwner": "sets MASSIMO_DATA and the run-main switch, swaps serviceStateDir and stopService",
 	"TestRollbackStoreWithoutStore":         "sets MASSIMO_DATA and the run-main switch, swaps stopService",
 
+	// The environment and the program's streams.
+	"TestCommandReference":       "unsets every MASSIMO_ setting and sets them to probes (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+	"TestCommandReferenceFaults": "unsets every MASSIMO_ setting (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+
 	// The options kept in package variables.
 	"TestDirectAndNoDirect":                        "sets proxyMode and the selected Cube, and Cube variables",
 	"TestGlobalOptionsSelectTheCube":               "sets the selected Cube and showHidden, and Cube variables",

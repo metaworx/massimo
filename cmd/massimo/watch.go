@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -19,12 +18,12 @@ import (
 // runWatch keeps a persistent connection to a Cube and prints state
 // changes as they happen. It is the first real use of the LAN driver.
 func runWatch(args []string) error {
-	fs := flag.NewFlagSet(cmdCubeWatch, flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
+	fs := newFlagSet(cmdCubeWatch)
+	addr := fs.String("addr", "", "Cube address, `host[:port]`")
 	poll := fs.Duration("poll", server.DefaultPollInterval, "device list poll interval, as serve's default (0 = never)")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo cube watch -addr <ip> [-poll 10s]\n\nStay connected to a Cube and print state changes.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo cube watch [-addr <ip>] [-poll 10s]\n\nStay connected to a Cube and print state changes.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {

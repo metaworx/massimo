@@ -36,6 +36,13 @@ so that no real hardware is reached.
   which `README.md`'s "Documentation" and the site are made from:
   a new document under `docs/` is listed there.
 - Installing: `docs/install/`; running the server: `docs/admin/`.
+- In the command line's page, `docs/admin/cli.md`,
+  the parts between `BEGIN GENERATED` and `END GENERATED` comments
+  are made from the program:
+  after a change to a command or a flag, run `make cli-docs`.
+  A new command also needs its entry in `cmd/massimo/commands.go`,
+  and its heading, the two comments and its text in the page;
+  `go test ./cmd/massimo/` says what is missing.
 - Documents move with the code: which document a change touches,
   the contract says ("Documents move with the code").
 

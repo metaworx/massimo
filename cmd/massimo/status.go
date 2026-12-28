@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -53,8 +52,8 @@ type statusReport struct {
 // mode, setpoint, temperatures and flags, and which rooms accept
 // commands.
 func runStatus(args []string) error {
-	fs := flag.NewFlagSet(cmdCubeStatus, flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
+	fs := newFlagSet(cmdCubeStatus)
+	addr := fs.String("addr", "", "Cube address, `host[:port]`")
 	asJSON := fs.Bool("json", false, "print JSON instead of a table")
 	snFlag(fs)
 	fs.Usage = func() {

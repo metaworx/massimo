@@ -58,6 +58,29 @@ the packages' tests), which a niceness does not reach.
 Nice inside WSL does not reach Windows,
 which schedules the whole virtual machine.
 
+`TestCommandReference` of `cmd/massimo` holds the command line's page,
+[docs/admin/cli.md](admin/cli.md), to the program:
+its generated parts, and the command lines of its hand-written text.
+Read are its fenced code blocks, in backticks or tildes,
+those in a block quote too,
+its indented code blocks outside lists, and its code spans.
+A line is split at `|`, `&&`, `||`, `;`, `&` and `$(`,
+also inside quotes,
+and each part is read where it starts with `massimo`
+(also `./massimo`, a path that ends in it, `massimo.exe`,
+and behind a prompt such as `$` or `PS C:\>`,
+`sudo`, `env`, `time`, `nohup` or a variable's assignment),
+with a command's name, or with a flag;
+a command, subcommand or flag the program does not have fails the test.
+Where `massimo` is what another program is given, the line is not read.
+Not read: prose, backtick substitution, HTML such as `<pre>`,
+indented code inside a list, the code spans after a lone backtick,
+and what stands behind `exec`, `if`, `!`, `doas` or `sudo --user <name>`.
+`make cli-docs` rewrites the generated parts.
+It writes nothing where a marker is missing, doubled or renamed,
+where an end marker stands so that a part holds what the program does not write,
+or where the page holds a conflict's markers.
+
 CI on a branch needs no pull request:
 `gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
 `-f only='go ui'` runs the groups of jobs it names and

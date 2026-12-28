@@ -11,7 +11,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -69,7 +68,7 @@ func openMaintenance(u *userCmd) error {
 
 // noArguments refuses anything after a command that takes nothing.
 func noArguments(u *userCmd, cmd string, args []string) error {
-	names, err := u.flags(cmd, args, flag.NewFlagSet("maintenance "+cmd, flag.ContinueOnError))
+	names, err := u.flags(cmd, args, newFlagSet("maintenance "+cmd))
 	if err != nil {
 		return err
 	}
@@ -80,9 +79,9 @@ func noArguments(u *userCmd, cmd string, args []string) error {
 }
 
 func maintenanceOn(u *userCmd, args []string) error {
-	set := flag.NewFlagSet("maintenance on", flag.ContinueOnError)
-	name := set.String("user", "", "the user the maintenance key lets in")
-	proxies := set.String("proxies", "", "keep: the proxies and discovery stay open")
+	set := newFlagSet("maintenance on")
+	name := set.String("user", "", "the `name` of the user the maintenance key lets in")
+	proxies := set.String("proxies", "", "`keep`: the proxies and discovery stay open")
 	names, err := u.flags("on", args, set)
 	if err != nil {
 		return err

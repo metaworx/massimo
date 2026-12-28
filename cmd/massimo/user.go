@@ -240,10 +240,10 @@ func enterPassword(fromStdin bool) (string, error) {
 }
 
 func (u *userCmd) add(args []string) error {
-	fs := flag.NewFlagSet("user add", flag.ContinueOnError)
-	role := fs.String("role", store.RoleViewer, "the user's role")
-	display := fs.String("display-name", "", "the name shown")
-	expires := fs.String("expires", "", "the end of a guest, RFC 3339")
+	fs := newFlagSet("user add")
+	role := fs.String("role", store.RoleViewer, "the user's `role`")
+	display := fs.String("display-name", "", "the `name` shown")
+	expires := fs.String("expires", "", "the end of a guest, an RFC 3339 `time`")
 	noPassword := fs.Bool("no-password", false, "a user that logs in with keys only")
 	fromStdin := fs.Bool("password-stdin", false, "read the password from standard input")
 	withCode := fs.Bool("code", false, "a one-time code in place of a password")
@@ -397,7 +397,7 @@ func terminalText(s string) string {
 }
 
 func (u *userCmd) list(args []string) error {
-	names, err := u.flags("list", args, flag.NewFlagSet("user list", flag.ContinueOnError))
+	names, err := u.flags("list", args, newFlagSet("user list"))
 	if err != nil {
 		return err
 	}
@@ -450,7 +450,7 @@ func (u *userCmd) list(args []string) error {
 }
 
 func (u *userCmd) passwd(args []string) error {
-	fs := flag.NewFlagSet("user passwd", flag.ContinueOnError)
+	fs := newFlagSet("user passwd")
 	fromStdin := fs.Bool("password-stdin", false, "read the password from standard input")
 	withCode := fs.Bool("code", false, "a one-time code in place of the password")
 	names, err := u.flags("passwd", args, fs)
@@ -509,7 +509,7 @@ func (u *userCmd) passwordCode(us store.User) error {
 // is held to the rule as any other (AP PasswordRules, D54-A): a user
 // whose old one is shorter gives a new one, or -no-password.
 func (u *userCmd) rename(args []string) error {
-	fs := flag.NewFlagSet("user rename", flag.ContinueOnError)
+	fs := newFlagSet("user rename")
 	noPassword := fs.Bool("no-password", false, "leave the user with API keys only")
 	fromStdin := fs.Bool("password-stdin", false, "read the new password from standard input")
 	names, err := u.flags("rename", args, fs)
@@ -568,7 +568,7 @@ func (u *userCmd) setDisabled(args []string, disabled bool) error {
 	if disabled {
 		verb = "disable"
 	}
-	names, err := u.flags(verb, args, flag.NewFlagSet("user "+verb, flag.ContinueOnError))
+	names, err := u.flags(verb, args, newFlagSet("user "+verb))
 	if err != nil {
 		return err
 	}
@@ -595,7 +595,7 @@ func (u *userCmd) setDisabled(args []string, disabled bool) error {
 // for one lost or expired, and for the only owner (AP SecondFactor v1.12,
 // Block 14). A user turns a factor on for itself.
 func (u *userCmd) totp(args []string) error {
-	fs := flag.NewFlagSet("user totp", flag.ContinueOnError)
+	fs := newFlagSet("user totp")
 	revoke := fs.Bool("revoke-keys", false, "with off: revoke the user's API keys too")
 	names, err := u.flags("totp", args, fs)
 	if err != nil {
@@ -688,8 +688,8 @@ func (u *userCmd) revokeKeys(us store.User) error {
 }
 
 func (u *userCmd) token(args []string) error {
-	fs := flag.NewFlagSet("user token", flag.ContinueOnError)
-	label := fs.String("label", "", "what the key is for (required)")
+	fs := newFlagSet("user token")
+	label := fs.String("label", "", "a `text` saying what the key is for (required)")
 	names, err := u.flags("token", args, fs)
 	if err != nil {
 		return err
@@ -731,7 +731,7 @@ func (u *userCmd) token(args []string) error {
 // tokens lists a user's live sessions and keys, oldest first, with the
 // ids revoke takes; never their secrets, which the store does not have.
 func (u *userCmd) tokens(args []string) error {
-	names, err := u.flags("tokens", args, flag.NewFlagSet("user tokens", flag.ContinueOnError))
+	names, err := u.flags("tokens", args, newFlagSet("user tokens"))
 	if err != nil {
 		return err
 	}
@@ -776,7 +776,7 @@ func (u *userCmd) tokens(args []string) error {
 // key's sessions and heirs with it (store.RevokeToken), and says how many
 // of the user's went, and which keys beyond them.
 func (u *userCmd) revoke(args []string) error {
-	names, err := u.flags("revoke", args, flag.NewFlagSet("user revoke", flag.ContinueOnError))
+	names, err := u.flags("revoke", args, newFlagSet("user revoke"))
 	if err != nil {
 		return err
 	}

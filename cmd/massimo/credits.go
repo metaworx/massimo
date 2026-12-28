@@ -5,7 +5,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -25,7 +24,7 @@ func runCredits(args []string) error { return creditsCommand(args, os.Stdout) }
 // list, an entry a line; with one, that entry's licence, the text of
 // each of its files.
 func creditsCommand(args []string, w io.Writer) error {
-	fs := flag.NewFlagSet("credits", flag.ContinueOnError)
+	fs := newFlagSet("credits")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), `usage: massimo credits [<name>]
 

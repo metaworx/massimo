@@ -6,7 +6,6 @@ package main
 import (
 	"bufio"
 	"encoding/base64"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -30,12 +29,12 @@ var legacyKeep = regexp.MustCompile(`MaxLocalApi:method|CubeGateway:method|Clien
 // runLegacy starts the original MAX! software and shows only the lines
 // that matter for protocol work. The complete output can be saved.
 func runLegacy(args []string) error {
-	fs := flag.NewFlagSet("legacy", flag.ContinueOnError)
-	java := fs.String("java", "java", "java executable")
-	dir := fs.String("dir", defaultLegacyDir(), "installation directory of the MAX! software (holds MaxLocalApp.jar and lib/)")
-	out := fs.String("out", "", "save the complete, unfiltered output to this file")
+	fs := newFlagSet("legacy")
+	java := fs.String("java", "java", "java `executable`")
+	dir := fs.String("dir", defaultLegacyDir(), "installation `directory` of the MAX! software (holds MaxLocalApp.jar and lib/)")
+	out := fs.String("out", "", "save the complete, unfiltered output to this `file`")
 	all := fs.Bool("all", false, "print everything instead of the filtered lines")
-	width := fs.Int("width", 300, "shorten printed lines to this many characters (0 = no limit)")
+	width := fs.Int("width", 300, "shorten printed lines to this many `characters` (0 = no limit)")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), "usage: massimo legacy [-java PATH] [-dir DIR] [-out FILE] [-all] [-width N]\n\nStart the original MAX! software (needs a Java 8 runtime) and show its\nprotocol-relevant output: API and gateway calls, radiograms, send results,\nand the Cube search over the network interfaces. Stack traces and\nframework noise are dropped unless -all is given.\n\n")
 		fs.PrintDefaults()

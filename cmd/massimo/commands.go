@@ -50,55 +50,122 @@ type command struct {
 	// subcommands of store, tls, user and maintenance are run by their
 	// group, which takes only those the table has.
 	run func([]string) error
-	// synopsis is what may follow a subcommand's name, a line for each
-	// form; help its part of its group's usage, and more what its own
-	// usage says besides.
+	// synopsis is what may follow the command's name, a line for each
+	// form; help a subcommand's part of its group's usage, and more what
+	// its own usage says besides.
 	synopsis, help, more string
+	// The rest is for the command line's page, docs/admin/cli.md, which
+	// TestCommandReference renders and checks (AP ReaderDocs, Block 16):
+	// purpose is its one line, acts what it acts on, and doc the link to
+	// the page that describes it, "" for the command line's page itself.
+	purpose, acts, doc string
+	// section is the group of the page's overview a command of the top
+	// level stands in; its subcommands stand with it.
+	section string
+	// defaultText replaces a flag's default in the page, by the flag's
+	// name, where the default comes from a setting or from the platform:
+	// the page is the same wherever it is made.
+	defaultText map[string]string
 }
+
+// What a command acts on, as the command line's page says it.
+const (
+	actsCube    = "a Cube"
+	actsStore   = "the server's store"
+	actsService = "the running service"
+	actsHost    = "this computer"
+	actsLAN     = "the LAN"
+	actsNothing = "nothing"
+)
+
+// The groups of the command line page's overview.
+const (
+	sectionCube        = "For a Cube"
+	sectionStore       = "The server's store"
+	sectionUsers       = "Users"
+	sectionMaintenance = "Maintenance mode"
+	sectionServer      = "The server and its service"
+	sectionOther       = "Other commands"
+	sectionDev         = "For development"
+)
+
+// section is one group of the overview.
+type section struct {
+	title string
+	// acts says whether its table says what each command acts on: where
+	// the title does not.
+	acts bool
+}
+
+// sections are the overview's groups, in the page's order.
+func sections() []section {
+	return []section{{sectionCube, false}, {sectionStore, false}, {sectionUsers, false}, {sectionMaintenance, false},
+		{sectionServer, true}, {sectionOther, true}, {sectionDev, true}}
+}
+
+// The pages that describe the commands the command line's page only
+// lists.
+const (
+	docServer = "server.md"
+	docHTTPS  = "https.md"
+)
+
+// newFlagSet is a command's set of flags. TestCommandReference reads the
+// flags of the page's commands from the sets made here.
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	if flagSetMade != nil {
+		flagSetMade(fs)
+	}
+	return fs
+}
+
+// flagSetMade is told each set newFlagSet makes; nil outside tests.
+var flagSetMade func(*flag.FlagSet)
 
 // commands is the table, in the order massimo help lists it.
 func commands() []command {
 	return []command{
-		{name: "decode", summary: "decode Cube protocol lines (a file, default: stdin) and print JSON", run: runDecode},
-		{name: cmdCube, run: runCubeGroup},
-		{name: cmdCubeSend, summary: "send protocol lines to a Cube over the LAN; also as cube [line ...]", run: runCubeSend},
-		{name: cmdCubeStatus, old: []string{"status"}, removedIn: "0.23", summary: "show every device, its state and which rooms accept commands", run: runStatus},
-		{name: cmdCubeWatch, old: []string{"watch"}, removedIn: "0.23", summary: "stay connected to a Cube and print state changes", run: runWatch},
-		{name: cmdCubeBackup, old: []string{"backup"}, removedIn: "0.23", summary: "save the Cube's configuration to a JSON or YAML file", run: runBackup},
-		{name: cmdCubeRestore, old: []string{"restore"}, removedIn: "0.23", summary: "write a backup back to the Cube (only the differences)", run: runRestore},
-		{name: cmdCubeNetwork, old: []string{"netconfig"}, removedIn: "0.23", summary: "show or set a Cube's network configuration (static or DHCP; see its -h)", run: runNetconfig},
-		{name: "fakecube", summary: "serve a recorded greeting as if it were a Cube, for tests", run: runFakeCube},
-		{name: "discover", summary: "list the Cubes on the local network (UDP broadcast)", run: runDiscover},
-		{name: "config", summary: "show the settings in effect, with secrets redacted", run: runConfig},
-		{name: "serve", frozen: true, summary: "keep the Cubes connected, serve the JSON API and act as a Cube on the LAN", run: runServe},
-		{name: "legacy", summary: "run the original MAX! software with filtered output", run: runLegacy},
-		{name: "store", summary: "back up, migrate or describe serve's store, massimo.db; the server's backups, their keys and files (see its usage)", run: runStore},
-		{name: "tls", summary: "show the certificate serve presents and the box's CA, make a new server certificate, or write the CA's (see its usage)", run: runTLS},
-		{name: "link", summary: "print the link that adds this server to the Android app, with its QR code (see its -h)", run: runLink},
-		{name: "user", summary: "add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)", run: runUser},
-		{name: "maintenance", summary: "shut serve's API but keep its Cubes (on), open it again (off), or say which (status) (see its usage)", run: runMaintenance},
-		{name: "install", frozen: true, summary: "install massimo serve as a service (systemd), or update or -remove it", run: runInstall},
-		{name: "update", frozen: true, summary: "install the newest signed release from GitHub (-check only looks)", run: runUpdate},
-		{name: "restart", frozen: true, summary: "restart the installed server (systemd, launchd, the Windows service)", run: runRestart},
-		{name: "credits", summary: "list what a build for any platform includes with each licence, or print one's licence (credits <name>)", run: runCredits},
-		{name: "version", frozen: true, summary: "print the version (also --version)", run: runVersion},
-		{name: "help", summary: "this list, or a command's usage (help <command>, or <command> -h)", run: runHelp},
+		{name: "decode", section: sectionOther, purpose: "Decode Cube protocol lines and print them as JSON.", acts: actsNothing, synopsis: "[file]", summary: "decode Cube protocol lines (a file, default: stdin) and print JSON", run: runDecode},
+		{name: cmdCube, section: sectionCube, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "The commands for a Cube; without one of them, protocol lines sent to a Cube.", acts: actsCube, synopsis: "[-addr <ip>] [flags] [line ...]\n<command> [flags]", run: runCubeGroup},
+		{name: cmdCubeSend, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Send protocol lines to a Cube over the LAN and print the replies.", acts: actsCube, synopsis: "[-addr <ip>] [flags] [line ...]", summary: "send protocol lines to a Cube over the LAN; also as cube [line ...]", run: runCubeSend},
+		{name: cmdCubeStatus, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Show every device of a Cube, its state and which rooms accept commands.", acts: actsCube, synopsis: "[-addr <ip>] [-json]", old: []string{"status"}, removedIn: "0.23", summary: "show every device, its state and which rooms accept commands", run: runStatus},
+		{name: cmdCubeWatch, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Stay connected to a Cube and print state changes.", acts: actsCube, synopsis: "[-addr <ip>] [-poll 10s]", old: []string{"watch"}, removedIn: "0.23", summary: "stay connected to a Cube and print state changes", run: runWatch},
+		{name: cmdCubeBackup, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN, "out": "`massimo-backup-<serial>-<time>.json`"}, purpose: "Save a Cube's configuration to a JSON or YAML file.", acts: actsCube, synopsis: "[-addr <ip>] [-out file]", old: []string{"backup"}, removedIn: "0.23", summary: "save the Cube's configuration to a JSON or YAML file", run: runBackup},
+		{name: cmdCubeRestore, defaultText: map[string]string{"addr": defaultCube, "sn": defaultSN}, purpose: "Write a backup back to a Cube, only the differences.", acts: actsCube, synopsis: "[-addr <ip>] -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]", old: []string{"restore"}, removedIn: "0.23", summary: "write a backup back to the Cube (only the differences)", run: runRestore},
+		{name: cmdCubeNetwork, defaultText: map[string]string{"addr": "with `-broadcast`, `255.255.255.255`", "dns": "as read from the Cube", "sn": defaultSN}, purpose: "Show or set a Cube's network configuration, or restart the Cube.", acts: actsCube, synopsis: "-addr <cube-ip> [-json]\n-addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]] [-dry-run] [-yes]\n-addr <cube-ip> -dhcp [-dry-run] [-yes]\n-sn <serial> -broadcast (-dhcp [-encryption] | -static ...) [-dry-run] [-yes]\n(-addr <cube-ip> [-sn <serial>] | -sn <serial> -broadcast) -reboot [-dry-run] [-yes]", old: []string{"netconfig"}, removedIn: "0.23", summary: "show or set a Cube's network configuration (static or DHCP; see its -h)", run: runNetconfig},
+		{name: "fakecube", section: sectionDev, defaultText: map[string]string{"clock": "the greeting's own date and time", "free-slots": "`0x31` in S replies, the greeting's own in the H line"}, purpose: "Behave like a Cube on the LAN, with recorded data.", acts: actsHost, synopsis: "-greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]", summary: "serve a recorded greeting as if it were a Cube, for tests", run: runFakeCube},
+		{name: "discover", section: sectionCube, purpose: "List the Cubes and the Massimo servers on the local network.", acts: actsLAN, synopsis: "[-wait 3s] [-json] [-addr ip,ip]", summary: "list the Cubes on the local network (UDP broadcast)", run: runDiscover},
+		{name: "config", section: sectionServer, purpose: "Show the settings in effect, with secrets redacted.", acts: actsHost, doc: "configuration.md", summary: "show the settings in effect, with secrets redacted", run: runConfig},
+		{name: "serve", section: sectionServer, purpose: "Keep the Cubes connected, serve the web UI and the API and answer as a Cube.", acts: actsCube + ", " + actsStore + ", " + actsLAN, doc: docServer, frozen: true, summary: "keep the Cubes connected, serve the JSON API and act as a Cube on the LAN", run: runServe},
+		{name: "legacy", section: sectionOther, purpose: "Run the original MAX! software with filtered output.", acts: actsHost, doc: "server.md#original-software", defaultText: map[string]string{"dir": "MAX in %ProgramData% on Windows, else the current directory"}, summary: "run the original MAX! software with filtered output", run: runLegacy},
+		{name: "store", section: sectionStore, purpose: "Back up, restore, migrate and describe the server's store.", acts: actsStore, synopsis: "<command> [options] [args]", summary: "back up, migrate or describe serve's store, massimo.db; the server's backups, their keys and files (see its usage)", run: runStore},
+		{name: "tls", section: sectionServer, purpose: "The certificates of the server: show them, or make new ones.", acts: actsHost, doc: docHTTPS, summary: "show the certificate serve presents and the box's CA, make a new server certificate, or write the CA's (see its usage)", run: runTLS},
+		{name: "link", section: sectionServer, purpose: "Print the link that adds this server to the Android app.", acts: actsStore, synopsis: "[-no-qr]", summary: "print the link that adds this server to the Android app, with its QR code (see its -h)", run: runLink},
+		{name: "user", section: sectionUsers, purpose: "Manage the users of the server's store.", acts: actsStore, synopsis: "<command> [options] [args]", summary: "add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)", run: runUser},
+		{name: "maintenance", section: sectionMaintenance, purpose: "Shut the running server's API and keep its Cubes, and open it again.", acts: actsStore + ", " + actsService, synopsis: "<command> [options]", summary: "shut serve's API but keep its Cubes (on), open it again (off), or say which (status) (see its usage)", run: runMaintenance},
+		{name: "install", section: sectionServer, purpose: "Install `massimo serve` as a service, update it or remove it.", acts: actsHost + ", " + actsService, doc: "../install/linux.md#install-with-massimo-install", frozen: true, summary: "install massimo serve as a service (systemd), or update or -remove it", run: runInstall},
+		{name: "update", section: sectionServer, purpose: "Install the newest signed release.", acts: actsHost + ", " + actsService, doc: "updates.md", frozen: true, summary: "install the newest signed release from GitHub (-check only looks)", run: runUpdate},
+		{name: "restart", section: sectionServer, purpose: "Restart the installed server.", acts: actsService, doc: docServer, defaultText: map[string]string{"service": "massimo.service on Linux, the LaunchDaemon's label on macOS, massimo on Windows"}, frozen: true, summary: "restart the installed server (systemd, launchd, the Windows service)", run: runRestart},
+		{name: "credits", section: sectionOther, purpose: "List what a build includes with each licence.", acts: actsNothing, synopsis: "[<name>]", summary: "list what a build for any platform includes with each licence, or print one's licence (credits <name>)", run: runCredits},
+		{name: "version", section: sectionOther, purpose: "Print the version.", acts: actsNothing, frozen: true, summary: "print the version (also --version)", run: runVersion},
+		{name: "help", section: sectionOther, purpose: "List the commands, or print a command's usage.", acts: actsNothing, synopsis: "[<command>]", summary: "this list, or a command's usage (help <command>, or <command> -h)", run: runHelp},
 
-		{name: "store backup", more: "\n" + storeThroughServe, synopsis: "<file>\n[-target <name>] [-label <text>]", help: `  backup <file>  write a consistent copy of massimo.db, also while serve runs; plain, by hand
+		{name: "store backup", purpose: "Write a plain copy of the store to a file, or make a server backup now.", acts: actsStore + ", " + actsService, more: "\n" + storeThroughServe, synopsis: "<file>\n[-target <name>] [-label <text>]", help: `  backup <file>  write a consistent copy of massimo.db, also while serve runs; plain, by hand
   backup [-target <name>] [-label <text>]
                  make a server backup now, encrypted for the server's keys, and copy it
                  to the target named, or to every target that takes it
 `},
-		{name: "store backups", more: "\n" + storeThroughServe, help: `  backups        the server backups, newest first, with their copies on the targets
+		{name: "store backups", purpose: "List the server backups and their copies.", acts: actsStore + ", " + actsService, more: "\n" + storeThroughServe, help: `  backups        the server backups, newest first, with their copies on the targets
 `},
-		{name: "store push", more: "\n" + storeThroughServe, synopsis: "<id> <target>", help: `  push <id> <target>
+		{name: "store push", purpose: "Copy a server backup to a target.", acts: actsStore + ", " + actsService, more: "\n" + storeThroughServe, synopsis: "<id> <target>", help: `  push <id> <target>
                  copy a server backup to a target, from a copy that is there
 `},
-		{name: "store pull", more: "\n" + storeThroughServe, synopsis: "<id> <target>", help: `  pull <id> <target>
+		{name: "store pull", purpose: "Fetch a target's copy of a server backup.", acts: actsStore + ", " + actsService, more: "\n" + storeThroughServe, synopsis: "<id> <target>", help: `  pull <id> <target>
                  fetch a server backup's copy on a target to the local target, where
                  it stays until it is deleted
 `},
-		{name: "store restore", synopsis: "<file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]", help: `  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
+		{name: "store restore", purpose: "Restore scopes of a server backup.", acts: actsStore + ", " + actsService, synopsis: "<file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]", help: `  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
                  restore scopes of a server backup, each replaced whole, a pinned
                  backup taken first: settings, users, integrations, cubes or
                  cube:<serial>, history, all; -identity takes its node id and tenant
@@ -118,44 +185,44 @@ func commands() []command {
                  box, without a regular user or a key, takes no backup first, and
                  through its open serve takes a file and every scope (-scope all)
 ` + storeThroughServe},
-		{name: "store migrate", help: `  migrate        create massimo.db or apply its pending migrations, without starting serve;
+		{name: "store migrate", purpose: "Create the store or apply its pending migrations.", acts: actsStore, help: `  migrate        create massimo.db or apply its pending migrations, without starting serve;
                  a new one only where -data or MASSIMO_DATA names the directory
 `},
-		{name: "store info", frozen: true, help: `  info           the file's schema version, node and row counts
+		{name: "store info", purpose: "Print the store's schema version, node and row counts.", acts: actsStore, frozen: true, help: `  info           the file's schema version, node and row counts
 `},
-		{name: "store downgrade", synopsis: "-to <version>", frozen: true, help: `  downgrade -to <version>
+		{name: "store downgrade", purpose: "Take the store back to an older schema version.", acts: actsStore, synopsis: "-to <version>", frozen: true, help: `  downgrade -to <version>
                  take massimo.db back to what a binary for that schema version opens
                  (its store info names it), for a rollback to an older release;
                  with the service stopped, a copy massimo.db.before-downgrade-<version> first
 `},
-		{name: "store new-key", synopsis: "[-yes]", help: `  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
+		{name: "store new-key", purpose: "Give the box a new key file in the place of a stolen one.", acts: actsStore, synopsis: "[-yes]", help: `  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
                  stopped: the sealed secrets are sealed again, every password and
                  sign-in is removed, API keys stay; new CA and server certificates,
                  which the apps follow by a statement; it says what stops working
                  and asks first
 `},
-		{name: "store keygen", synopsis: "-kind pq|classic [-out <file>]", help: `  keygen -kind pq|classic [-out <file>]
+		{name: "store keygen", purpose: "Make a key for the server's backups.", acts: actsHost, synopsis: "-kind pq|classic [-out <file>]", help: `  keygen -kind pq|classic [-out <file>]
                  make a key for the server's backups: pq is post-quantum (age1pq1…,
                  about 2000 characters), classic is X25519 (age1…, 62 characters,
                  beside an ssh-ed25519 key); a server's keys are of one kind. The
                  secret key goes to <file> (mode 0600, not replaced) or to standard
                  output; the public key, which the server takes, is printed
 `},
-		{name: "store inspect", synopsis: "<file>", help: `  inspect <file> a server backup's manifest, who signed it and its payload's hash,
+		{name: "store inspect", purpose: "Show a server backup's manifest and signature.", acts: actsHost, synopsis: "<file>", help: `  inspect <file> a server backup's manifest, who signed it and its payload's hash,
                  read without the key
 `},
-		{name: "store decrypt", synopsis: "<file> -key <file> -out <dir>", help: `  decrypt <file> -key <file> -out <dir>
+		{name: "store decrypt", purpose: "Open a server backup into a directory.", acts: actsHost, synopsis: "<file> -key <file> -out <dir>", help: `  decrypt <file> -key <file> -out <dir>
                  open a server backup with its secret key (age's, or an OpenSSH
                  ssh-ed25519 key) into <dir>, empty or new: massimo.db, identity.key
                  where the backup holds it, env and tls/; age -d -i opens it as well
 `},
 
-		{name: "tls show", help: `  show         the certificates serve presents: the public one of MASSIMO_TLS (files, or for acme the one
+		{name: "tls show", purpose: "Show the certificates the server presents.", acts: actsHost, doc: docHTTPS, help: `  show         the certificates serve presents: the public one of MASSIMO_TLS (files, or for acme the one
                cached for each name of MASSIMO_TLS_NAMES) and the box's own, their names, expiry and
                fingerprint, the box's CA, its fingerprints and the names it may sign, and whom serve answers
                in plain HTTP
 `},
-		{name: "tls self-signed", synopsis: "[-names <name,...>]", help: `  self-signed  make a new server certificate for the box's names, signed by the box's CA, in <data>/tls/;
+		{name: "tls self-signed", purpose: "Make a new server certificate.", acts: actsHost, doc: docHTTPS, synopsis: "[-names <name,...>]", help: `  self-signed  make a new server certificate for the box's names, signed by the box's CA, in <data>/tls/;
                a running serve takes it up at the next connection, and a browser without
                the CA installed asks once more; the CA signs the local names and addresses and those of
                MASSIMO_LOCAL_NAMES (and of MASSIMO_TLS_NAMES with off and self-signed); a name the
@@ -163,33 +230,33 @@ func commands() []command {
                (MASSIMO_LISTEN, set by its unit) goes in -names, which are kept for later
                certificates until -names is given again
 `},
-		{name: "tls ca", synopsis: "[-renew] [<file>]", help: `  ca           write the box's CA certificate (PEM) to <file>, or print it, to install it in a browser
+		{name: "tls ca", purpose: "Write or renew the box's CA certificate.", acts: actsHost, doc: docHTTPS, synopsis: "[-renew] [<file>]", help: `  ca           write the box's CA certificate (PEM) to <file>, or print it, to install it in a browser
   ca -renew    make the CA certificate again from the current settings alone, so that names taken
                out of them go out of it, its short name kept, and write it to <file> where one is given
 `},
 
-		{name: "user add", synopsis: "<name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]", more: userRoles, help: `  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
+		{name: "user add", purpose: "Create a user.", acts: actsStore, synopsis: "<name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]", more: userRoles, help: `  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
                      create a user; the password is asked twice on the terminal;
                      with -code the user gets a one-time code in its place,
                      printed once, and chooses a password at the first sign-in
 `},
-		{name: "user list", help: `  list               every user, as the page shows it, with its role, state, password,
+		{name: "user list", purpose: "List the users.", acts: actsStore, help: `  list               every user, as the page shows it, with its role, state, password,
                      second factor and tokens
 `},
-		{name: "user passwd", synopsis: "<name> [-password-stdin | -code]", more: userRoles, help: `  passwd <name> [-password-stdin | -code]
+		{name: "user passwd", purpose: "Set a user's password, or print a one-time code in its place.", acts: actsStore, synopsis: "<name> [-password-stdin | -code]", more: userRoles, help: `  passwd <name> [-password-stdin | -code]
                      set a user's password, which ends its sessions; with -code
                      remove it and print a one-time code the user signs in with
                      in its place
 `},
-		{name: "user rename", synopsis: "<name> <new name> [-no-password | -password-stdin]", more: userRoles, help: `  rename <name> <new name> [-no-password | -password-stdin]
+		{name: "user rename", purpose: "Rename a user.", acts: actsStore, synopsis: "<name> <new name> [-no-password | -password-stdin]", more: userRoles, help: `  rename <name> <new name> [-no-password | -password-stdin]
                      rename a user; the password, which goes with the name,
                      is asked again, and the sessions end; API keys stay
 `},
-		{name: "user disable", synopsis: "<name>", help: `  disable <name>     refuse the user everything, keeping its rows
+		{name: "user disable", purpose: "Refuse a user everything, keeping its rows.", acts: actsStore, synopsis: "<name>", help: `  disable <name>     refuse the user everything, keeping its rows
 `},
-		{name: "user enable", synopsis: "<name>", help: `  enable <name>
+		{name: "user enable", purpose: "Let a disabled user in again.", acts: actsStore, synopsis: "<name>", help: `  enable <name>
 `},
-		{name: "user totp", synopsis: "<name> off [-revoke-keys]\n<name> code", help: `  totp <name> off [-revoke-keys]
+		{name: "user totp", purpose: "Take a user's second factor away, or make a one-time code.", acts: actsStore, synopsis: "<name> off [-revoke-keys]\n<name> code", help: `  totp <name> off [-revoke-keys]
                      take the user's second factor away, which ends its sessions,
                      for a user who lost the phone and the recovery codes; prints
                      the one-time code the user signs in with beside the password,
@@ -198,32 +265,32 @@ func commands() []command {
   totp <name> code   a new one-time code for a user without a second factor,
                      in place of any it had
 `},
-		{name: "user token", synopsis: "<name> -label <text>", help: `  token <name> -label <text>
+		{name: "user token", purpose: "Create an API key for a user.", acts: actsStore, synopsis: "<name> -label <text>", help: `  token <name> -label <text>
                      create an API key for the user and print it once
 `},
-		{name: "user tokens", synopsis: "<name>", help: `  tokens <name>      the user's live sessions and keys with their ids
+		{name: "user tokens", purpose: "List a user's sessions and API keys, with their ids.", acts: actsStore, synopsis: "<name>", help: `  tokens <name>      the user's live sessions and keys with their ids
 `},
-		{name: "user revoke", synopsis: "<name> [<token id>]", help: `  revoke <name> [<token id>]
+		{name: "user revoke", purpose: "Revoke a user's sessions and API keys.", acts: actsStore, synopsis: "<name> [<token id>]", help: `  revoke <name> [<token id>]
                      revoke one session or key of the user (the id of tokens), or every one,
                      with the keys a revoked key made, and theirs
 `},
-		{name: "user end-sessions", synopsis: "-all [-yes]", more: userInvalidates, help: `  end-sessions -all [-yes]
+		{name: "user end-sessions", purpose: "End every user's sessions.", acts: actsStore, synopsis: "-all [-yes]", more: userInvalidates, help: `  end-sessions -all [-yes]
                      end every user's sessions
 `},
-		{name: "user remove-passwords", synopsis: "-all [-yes]", more: userInvalidates, help: `  remove-passwords -all [-yes]
+		{name: "user remove-passwords", purpose: "Remove every user's password.", acts: actsStore, synopsis: "-all [-yes]", more: userInvalidates, help: `  remove-passwords -all [-yes]
                      end every session, remove every user's password and open one-time codes,
                      and print a one-time code for each enabled owner
 `},
-		{name: "user end-keys", synopsis: "-all [-yes]", more: "\n\"Both\" is what end-sessions and remove-passwords do." + userInvalidates, help: `  end-keys -all [-yes]
+		{name: "user end-keys", purpose: "End every session, password and API key.", acts: actsStore, synopsis: "-all [-yes]", more: "\n\"Both\" is what end-sessions and remove-passwords do." + userInvalidates, help: `  end-keys -all [-yes]
                      both, and end every API key but the settings file's (MASSIMO_API_TOKEN)
 `},
-		{name: "user added", synopsis: "-since <time>", help: `  added -since <time>
+		{name: "user added", purpose: "List what was added or changed since a time.", acts: actsStore, synopsis: "-since <time>", help: `  added -since <time>
                      list the users, API keys, linked accounts, second factors and changes of
                      who gets in since an RFC 3339 time (2026-01-02T15:04:05Z) or a date
                      (2026-01-02, from local midnight); it changes nothing
 `},
 
-		{name: "maintenance on", synopsis: "[-user <name>] [-proxies keep]", help: `  on [-user <name>] [-proxies keep]
+		{name: "maintenance on", purpose: "Turn maintenance mode on.", acts: actsStore + ", " + actsService, synopsis: "[-user <name>] [-proxies keep]", help: `  on [-user <name>] [-proxies keep]
               shut the API: every request is answered 503 maintenance, but from
               a session of the maintenance key, printed once, which lets one
               user in until the mode ends (-user; default the first enabled
@@ -235,9 +302,9 @@ func commands() []command {
               replies, within a few seconds; -proxies keep leaves proxies
               and discovery open
 `},
-		{name: "maintenance off", help: `  off         open the API again and end the maintenance key's sessions
+		{name: "maintenance off", purpose: "Turn maintenance mode off.", acts: actsStore + ", " + actsService, help: `  off         open the API again and end the maintenance key's sessions
 `},
-		{name: "maintenance status", help: `  status      whether the mode is on, since when and by whom
+		{name: "maintenance status", purpose: "Say whether maintenance mode is on.", acts: actsStore, help: `  status      whether the mode is on, since when and by whom
 `},
 	}
 }
@@ -270,6 +337,13 @@ asks for one again: give a new one there where the old one is shorter or
 holds the new name, or -no-password, which leaves the user with its keys
 only.
 `
+)
+
+// The defaults the command line's page shows for flags whose default the
+// flag set does not hold: the setting and the search that fill them.
+const (
+	defaultSN   = "`MASSIMO_CUBE_SN`"
+	defaultCube = "see [Which Cube](#which-cube)"
 )
 
 // lookup is the command of that name; false where the table has none.
@@ -427,7 +501,7 @@ func unexpectedArgument(cmd, arg string) error {
 
 // runVersion is massimo version.
 func runVersion(args []string) error {
-	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs := newFlagSet("version")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), "usage: massimo version\n\nPrint the version (also --version).\n")
 	}

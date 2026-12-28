@@ -5,7 +5,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -27,7 +26,7 @@ type decoded struct {
 }
 
 func runDecode(args []string) error {
-	fs := flag.NewFlagSet("decode", flag.ContinueOnError)
+	fs := newFlagSet("decode")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), "usage: massimo decode [file]\n\nDecode Cube protocol lines of the file, else of standard input, and print\nthem as JSON.\n")
 	}

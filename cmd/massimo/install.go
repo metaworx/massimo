@@ -5,7 +5,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"runtime"
@@ -16,29 +15,29 @@ import (
 )
 
 func runInstall(args []string) error {
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	settings := fs.String("settings", "", "copy this settings file (a .env) as the service's settings when there are none yet")
+	fs := newFlagSet("install")
+	settings := fs.String("settings", "", "copy this settings `file` (a .env) as the service's settings when there are none yet")
 	noHelper := fs.Bool("no-update-helper", false, "leave out the update helper (Linux and macOS: its units or LaunchDaemon; Windows: the service's -update-request; the Debian package: its path unit disabled); the web UI then cannot start updates")
 	rebootHelper := fs.Bool("reboot-helper", false, "Linux and macOS: install the root helper that reboots the computer when the web UI asks (massimo-reboot.path and .service, the LaunchDaemon "+install.RebootLabel+"); the server offers the reboot once MASSIMO_REBOOT=on is in its settings; kept by later installs")
 	noRebootHelper := fs.Bool("no-reboot-helper", false, "take the reboot helper out again")
 	noStart := fs.Bool("no-start", false, "enable the service without starting it")
-	listen := fs.String("listen", "", "serve the API and web UI on this address, such as :80 (default :8099; kept by later installs)")
-	tlsMode := fs.String("tls", "", "the public certificate beside the box's own: files for -tls-cert and -tls-key, acme, or off for none; self-signed has the box's own alone and the update helper check it over https://; written into the settings and kept by later installs (default: what the settings say)")
-	tlsCert := fs.String("tls-cert", "", "the certificate to install beside the settings for -tls files: PEM, the chain after the server's certificate")
-	tlsKey := fs.String("tls-key", "", "its private key, PEM")
-	tlsNames := fs.String("tls-names", "", "with -tls acme, the DNS name the public certificate is for; with -tls off and self-signed, names and addresses of the box's own certificate, as -local-names, which a later install keeps and moves into "+env.LocalNames+" with -tls files or acme; comma-separated")
-	localNames := fs.String("local-names", "", "names and addresses the box's own certificate holds besides the box's own, in every mode of -tls, comma-separated: sets "+env.LocalNames+" in the settings, kept by later installs; off takes it out")
-	acmeEmail := fs.String("acme-email", "", "with -tls acme, the account's contact address")
-	acmeDirectory := fs.String("acme-directory", "", "with -tls acme, the CA's directory URL, such as Let's Encrypt's staging one, https://acme-staging-v02.api.letsencrypt.org/directory, for a first try (default: Let's Encrypt's)")
-	tlsHTTP := fs.String("tls-http", "", "with -tls acme, also listen on this plain address, such as :80, for the HTTP-01 challenge and the redirect to https://<name>:443/, the port a router forwards")
-	acmeDNSHook := fs.String("acme-dns-hook", "", "with -tls acme, get the certificate by the DNS-01 challenge through this executable, given by its absolute path (packaging/acme-dns-hooks/), readable and executable by the service user; no port, wildcards allowed")
+	listen := fs.String("listen", "", "serve the API and web UI on this `address`, such as :80 (default :8099; kept by later installs)")
+	tlsMode := fs.String("tls", "", "the `mode` of the public certificate beside the box's own: files for -tls-cert and -tls-key, acme, or off for none; self-signed has the box's own alone and the update helper check it over https://; written into the settings and kept by later installs (default: what the settings say)")
+	tlsCert := fs.String("tls-cert", "", "the certificate `file` to install beside the settings for -tls files: PEM, the chain after the server's certificate")
+	tlsKey := fs.String("tls-key", "", "its private key `file`, PEM")
+	tlsNames := fs.String("tls-names", "", "with -tls acme, the DNS name the public certificate is for; with -tls off and self-signed, `names` and addresses of the box's own certificate, as -local-names, which a later install keeps and moves into "+env.LocalNames+" with -tls files or acme; comma-separated")
+	localNames := fs.String("local-names", "", "`names` and addresses the box's own certificate holds besides the box's own, in every mode of -tls, comma-separated: sets "+env.LocalNames+" in the settings, kept by later installs; off takes it out")
+	acmeEmail := fs.String("acme-email", "", "with -tls acme, the account's contact `address`")
+	acmeDirectory := fs.String("acme-directory", "", "with -tls acme, the CA's directory `URL`, such as Let's Encrypt's staging one, https://acme-staging-v02.api.letsencrypt.org/directory, for a first try (default: Let's Encrypt's)")
+	tlsHTTP := fs.String("tls-http", "", "with -tls acme, also listen on this plain `address`, such as :80, for the HTTP-01 challenge and the redirect to https://<name>:443/, the port a router forwards")
+	acmeDNSHook := fs.String("acme-dns-hook", "", "with -tls acme, get the certificate by the DNS-01 challenge through this `executable`, given by its absolute path (packaging/acme-dns-hooks/), readable and executable by the service user; no port, wildcards allowed")
 	keyInBackups := fs.Bool("key-in-backups", false, "put the key file, identity.key, into the server's backups: sets MASSIMO_KEY_IN_BACKUPS=on in the settings, kept by later installs; without it a backup holds no key file and an install says so")
 	noKeyInBackups := fs.Bool("no-key-in-backups", false, "take MASSIMO_KEY_IN_BACKUPS out of the settings again")
-	plainHTTP := fs.String("plain-http", "", "the callers answered in plain HTTP beside this computer and the trusted proxies, addresses and CIDRs separated by commas, or all: sets "+env.PlainHTTP+" in the settings, kept by later installs; off takes it out")
+	plainHTTP := fs.String("plain-http", "", "the callers answered in plain HTTP beside this computer and the trusted proxies, `addresses` and CIDRs separated by commas, or all: sets "+env.PlainHTTP+" in the settings, kept by later installs; off takes it out")
 	dryRun := fs.Bool("dry-run", false, "only show what would be done")
 	remove := fs.Bool("remove", false, "stop and remove the service and the binary")
 	purge := fs.Bool("purge", false, "with -remove: also delete the settings, the logs, the store, the key file and the local backups in the data directory; a local backup target elsewhere stays (Linux and macOS: the service user goes too)")
-	root := fs.String("root", "", "Linux and macOS: install below this directory instead of / and run no commands (for images and tests)")
+	root := fs.String("root", "", "Linux and macOS: install below this `directory` instead of / and run no commands (for images and tests)")
 	fs.Usage = func() {
 		win := install.WindowsPaths("", "")
 		fmt.Fprintf(fs.Output(), `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>|off] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-key-in-backups | -no-key-in-backups] [-plain-http <list>|all|off] [-no-start] [-dry-run]
