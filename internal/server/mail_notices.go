@@ -78,6 +78,7 @@ const (
 	noticeNoticesOn         = store.NoticeNoticesOn
 	noticeMailChanged       = store.NoticeMailChanged
 	noticeUserDeleted       = store.NoticeUserDeleted
+	noticeOwnerWait         = store.NoticeOwnerWait
 )
 
 // noticeTimeout bounds the queueing of a notice, which goes on although the
@@ -112,6 +113,9 @@ func noticeKinds() map[string]mailKind {
 			k.serverValues = append(k.serverValues, "backup")
 		case noticeAddressUnvouched:
 			k.serverValues = append(k.serverValues, "until")
+		case noticeOwnerWait:
+			k.serverValues = append(k.serverValues, "account", "until")
+			k.logins = append(k.logins, "account")
 		}
 		if tellsMailWait(kind) {
 			k.serverValues = append(k.serverValues, "until")
@@ -740,6 +744,39 @@ func (s *Server) watchProviderAddresses(ctx context.Context) func(by toldBy) {
 		}
 		s.queueJobs(jobs)
 	}
+}
+
+// tellOwnersOfWait tells every owner but the account of userID that somebody
+// else's write made that account an owner that waits for the sensitive mail
+// settings (AP Mail v1.0, Block 11): the account has its own notices. It
+// tells nothing where the account is no owner, the writer is the account, or
+// no wait runs, as before the server's first way in.
+func (s *Server) tellOwnersOfWait(r *http.Request, userID int64) {
+	st := s.opts.Store
+	if st == nil || principalOf(r).user.ID == userID {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	u, ok, err := st.UserByID(ctx, userID)
+	var from time.Time
+	if err == nil && ok && u.Role == store.RoleOwner {
+		from, err = st.PasswordMailFrom(ctx, userID)
+	}
+	var users []store.User
+	if err == nil && s.askNow().Before(from) {
+		users, err = st.Users(ctx)
+	}
+	if err != nil {
+		s.log.Warn("mail: security notices not queued: an owner's wait not read", "mail", noticeOwnerWait, "user", userID, "error", err)
+		return
+	}
+	var ids []int64
+	for _, o := range users {
+		if o.Role == store.RoleOwner && o.ID != userID {
+			ids = append(ids, o.ID)
+		}
+	}
+	s.tellUsers(ids, noticeOwnerWait, s.requestBy(r), map[string]string{"account": u.Name, "until": from.Format(time.RFC3339)}, 0)
 }
 
 // ownerNoticesPerDay is the most notices of a change of the mail settings

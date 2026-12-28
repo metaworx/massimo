@@ -5661,7 +5661,8 @@ The wait is the account's, and starts when
 - another user adds the account with a password;
 - the account's role is raised to `owner`,
   the only role that may change these settings;
-- a restore of users and sign-in changes the account, as below.
+- a restore of users and sign-in through the running server
+  changes the account, as below.
 
 It never starts for
 
@@ -5689,10 +5690,36 @@ who made or signed the backup plays no part.
   and one it makes an owner.
 - No time from a backup shortens a wait.
 
-This holds for a restore over the API and on the box alike,
-on a new server too.
+Two restores start no wait at all:
+
+- **`massimo store restore` on the box, into the store itself**,
+  with the server stopped: who reaches the box is trusted with everything.
+  The same command through a running server is a restore over the API,
+  and so is every route of the server: they wait.
+- **a restore on a server that has never had a way in**,
+  as that server is before anything of the backup is put in place.
+  A backup brings no such state, and takes none away:
+  after a restore that leaves a password or a provider's account,
+  the server has had its way in.
+
+Both keep a wait that runs, the server's or the backup's,
+to the later of the two.
+
 A restricted restore brings accounts back without a password
 and changes none that exists.
+
+**The other owners are told** (`notice_owner_wait`)
+when somebody else's write through the API makes an account an owner that waits:
+an owner added with a password, a role raised to `owner`,
+an owner's password set or changed.
+The notice names the account, who did it
+and the time from which the account may change the settings.
+It goes to every owner's confirmed addresses, the writer's too,
+and not to the account itself, which has its own notices.
+It is a security notice: `security_notices` false holds it back.
+One request tells once.
+Nothing is told of one's own change, of a write on the box,
+or where no wait runs, as before the server's first way in.
 
 Of two waits the later end holds.
 `massimo mail off` on the box needs no password at all;

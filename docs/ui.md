@@ -4534,8 +4534,10 @@ for that reason and how many mails wait, with **Dismiss**
 (mail stays off; it asks for the password);
 the switch **Send mail** reads off, and switching it on
 and saving sends what waited.
-The block says that an owner whose password or role the restore changed
-does either only 24 hours later (docs/api-v1.md, "Mail", "The wait"),
+The block says that after a restore through a server already in use
+an owner whose password or role it changed does either only 24 hours later,
+that a restore on the box with the server stopped starts no wait
+(docs/api-v1.md, "Mail", "The wait"),
 and that `massimo mail off` on the box keeps mail off at once.
 
 The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)
@@ -4551,6 +4553,8 @@ the address changed or removed,
 a provider's account no longer vouching for an address (kept or removed),
 the user disabled or enabled, its end later, a limit of it lifted,
 its role or its role's rights changed,
+another account made an owner that waits for the e-mail settings
+by somebody else (told the other owners),
 the second factor after a provider sign-in switched, a key widened,
 a provider's issuer or client changed, sessions ended by another or all by the user,
 the users restored from a backup,

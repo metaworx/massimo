@@ -4902,7 +4902,14 @@ while `users.password_mail_from` is judged anew
 each account against the live one of its uuid before the restore replaces it,
 with the same stored password and no new role owner keeping the later
 of the two waits, every other one with a password or the role owner
-waiting from the restore (docs/api-v1.md, "Mail", "The wait").
+waiting from the restore.
+None starts where the command restores into the store itself
+(`RestoreSelection.OnBox`), or where the server, read before anything
+is replaced, never had a way in:
+every account then keeps the later of the two waits.
+A restore that leaves a way in latches `auth.way_in`,
+whether or not the backup had the latch
+(docs/api-v1.md, "Mail", "The wait").
 A restore of `users` adds the backup's security notices that still wait
 (the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
 and asks nothing.
@@ -4961,8 +4968,8 @@ transaction, whether or not mail is set up:
   the restore removed the links.
 
 Ending the hold asks the password itself,
-so an owner whose password or role the restore changed ends it
-only after the wait (docs/api-v1.md, "Mail", "The wait").
+so an owner whose password or role a restore through the server changed
+ends it only after the wait (docs/api-v1.md, "Mail", "The wait").
 No command on the box ends it:
 `massimo mail off` works at once and keeps mail off.
 The card and the restore's notice say so;
@@ -5181,6 +5188,9 @@ with the store held alone,
 which a `serve` that has it open refuses (`store.ErrInUse`);
 `-plan` prints what it would do and changes nothing,
 a file uploaded for it removed again where the server did not hold it.
+The restore on the store itself, and no other, starts no wait
+for the sensitive mail settings
+(`RestoreOptions.OnBox`, docs/api-v1.md, "Mail", "The wait").
 
 A new box starts from a backup in its first owner's window (AP ServerBackup,
 Block 11; docs/api-v1.md, "A new box from a backup"): every scope,
