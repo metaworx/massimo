@@ -86,7 +86,7 @@ proxies of MASSIMO_TRUSTED_PROXIES alone; -plain-http names others.
   -reboot-helper the reboot helper %s, in %s, loaded with
   launchctl. Needs root.
 
-See packaging/README.md.
+See docs/install/overview.md.
 
 `, install.BinPath, install.EnvPath, win.Bin, win.DataDir,
 			install.BinPath, install.DarwinUser, install.EnvPath, install.Label, install.HelperLabel, install.RebootLabel, install.DaemonDir)

@@ -130,7 +130,7 @@ func (e *HealthURLError) detail() string {
 const (
 	updateManagedBy    = "managed by %s: %s"
 	updateManagedBrew  = "managed by brew: %s (%s)"
-	updateAptSource    = "the update helper upgrades from the apt source %s, which is missing (packaging/README.md, \"The apt repository\")"
+	updateAptSource    = "the update helper upgrades from the apt source %s, which is missing (docs/install/debian.md, \"The apt repository\")"
 	updateAptChannel   = "apt follows the suite %s of %s; MASSIMO_UPDATE_CHANNEL=%s is not used on a box apt updates"
 	managedByNoCommand = "managed by %s"
 )
