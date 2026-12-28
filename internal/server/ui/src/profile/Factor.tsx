@@ -136,26 +136,37 @@ function OneTime({ send, onCancel }: { send: (code: string) => Promise<void>; on
   );
 }
 
-/** AtProvider is the switch that has the sign-in through the user's providers ask the factor too; nothing for a user without an account at one. */
-function AtProvider({ u, enabled }: { u: User; enabled: boolean }) {
-  const [providers, setProviders] = useState("");
-  const ask = useAsk<HTMLButtonElement>();
+/**
+ * useProviderNames is the names of the providers the user name has an
+ * account at, "" for none, while they are read, and for no name: read with
+ * every read of My profile.
+ */
+export function useProviderNames(name: string | undefined): string {
+  const [read, setRead] = useState({ of: "", names: "" });
   const reads = profile.reads;
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again with every read of My profile
   useEffect(() => {
+    if (!name) return;
     let overtaken = false;
     const n = session();
-    loadIdentities(u.name).then(
+    loadIdentities(name).then(
       (list) => {
         if (overtaken || !stillSession(n)) return;
-        setProviders([...new Set(list.map((i) => profile.providers.find((p) => p.key === i.provider)?.name || i.provider))].join(", "));
+        setRead({ of: name, names: [...new Set(list.map((i) => profile.providers.find((p) => p.key === i.provider)?.name || i.provider))].join(", ") });
       },
       () => {},
     );
     return () => {
       overtaken = true;
     };
-  }, [u.name, reads]);
+  }, [name, reads]);
+  return read.of === name ? read.names : "";
+}
+
+/** AtProvider is the switch that has the sign-in through the user's providers ask the factor too; nothing for a user without an account at one. */
+function AtProvider({ u, enabled }: { u: User; enabled: boolean }) {
+  const ask = useAsk<HTMLButtonElement>();
+  const providers = useProviderNames(u.name);
   if (!providers) return null;
   const on = !!u.provider_2fa;
   const send = async (code: string) => {
