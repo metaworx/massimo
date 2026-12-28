@@ -43,6 +43,9 @@ func runLegacy(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
 	jar := filepath.Join(*dir, "MaxLocalApp.jar")
 	if _, err := os.Stat(jar); err != nil {
 		return fmt.Errorf("legacy: %s not found; give the installation directory with -dir", jar)

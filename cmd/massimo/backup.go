@@ -65,6 +65,9 @@ func runBackup(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
 	if err := defaultAddr(addr, "backup"); err != nil {
 		return err
 	}
@@ -179,6 +182,9 @@ func runRestore(args []string) error {
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := noLeftover(fs); err != nil {
 		return err
 	}
 	fs.Visit(func(f *flag.Flag) { a.gapGiven = a.gapGiven || f.Name == "gap" })
