@@ -66,6 +66,9 @@ func (st Step) Commands() []engine.Command {
 
 // Plan is what a restore would do.
 type Plan struct {
+	// moved is where the moves planned so far put their devices.
+	moved map[cube.RFAddress]uint8
+
 	Steps []Step
 	// Notes list differences that cannot be restored automatically, for
 	// example devices that still have to be paired.
@@ -648,37 +651,50 @@ func (p *Plan) planDevice(f *File, live Current, cur cube.DeviceMeta, want Devic
 // has nothing to leave.
 func (p *Plan) planMove(f *File, snap *cubelan.Snapshot, want Device, name string, oldRoom uint8) {
 	rf, typ := want.RFAddress, want.Type
-	out, in := MoveHalves(f, snap, rf, oldRoom, want.RoomID)
-	left, joined := partners(f, snap, rf, typ, oldRoom, want.RoomID)
+	out, in := moveHalves(f, snap, rf, oldRoom, want.RoomID, p.moved)
+	left, joined := partners(f, snap, rf, typ, oldRoom, want.RoomID, p.moved)
+	p.note(rf, want.RoomID)
 	if len(out.Lines) > 0 { // nothing to leave where its C line names no room
 		p.add(fmt.Sprintf("%s %q: leave room %d (%d partners)", rf, name, oldRoom, left), out)
 	}
 	p.add(fmt.Sprintf("%s %q: join room %d (%d partners)", rf, name, want.RoomID, joined), in)
 }
 
-// joinMembers is the backup's layout of room, limited to the devices the
-// Cube lists: the partners of a device that joins it.
-func joinMembers(f *File, snap *cubelan.Snapshot, room uint8) []cube.DeviceMeta {
+// joinMembers is the backup's layout of room, limited to the devices in it
+// now: the partners of a device that joins it. A device is in it where the
+// Cube's list or its C line says so, and where moved, the moves planned
+// before this one, puts it there. One that is to come later links with
+// this one when it does.
+func joinMembers(f *File, snap *cubelan.Snapshot, room uint8, moved map[cube.RFAddress]uint8) []cube.DeviceMeta {
 	known := map[cube.RFAddress]bool{}
+	here := map[cube.RFAddress]bool{}
 	if md := snap.Metadata(); md != nil {
 		for _, d := range md.Devices {
 			known[d.RFAddress] = true
+			here[d.RFAddress] = d.RoomID == room
 		}
 	}
 	var members []cube.DeviceMeta
 	for _, d := range f.Devices {
-		if d.RoomID == room && known[d.RFAddress] {
+		in := here[d.RFAddress]
+		if c := snap.Config(d.RFAddress); c != nil && c.RoomID == room {
+			in = true
+		}
+		if to, ok := moved[d.RFAddress]; ok {
+			in = to == room
+		}
+		if d.RoomID == room && known[d.RFAddress] && in {
 			members = append(members, cube.DeviceMeta{Type: d.Type, RFAddress: d.RFAddress, RoomID: d.RoomID})
 		}
 	}
 	return members
 }
 
-func partners(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType, from, to uint8) (left, joined int) {
+func partners(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType, from, to uint8, moved map[cube.RFAddress]uint8) (left, joined int) {
 	if from != 0 {
 		left = cubeio.PartnerCount(cubeio.RoomMembers(snap, from, nil), rf, typ)
 	}
-	return left, cubeio.PartnerCount(joinMembers(f, snap, to), rf, typ)
+	return left, cubeio.PartnerCount(joinMembers(f, snap, to, moved), rf, typ)
 }
 
 // MoveHalves are the two commands that move the backup's device rf from
@@ -686,8 +702,21 @@ func partners(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.Devic
 // lines where there is nothing to leave, in joins the backup's layout of
 // the new room.
 func MoveHalves(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, from, to uint8) (out, in engine.Command) {
+	return moveHalves(f, snap, rf, from, to, nil)
+}
+
+// note keeps that the plan so far puts rf into room to.
+func (p *Plan) note(rf cube.RFAddress, to uint8) {
+	if p.moved == nil {
+		p.moved = map[cube.RFAddress]uint8{}
+	}
+	p.moved[rf] = to
+}
+
+// moveHalves is MoveHalves after the moves in moved, planned before it.
+func moveHalves(f *File, snap *cubelan.Snapshot, rf cube.RFAddress, from, to uint8, moved map[cube.RFAddress]uint8) (out, in engine.Command) {
 	d, _ := f.Device(rf)
-	out, in = cubeio.MoveCommands(snap, rf, d.Type, from, to, joinMembers(f, snap, to), nil)
+	out, in = cubeio.MoveCommands(snap, rf, d.Type, from, to, joinMembers(f, snap, to, moved), nil)
 	out.Priority, in.Priority = engine.PriorityLow, engine.PriorityLow
 	return out, in
 }
@@ -724,8 +753,9 @@ func (p *Plan) planMoveStep(f *File, snap *cubelan.Snapshot, want Device, cur cu
 		name = cur.Name
 	}
 	rf, from := want.RFAddress, snap.Config(want.RFAddress).RoomID
-	out, in := MoveHalves(f, snap, rf, from, want.RoomID)
-	left, joined := partners(f, snap, rf, want.Type, from, want.RoomID)
+	out, in := moveHalves(f, snap, rf, from, want.RoomID, p.moved)
+	left, joined := partners(f, snap, rf, want.Type, from, want.RoomID, p.moved)
+	p.note(rf, want.RoomID)
 	in.Key = "restore:move:" + rf.String()
 	p.Steps = append(p.Steps, Step{What: fmt.Sprintf("%s %q: move from room %d (%d partners) to room %d (%d partners)", rf, name, from, left, want.RoomID, joined),
 		Command: in, Out: out, Kind: StepMove, Device: rf, From: from, Room: want.RoomID})

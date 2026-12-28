@@ -86,6 +86,20 @@ func TestStructureLockedSendsNothing(t *testing.T) {
 	if res, err := cube.ParseSendResult(got.Data); err != nil || !res.Discarded {
 		t.Errorf("the link: %v %v", got, err)
 	}
+	// An unlink and the group links too; pairing has no answer to wait for.
+	for name, m := range map[string]cube.Message{
+		"unlink":  cube.CmdLinkPartner(cube.Target{RFAddress: 0x0a0202}, false, 0x0a0203, cube.DeviceRadiatorThermostat),
+		"group":   cube.CmdSetGroup(0x0a0202, 2, false),
+		"ungroup": cube.CmdSetGroup(0x0a0202, 2, true),
+	} {
+		got := sendLine(t, conn, r, m)
+		if res, err := cube.ParseSendResult(got.Data); err != nil || !res.Discarded {
+			t.Errorf("the %s: %v %v", name, got, err)
+		}
+	}
+	if _, err := conn.Write([]byte(cube.CmdInclusion(time.Minute).String() + "\r\n")); err != nil {
+		t.Fatal(err)
+	}
 	setpoint, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0202, RoomID: 2, Room: true}, 18, cube.ModeManual, cube.Until{})
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +107,13 @@ func TestStructureLockedSendsNothing(t *testing.T) {
 	got = sendLine(t, conn, r, setpoint)
 	if res, err := cube.ParseSendResult(got.Data); err != nil || res.Discarded {
 		t.Errorf("the setpoint: %v %v", got, err)
+	}
+	// The clock and portal lines pass.
+	for _, m := range []cube.Message{cube.CmdSetPortalURL("http://portal.example"), {Type: 'v', Data: "Q0VUAAAKAAMAAA4QQ0VTVAADAAIAABwg"}} {
+		if _, err := conn.Write([]byte(m.String() + "\r\n")); err != nil {
+			t.Fatal(err)
+		}
+		lines.Await(t, 0, "the "+string(m.Type)+": line", cubewatch.Type(m.Type))
 	}
 	for _, x := range lines.Since(0, cubewatch.Type('m', 't', 's', 'n')) {
 		if x.Data != setpoint.Data {

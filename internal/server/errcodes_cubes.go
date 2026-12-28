@@ -71,6 +71,7 @@ var (
 	codeRestoreMoveFailed    = errorCode("restore_move_failed", "the cube did not take the move of device %s from room %d into room %d; it may be linked in neither room", "device", "from", "room")
 	codeRestoreMoveSlots     = errorCode("restore_move_slots", "moving device %s needs %d memory slots, more than the cube has", "device", "slots")
 	codeRestoreBackupNoCube  = errorCode("restore_backup_no_cube", "the backup names no cube; this is cube %s", "cube")
+	codeCubeOtherSerial      = errorCode("cube_other_serial", "the cube that answers is %s, not the configured %s: nothing is sent", "found", "serial")
 	codeRestoreBackupOfOther = errorCode("restore_backup_other_cube", "the backup is from cube %s, this is cube %s", "from", "cube")
 	codeRestoreFileTooLarge  = errorCode("restore_file_too_large", "backup larger than %d bytes", "max")
 	codeRestoreFileEmpty     = errorCode("restore_file_empty", "the body must be a backup file, JSON or YAML")

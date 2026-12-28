@@ -146,7 +146,8 @@ CREATE TABLE config_run_restores (
     hash             TEXT    NOT NULL,
     plan             TEXT    NOT NULL,
     radio_commands   INTEGER NOT NULL DEFAULT 0,
-    before_backup_id INTEGER
+    before_backup_id INTEGER,
+    aborting         INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE config_run_steps (

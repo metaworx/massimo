@@ -65,6 +65,9 @@ type ConfigRunRestore struct {
 	Hash, Plan     string
 	RadioCommands  int
 	BeforeBackupID int64 // 0 for none
+	// Aborting says that the restore was aborted and still has a move to
+	// finish.
+	Aborting bool
 }
 
 // ConfigRunStep is one step of a restore; Pos is its place among them.
@@ -199,6 +202,7 @@ type ConfigRunUpdate struct {
 	Values       []ConfigRunValue
 	Steps        []ConfigRunStep // of a restore, those that changed
 	Durable      bool            // synced to the disk before it returns
+	Aborting     bool            // of a restore: aborted
 }
 
 // UpdateConfigRun writes u to the run id in one transaction. A run that
@@ -224,6 +228,11 @@ func (s *Store) UpdateConfigRun(ctx context.Context, id int64, u ConfigRunUpdate
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return err // replaced since
+		}
+		if u.Aborting {
+			if _, err := tx.ExecContext(ctx, `UPDATE config_run_restores SET aborting = 1 WHERE run_id = ?`, id); err != nil {
+				return err
+			}
 		}
 		for _, v := range u.Steps {
 			if _, err := tx.ExecContext(ctx, `UPDATE config_run_steps SET state = ?, why = ?, attempts = ?, data = ? WHERE run_id = ? AND pos = ?`,
@@ -299,8 +308,8 @@ func (s *Store) configRunRestore(ctx context.Context, r *ConfigRun) error {
 	var x ConfigRunRestore
 	var file, options string
 	var before sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT backup, options, hash, plan, radio_commands, before_backup_id FROM config_run_restores WHERE run_id = ?`, r.ID).
-		Scan(&file, &options, &x.Hash, &x.Plan, &x.RadioCommands, &before)
+	err := s.db.QueryRowContext(ctx, `SELECT backup, options, hash, plan, radio_commands, before_backup_id, aborting FROM config_run_restores WHERE run_id = ?`, r.ID).
+		Scan(&file, &options, &x.Hash, &x.Plan, &x.RadioCommands, &before, &x.Aborting)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

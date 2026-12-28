@@ -10,8 +10,9 @@
 -- config_run_restores holds the backup restored as JSON, the plan's
 -- options, the hash of the file's configuration, which becomes the backup
 -- reference once every step is accepted, the plan's hash, its radio
--- commands and the backup taken before the restore (NULL for none; a
--- plain number, the backup may be pruned).
+-- commands, the backup taken before the restore (NULL for none; a plain
+-- number, the backup may be pruned) and whether it was aborted and still
+-- has a move to finish.
 --
 -- config_run_steps holds no command lines: a step is planned again at its
 -- turn. kind is clock, portal, names, move, device or state; device a
@@ -31,7 +32,8 @@ CREATE TABLE config_run_restores (
     hash             TEXT    NOT NULL,
     plan             TEXT    NOT NULL,
     radio_commands   INTEGER NOT NULL DEFAULT 0,
-    before_backup_id INTEGER
+    before_backup_id INTEGER,
+    aborting         INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE config_run_steps (

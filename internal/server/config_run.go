@@ -84,6 +84,9 @@ type runTimes struct {
 	// idle is how long a run may send nothing before it ends as
 	// interrupted.
 	idle time.Duration
+	// finish is how long an aborted restore waits for its Cube to finish a
+	// move it parted.
+	finish time.Duration
 	// silent is how long a room waits for a member that fell silent after
 	// the run began, before it is sent to each thermostat.
 	silent time.Duration
@@ -134,6 +137,7 @@ func (t runTimes) withDefaults() runTimes {
 	def(&t.held, 30*time.Second)
 	def(&t.reread, 10*time.Minute)
 	def(&t.idle, 2*time.Hour)
+	def(&t.finish, 5*time.Minute)
 	def(&t.silent, time.Hour)
 	def(&t.slots, 45*time.Second)
 	def(&t.pause, time.Minute)
@@ -371,6 +375,13 @@ func (run *configRun) abort() bool {
 	return true
 }
 
+// aborting reports whether the run was aborted.
+func (run *configRun) aborting() bool {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.aborted
+}
+
 // configRuns is a Cube's run and the goroutines of its runs, which end
 // with the Cube's runtime.
 type configRuns struct {
@@ -511,6 +522,9 @@ func (rt *runtime) runFigure(run *configRun, lag time.Duration) float64 {
 // only the free memory slots are in its way. A command of no cost, which
 // sends nothing, always may.
 func (rt *runtime) runBlocked(run *configRun, next runNext, lag time.Duration) (why string, slotsOnly bool) {
+	if rt.otherCube(run) {
+		return whyCube, false // a write without radio too
+	}
 	if next.cost == 0 {
 		return "", false
 	}
@@ -549,7 +563,7 @@ func (s *Server) report(rt *runtime, run *configRun, last *runReport) {
 			continue
 		}
 		last.units[i] = st
-		ev := systemEvent("config_run_room", run.userID, map[string]any{"id": run.id, "room": st.room, "state": st.state, "why": st.why,
+		ev := systemEvent("config_run_room", run.user(), map[string]any{"id": run.id, "room": st.room, "state": st.state, "why": st.why,
 			"duty_pct": b.DutyCyclePct, "free_slots": b.FreeMemorySlots})
 		ev.room = st.room
 		s.emitBy(rt, ev)
@@ -579,7 +593,7 @@ func (s *Server) runEvent(rt *runtime, run *configRun, state, why string) event 
 		delete(summary, "rooms")
 		summary["kind"], summary["steps"] = run.kind, len(run.units)
 	}
-	ev := systemEvent("config_run", run.userID, summary)
+	ev := systemEvent("config_run", run.user(), summary)
 	over := state == runDone || state == runAborted || state == runInterrupted
 	if over && counts[unitFailed]+counts[unitPartial]+counts[unitUnknown] > 0 {
 		ev.Level = "warn"
@@ -607,7 +621,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	server := s.runContext()
 	defer context.AfterFunc(server, stop)()
 	// The commands of the run are steps of its request's command.
-	steps := &auditInfo{commandUUID: run.command}
+	steps := &auditInfo{commandUUID: run.commandUUID()}
 	abort = context.WithValue(abort, auditKey, steps)
 	// after is what follows a command the Cube took, which an abort lets
 	// finish.
@@ -643,7 +657,10 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	state, why, over := runDone, "", false
 	report()
 	s.reached("kept")
-	if run.resumed {
+	switch {
+	case run.resumed && run.aborting():
+		state, why, over = runAborted, "", true // only its moves are finished
+	case run.resumed:
 		if st, w, ended := s.resumeRun(abort, rt, run, waiting); ended {
 			state, why, over = st, w, true
 		}
@@ -660,6 +677,12 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		if run.idleFor(time.Now()) >= times.idle {
 			state, why = runInterrupted, whyIdle
 			break
+		}
+		// Nothing of another Cube's is read, judged or sent.
+		if rt.otherCube(run) {
+			waiting(whyCube)
+			pause(abort)
+			continue
 		}
 		for _, u := range run.units {
 			u.judge()
@@ -778,6 +801,14 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			run.setSending(false)
 			continue
 		}
+		// Asked again right before the send: the locks may have been
+		// waited for.
+		if rt.otherCube(run) {
+			unlockConfig()
+			unlockStructure()
+			run.setSending(false)
+			continue
+		}
 		if !stalled {
 			run.set(runRunning, "")
 		}
@@ -850,13 +881,21 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		return
 	}
 	if run.restore != nil && aborted {
-		s.finishMoves(after, rt, run)
+		if !s.finishMoves(after, rt, run, report) && run.kept.id != 0 {
+			// The server stops: the run stays live, aborting, in the store.
+			_ = s.saveRun(rt, run, true)
+			return
+		}
 	}
 	for _, u := range run.units {
 		u.wait("")
-		u.stop()
-		u.judge()
+		if step, ok := u.(*stepUnit); ok {
+			step.settle() // a run taken up may hold a step as being sent
+		} else {
+			u.stop()
+		}
 	}
+	rt.judgeRun(run)
 	if run.restore != nil && state == runDone && run.accepted() {
 		s.referenceRestored(after, rt, run)
 	}
@@ -879,9 +918,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		if !rt.runs.latest(gen) {
 			break
 		}
-		for _, u := range run.units {
-			u.judge()
-		}
+		rt.judgeRun(run)
 		report()
 		s.reached("over")
 	}
@@ -930,12 +967,39 @@ func (s *Server) finishRun(run *configRun, state, why string) {
 		end, f, sent := run.restoreOutcome()
 		outcome := map[string]any{"id": run.id, "state": end, "sent": sent, "steps": len(run.units), "error": f.Error}
 		f.set(outcome)
-		s.finishCommand(run.command, end == restoreDone, outcome, restoreAnswer(run.id, len(run.units)))
+		s.finishCommand(run.commandUUID(), end == restoreDone, outcome, restoreAnswer(run.id, len(run.units)))
 		return
 	}
 	outcome := map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units), "counts": counts}
 	ok := state == runDone && counts[unitFailed]+counts[unitPartial]+counts[unitSkipped]+counts[unitUnknown] == 0
-	s.finishCommand(run.command, ok, outcome, runAnswer(run.id, len(run.units)))
+	s.finishCommand(run.commandUUID(), ok, outcome, runAnswer(run.id, len(run.units)))
+}
+
+// endUnstarted ends a run that was stored and did not start, and makes it
+// the Cube's run where no other is live, as the store has it.
+func (s *Server) endUnstarted(rt *runtime, run *configRun) {
+	for _, u := range run.units {
+		u.stop()
+	}
+	run.set(runInterrupted, whyStopped)
+	rt.runs.mu.Lock()
+	if rt.runs.run == nil || !rt.runs.run.live() {
+		run.cancel = func() {}
+		rt.runs.run = run
+	}
+	rt.runs.mu.Unlock()
+	_ = s.saveRun(rt, run, true)
+}
+
+// judgeRun judges the run's units by what the Cube shows, unless it is
+// another Cube that answers.
+func (rt *runtime) judgeRun(run *configRun) {
+	if rt.otherCube(run) {
+		return
+	}
+	for _, u := range run.units {
+		u.judge()
+	}
 }
 
 // runAnswer is the 202 a run's start answers, which its command keeps for
@@ -957,6 +1021,9 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	// The body is read before the locks are taken.
 	req, err := s.readPlanRequest(w, r)
 	if err != nil {
+		return err
+	}
+	if err := rt.otherSerial(); err != nil {
 		return err
 	}
 	if rt.restoring() != nil {
@@ -1048,8 +1115,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if err := rt.runs.start(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) }); err != nil {
-		run.set(runInterrupted, whyStopped)
-		_ = s.saveRun(rt, run, true)
+		s.endUnstarted(rt, run)
 		return err
 	}
 	writeJSON(w, http.StatusAccepted, runAnswer(run.id, len(run.units)))
@@ -1088,9 +1154,7 @@ type configRunView struct {
 
 // writeRun answers with run, what the principal may see of it.
 func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
-	for _, u := range run.units {
-		u.judge()
-	}
+	rt.judgeRun(run)
 	run.mu.Lock()
 	v := configRunView{ID: run.id, Kind: run.kind, State: run.state, Why: run.why, By: run.by, Started: run.started,
 		Budget: rt.client.Budget(), CeilingPct: int(runCeilingPct)}

@@ -790,6 +790,9 @@ func (s *Server) planConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := rt.otherSerial(); err != nil {
+		return err
+	}
 	var p runPlan
 	var changed []equalField
 	if req.Of != "" {

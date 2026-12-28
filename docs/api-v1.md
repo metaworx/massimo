@@ -1178,6 +1178,7 @@ and a change of a Cube that has not said its serial:
 | `restore_move_slots` | 409 | `device`, `slots` | on a restore's step: the move needs more memory slots than the Cube has |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
 | `restore_backup_other_cube` | 400 | `from`, `cube` | the backup is of the Cube `from`, not of `cube` |
+| `cube_other_serial` | 409 | `found`, `serial` | a restore or a settings run: the Cube that answers is `found`, not the configured `serial` |
 | `restore_file_too_large` | 413 | `max` | the file in the body is larger than `max` bytes |
 | `restore_file_empty` | 400 | – | the body is empty |
 | `restore_file_bad` | 400 | `reason` | the file is no backup the server reads, for `reason` |
@@ -7960,6 +7961,31 @@ Refused with `409 restore_running` while a restore goes on this Cube,
 of the restore that is over, and answers with the same `202` and `id`.
 `404 restore_none` where the Cube's run is not that restore,
 `400 config_nothing_to_send` where nothing is left.
+A move whose C line does not name its new room has its links sent again,
+and leaves the room the C line then names.
+`400 restore_backup_other_cube` where another Cube answers by then.
+
+A restore, at the plan too, and a settings run are refused with
+`409 cube_other_serial` where the Cube greets with another serial than the one configured
+(letters' case does not count).
+While a run goes, nothing is sent to another Cube: it waits for its own (`waiting: cube`).
+
+#### Moves and names
+
+A move is sent as a leave, a join with the devices then in the new room,
+and the room list.
+Cut off, it is sent again after the C line is read, three times at most.
+A move never ends parted without saying so:
+where its links are not through at the end, the step is `unknown`
+and the restore fails with `restore_move_failed`, naming the device;
+a Retry sends it again.
+The names, the clock and the portal are written again
+after every restart that cut them off;
+a move or a device's step is given up where it was on its way at a second one,
+while a step that only waits stays waiting.
+A names step that does not end done ends the restore.
+A clock step whose NTP configuration the Cube does not answer three times fails,
+and the restore goes on.
 
 #### The structure lock
 
@@ -7996,7 +8022,14 @@ A step's `state` is `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
 `failed`, `skipped`, `unsent` or `unknown`, with `why` where it has a reason
 (`changed`, `gone`, `ended`, `silent`, `move_failed`, `slots`, `restart`),
 and `result` once it ran.
-`before_backup_id` is the backup taken before the restore:
+`why`, where the restore was aborted or interrupted, is `aborted`
+or the reason of the interruption (`stopped`, `idle`, `away`),
+also where `code` names a parted move instead.
+Each step has its `kind` (`clock`, `portal`, `names`, `move`, `device`, `state`),
+and a move that ended with its device perhaps linked in neither room `no_room: true`.
+`counted_pct`, while `waiting` is `budget`, is what the restore counts the budget at:
+`duty_cycle_pct`, or the greeting's figure with what was sent since, where that is more.
+`before_backup_id` is the backup taken before the restore, left out once it is deleted:
 restoring it (`?backup=<id>`, with a plan like any restore) is the only undo;
 it removes no room the restore made.
 
@@ -8005,6 +8038,9 @@ it removes no room the restore made.
 Aborts the restore (capability `restore`) and answers as the `GET`:
 the step being sent finishes, a move with both its halves,
 and the rest is not sent.
+Where a move is left to finish and the Cube is not reachable, the restore stays `running`,
+`waiting: cube`, for up to five minutes, over a server's restart too;
+then it ends, naming the device.
 `404 restore_none` where none is running or waiting.
 
 ### Repairs: GET and POST …/repair/…

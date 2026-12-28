@@ -8211,6 +8211,8 @@ components:
         state: {$ref: "#/components/schemas/RunState"}
         why: {type: string, description: "Why, where the state has a reason (changed, gone, ended, silent, move_failed, slots, restart); absent in a plan"}
         what: {type: string, description: The step as massimo restore prints it}
+        kind: {type: string, enum: [clock, portal, names, move, device, state]}
+        no_room: {type: boolean, description: "A move that ended parted: its device may be linked in neither room; present when true"}
         radio: {type: boolean, description: "Sends radio commands, which cost budget; false for a Cube command (names, NTP, time zone)"}
         device: {type: string, description: "The device the command addresses, when it has one"}
         room: {type: integer, description: "The room woken up before the command, when there is one"}
@@ -8343,8 +8345,10 @@ components:
         state: {type: string, enum: [none, running, done, failed]}
         plan: {type: string, description: The hash of the plan sent}
         waiting: {type: string, enum: [cube, budget, queue, reading, restart, update, store], description: Why a running restore sends nothing now}
+        why: {type: string, description: "Why an aborted or interrupted restore ended: aborted, or the reason of the interruption, as GET …/config/run has it"}
         by: {type: string}
-        before_backup_id: {type: integer, description: The backup taken before the restore}
+        counted_pct: {type: integer, description: "What a restore waiting for the budget counts it at, where that may be more than duty_cycle_pct"}
+        before_backup_id: {type: integer, description: "The backup taken before the restore, left out once deleted"}
         budget: {$ref: "#/components/schemas/Budget"}
         ceiling_pct: {type: integer}
         started: {type: string, format: date-time}

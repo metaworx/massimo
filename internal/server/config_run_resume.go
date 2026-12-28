@@ -173,7 +173,7 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 	}
 	var first time.Time
 	for first.IsZero() {
-		if rt.client.Connected() {
+		if rt.client.Connected() && !rt.otherCube(run) {
 			first = rt.client.Snapshot().HelloAt()
 		}
 		if first.IsZero() && !wait() {
@@ -208,7 +208,7 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 	for {
 		readAt = time.Now()
 		res := rt.queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true}).Wait(abort)
-		if res.Err == nil {
+		if res.Err == nil && !rt.otherCube(run) {
 			break
 		}
 		if !wait() {

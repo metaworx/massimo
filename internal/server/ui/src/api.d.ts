@@ -1303,6 +1303,12 @@ export interface RestoreStep {
   why?: string;
   /** The step as massimo restore prints it */
   what: string;
+  kind?: "clock" | "portal" | "names" | "move" | "device" | "state";
+  /**
+   * A move that ended parted: its device may be linked in neither room; present
+   * when true
+   */
+  no_room?: boolean;
   /**
    * Sends radio commands, which cost budget; false for a Cube command (names,
    * NTP, time zone)
@@ -1531,8 +1537,18 @@ export interface RestoreState {
   plan?: string;
   /** Why a running restore sends nothing now */
   waiting?: "cube" | "budget" | "queue" | "reading" | "restart" | "update" | "store";
+  /**
+   * Why an aborted or interrupted restore ended: aborted, or the reason of the
+   * interruption, as GET …/config/run has it
+   */
+  why?: string;
   by?: string;
-  /** The backup taken before the restore */
+  /**
+   * What a restore waiting for the budget counts it at, where that may be more
+   * than duty_cycle_pct
+   */
+  counted_pct?: number;
+  /** The backup taken before the restore, left out once deleted */
   before_backup_id?: number;
   budget?: Budget;
   ceiling_pct?: number;

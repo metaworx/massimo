@@ -998,6 +998,7 @@ Notes on the tables:
 - `config_run_restores` and `config_run_steps` (migration 0304)
   are what a Cube's restore, a row of `config_runs` of the kind `restore`, restores:
   the backup as JSON, the plan's options and hash, the backup taken before it,
+  whether it was aborted and still has a move to finish (`aborting`),
   and one row per step (kind, device, room, what the plan said, state, why, attempts,
   and as JSON what the plan saw and what a judgement needs after a restart).
   No command lines are kept: a step is planned again at its turn.

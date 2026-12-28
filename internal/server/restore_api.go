@@ -46,6 +46,11 @@ const (
 // restoreStep is one step of a plan as the API shows it.
 type restoreStep struct {
 	What string `json:"what"`
+	// Kind is clock, portal, names, move, device or state.
+	Kind string `json:"kind,omitempty"`
+	// NoRoom marks a move that ended parted: its device may be linked in
+	// neither room.
+	NoRoom bool `json:"no_room,omitempty"`
 	// Radio says the step sends radio commands, which cost budget.
 	Radio bool `json:"radio"`
 	// Device is the device the command addresses, Room the room woken
@@ -194,6 +199,14 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 		if !rt.client.Connected() {
 			return refuseSaying(http.StatusServiceUnavailable, "cube not connected", codeCubeNotConnected)
 		}
+		// The plan was made for one Cube: another may answer at its address
+		// by now.
+		if found, _ := rt.sameCube(); !strings.EqualFold(found, before.restore.file.Cube.Serial) {
+			return s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupOfOther, before.restore.file.Cube.Serial, found))
+		}
+		if err := rt.otherSerial(); err != nil {
+			return s.refuseRestore(rt, err)
+		}
 		// The same restore, set going again: its id, start and backup.
 		run.id, run.started, run.restore = before.id, before.started, before.restore
 		if !s.retryOf(rt, run, before) {
@@ -216,8 +229,9 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	s.emitBy(rt, systemEvent("restore_started", userIDOf(r), map[string]any{"id": run.id, "steps": len(run.units),
 		"radio_commands": run.restore.radioCommands, "duty_pct": rt.client.Budget().DutyCyclePct}))
 	if err := rt.runs.start(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) }); err != nil {
-		run.set(runInterrupted, whyStopped)
-		_ = s.saveRun(rt, run, true)
+		// The store has the new run already: memory holds it too, as one
+		// that ended before it sent anything.
+		s.endUnstarted(rt, run)
 		s.restoreEnded(rt, run)
 		return err
 	}
@@ -274,6 +288,7 @@ func (s *Server) newRestore(r *http.Request, rt *runtime, run *configRun, src *r
 	for i, st := range p.Steps {
 		run.units = append(run.units, s.newStepUnit(rt, run, i, st))
 	}
+	noteMoves(rt, run.units)
 	return nil
 }
 
@@ -298,7 +313,7 @@ func (s *Server) getRestore(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusOK, map[string]any{"state": "none"})
 		return nil
 	}
-	writeRestore(w, rt, run)
+	s.writeRestore(r.Context(), w, rt, run)
 	return nil
 }
 
@@ -321,7 +336,7 @@ func (s *Server) abortRestore(w http.ResponseWriter, r *http.Request) error {
 	if err := s.saveRun(rt, run, true); err != nil {
 		return storeFail(err)
 	}
-	writeRestore(w, rt, run)
+	s.writeRestore(r.Context(), w, rt, run)
 	return nil
 }
 
@@ -379,6 +394,9 @@ func (s *Server) makeRestorePlan(r *http.Request, rt *runtime, src *restoreSourc
 	h := snap.Hello()
 	if h == nil || !rt.client.Connected() {
 		return restorePlan{}, nil, refuseSaying(http.StatusServiceUnavailable, "cube not connected", codeCubeNotConnected)
+	}
+	if err := rt.otherSerial(); err != nil {
+		return restorePlan{}, nil, s.refuseRestore(rt, err)
 	}
 	if f.Cube.Serial == "" {
 		return restorePlan{}, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupNoCube, h.Serial))

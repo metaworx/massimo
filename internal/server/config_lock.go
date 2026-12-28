@@ -90,27 +90,42 @@ func (s *Server) structureRefusal(ctx context.Context, rt *runtime) error {
 	if id == "" {
 		return nil
 	}
-	run := rt.runs.live()
-	switch {
-	case run != nil && (run.restore == nil || !run.structural()):
-		return nil
-	case run == nil:
-		kept, err := s.storedRun(ctx, rt)
-		if err != nil {
-			return storeFail(err)
-		}
-		if kept.Kind != runKindRestore {
+	if run := rt.runs.current(); run != nil {
+		// The run in memory says: one over, since lockedBy too, locks none.
+		if !run.live() || run.restore == nil || !run.structural() {
 			return nil
 		}
-		return refuse(http.StatusConflict, codeConfigLocked, id)
+		run.mu.Lock()
+		by := run.by
+		run.mu.Unlock()
+		return structureLocked(run.id, by)
 	}
-	by := run.by
-	if by == "" {
-		by = "nobody signed in"
+	// The store alone holds the run: it is read once more, as it may have
+	// ended meanwhile.
+	kept, err := s.storedRun(ctx, rt)
+	if err != nil {
+		return storeFail(err)
 	}
-	he := codeConfigLocked.refusal(http.StatusConflict, run.id)
-	he.msg = fmt.Sprintf("names, rooms and links cannot be changed while the restore %s, started by %s, writes them", run.id, by)
-	he.params["by"] = run.by
+	if !kept.Live() || kept.Kind != runKindRestore || !storedStructural(kept.Steps) {
+		return nil
+	}
+	by := ""
+	if u, ok, err := rt.store.LiveUser(ctx, kept.UserID); err == nil && ok {
+		by = u.Name
+	}
+	return structureLocked(kept.UUID, by)
+}
+
+// structureLocked is the refusal of a change of names, rooms or links while
+// the restore id, started by by ("" for nobody signed in), writes them.
+func structureLocked(id, by string) error {
+	who := by
+	if who == "" {
+		who = "nobody signed in"
+	}
+	he := codeConfigLocked.refusal(http.StatusConflict, id)
+	he.msg = fmt.Sprintf("names, rooms and links cannot be changed while the restore %s, started by %s, writes them", id, who)
+	he.params["by"] = by
 	return he
 }
 

@@ -130,10 +130,15 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 		return nil
 	}
 	at := time.Now()
+	// An aborted restore that still has a move to finish is live, aborting.
+	owes := run.restore != nil && run.owes()
 	run.mu.Lock()
 	u := store.ConfigRunUpdate{UUID: run.id, State: run.state, Why: run.why, Idle: run.idleLocked(at)}
 	if run.aborted {
-		u.State, u.Why = runAborted, ""
+		u.Aborting = run.restore != nil
+		if !owes || run.state != runRunning && run.state != runWaiting {
+			u.State, u.Why = runAborted, ""
+		}
 	}
 	run.mu.Unlock()
 	values := run.keptValues()
@@ -153,7 +158,7 @@ func (s *Server) saveRun(rt *runtime, run *configRun, now bool) error {
 		return nil
 	}
 	// An abort is on the disk before it is answered.
-	u.Durable = u.State == runAborted
+	u.Durable = u.State == runAborted || u.Aborting
 	if over {
 		u.Ended = at
 	}
@@ -235,6 +240,7 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 		run.by = u.Name
 	}
 	err = nil
+	run.aborted = r.Restore != nil && r.Restore.Aborting && r.Live()
 	if r.Kind == runKindRestore {
 		err = s.loadRestore(rt, run, r)
 	} else {

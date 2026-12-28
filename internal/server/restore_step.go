@@ -12,11 +12,14 @@ package server
 //
 // A move is one unit: nothing parts its two halves, the join is sent
 // whatever the ceiling says and is not withdrawn, and a move cut off
-// cannot be judged, the links not being read: both halves are sent again.
+// cannot be judged, the links not being read: both halves are sent again,
+// three tries at most. A move never ends parted without its result saying
+// so, by the device's address, and a Retry sends it again.
 
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -51,6 +54,10 @@ const (
 	phaseState
 )
 
+// stepTries is how often a move cut off is sent, and the clock step's NTP
+// configuration read without an answer, before the step fails.
+const stepTries = 3
+
 // stepData is what a step keeps beside its state: what the plan saw and
 // what a judgement needs, after a restart too.
 type stepData struct {
@@ -64,8 +71,12 @@ type stepData struct {
 	State   *view.State            `json:"state,omitempty"`
 	Members []cube.RFAddress       `json:"members,omitempty"`
 	Seen    map[string]*view.State `json:"seen,omitempty"`
-	Since   time.Time              `json:"since,omitzero"`
-	Radio   bool                   `json:"radio,omitempty"`
+	// Also is what the devices of the rooms a move of this run takes from
+	// and puts into showed at the plan: a member showing one of these was
+	// changed by the run's own move.
+	Also  []*view.State `json:"also,omitempty"`
+	Since time.Time     `json:"since,omitzero"`
+	Radio bool          `json:"radio,omitempty"`
 	// Begun says that a line of the step may have gone: a names step is
 	// then written although the lists agree, and a move sends both halves
 	// whatever the C line says. Left says that a move's leave half was
@@ -124,12 +135,15 @@ func (u *stepUnit) phase() int {
 // structural reports whether the step changes names, rooms or links.
 func (u *stepUnit) structural() bool { return u.kind == backup.StepNames || u.kind == backup.StepMove }
 
-// fatal reports whether the restore ends with the step: a failed names
-// step (D12-C).
+// fatal reports whether the restore ends with the step: a names step that
+// is over and not done (D12-C).
 func (u *stepUnit) fatal() bool {
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
-	return u.kind == backup.StepNames && u.state == unitFailed
+	if u.kind != backup.StepNames || u.pendingLocked() {
+		return false
+	}
+	return u.state != unitConfirmed && u.state != unitSent && u.state != unitSending
 }
 
 // pendingLocked reports, under run.mu, whether something of the step is
@@ -160,26 +174,51 @@ func (u *stepUnit) wait(why string) {
 func (u *stepUnit) crowded(time.Time, bool) {}
 
 func (u *stepUnit) stop() {
+	b := u.rt.client.Budget()
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
+	begun := u.kind == backup.StepMove && (u.d.Begun || u.d.Linked)
 	switch {
 	case !u.d.CutAt.IsZero():
 		u.state, u.d.CutAt = unitUnknown, time.Time{}
+		if begun {
+			u.partedLocked(b)
+		}
+	case u.state == unitWaiting && begun:
+		u.partedLocked(b)
 	case u.state == unitWaiting:
 		u.state = unitUnsent
-		// A move parted by the end is unknown: its links are.
-		if u.d.Left && !u.d.Linked {
-			u.state = unitUnknown
-		}
 	}
+}
+
+// partedLocked ends, under run.mu, a move begun and not through as unknown.
+// Where its links are not through, the result says by the device's address
+// that it may be linked in neither room.
+func (u *stepUnit) partedLocked(b cubelan.Budget) {
+	u.state = unitUnknown
+	if u.d.Linked {
+		return // the list alone is missing
+	}
+	u.d.Result = &stepResult{Budget: b, Time: time.Now(), failure: asFailure(u.moveRefusal(u.d.From))}
+	u.reported = false
+}
+
+// moveRefusal is the failure of the move out of room from.
+func (u *stepUnit) moveRefusal(from uint8) error {
+	return refuse(409, codeRestoreMoveFailed, u.deviceName(), from, u.room)
 }
 
 func (u *stepUnit) settle() {
 	u.stop()
+	b := u.rt.client.Budget()
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
-	if u.state == unitSending {
-		u.state = unitUnknown
+	if u.state != unitSending {
+		return
+	}
+	u.state = unitUnknown
+	if u.kind == backup.StepMove {
+		u.partedLocked(b)
 	}
 }
 
@@ -208,11 +247,21 @@ func (u *stepUnit) view(hidden view.Hidden) (any, bool) {
 	st := u.status()
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
-	v := restoreStep{What: u.text, Radio: u.d.Radio, Device: u.deviceName(), State: st.state, Why: st.why, Result: u.d.Result}
+	v := restoreStep{What: u.text, Kind: u.kind, NoRoom: u.noRoomLocked(), Radio: u.d.Radio, Device: u.deviceName(), State: st.state, Why: st.why, Result: u.d.Result}
 	if u.kind == backup.StepMove || u.kind == backup.StepDevice || u.kind == backup.StepState {
 		v.Room = u.room
 	}
 	return v, true
+}
+
+// noRoomLocked reports, under run.mu, whether the step is a move that ended
+// with its links not through: its leave accepted, or the move cut off.
+func (u *stepUnit) noRoomLocked() bool {
+	res := u.d.Result
+	if u.kind != backup.StepMove || u.d.Linked || !u.d.CutAt.IsZero() || res == nil || res.Code != codeRestoreMoveFailed.name {
+		return false
+	}
+	return u.d.Left || u.state == unitUnknown || u.attempts >= stepTries
 }
 
 // kept is nil: a step is kept in a row of its own (keptStep).
@@ -299,6 +348,22 @@ func (u *stepUnit) moveFailed(rf cube.RFAddress) bool {
 	return false
 }
 
+// movedInto reports whether the run's move of rf into the step's room is
+// through: the Cube's list and C line may not say so yet.
+func (u *stepUnit) movedInto(rf cube.RFAddress) bool {
+	for _, x := range u.run.units {
+		m, ok := x.(*stepUnit)
+		if !ok || m.kind != backup.StepMove || m.device != rf || m.room != u.room {
+			continue
+		}
+		u.run.mu.Lock()
+		through := m.state == unitSent || m.state == unitConfirmed || m.state == unitUnconfirmed
+		u.run.mu.Unlock()
+		return through
+	}
+	return false
+}
+
 // part is what the step would do now; read asks the Cube for what the
 // planner needs beyond the snapshot, as before a send, and without it the
 // part is a guess of the cost.
@@ -330,7 +395,7 @@ func (u *stepUnit) part(ctx context.Context, read bool) stepPart {
 			}
 			var err error
 			if ntp, err = u.s.readNTP(ctx, u.rt); err != nil {
-				return stepPart{verdict: partWait, why: whyCube}
+				return stepPart{verdict: partWait, why: whyCube, fail: asFailure(err)}
 			}
 		}
 		return planned(ntp, false)
@@ -367,7 +432,7 @@ func (u *stepUnit) part(ctx context.Context, read bool) stepPart {
 			return stepPart{verdict: partSkip, why: skipMoveFailed}
 		}
 		c := snap.Config(u.device)
-		if c == nil || hidden[u.device] || c.RoomID != u.room && listedRoomOf(snap, u.device) != u.room {
+		if c == nil || hidden[u.device] || c.RoomID != u.room && listedRoomOf(snap, u.device) != u.room && !u.movedInto(u.device) {
 			return stepPart{verdict: partSkip, why: skipGone}
 		}
 		p := planned(nil, false)
@@ -413,7 +478,7 @@ func (u *stepUnit) statePart(snap *cubelan.Snapshot, hidden view.Hidden, d stepD
 	var members []cube.RFAddress
 	for _, rf := range d.Members {
 		c := snap.Config(rf)
-		if c == nil || hidden[rf] || u.moveFailed(rf) || u.room != 0 && c.RoomID != u.room && listedRoomOf(snap, rf) != u.room {
+		if c == nil || hidden[rf] || u.moveFailed(rf) || u.room != 0 && c.RoomID != u.room && listedRoomOf(snap, rf) != u.room && !u.movedInto(rf) {
 			continue
 		}
 		members = append(members, rf)
@@ -445,7 +510,8 @@ func (u *stepUnit) statePart(snap *cubelan.Snapshot, hidden view.Hidden, d stepD
 			continue
 		}
 		differs = append(differs, rf)
-		if seen := d.Seen[rf.String()]; seen != nil && !backup.SameState(now, seen) {
+		seen := d.Seen[rf.String()]
+		if seen != nil && !backup.SameState(now, seen) && !slices.ContainsFunc(d.Also, func(s *view.State) bool { return backup.SameState(now, s) }) {
 			changed = true
 		}
 	}
@@ -524,6 +590,14 @@ func stepCeiling(cost float64) float64 {
 	return runCeilingPct
 }
 
+// askConfig has the Cube give the device's C line again.
+func (u *stepUnit) askConfig(now time.Time) {
+	u.rt.queue.Enqueue(engine.Command{Lines: []cube.Message{cube.CmdConfig(u.device)}})
+	u.run.mu.Lock()
+	u.askedAt = now
+	u.run.mu.Unlock()
+}
+
 // resolve judges a step that was cut off, once the Cube has had time to
 // answer: what can be read is compared, the names, a move, the clock and
 // the portal are simply sent again.
@@ -551,21 +625,11 @@ func (u *stepUnit) resolve(ctx context.Context, now time.Time) {
 			case now.Sub(cutAt) >= times.silent:
 				unknown()
 			case u.kind == backup.StepDevice && (askedAt.IsZero() || now.Sub(askedAt) >= times.answer):
-				u.rt.queue.Enqueue(engine.Command{Lines: []cube.Message{cube.CmdConfig(u.device)}})
-				u.run.mu.Lock()
-				u.askedAt = now
-				u.run.mu.Unlock()
+				u.askConfig(now)
 			}
 			return
 		}
 		p := u.part(ctx, false)
-		// What the command cut off asked for is on no way: it counts as
-		// there only where the device shows it.
-		if u.kind == backup.StepDevice && p.verdict == partDone {
-			if st, open, err := u.plan(nil, false, false); err == nil && open {
-				p = stepPart{verdict: partSend, cmds: []engine.Command{st.Command}}
-			}
-		}
 		switch p.verdict {
 		case partWait:
 			return
@@ -587,6 +651,25 @@ func (u *stepUnit) resolve(ctx context.Context, now time.Time) {
 			u.state, u.d.Resent, u.d.CutAt = unitWaiting, true, time.Time{}
 			u.run.mu.Unlock()
 		}
+	case backup.StepMove:
+		// The C line is read again first: what the Cube took of the move
+		// may show in it.
+		if !snap.ConfigAt(u.device).After(cutAt) && now.Sub(cutAt) < times.silent {
+			if askedAt.IsZero() || now.Sub(askedAt) >= times.answer {
+				u.askConfig(now)
+			}
+			return
+		}
+		u.run.mu.Lock()
+		tried, from := u.attempts, u.d.From
+		u.run.mu.Unlock()
+		if tried >= stepTries {
+			u.done(unitFailed, "", asFailure(u.moveRefusal(from)))
+			break
+		}
+		u.run.mu.Lock()
+		u.state, u.d.CutAt = unitWaiting, time.Time{}
+		u.run.mu.Unlock()
 	default:
 		u.run.mu.Lock()
 		u.state, u.d.CutAt = unitWaiting, time.Time{}
@@ -640,17 +723,13 @@ func (u *stepUnit) heldBack() string {
 }
 
 func (u *stepUnit) send(ctx, after context.Context, gate func(runNext) bool, hooks runHooks) runSent {
+	// A judgement in next may have ended the step: nothing of it goes then.
+	if !u.pending() {
+		return runSent{}
+	}
 	p := u.part(ctx, true)
 	switch p.verdict {
 	case partDone:
-		// Nothing to send because a change on its way says so already is
-		// not yet shown: the step is judged as one that was sent.
-		if u.kind == backup.StepDevice {
-			if _, open, err := u.plan(nil, false, false); err == nil && open {
-				u.accepted(false)
-				return runSent{}
-			}
-		}
 		u.done(unitConfirmed, "", failure{})
 		return runSent{}
 	case partSkip:
@@ -660,6 +739,19 @@ func (u *stepUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		u.done(unitFailed, p.why, p.fail)
 		return runSent{}
 	case partWait:
+		// A clock step's read that got no answer from a Cube that is
+		// connected: after a few the step fails, and the restore goes on.
+		if u.kind == backup.StepClock && p.fail.Error != "" && u.rt.client.Connected() {
+			u.run.mu.Lock()
+			u.attempts++
+			tried := u.attempts
+			u.run.mu.Unlock()
+			if tried >= stepTries {
+				u.done(unitFailed, "", p.fail)
+				return runSent{}
+			}
+			return runSent{held: p.why, unanswered: true}
+		}
 		return runSent{held: p.why}
 	}
 	cost, slots := u.cost(p.cmds)
@@ -697,6 +789,11 @@ func (u *stepUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		if c := u.rt.client.Snapshot().Config(u.device); c != nil {
 			u.d.From = c.RoomID
 		}
+	}
+	// The C line names the room already: the links are there, and the list
+	// alone is to be written.
+	if u.kind == backup.StepMove && len(p.cmds) == 0 {
+		u.d.Linked = true
 	}
 	u.run.mu.Unlock()
 	// nothing went: the step is as before.
@@ -795,16 +892,35 @@ func (u *stepUnit) sendRadio(ctx, after context.Context, cmd engine.Command, wan
 		return sent
 	case o.discarded != nil:
 		u.done(unitFailed, "", asFailure(o.discarded))
+		u.followPart(after, cmd, res, before)
 	case o.cut:
 		u.run.mu.Lock()
 		u.state, u.d.CutAt = unitUnknown, time.Now()
 		u.run.mu.Unlock()
+		u.followPart(after, cmd, res, before)
 	default:
 		u.accepted(stale)
-		u.follow(after, cmd, before)
+		u.follow(after, cmd, before, true)
 		u.judge()
 	}
 	return runSent{cost: o.cost, unanswered: o.unanswered}
+}
+
+// followPart follows up the lines the Cube accepted of a command whose
+// later ones it discarded or did not answer: a next write is built on them.
+func (u *stepUnit) followPart(ctx context.Context, cmd engine.Command, res engine.Result, before *cube.DeviceConfig) {
+	n := 0
+	for i := range min(len(res.Replies), len(cmd.Lines)) {
+		if sr, err := cube.ParseSendResult(res.Replies[i].Data); err == nil && sr.Discarded {
+			break
+		}
+		n++
+	}
+	if n == 0 || u.kind != backup.StepDevice {
+		return
+	}
+	cmd.Lines = cmd.Lines[:n]
+	u.follow(ctx, cmd, before, false)
 }
 
 // accepted notes that the Cube took the step.
@@ -819,8 +935,9 @@ func (u *stepUnit) accepted(stale bool) {
 }
 
 // follow follows up and starts to confirm what the Cube accepted of cmd, as
-// the API does for a write.
-func (u *stepUnit) follow(ctx context.Context, cmd engine.Command, before *cube.DeviceConfig) {
+// the API does for a write. whole says that every line of the step's went:
+// only then the backup's week programme counts as the device's.
+func (u *stepUnit) follow(ctx context.Context, cmd engine.Command, before *cube.DeviceConfig, whole bool) {
 	rt := u.rt
 	if u.kind == backup.StepState {
 		u.run.mu.Lock()
@@ -849,7 +966,7 @@ func (u *stepUnit) follow(ctx context.Context, cmd engine.Command, before *cube.
 		}
 	}
 	want, _ := u.run.restore.file.Device(u.device)
-	if days {
+	if days && whole {
 		if prog, _, ok := rt.programOf(u.device); ok {
 			var w cube.WeekProgram
 			switch {
@@ -912,7 +1029,7 @@ func (u *stepUnit) write(after context.Context, cmd engine.Command) error {
 // transportError reports whether err says that the Cube did not answer,
 // not that it refused.
 func transportError(err error) bool {
-	return errors.Is(err, cubelan.ErrNotConnected) || errors.Is(err, cubelan.ErrReplyTimeout) || errors.Is(err, cubelan.ErrBusy) ||
+	return errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, cubelan.ErrNotConnected) || errors.Is(err, cubelan.ErrReplyTimeout) || errors.Is(err, cubelan.ErrBusy) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, engine.ErrSuperseded)
 }
 
@@ -928,7 +1045,9 @@ func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func(
 		u.run.mu.Lock()
 		from := u.d.From
 		u.run.mu.Unlock()
-		u.done(unitFailed, "", asFailure(refuse(409, codeRestoreMoveFailed, u.deviceName(), from, u.room)))
+		u.done(unitFailed, "", asFailure(u.moveRefusal(from)))
+		// For a Retry to leave the room the device is then in.
+		u.askConfig(time.Now())
 	}
 	// parted leaves the move to be sent again, both halves.
 	parted := func() {
@@ -1032,15 +1151,20 @@ func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func(
 	return runSent{cost: cost}
 }
 
+// owedLocked reports, under run.mu, whether the step is a move an abort
+// still has to finish: this run sent something of it, and it is neither
+// through nor over. A move that failed is owed nothing.
+func (u *stepUnit) owedLocked() bool {
+	open := u.state == unitWaiting || u.state == unitSending || u.state == unitUnknown && !u.d.CutAt.IsZero()
+	return u.kind == backup.StepMove && open && (u.d.Begun || u.d.Linked) && u.attempts > 0
+}
+
 // finish completes, after an abort, a move whose leave was accepted and
 // whose join or list did not get through: an abort does not part a move.
 // It reports whether it sent anything. The caller holds the Cube's locks.
 func (u *stepUnit) finish(after context.Context) bool {
 	u.run.mu.Lock()
-	// A move that failed is owed nothing.
-	owed := u.kind == backup.StepMove && (u.state == unitWaiting && (u.d.Left || u.d.Linked) ||
-		u.state == unitUnknown && !u.d.CutAt.IsZero() && u.d.Begun)
-	left := u.d.Left
+	owed, left := u.owedLocked(), u.d.Left
 	u.run.mu.Unlock()
 	if !owed || !u.rt.client.Connected() {
 		return false
@@ -1057,6 +1181,11 @@ func (u *stepUnit) finish(after context.Context) bool {
 	u.attempts++
 	u.run.mu.Unlock()
 	always := func() bool { return true }
+	if len(p.cmds) == 0 {
+		u.run.mu.Lock()
+		u.d.Linked = true
+		u.run.mu.Unlock()
+	}
 	u.sendMove(after, after, p, always, runHooks{}, func(why string) runSent {
 		u.run.mu.Lock()
 		u.state = unitUnknown
@@ -1121,31 +1250,41 @@ func (u *stepUnit) judge() {
 		u.state, u.why, u.d.Again = unitConfirmed, "", false
 	case expired && u.d.Again:
 		u.state, u.d.Again, u.d.Result, u.reported = unitWaiting, false, nil, false
+		if u.kind == backup.StepMove {
+			u.d.Linked = false // the C line does not name the room: both halves
+		}
 	case expired:
 		u.state = unitUnconfirmed
 	}
 }
 
 // resume judges, after a restart, what of the step was on its way: what
-// can be read is compared with what the Cube shows now, a move and the
-// names are sent again; once after a restart at most.
+// can be read is compared with what the Cube shows now, a move, the names,
+// the clock and the portal are sent again. A move or a device's step is
+// given up where it was on its way at a second restart too; what only
+// waits stays waiting.
 func (u *stepUnit) resume(readAt time.Time) {
 	times := u.s.opts.run.withDefaults()
 	u.judgeRead()
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
 	switch {
-	case u.state == unitSending || u.state == unitSent || u.state == unitUnknown && !u.d.CutAt.IsZero() || u.state == unitWaiting && u.d.Left:
+	case u.state == unitSending || u.state == unitSent || u.state == unitUnknown && !u.d.CutAt.IsZero():
 	default:
 		return
 	}
-	if u.d.Restarted {
+	again := u.kind == backup.StepNames || u.kind == backup.StepClock || u.kind == backup.StepPortal
+	if u.d.Restarted && !again {
 		if u.state == unitSent {
 			u.state, u.d.Again = unitUnconfirmed, false
-		} else {
-			u.state, u.why, u.d.CutAt = unitUnknown, stepRestart, time.Time{}
-			u.d.Result = &stepResult{Time: time.Now(), failure: asFailure(cubelan.ErrReplyTimeout)}
+			return
 		}
+		u.why, u.d.CutAt = stepRestart, time.Time{}
+		if u.kind == backup.StepMove {
+			u.partedLocked(u.rt.client.Budget())
+			return
+		}
+		u.state, u.d.Result = unitUnknown, &stepResult{Time: time.Now(), failure: asFailure(cubelan.ErrReplyTimeout)}
 		return
 	}
 	u.d.Restarted, u.d.Resent = true, false
