@@ -591,7 +591,7 @@ service (with no other server connected to that Cube):
 
 ```bash
 sudo -u _massimo massimo config
-sudo -u _massimo massimo status -sn <serial>
+sudo -u _massimo massimo cube status -sn <serial>
 ```
 
 Start it and follow the log:
@@ -609,7 +609,7 @@ then copy the file):
 
 ```bash
 curl --cacert massimo-ca.crt -H "Authorization: Bearer <token>" https://<box>.local:8099/api/v1/cubes
-massimo status -addr <proxy address>
+massimo cube status -addr <proxy address>
 ```
 
 and the web UI is at `https://<box>:8099/`;

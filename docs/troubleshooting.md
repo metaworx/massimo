@@ -97,7 +97,7 @@ the original software, `massimo serve`, FHEM, openHAB or another.
   For a `massimo` command:
 
   ```bash
-  massimo status -addr <serve-host>
+  massimo cube status -addr <serve-host>
   ```
 
   For the original software, pick the server's address in its Cube list.
@@ -123,13 +123,13 @@ the original software, `massimo serve`, FHEM, openHAB or another.
   in the Cube's ⋯ menu under System settings → Cubes, or:
 
   ```bash
-  massimo netconfig -addr <cube-ip> -reboot
+  massimo cube network -addr <cube-ip> -reboot
   ```
 
   A restart drops the radiograms the Cube has not delivered,
   and its rooms refuse commands for a while after it.
   On the box of a running `serve`, give the serial with `-sn`
-  ([`netconfig`](admin/cli.md)).
+  ([`cube network`](admin/cli.md)).
 
 ## The browser warns about the certificate
 
@@ -236,7 +236,7 @@ from an administrator PowerShell on Windows,
 Every other command takes it before its name:
 
 ```bash
-massimo -log-level debug watch
+massimo -log-level debug cube watch
 ```
 
 [Logs](admin/server.md#logs) has the formats and the rotation.

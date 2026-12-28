@@ -4,7 +4,8 @@ For an agent or a person at the Cube.
 The configuration API and the UI panels (temperatures, device settings, offsets,
 names, moves,
 week programmes) were written and tested against the fake Cube;
-the bytes match the protocol builders that `restore` already used on real thermostats.
+the bytes match the protocol builders
+that `cube restore` already used on real thermostats.
 Steps 1 to 7 were run against the API on real hardware on 2026-11-05
 and passed (docs/reports/write-test-2026-11-05.md);
 that run sent its writes with `curl`, not from the UI panels.
@@ -21,16 +22,16 @@ and record what happened.
   with `SN` set to its serial (in the Pi's `/etc/massimo/env`),
   in a room with one radiator thermostat and no wall thermostat,
   for example room 1 (RT 0a0105) or room 2 (RT 0a0102).
-- Everything below also works through the proxy: `status` and `backup`
+- Everything below also works through the proxy: `cube status` and `cube backup`
   use the proxy automatically with `MASSIMO_CUBE_<SN>_PROXY` set.
 
 ## Before
 
 ```bash
-go run ./cmd/massimo -show-hidden backup -sn "$SN" -out verify-before.yaml
+go run ./cmd/massimo -show-hidden cube backup -sn "$SN" -out verify-before.yaml
 ```
 
-Note the duty cycle and the free slots from `status`;
+Note the duty cycle and the free slots from `cube status`;
 every step below costs about 2 to 3 % duty cycle and must not be run with the
 duty cycle above 80 %.
 
@@ -40,7 +41,7 @@ Each step: do the change in the UI (Configure… in the tile's ⋯ menu)
 or with the curl line, wait for the answer in the panel, then run
 
 ```bash
-go run ./cmd/massimo -show-hidden backup -sn "$SN" -out verify-after.yaml && diff verify-before.yaml verify-after.yaml
+go run ./cmd/massimo -show-hidden cube backup -sn "$SN" -out verify-after.yaml && diff verify-before.yaml verify-after.yaml
 ```
 
 The diff must show exactly the intended change in the device's configuration
@@ -107,12 +108,12 @@ the Cube's answer (not discarded) and the `c:` re-read.
 
 A last backup and a diff against `verify-before.yaml` must be empty except for `taken_at`,
 the H line and the L line.
-`status` must show every real room ready.
+`cube status` must show every real room ready.
 Report: which steps passed, the log excerpts of any failure,
 the duty cycle before and after.
 
 ## Known limits
 
 - The Cube drops unanswered radiograms slowly (about one per half hour);
-  `status` shows them as pending.
+  `cube status` shows them as pending.
 - Nothing here changes room 255, the room for hidden devices, or its devices.

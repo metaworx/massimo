@@ -1302,7 +1302,7 @@ export interface Me {
 
 /** One command of a restore plan */
 export interface RestoreStep {
-  /** The step as massimo restore prints it */
+  /** The step as massimo cube restore prints it */
   what: string;
   /**
    * Sends radio commands, which cost budget; false for a Cube command (names,

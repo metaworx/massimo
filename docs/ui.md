@@ -1656,7 +1656,7 @@ a Cube serving one client at a time, or,
 for a Cube whose address lies outside this machine's networks (`other_network`
 of `docs/api-v1.md`), that the server reaches it only through a router,
 that a Cube without a DHCP lease uses 192.168.0.222,
-and the `massimo netconfig` line with its serial that gives it a fixed address,
+and the `massimo cube network` line with its serial that gives it a fixed address,
 which copies; the rooms the server still has stay under it.
 Without a Cube, it says that none is configured.
 For a role with `cubes` its button opens System settings → Cubes.
@@ -4127,7 +4127,7 @@ settings forms and have none of it.
   the Cube still holding the server's old connection (it lets go after up to
   about 40 minutes, or a reboot frees it), or the Cube busy with another client;
   for a Cube not connected whose address lies outside this machine's networks
-  (`other_network`), a notice as on Rooms, with the `netconfig` line;
+  (`other_network`), a notice as on Rooms, with the `cube network` line;
   and where discovery finds a Cube with a fixed address at another one
   (`found_elsewhere`), a notice with both addresses and since when,
   and **Use the found address** and **Follow discovery**,
@@ -4264,7 +4264,7 @@ settings forms and have none of it.
   which serves that row again with its settings and history (`removed`,
   `restore`);
   under a Cube whose address lies outside this machine's networks (`other_network`),
-  a notice as on Rooms, with the `netconfig` line;
+  a notice as on Rooms, with the `cube network` line;
   each Massimo proxy with its address,
   the Cube it serves and the Massimo server serving it,
   its name a link to the address its announcement gives (`host` of `docs/api-v1.md`),

@@ -1050,7 +1050,7 @@ the tests that still swap one,
 such as `TestWallReset` its `wallSilence` and `cmd/massimo`'s apt tests `healthEvery`,
 are on their package's `serialTests`.
 The network configuration's reads and writes take `cubelan.NetWaits`,
-which `massimo netconfig` leaves 0.
+which `massimo cube network` leaves 0.
 Its tests against the fake Cube give the calls it answers deadlines of half a second,
 scaled, and 5 s for a restart;
 the calls it leaves unanswered get short waits of their own (`silentWaits`),

@@ -21,7 +21,7 @@ queue per Cube) and serves a JSON API: `/api/v1/cubes`,
 `PUT …/devices/{rf}/lock` with `{"locked":false}` for the key lock,
 `/backup?format=yaml`,
 `POST …/restore/plan` and `POST …/restore` to restore a backup the way
-`massimo restore` does (plan first, then send;
+`massimo cube restore` does (plan first, then send;
 `GET …/restore` for the progress), and `/events` as server-sent events;
 see [docs/api-v1.md](../api-v1.md) and the OpenAPI description in
 [docs/api-v1-openapi.yaml](../api-v1-openapi.yaml).
@@ -78,7 +78,7 @@ and every command the proxy passes on to it;
 the level is read at the start,
 and a change in the settings file waits for the next restart, as listed below.
 Every other command takes `-log-level` before its name,
-`massimo -log-level debug watch`.
+`massimo -log-level debug cube watch`.
 
 ## Restart, reboot and reload
 
@@ -187,7 +187,7 @@ with its duty cycle and free slots.
 `serve` asks each Cube for its device list every 10 seconds (`-poll`),
 as the original software does: the Cube answers it from its memory,
 without radio time.
-`-poll 0` asks never, as `watch -poll 0` does:
+`-poll 0` asks never, as `cube watch -poll 0` does:
 the server then reads the device list with each connection's greeting,
 the periodic refresh's (`-refresh`) and a refresh's through the API among them,
 for a test that wants no line of the server's own between its steps
@@ -302,7 +302,7 @@ and announces itself on it at once.
 - A Cube that already has a client (for example this server) accepts no second
   one and drops the connection attempt silently,
   so a test connection from elsewhere times out instead of being refused.
-  Test through the proxy instead: `massimo status -addr <proxy address>`.
+  Test through the proxy instead: `massimo cube status -addr <proxy address>`.
 
 ## Resource use
 

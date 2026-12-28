@@ -3858,7 +3858,7 @@ paths:
           schema: {type: string, enum: [json, yaml], default: json}
       responses:
         "200":
-          description: The backup, as massimo backup writes it
+          description: The backup, as massimo cube backup writes it
           content:
             application/json:
               schema: {type: object, description: "See internal/backup for the structure"}
@@ -4059,7 +4059,7 @@ paths:
       summary: What restoring a backup would send
       x-capability: restore
       description: |
-        The dry run of massimo restore: the backup in the body (JSON or
+        The dry run of massimo cube restore: the backup in the body (JSON or
         YAML, which may be edited by hand) is compared with the Cube and
         the steps a restore would send are answered, with the notes
         (devices to pair again), the radio commands and about what they
@@ -7197,7 +7197,7 @@ components:
   requestBodies:
     Backup:
       required: false
-      description: Left empty with backup=<id>; else a backup file as GET …/backup or massimo backup writes it, which may be edited by hand; at most 1 MB. A body that does not start with a brace is read as YAML whatever the Content-Type.
+      description: Left empty with backup=<id>; else a backup file as GET …/backup or massimo cube backup writes it, which may be edited by hand; at most 1 MB. A body that does not start with a brace is read as YAML whatever the Content-Type.
       content:
         application/json:
           schema: {type: object, description: "See internal/backup for the structure"}
@@ -8217,7 +8217,7 @@ components:
       description: One command of a restore plan
       required: [what, radio]
       properties:
-        what: {type: string, description: The step as massimo restore prints it}
+        what: {type: string, description: The step as massimo cube restore prints it}
         radio: {type: boolean, description: "Sends radio commands, which cost budget; false for a Cube command (names, NTP, time zone)"}
         device: {type: string, description: "The device the command addresses, when it has one"}
         room: {type: integer, description: "The room woken up before the command, when there is one"}

@@ -462,8 +462,8 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
 The Cube serves a single TCP connection on port 62910.
 A second client, from the same or another computer,
 waits until the first one closes its connection or times out (observed with
-`massimo serve` holding the connection: `backup`,
-`status` and the original software all hung until `serve` was stopped).
+`massimo serve` holding the connection: `cube backup`,
+`cube status` and the original software all hung until `serve` was stopped).
 Every client therefore either shares one connection or takes turns,
 which is why Massimo's server should also act as a Cube for other clients.
 A turn wants a pause (2026-12-08, Cube firmware 1.1.3):
@@ -659,7 +659,7 @@ and 3 per device it does not (AP ClockWakeup v1.3, D19-D).
 
 ### Verified on hardware with Massimo (2026-11-04, Cube JEQ…, live devices)
 
-Through `massimo restore` on a radiator thermostat:
+Through `massimo cube restore` on a radiator thermostat:
 0x11 preset temperatures (eco 17 → 16.5 shown on the device),
 0x10 week program (one day), 0x12 valve settings (boost 5 → 10 min,
 shown as 600 s on the device), each after a `z:` room wakeup;
@@ -1279,9 +1279,9 @@ and then DHCP again):
   and refused a TCP connection from another subnet.
   `massimo discover` takes gateway,
   netmask and DNS from `N` and only the DHCP flag from `c`;
-  `massimo netconfig` shows both, labelled.
+  `massimo cube network` shows both, labelled.
 - `C` writes the configuration; its payload is exactly the `c` reply's layout.
-  The frame as the software sent it and `massimo netconfig` sends it:
+  The frame as the software sent it and `massimo cube network` sends it:
 
       bytes 0..7   "eQ3Max*\0" bytes 8..17  the Cube's serial,
       padded with '*' (never "**********") byte 18      'C' bytes 19..22 ip
@@ -1304,34 +1304,35 @@ and then DHCP again):
 - The software sends `R` (reboot, with the serial) right after `C`.
   After the static write the Cube answered `R` with `02` from the new address;
   after the DHCP write the `R`s went unanswered because the Cube was already restarting.
-  `massimo netconfig` sends `R` after a status `01` only,
+  `massimo cube network` sends `R` after a status `01` only,
   waits a second for its answer and goes on without one.
 - `R` alone restarts the Cube, which frees one that still holds a dead session
   ("Lessons from the hardware days", 2026-11-13).
   Massimo sends it only on a person's word, since a restart drops the radiograms
   the Cube has not delivered: **Reboot the Cube** in System settings → Cubes,
   `POST /api/v1/cubes/{sn}/reboot` from the server's discovery socket,
-  and `massimo netconfig -reboot`.
+  and `massimo cube network -reboot`.
 - After the move, the original software's own network dialogue failed to look
   the Cube up again although the `I` replies arrived,
   so it could not set DHCP back in the same run; a restart of the software did.
-  `massimo netconfig` finds the Cube again with `N` (at the old address,
+  `massimo cube network` finds the Cube again with `N` (at the old address,
   at the new one and, after a DHCP write,
   as a broadcast with the serial) and reads `c` from the address that answered,
   allowing a few seconds for the restart.
 
-Run of `massimo netconfig` against the same Cube (2026-11-06, firmware 1.1.3):
+Run of `massimo cube network` against the same Cube
+(2026-11-06, firmware 1.1.3):
 a static write got status `01`, the `R` after it status `02`,
 and the re-read after the restart answered at once at the same address with mode static.
 A DHCP write got status `02` and the Cube restarted;
 it answered pings again about 30 to 40 s after the write and then reported DHCP
 at its lease, with the static values written before as the stored fallback.
-`netconfig` therefore waits up to 60 s after a DHCP write or a status `02`,
+`cube network` therefore waits up to 60 s after a DHCP write or a status `02`,
 sending `N` every 2.5 s (unicast to the old and new addresses,
 broadcast with the serial).
 
 Because the serial selects the Cube, `C` also works as a broadcast,
-the way back for a Cube on a wrong address (`netconfig -sn <serial> -broadcast -dhcp`).
+the way back for a Cube on a wrong address (`cube network -sn <serial> -broadcast -dhcp`).
 It first sends `c` the same way and, when the Cube answers,
 writes its stored addresses and encryption flag back with only the DHCP flag changed;
 without an answer it sends zeros for the addresses,
