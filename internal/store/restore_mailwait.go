@@ -27,8 +27,9 @@ func (r *restorer) keepMailStanding(ctx context.Context) error {
 
 // readableMailWaits writes every time the restore brought as the store
 // writes one, since the waits are compared as text. One that cannot be read,
-// which would refuse its account until the box writes its password, becomes
-// a wait from the restore.
+// or lies further out than a wait that starts now ends, becomes a wait from
+// the restore: either would refuse its account until the box writes its
+// password. The live waits, noted before, are not touched by it.
 func (r *restorer) readableMailWaits(ctx context.Context) error {
 	rows, err := r.tx.QueryContext(ctx, `SELECT id, password_mail_from FROM main.users WHERE password_mail_from IS NOT NULL`)
 	if err != nil {
@@ -42,8 +43,9 @@ func (r *restorer) readableMailWaits(ctx context.Context) error {
 		if err := rows.Scan(&id, &at); err != nil {
 			return err
 		}
-		want := r.s.mailWaitEnd()
-		if t := parseTime(at); !t.IsZero() {
+		end := r.s.now().Add(MailPasswordHold)
+		want := formatTime(end)
+		if t := parseTime(at); !t.IsZero() && !t.After(end) {
 			want = formatTime(t)
 		}
 		if want != at.String {

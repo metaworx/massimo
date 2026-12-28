@@ -383,8 +383,9 @@ func TestMailWaitAfterARestore(t *testing.T) {
 	ctx := t.Context()
 	var (
 		past  = "2000-01-01T00:00:00.000Z"
-		later = "2030-01-01T00:00:00.000Z"
-		at    = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+		later = "2026-12-01T20:00:00.000Z"
+		at    = time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+		far   = "2030-01-01T00:00:00.000Z"
 	)
 	// run restores a backup taken after of, into the store as since leaves
 	// it; want is the user's time, zero with waits false
@@ -430,9 +431,20 @@ func TestMailWaitAfterARestore(t *testing.T) {
 		},
 		// read as the store reads it, and compared as the store writes it
 		"a time of another offset in the backup": {
-			of:    func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, "2030-01-01T02:00:00+02:00") },
-			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, "2030-01-01T01:00:00.000Z") },
-			want:  time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC),
+			of:    func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, "2026-12-01T21:00:00+02:00") },
+			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, later) },
+			want:  at,
+		},
+		// no write starts a wait that ends later than one begun now
+		"a time in the backup further out than any wait": {
+			of:    func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, far) },
+			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, past) },
+			waits: true,
+		},
+		"a live time further out, as a clock set back leaves one": {
+			of:    func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, later) },
+			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, far) },
+			want:  time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
 		},
 		"another password": {
 			of: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, past) },
@@ -534,18 +546,21 @@ func TestMailWaitAfterARestoreIntoAnotherStore(t *testing.T) {
 func TestMailNoWaitAfterAnExemptRestore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	const soon, late = "2030-01-01T00:00:00.000Z", "2031-01-01T00:00:00.000Z"
-	at := func(year int) time.Time { return time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC) }
+	const soon, late, far = "2026-12-01T18:00:00.000Z", "2026-12-01T20:00:00.000Z", "2031-01-01T00:00:00.000Z"
+	at := func(hour int) time.Time { return time.Date(2026, 12, 1, hour, 0, 0, 0, time.UTC) }
+	// stands for a wait from the restore
+	restored := time.Unix(1, 0)
 	for name, c := range map[string]struct {
 		backup, live string
 		want         time.Time
 	}{
-		"none":              {},
-		"the live one runs": {live: soon, want: at(2030)},
-		"the backup's runs": {backup: soon, want: at(2030)},
-		"the live is later": {backup: soon, live: late, want: at(2031)},
-		"the backup later":  {backup: late, live: soon, want: at(2031)},
-		"an unreadable one": {backup: "soon", want: at(1999)},
+		"none":                                   {},
+		"the live one runs":                      {live: soon, want: at(18)},
+		"the backup's runs":                      {backup: soon, want: at(18)},
+		"the live is later":                      {backup: soon, live: late, want: at(20)},
+		"the backup later":                       {backup: late, live: soon, want: at(20)},
+		"an unreadable one":                      {backup: "soon", want: restored},
+		"the backup's further out than any wait": {backup: far, live: soon, want: restored},
 	} {
 		t.Run("on the box, "+name, func(t *testing.T) {
 			t.Parallel()
@@ -565,8 +580,7 @@ func TestMailNoWaitAfterAnExemptRestore(t *testing.T) {
 			if _, err := b.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, OnBox: true}); err != nil {
 				t.Fatal(err)
 			}
-			// 1999 stands for a wait from the restore
-			if c.want.Equal(at(1999)) {
+			if c.want.Equal(restored) {
 				c.want = b.day()
 			}
 			b.is(t, "restored", u.ID, c.want)

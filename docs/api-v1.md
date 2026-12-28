@@ -5688,8 +5688,9 @@ who made or signed the backup plays no part.
   one the server does not have, or has removed,
   one whose password the restore changes,
   and one it makes an owner.
-- No time from a backup shortens a wait.
-  One that cannot be read counts as 24 hours from the restore.
+- No time from a backup shortens the server's own wait.
+  One that cannot be read, or lies more than 24 hours after the restore,
+  counts as 24 hours from the restore.
 
 Two restores start no wait at all:
 
