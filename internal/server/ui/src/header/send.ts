@@ -19,7 +19,10 @@ import { can } from "../shared/me";
  * list and says what it found in the page's toast (showToast of
  * components.js): Cubes found with Show, which opens them in System
  * settings for a role with cubes, as their entries in the list do; a
- * failure in red, for longer.
+ * search that failed in red, for longer. A list that cannot be read
+ * after the search leaves it gone well: what was found is said, then why
+ * (as shared/action.ts says it), for as long as a failure, with Show
+ * where the list as it stood holds one of those found.
  */
 export async function discoverCubes(): Promise<void> {
   if (discovery.running) return;
@@ -28,11 +31,21 @@ export async function discoverCubes(): Promise<void> {
   try {
     const res = await api<Discovery | null>("POST", "api/v1/cubes/discover");
     if (!stillSession(sn)) return; // an answer after a sign-out reloads nothing and says nothing
-    await loadCubes();
+    let unread = "";
+    try {
+      await loadCubes();
+    } catch (e) {
+      unread = " " + t("msg.cannotLoad", { error: (e as Error).message });
+    }
     if (!stillSession(sn)) return;
-    const n = ((res && res.found) || []).filter((c) => !isConfigured(c)).length;
-    const show = n && can("cubes") ? { label: t("discover.show"), run: showFound } : null;
-    showToast(n ? tn("discover.found", n) : t("discover.none"), { ms: 8000, action: show });
+    const found = ((res && res.found) || []).filter((c) => !isConfigured(c));
+    const n = found.length;
+    // Show opens the list's found Cubes: none of these in it, nothing to show
+    const listed = found.some((c) => state.found.some((f) => f.serial === c.serial));
+    const show = listed && can("cubes") ? { label: t("discover.show"), run: showFound } : null;
+    let said = n ? tn("discover.found", n) : t("discover.none");
+    if (unread) said = said.replace(/\.?$/, ".") + unread; // "found" ends without a stop
+    showToast(said, { ms: unread ? 15000 : 8000, action: show });
   } catch (e) {
     if (!stillSession(sn)) return;
     showToast(t("discover.failed", { error: (e as Error).message }), { ms: 15000, tone: "bad" });
