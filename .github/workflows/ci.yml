@@ -1779,9 +1779,9 @@ jobs:
       # The check for serials, MACs and radio addresses (tools/identifiers)
       # reads the project's documents and changelog too, which a change to
       # documents alone does not run Vet and test for (What to test).
-      # setup-go's cache off: the job builds one small package and ends
-      # early, and so saved setup-go's cache for every job, 13 MB of it
-      # (AP TestSpeed, D10-A).
+      # setup-go's cache off: the job builds little and ends early, and so
+      # saved setup-go's cache for every job, 13 MB of it (AP TestSpeed,
+      # D10-A).
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -1789,10 +1789,15 @@ jobs:
           cache: false
       - name: Identifiers
         run: MASSIMO_ENV_FILE=/dev/null go test ./tools/identifiers
+      # The web UI's bundle, which the command line's test below compiles
+      # massimo with.
+      - uses: ./.github/actions/ui-bundle
       # The documents' links and cited headings, and the settings' rows
       # (tools/doccheck; GUIDELINES/project/CI.md, section 4), here as
       # scripts and not Go tests, so that a change of documents alone stays a cheap run. Each
-      # first tests itself on a throwaway repository.
+      # first tests itself on a throwaway repository. Last the command
+      # line's page against the program (make cli-docs), a Go test, since
+      # it reads the program's own commands and flags.
       - name: Documents
         run: |
           python3 tools/doccheck/links.py --self-test
@@ -1801,6 +1806,7 @@ jobs:
           python3 tools/doccheck/headings.py
           python3 tools/doccheck/settings.py --self-test
           python3 tools/doccheck/settings.py
+          MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '^TestCommandReference' ./cmd/massimo/
       # HEAD..HEAD, an empty range, reads no commit message: a push to main,
       # and a pull request of Dependabot's, whose messages cannot take the
       # project's form (GUIDELINES/project/CI.md, "Dependabot and the
