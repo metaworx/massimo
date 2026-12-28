@@ -3022,8 +3022,8 @@ and a change taken after it takes the message away with the line's failure:
   a new password typed is marked as the display name is,
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
-- **Second factor (2FA)**, for a user with a password or a second factor, or who
-  needs one (AP SecondFactor v1.14, Blocks 7 and 18),
+- **Second factor (2FA)**, for a user with a password, a second factor or an
+  account at a provider, or who needs one (AP SecondFactor v1.14, Blocks 7 and 18),
   a fold of the same kind as Change password that says whether it is on.
   Its summary says where the factor stands, in a badge beside the title
   as Change password's has one: "active" in green where the user has a factor,

@@ -1193,6 +1193,7 @@ answers its code with `502`:
 | `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_accounts_role` | 409 | – | a restricted backup's role, missing here by its key, is one this box holds under another role key |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
@@ -2511,7 +2512,7 @@ A password that matched does not always give what it was sent for
 |---|---|
 | has a second factor, a code of an authenticator app (docs/store.md section 6, "The second factor") | the factor's code (`second` `totp`) |
 | has none, and the factor was reset ("One-time codes") | the one-time code (`second` `setup_code`), whether or not the code is still good |
-| has none, needs one ("Needing a second factor"), has never signed in, and no one-time code was ever made for them | setting one up (`second` `enrol`) |
+| has none, needs one ("Needing a second factor"), has never signed in, no one-time code was ever made for them and no password of theirs removed | setting one up (`second` `enrol`) |
 | anyone else, one whose one-time code a manager made among them | none: the session, limited where the user needs a factor and has none |
 
 The password asked again (`"purpose": "proof"`) takes only the first row:
@@ -2955,7 +2956,8 @@ and `the role <key> lies beyond the maximum of its integration`.
 A `password` is held to the rule of `POST`,
 before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
-a password set by someone else ends the user's sessions;
+a password set by someone else ends the user's sessions, in the one write:
+where they cannot be ended, the password stays as it was;
 an empty password removes it.
 Every password stored, one's own or another's, a plain one or a record,
 also voids what was given or begun with the old one
@@ -3158,6 +3160,8 @@ No code is needed
   `GET /api/v1/me` says so.
   Such a user takes no code for later either, or whoever holds the provider
   sign-in could unlock everything with it.
+  A user whose password was removed, by themselves or another,
+  does not count as signing in only through a provider.
 
 An API key, and a session made from one, needs the code whatever its mark:
 a key and the password must not tie a phone to the account.
@@ -9517,6 +9521,8 @@ without `accounts_confirm`, the `hash` of the list its plan showed,
 and `server_restore_accounts_changed` where the list is another now;
 `server_restore_accounts_no_users` where the server has no user
 and the accounts would be its only ones, without a password.
+`server_restore_accounts_role` refuses `users`, in the plan too,
+where a role the backup would add is one this server holds under another role key.
 
 #### A new box from a backup
 

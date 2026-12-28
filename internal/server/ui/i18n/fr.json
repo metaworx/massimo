@@ -469,6 +469,7 @@
   "err.server_restore_accounts_unconfirmed": "cette sauvegarde est antérieure à la clé de ce boîtier : les utilisateurs, la connexion et les intégrations n'en reviennent que sans aucun moyen de se connecter, une fois la liste confirmée",
   "err.server_restore_accounts_changed": "ce qui reviendrait n'est plus la liste confirmée ; relisez-la",
   "err.server_restore_accounts_no_users": "les comptes reviendraient sans mot de passe, et ce serveur n'a aucun utilisateur : il demanderait une connexion que personne n'a ; ajoutez d'abord son propriétaire",
+  "err.server_restore_accounts_role": "un rôle de cette sauvegarde est un rôle que ce boîtier a sous une autre clé de rôle : ses comptes modifieraient ce rôle, les utilisateurs et la connexion n'en reviennent donc pas",
   "err.server_restore_restricted": "cette sauvegarde est antérieure à la clé de ce boîtier ; rien de ce qu'elle contient qui donne accès n'est restauré : son fichier d'environnement, ses fichiers TLS et son identité restent exclus",
   "err.server_identity_key_bad": "cela ne se lit pas comme un fichier de clé : indiquez le texte de identity.key",
   "err.server_restore_no_owner": "la sauvegarde n'a pas de propriétaire : restaurer ses utilisateurs et la connexion laisserait ce serveur sans propriétaire",
