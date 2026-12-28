@@ -3,8 +3,8 @@
 
 package server
 
-// Who or what changed a setpoint (AP SetpointHistory v1.2, Blocks 3 and
-// 4): the source of an RT's or WT's state event whose mode, setpoint or
+// Who or what changed a setpoint (AP SetpointHistory v1.4, Blocks 3, 4
+// and 8): the source of an RT's or WT's state event whose mode, setpoint or
 // holiday end differs from the last known one, decided by the pump when
 // it sees the change, and stored with the row (set_by). In this order:
 //
@@ -13,14 +13,17 @@ package server
 //     time it was not watched;
 //  3. "end", a boost or a holiday that ran out;
 //  4. "unseen" again, for the mode's row that completes an unseen
-//     setpoint's;
+//     change's;
 //  5. "window", a contact of the room opened or closed just before;
 //  6. "program", a switch point of the device's week programme;
-//  7. "device": none of these, so by elimination someone or something at
+//  7. "linked", the work of another RT's or WT's week programme in the
+//     room: the setpoint follows that device's, or is set back by it;
+//  8. "device": none of these, so by elimination someone or something at
 //     the device.
 //
-// Every setpoint change of an RT or WT therefore has a source. 3 to 7
-// name nobody: no user, no address and no command.
+// Every setpoint change of an RT or WT therefore has a source. 3 to 8
+// name nobody: no user, no address and no command. 7 names the other
+// device (the summary's partner).
 
 import (
 	"context"
@@ -36,25 +39,33 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
-// The rules' times. Each starts at 5 minutes and is not measured: AP
-// SetpointHistory, Block 1 measures them at real devices.
+// The rules' times, measured at real devices where they say so
+// (docs/cube-protocol.md, "How devices report"; AP SetpointHistory,
+// Block 1).
 const (
 	// askedKept is how long a request is kept after its send (asked.go).
-	// It starts at defaultConfirmWithin.
+	// It is defaultConfirmWithin; a sent setpoint mostly showed within
+	// seconds.
 	askedKept = 5 * time.Minute
 	// switchWithin is how far from a switch point of its week programme a
-	// setpoint change still counts as the programme's.
+	// setpoint change still counts as the programme's. The devices of a
+	// room switched up to 3 minutes apart.
 	switchWithin = roomorder.Grace
 	// contactWithin is how long after a contact opened or closed a
-	// setpoint change still counts as the window's.
+	// setpoint change still counts as the window's. Not measured.
 	contactWithin = 5 * time.Minute
-	// unseenSecondRowWithin is how long after an unseen setpoint's row the
-	// mode's row still completes it: a device reports its mode with its
-	// next report, about 45 s later. The other sources need no such rule:
-	// a mode's row that nothing else explains reads "device", which is
-	// right after a window's or a programme's, neither of which changes
-	// the mode.
-	unseenSecondRowWithin = 2 * time.Minute
+	// linkedWithin is how long after a week programme's switch another
+	// device's change to the same setpoint, or the switching device's
+	// change back, still counts as the programme's passed on. Measured at a
+	// real Cube: the other device showed it up to 3 minutes after.
+	linkedWithin = 5 * time.Minute
+	// unseenSecondRowWithin is how long after a device's unseen change a
+	// row of its mode alone still completes it. A Cube that restarted
+	// shows a WT in manual as auto first, and its mode 140 to 290 s later:
+	// nobody touched it. The other sources need no such rule: a mode's row
+	// that nothing else explains reads "device", which is right after a
+	// window's or a programme's, neither of which changes the mode.
+	unseenSecondRowWithin = 6 * time.Minute
 )
 
 // knownRetry is how soon a failed read of the last known states is tried
@@ -71,9 +82,10 @@ type lastKnown struct {
 	// server did not watch the device: its disconnect, the server's
 	// start, a time without a valid state, or one hidden.
 	gap bool
-	// unseenAt is when an unseen setpoint's row came without a mode, for
-	// the mode's row that completes it; zero where none is open. A
-	// request's needs none: the record keeps it (asked.go).
+	// unseenAt is when an unseen change's row came, for the row of the
+	// mode alone that completes it; zero where none came, or a row changed
+	// the mode since. A setpoint's row in between and another gap leave it.
+	// A request's needs none: the record keeps it (asked.go).
 	unseenAt time.Time
 	// switched is the switch point of the week programme, in the device's
 	// time, whose temperature a change arrived at already: it explains no
@@ -82,6 +94,39 @@ type lastKnown struct {
 	// beforeWindow is the setpoint from before the window that is open,
 	// nil for none, or where the opening was not seen.
 	beforeWindow *float64
+	// by, at and left are the last setpoint change's source, its time by
+	// the server's clock, and the setpoint it left, nil where not known.
+	by   string
+	at   time.Time
+	left *float64
+	// switchedAt is when the week programme's switch that this change is
+	// the work of was seen: its own, or for a device that follows another
+	// one that one's; zero for every other change, a set-back one too.
+	switchedAt time.Time
+	// point is the switch point of the device's own programme that this
+	// change arrived at, in its time; zero where there is none, or it was
+	// still ahead (switched).
+	point time.Time
+	// room is the room that by to since are of.
+	room uint8
+	// since is from when on the server has watched the device hold its
+	// setpoint: its last change, its first sight or the end of a gap.
+	since time.Time
+}
+
+// changed keeps a setpoint change from left, made by by at at; switchedAt
+// as in lastKnown.
+func (k *lastKnown) changed(by string, at time.Time, left *float64, switchedAt time.Time) {
+	k.by, k.at, k.left, k.since, k.switchedAt, k.point = by, at, left, at, switchedAt, time.Time{}
+}
+
+// placed forgets the last setpoint change of a device that is in another
+// room now: it says nothing of that room's devices.
+func (k *lastKnown) placed(room uint8, at time.Time) {
+	if k.room != room {
+		k.changed("", time.Time{}, nil, time.Time{})
+		k.room, k.since = room, at
+	}
 }
 
 // settingOf is the part of st that a setpoint change is about.
@@ -157,25 +202,26 @@ func (rt *runtime) unwatched(at time.Time) {
 		rt.lost, rt.lostAt = true, at
 	}
 	for _, k := range rt.known {
-		k.gap, k.unseenAt = true, time.Time{}
+		k.gap = true
 	}
 }
 
 func (rt *runtime) unwatchedDevice(rf cube.RFAddress) {
 	if k := rt.known[rf]; k != nil {
-		k.gap, k.unseenAt = true, time.Time{}
+		k.gap = true
 	}
 }
 
 // watched ends, at a connection, the gap of the devices the Cube holds
 // the last known mode, setpoint and holiday end for: their first valid
 // state after it has been seen, those that did not change having sent no
-// event. One that differs was not handled, a hidden device's, and stays
-// unseen. After a gap longer than contactWithin, when a contact that
-// shows another state changed is not known, so no change from before the
-// connection is a recent one (windows); after a shorter one every change
-// is within its own length of its time, one seen before it too. A
-// routine reconnect (the refresh) reports no disconnect and is no gap.
+// event. at is the server's time. One that differs was not handled, a
+// hidden device's, and stays unseen. After a gap longer than
+// contactWithin, when a contact that shows another state changed is not
+// known, so no change from before the connection is a recent one
+// (windows); after a shorter one every change is within its own length of
+// its time, one seen before it too. A routine reconnect (the refresh)
+// reports no disconnect and is no gap.
 func (rt *runtime) watched(at time.Time) {
 	if rt.lost && at.Sub(rt.lostAt) > contactWithin {
 		// The contacts' times are the snapshot's, by this host's clock.
@@ -187,7 +233,13 @@ func (rt *runtime) watched(at time.Time) {
 		if st, ok := snap.State(rf); ok && st.Valid {
 			now := settingOf(view.StateOf(st))
 			if len(view.Changes(&k.state, &now)) == 0 {
+				if k.gap {
+					k.since = at
+				}
 				k.gap = false
+				if c := snap.Config(rf); c != nil {
+					k.placed(c.RoomID, at)
+				}
 			}
 		}
 	}
@@ -216,11 +268,15 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	k := rt.known[e.Device]
 	if k == nil {
 		// Nothing to differ from: a new device, or none in the log.
-		rt.knownAs(e.Device, &lastKnown{state: now})
+		rt.knownAs(e.Device, &lastKnown{state: now, since: s.now(), room: c.RoomID})
 		return askedBy{}, false
 	}
 	before, gap := k.state, k.gap
 	k.state, k.gap = now, false
+	if gap {
+		k.since = s.now()
+	}
+	k.placed(c.RoomID, s.now())
 	rebase(ev, before, now)
 	// The values that changed and are there now: an end that left with the
 	// holiday's mode asks nothing.
@@ -244,7 +300,9 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	setpoint := slices.Contains(changed, fieldSetpoint)
 	mode := slices.Contains(changed, fieldMode)
 	unseenAt := k.unseenAt
-	k.unseenAt = time.Time{}
+	if mode {
+		k.unseenAt = time.Time{}
+	}
 	// The switch point a setpoint arrives at is used by this change,
 	// whatever its source: a turn back to its temperature later is not the
 	// programme's.
@@ -258,9 +316,13 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		}
 	}
 	if who, ok := rt.asked.claim(e.Device, changed, st); ok {
+		if setpoint {
+			k.changed(who.by, s.now(), before.Setpoint, time.Time{})
+		}
 		return who, true
 	}
-	var by string
+	var by, partner string
+	var switchedAt time.Time
 	switch {
 	case gap:
 		// When it happened is not known, so what the time would say of it
@@ -268,23 +330,126 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		by = setByUnseen
 	case rt.ended(snap, e.Device, changed, before, now):
 		by = setByEnd
-	case !setpoint && now.Mode != cube.ModeBoost && !unseenAt.IsZero() && s.now().Sub(unseenAt) <= unseenSecondRowWithin:
+	case mode && len(changed) == 1 && now.Mode != cube.ModeBoost && !unseenAt.IsZero() && s.now().Sub(unseenAt) <= unseenSecondRowWithin:
 		return askedBy{by: setByUnseen}, true
 	case setpoint && !mode && recent && windowMoved(c, k, before, now, open, rt.programNow(snap, e.Device)):
 		by = setByWindow
 	case !mode && switching:
-		by = setByProgram
+		by, switchedAt = setByProgram, s.now()
 	default:
 		// What is left while the server watched: a turn of the wheel or a
 		// press at this device or a linked one, a window an RT saw by
 		// itself, without a contact, which nothing here tells apart, or
 		// something the rules missed.
 		by = setByDevice
+		if setpoint && !mode {
+			if other, at, ok := s.linkedTo(rt, snap, e.Device, k, *now.Setpoint); ok {
+				by, partner, switchedAt = setByLinked, other.String(), at
+			}
+		}
 	}
-	if by == setByUnseen && setpoint && !mode {
+	if by == setByUnseen {
 		k.unseenAt = s.now()
 	}
-	return askedBy{by: by}, true
+	if setpoint {
+		k.changed(by, s.now(), before.Setpoint, switchedAt)
+		if by == setByProgram {
+			k.point = point
+		}
+	}
+	return askedBy{by: by, partner: partner}, true
+}
+
+// linkedTo is the RT or WT of rf's room whose week programme rf's change
+// to the setpoint to is the work of, the WT first where more than one
+// is, with the time of the switch that rf follows (lastKnown.switchedAt),
+// and whether there is one; k is what is known of rf, from before the
+// change. Both are in auto, and the other is watched and holds to:
+//
+//   - rf follows it: it came to to by its own programme, or by following
+//     another one's, whose switch is at most linkedWithin ago, nobody
+//     turned rf away since, and rf's own programme did not switch to to
+//     about now: that switch is used (lastKnown.switched), so that the
+//     change is a hand's turn back to it;
+//   - rf is set back: rf's own programme switched it away from to at most
+//     linkedWithin ago, the other held to all the time, and its own
+//     programme says to, at that switch point too. One that holds to only because it has not
+//     switched yet does not count: the devices of a room with one
+//     programme switch minutes apart, and a hand turns one back.
+//
+// Where both rows come from one reading, rf's may be handled first: a
+// device that the snapshot shows at to by its own programme counts too.
+func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, k *lastKnown, to float64) (cube.RFAddress, time.Time, bool) {
+	if k.room == 0 || !autoRules(snap, rf, k.state) {
+		return 0, time.Time{}, false
+	}
+	now := s.now()
+	back := k.by == setByProgram && now.Sub(k.at) <= linkedWithin && k.left != nil && *k.left == to
+	_, own := s.switched(rt, snap, rf, snap.Config(rf), to, time.Time{})
+	hidden := rt.hidden()
+	var first cube.RFAddress
+	var firstAt time.Time
+	var found bool
+	for _, other := range snap.Devices() {
+		c, o := snap.Config(other), rt.known[other]
+		if other == rf || c == nil || !c.Type.IsThermostat() || c.RoomID != k.room || o == nil || o.gap || hidden[other] {
+			continue
+		}
+		st, ok := snap.State(other)
+		if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || !autoRules(snap, other, settingOf(view.StateOf(st))) {
+			continue
+		}
+		var at time.Time
+		var fits bool
+		switch {
+		case o.state.Setpoint == nil || *o.state.Setpoint != to:
+			at, fits = now, !own && s.programBrings(rt, snap, other, c, o, to)
+		case o.room != k.room:
+		case !own && !o.switchedAt.IsZero() && now.Sub(o.switchedAt) <= linkedWithin && (!k.switchedAt.IsZero() || k.at.Before(o.at)):
+			at, fits = o.switchedAt, true
+		default:
+			fits = back && o.since.Before(k.at) && programStays(snap, other, k.point, to)
+		}
+		switch {
+		case !fits:
+		case c.Type == cube.DeviceWallThermostat:
+			return other, at, true
+		case !found:
+			first, firstAt, found = other, at, true
+		}
+	}
+	return first, firstAt, found
+}
+
+// programStays reports whether rf's week programme says to still
+// switchWithin from now, by when a device whose clock is ahead of the
+// Cube's, or that is late, has switched, and at point, another device's
+// switch point, which its clock may have reached long before; zero for
+// none.
+func programStays(snap *cubelan.Snapshot, rf cube.RFAddress, point time.Time, to float64) bool {
+	if !point.IsZero() {
+		if temp, ok := programTemp(snap, rf, point); !ok || temp != to {
+			return false
+		}
+	}
+	at, ok := snap.CubeClock(time.Now().Add(switchWithin))
+	if !ok {
+		return false
+	}
+	temp, ok := programTemp(snap, rf, at)
+	return ok && temp == to
+}
+
+// programBrings reports whether rf, which the snapshot shows in auto at
+// the setpoint to ahead of what is known of it, came there by its own
+// week programme: the change whose event is still to come is then the
+// programme's.
+func (s *Server) programBrings(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, k *lastKnown, to float64) bool {
+	if st, ok := snap.State(rf); !ok || st.Mode != k.state.Mode {
+		return false
+	}
+	_, switching := s.switched(rt, snap, rf, c, to, k.switched)
+	return switching
 }
 
 // autoRules reports whether rf's week programme rules its setpoint: in
@@ -483,12 +648,12 @@ func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Du
 }
 
 // setBy puts a setpoint change's source on its event: the users as By,
-// EffectiveUser and RealUser, a proxy client's address and how it was
-// asked in the summary.
+// EffectiveUser and RealUser; a proxy client's address, how it was asked
+// and a linked change's other device in the summary.
 func (s *Server) setBy(ctx context.Context, source askedBy, ev *event) {
 	ev.SetBy = source.by
 	ev.userID, ev.realUserID = source.userID, source.realUserID
-	for key, v := range map[string]string{"remote": source.remote, "via": source.via} {
+	for key, v := range map[string]string{"remote": source.remote, "via": source.via, "partner": source.partner} {
 		if v == "" {
 			continue
 		}

@@ -508,6 +508,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/integrations/{uuid}", "a capability added to max_caps; state active from disabled; units_to_integrations turned on", "the name; a narrower maximum; disabling; units_to_integrations turned off"},
 	{"PUT /api/v1/integrations/{uuid}/users/{id}", "a user linked", "null"},
 	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
+	{"POST /api/v1/maintenance/on", "always, from a session alone", "–"},
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
 	{"POST /api/v1/server-backups", "–", "always"},
 	{"POST /api/v1/server-backups/upload", "always", "–"},

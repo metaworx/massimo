@@ -36,14 +36,14 @@ func TestScopeBoundMigrationRaises(t *testing.T) {
 		t.Fatalf("no copy before 0405: %v", err)
 	}
 	s.Close()
-	for _, reader := range []int{404, 202} {
+	for _, reader := range []int{404, 303} {
 		old := Options{Logger: quiet(), migrations: migrationsUpTo(t, reader), readerVersion: reader}
 		if _, err := Open(dir, old); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), fmt.Sprintf("store downgrade -to %d", reader)) {
 			t.Fatalf("a binary for %d: %v", reader, err)
 		}
 	}
 	d, err := Downgrade(dir, 404, up)
-	if err != nil || d.To != 404 || d.MinReader != 202 {
+	if err != nil || d.To != 404 || d.MinReader != 303 {
 		t.Fatalf("downgrade %+v %v", d, err)
 	}
 	if want, got := fileSchema(t, rawDB(t, at304)), fileSchema(t, rawDB(t, dir)); fmt.Sprint(got) != fmt.Sprint(want) {

@@ -21,8 +21,8 @@
 -- among them (the server's principalFor), so none of their tokens is
 -- touched here: they work again when the user is turned on.
 --
--- The capabilities 405 took from the guest roles (configure from the
--- built-in guest) are not given back: a binary for 404 gets a guest with
+-- The capabilities 405 took from the guest roles (configure from a
+-- built-in guest whose set 0302 left as it was) are not given back: a binary for 404 gets a guest with
 -- fewer capabilities, which is the safe side, and every user of a guest role
 -- is disabled above anyway.
 --

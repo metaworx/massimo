@@ -116,6 +116,12 @@ func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) (failed error
 	for _, r := range md.Rooms {
 		ids = append(ids, r.ID)
 	}
+	return s.keepRooms(ctx, rt, ids)
+}
+
+// keepRooms is syncRoomsLocked for a list of room numbers, with
+// rt.vwt.sync held.
+func (s *Server) keepRooms(ctx context.Context, rt *runtime, ids []uint8) (failed error) {
 	info := map[uint8]view.RoomInfo{}
 	if st, id := rt.store, rt.storeID.Load(); st != nil && id != 0 {
 		rows, err := st.SyncRooms(ctx, id, ids)

@@ -38,7 +38,7 @@ import { logDeviceName, logDeviceSerial, logKind, logLineCube, logRangeStart, lo
 import { logHash } from "./address";
 import { keepLevelsOf, logAlerts, markLogSeen, onAlertLines, readLogAlerts, settleLogAlert } from "./alerts";
 import { cubesHidden, cubesKey, settleChoices } from "./choices";
-import { forgetSetpoints, leaveSetpoints, liveSetpoint, loadSetpoints, resyncSetpoints, setpointsCubeChanged, setpointsOffered } from "./setpointsStore";
+import { forgetSetpoints, leaveSetpoints, liveSetpoint, loadSetpoints, resyncSetpoints, roomsForSetpoints, setpointsCubeChanged, setpointsOffered } from "./setpointsStore";
 
 /** view is the lines drawn, newest first: those of logState.lines that match the filter and the choices. */
 export const view = signal<LogLine[]>([]);
@@ -228,6 +228,7 @@ function draw(): void {
 
 /** renderLog works the lines shown out again, as the filter matches them now: the rooms came, the language changed; each line follows its data and the language itself. */
 export function renderLog(): void {
+  roomsForSetpoints();
   draw();
 }
 
@@ -270,12 +271,22 @@ function logQuery(before?: string | null, after?: number): string {
  * answers bring their lines.
  */
 export function appendLogEvent(ev: LogEvent): void {
-  liveSetpoint(ev);
+  if (!state.apt) liveSetpoint(ev); // an apartment's view takes its own stream's (apartmentEvent)
   if (logAll() || logState.level === LOG_OPEN) return;
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
   line.key = "live:" + line.seq;
   addLogLines([line]);
+}
+
+/** apartmentEvent takes a live event of the apartment's stream, which the view of setpoint changes alone follows: the log has no line of it. */
+export function apartmentEvent(ev: LogEvent): void {
+  if (state.apt) liveSetpoint(ev);
+}
+
+/** apartmentResumed reads the view of setpoint changes on after the apartment's stream could not resume, or was lost and came back. */
+export function apartmentResumed(): void {
+  if (state.apt && logState.open && logState.setpoints) void resyncSetpoints();
 }
 
 /**
@@ -340,9 +351,9 @@ let alertLinesHeld = false;
  * their lines go at once where another level's load begins.
  */
 export async function loadLog(): Promise<void> {
-  if (logState.setpoints && !setpointsOffered()) fallBack(); // an address of the view opened where an apartment is
-  if (!state.serial && !logAll()) return; // no Cube to follow, but the log of every Cube a Cube-less user reads (logAll)
+  if (logState.setpoints && !setpointsOffered()) fallBack(); // an address of the view opened with no rooms to show
   if (logState.setpoints) return loadSetpoints();
+  if (!state.serial && !logAll()) return; // no Cube to follow, but the log of every Cube a Cube-less user reads (logAll)
   logLoadCubeRooms();
   if (logState.level === LOG_OPEN) return loadOpenAlerts();
   if (alertLinesHeld) {
@@ -747,7 +758,11 @@ function fallBack(): void {
   setAddress(logHash(), "replace");
 }
 
-/** logApartmentChosen ends the view of setpoint changes as an apartment is chosen, and loads the plain log where it is shown. */
+/**
+ * logApartmentChosen ends the view of setpoint changes as another apartment is
+ * chosen, or the one shown is gone, as another Cube does: its room or device is
+ * the one before's. It loads the plain log where it is shown.
+ */
 export function logApartmentChosen(): void {
   if (!logState.setpoints) return;
   fallBack();

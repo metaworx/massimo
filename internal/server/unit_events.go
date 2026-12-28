@@ -604,6 +604,11 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Taken before the answer's headers, as for a Cube's stream.
 	nudged := s.streamNudge.wait()
+	// Asked again after that: a mode switched on since api let the
+	// request in may have nudged before.
+	if s.streamShut(r, p) {
+		return refuse(http.StatusServiceUnavailable, codeMaintenance)
+	}
 	sub, err := s.subscribeUnits(ctx, p, last)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -702,6 +707,9 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 	defer keep.Stop()
 	keepAlive := func() bool {
 		q, ok := s.streamAdmittedHolding(r, p, "units.read")
+		if ok && s.streamShut(r, q) {
+			ok = false
+		}
 		if !ok {
 			s.log.Info("units stream ended: its caller is not let in any more", "remote", s.clientIP(r))
 			return false

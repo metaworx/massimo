@@ -99,6 +99,10 @@ declare global {
   function passwordAtStep<T>(pending: string, password: string): Promise<T>;
   /** Signs out as Sign out does: the page's dialog first where settings are unsaved, then a session ends and the page forgets who was in. With toAccept, for an invitation accepted: the card shows to take it, in the app too; without, an invitation held is forgotten. */
   function logout(toAccept?: boolean): Promise<void>;
+  /** Whether the page knows whose the token it holds is, without which no preference is saved (AP PageLeftovers, Block 10). */
+  function userRead(): boolean;
+  /** Names who is signed in, from /me: a user by name, else the mode; "" for nobody known. */
+  function whoIs(me: unknown): string;
   /** Reads who the page is signed in as again and applies it. */
   function loadMe(asks?: boolean): Promise<void>;
   /** A password of version 2 made in the browser for a name: the fields that set it, for POST /api/v1/users or PUT …/users/{name}, or …/me/profile for the signed-in user's own (AP Apartments v1.5, Block 10, part 10c). */

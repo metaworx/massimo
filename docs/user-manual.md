@@ -644,6 +644,62 @@ A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
 Submitted so, the form says it there only and puts you in the second field.
 
+## Maintenance mode
+
+Whoever runs the server can put it into maintenance mode,
+for example after an incident.
+The page then shows a **Maintenance mode** card instead of the sign-in:
+nobody can sign in, and no change is taken.
+The heating goes on by its programmes.
+Wait; the page returns by itself once the mode has ended,
+and you do not have to sign in again.
+
+The card takes the **maintenance key**,
+which the person who switched the mode on was shown once.
+With it you are in as the user it was made for,
+under a banner **Maintenance mode.**;
+**Switch off** on the banner ends the mode.
+
+An owner can switch the mode on under **☰** → **Maintenance**,
+in the card **Maintenance**, with **Switch on**.
+The page asks first, then for your password.
+Tick **keep the Cube proxies open** where programs on your network that reach a
+Cube through the server are to go on; else they are cut off with the rest.
+The page then shows the maintenance key **once**:
+copy it and keep it as you keep a password,
+since without it the mode ends only on the server.
+**Enter with the key** takes you in with it.
+Do not close or reload the page before you have copied the key.
+If the page is reloaded, the tab is closed, the network drops,
+or somebody signs out or in in that tab before the key is copied,
+the mode is on, nobody holds the key,
+and it can only be ended on the server.
+Once it is ended there, the page loads itself anew and the key goes.
+Your sign-in, like everybody's, waits until the mode has ended.
+An app on a phone that runs its own server has no such switch.
+
+## When all passwords were removed
+
+After an incident whoever runs the server can remove every password.
+For 14 days the sign-in says so:
+**All passwords were removed on <day>. Ask for a one-time code.**
+Ask an owner or a manager for one,
+sign in with it under **OTP** and choose a new password.
+A second factor you had stays.
+An account linked at a sign-in provider signs in as before.
+They make it on the page once the server is open again;
+it is good for seven days.
+An owner who has no other owner to ask, and no linked account,
+asks whoever runs the server.
+Where every API key was ended too, an app's login by fingerprint
+and an integration stop working:
+sign in again in the app, and have the integration connected again.
+Whoever may see the audit log is also warned under **☰** → **Maintenance** →
+**Server backups**:
+a backup made before that day restores no password.
+The warning goes once somebody settles its alert in the **Log**.
+Your RTs and WTs go on by their week programmes meanwhile.
+
 ## A device's lives
 
 Massimo remembers each device by its serial, from the day it is paired.
@@ -832,6 +888,8 @@ the page goes back to the Cube you chose before.
 Some things stay in the Cube's own view, which you reach by choosing the Cube:
 deleting a room, **Wake up**, **Repair…**, renaming a room,
 a device's New batteries, its replacement, its settings restore and its history,
+**Setpoint changes** in a room's or device's ⋯
+(an apartment's changes are in the log, at the address `#log?setpoints=all`),
 the **Devices**, **Room** and **Copy** tabs of a tile's cog,
 and the devices that are in no room.
 The header's Cube information (its clock, its radio budget and its problems)
@@ -986,6 +1044,11 @@ The page never offers it the list of all apartments: it is shown its own.
   the guest before or after it, of the days between two stays, or of a room
   before the apartment took it in, and none after its last stay.
   A stay made after the fact reads from the moment it was saved.
+  The view of setpoint changes (address `#log?setpoints=all`) lists who or what
+  changed the temperatures in the apartment's rooms; a change by anyone but the
+  guest or a user it made reads **Someone else**.
+  Other lines of the same moment in the log can show whether that was a person
+  using Massimo or another program, but never who.
   The lines show no serial number, no name the Cube holds, no address or
   error text of the house, and no one's name but the guest's own and that of
   the users it made: who else acted is left out.

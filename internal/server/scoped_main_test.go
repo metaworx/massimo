@@ -11,10 +11,11 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// What main brought to the log stays off a scoped reader's (AP Apartments
-// v1.6, Block 19): no row says what changed a setpoint (set_by), whoever
-// did it, and a settings run's lines, which name rooms, are not listed.
-func TestScopedLogHasNoSetByAndNoSettingsRun(t *testing.T) {
+// What main brought to the log, for a scoped reader (AP Apartments v1.6,
+// Block 19): a row says what changed a setpoint (set_by) by its rule
+// (TestScopedSetByOnTheLogAndTheStream), and a settings run's lines, which name
+// rooms, are not listed.
+func TestScopedLogHasNoSettingsRun(t *testing.T) {
 	t.Parallel()
 	v, clock, gina, key := scopedStreamRig(t)
 	now := clock.Now()
@@ -33,11 +34,6 @@ func TestScopedLogHasNoSetByAndNoSettingsRun(t *testing.T) {
 	lines := logLinesOf(t, v.ts, key, "?level=debug&limit=1000", nil)
 	if got := lineIDs(lines); !slices.Equal(got, []int64{own, others, proxy}) {
 		t.Errorf("the guest's log lists %v, want %v", got, []int64{own, others, proxy})
-	}
-	for _, l := range lines {
-		if _, has := l["set_by"]; has {
-			t.Errorf("a line says who changed it: %v", l)
-		}
 	}
 	all := logLinesOf(t, v.ts, "secret", "?level=debug&limit=1000", nil)
 	ids := lineIDs(all)

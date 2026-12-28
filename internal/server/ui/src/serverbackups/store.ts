@@ -31,6 +31,8 @@ export const sb = live({
   list: null as ServerBackupList | null,
   /** Why the list could not be read, "" where it was. */
   failed: "",
+  /** When all passwords were removed, by the log's open alert of it, read for a holder of audit; "" for no such alert. */
+  removed: "",
   /** The targets with their fields and retention, read for a holder of backup.server. */
   targets: [] as ServerBackupTarget[],
   /** The targets were read. */
@@ -175,6 +177,7 @@ export function forgetServerBackups(): void {
   for (const k of sb.keys) forgetForms(keyFormKey(k.uuid || ""));
   sb.list = null;
   sb.failed = "";
+  sb.removed = "";
   sb.targets = [];
   sb.targetsLoaded = false;
   sb.keys = [];

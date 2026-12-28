@@ -35,7 +35,7 @@ import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 import { Tip } from "../shared/tip";
 import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
-import { roomKey, roomRoute } from "./route";
+import { roomDom, roomKey, roomRoute } from "./route";
 import { house } from "./store";
 import { apiUntil } from "../model/room";
 
@@ -136,9 +136,19 @@ export function closeHouse(): void {
   house.open = false;
 }
 
+/**
+ * dropHouse closes the panel and forgets what was filled in, typed or said
+ * in it, as the rooms of another Cube are drawn (app.js readRooms): its
+ * temperature and its end were of the Cube before. A run under way goes on.
+ */
+export function dropHouse(): void {
+  Object.assign(house, { open: false, duration: "permanent", temp: "20", until: "", tempTyped: false, untilTyped: false, untilRefused: false, result: null });
+  focusNext = null;
+}
+
 /** ticked says whether a room is ticked: every room is, until it is unticked. */
-function ticked(key: string | number): boolean {
-  return house.ticks[key] !== false;
+function ticked(room: PageRoom): boolean {
+  return house.ticks[roomKey(room)] !== false;
 }
 
 /**
@@ -153,15 +163,19 @@ async function houseRequests(): Promise<void> {
   const until = durationOf(mode) === "until" && mode !== "auto" ? apiUntil(house.until) : "";
   if (mode === "vacation" && !until) return; // a holiday has an end: the field asks for it (required)
   const typedTemp = clampTemp(parseFloat(house.temp) || DEFAULT_TEMP);
-  const rooms = state.rooms.filter((r) => roomThermostat(r) && ticked(roomKey(r)));
+  const rooms = state.rooms.filter((r) => roomThermostat(r) && ticked(r));
   if (!rooms.length) {
-    house.result = { text: t("house.noRoom"), ok: true, state: true };
+    house.result = { cube: state.roomsOf, text: t("house.noRoom"), ok: true, state: true };
     return;
   }
-  house.result = { text: t("house.sending"), ok: true, state: true };
+  house.result = { cube: state.roomsOf, text: t("house.sending"), ok: true, state: true };
   const n = session();
+  // the Cube and its name as at Send: another may be chosen and drawn before the run ends
+  const cube = state.roomsOf || "";
+  const name = viewName(cube);
+  const elsewhere = (line: string) => t("result.elsewhereCube", { cube: name, text: line });
   const results: string[] = [];
-  let failed = false;
+  const failures: string[] = [];
   for (const room of rooms) {
     if (!stillSession(n)) return; // signed out meanwhile: the next rooms are not written, nothing is said
     if (!roomThermostat(room)) continue;
@@ -179,15 +193,20 @@ async function houseRequests(): Promise<void> {
       awaitMembers(room, body, res); // the room's tile waits for its thermostats, as after its own write
       const what = mode === "auto" ? t("house.auto") : until ? t("house.tempUntil", { temp: fmtSetpoint(temp), until }) : fmtSetpoint(temp);
       results.push(res && res.discarded ? t("house.roomDiscarded", { room: room.name }) : t("house.roomOk", { room: room.name, what }));
-      if (res && res.discarded) failed = true;
+      if (res && res.discarded) failures.push(results[results.length - 1]);
     } catch (e) {
       results.push(t("house.roomError", { room: room.name, error: (e as Error).message }));
-      failed = true;
+      failures.push(results[results.length - 1]);
     }
     if (!stillSession(n)) return;
-    house.result = { text: results.join("\n"), ok: true, state: true }; // rooms still to come
+    house.result = { cube, text: results.join("\n"), ok: true, state: true }; // rooms still to come
   }
-  house.result = { text: results.join("\n"), ok: !failed };
+  house.result = { cube, text: results.join("\n"), ok: !failures.length };
+  // the panel shows a run only while its Cube's rooms are drawn: else the failures, or all of it, go to the message line
+  if (!cubeShown(cube)) {
+    if (failures.length) for (const line of failures) sayElsewhere(elsewhere(line), false);
+    else sayElsewhere(results.map(elsewhere).join("\n"), true);
+  }
   loadCubes().catch(() => {});
 }
 
@@ -265,8 +284,8 @@ export function House() {
   // the rooms by the list, which it follows; their devices' states draw nothing here, as before
   const list = state.rooms;
   const rooms = untracked(() => list.filter((r) => roomThermostat(r)));
-  const any = rooms.some((r) => ticked(roomKey(r)));
-  const res = house.result;
+  const any = rooms.some(ticked);
+  const res = house.result && house.result.cube === state.roomsOf ? house.result : null; // the run of the view shown only
   const mode = house.mode;
   const dated = mode !== "auto" && durationOf(mode) === "until";
   useLayoutEffect(() => {
@@ -279,7 +298,7 @@ export function House() {
     // A click outside closes the panel once it has sent (and an open
     // menu, Dropdown of shared/menu.tsx).
     const outside = (ev: MouseEvent) => {
-      if (house.open && house.result && !(ev.target as Element).closest("#house")) closeHouse();
+      if (house.open && house.result?.cube === state.roomsOf && !(ev.target as Element).closest("#house")) closeHouse();
     };
     document.addEventListener("click", outside);
     return () => document.removeEventListener("click", outside);
@@ -341,9 +360,9 @@ export function House() {
         <div class="panel-row rooms-row">
           <span class="muted">{t("house.rooms")}</span>
           <Choices look="check" id="house-rooms" label={t("house.rooms")} all={{ all: t("house.allRooms") }}
-            options={rooms.map((r) => [String(roomKey(r)), r.name])} chosen={rooms.filter((r) => ticked(roomKey(r))).map((r) => String(roomKey(r)))}
+            options={rooms.map((r) => [roomDom(r), r.name])} chosen={rooms.filter(ticked).map(roomDom)}
             set={(chosen) => {
-              house.ticks = Object.fromEntries(rooms.map((r) => [roomKey(r), chosen.includes(String(roomKey(r)))]));
+              house.ticks = { ...house.ticks, ...Object.fromEntries(rooms.map((r) => [roomKey(r), chosen.includes(roomDom(r))])) };
             }} />
         </div>
         <FormFooter cancel={closeHouse} submit={t("action.send")} busy={sending.busy} off={!any} />

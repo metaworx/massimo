@@ -30,7 +30,7 @@ PICK = """() => {
   return { a: pair[0], b: pair[1], single };
 }"""
 # The life of a device the server keeps, from its detail.
-LIFE = "async (rf) => (await api('GET', devicePath(state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf)))).life"
+LIFE = "async (rf) => (await api('GET', devicePath(state.roomsOf, state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf)))).life"
 
 DEV = "0abcde"  # the fake Cube's device that joins two seconds after n: (run.sh, -pair)
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
@@ -382,8 +382,9 @@ def test_move_form_asks_the_life(page, case, watch):
         # the store did not take it: the offer, and a refused second try takes it away
         answers["reason"] = "store"
         # what the page keeps of the device is read first, as the page reads it
-        page.evaluate("(rf) => deviceDetail(state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf))", a["rf"])
-        assert page.evaluate("(rf) => rf in state.details", a["rf"]), "the device's details are kept"
+        page.evaluate("(rf) => deviceDetail(state.roomsOf, state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf))", a["rf"])
+        kept = page.evaluate("(rf) => devicePath(state.roomsOf, state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf))", a["rf"])
+        assert page.evaluate("(p) => p in state.details", kept), "the device's details are kept"
         move_new()
         assert wait_until(page, "!!document.querySelector('.life-start')", 5), "the store did not take it: the new life is offered"
         assert said("store") in tile.locator(".config-body").inner_text(), "the result says why"
@@ -400,7 +401,7 @@ def test_move_form_asks_the_life(page, case, watch):
         tile.locator(".life-start").click()
         assert wait_until(page, "!document.querySelector('.life-start')", 5), "the offer goes once it is taken"
         assert posts == [{"new": True}, {"new": True}] and len(puts) == 4, f"new lives and no extra move: {posts}, {puts}"
-        assert page.evaluate("(rf) => !(rf in state.details)", a["rf"]), "the details the page kept of the device are forgotten"
+        assert page.evaluate("(p) => !(p in state.details)", kept), "the details the page kept of the device are forgotten"
         # offered once more, then the device's life is another (a new life started elsewhere, a replacement): the offer goes with it
         move_new()
         assert wait_until(page, "!!document.querySelector('.life-start')", 5), "offered again"
@@ -525,12 +526,13 @@ def test_the_pairing_card_asks_the_two_questions(page, case, pairing_clean):
         named_buttons(page, "the pairing card's questions")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the questions"
         # the page keeps the device's details, as it reads them
-        page.evaluate("deviceDetail({rf_address: %s, serial: 'TEQ0000001'})" % json.dumps(DEV))
-        assert page.evaluate("%s in state.details" % json.dumps(DEV)), "the device's details are kept"
+        page.evaluate("deviceDetail(state.roomsOf, {rf_address: %s, serial: 'TEQ0000001'})" % json.dumps(DEV))
+        kept = page.evaluate("devicePath(state.roomsOf, {rf_address: %s, serial: 'TEQ0000001'})" % json.dumps(DEV))
+        assert page.evaluate("(p) => p in state.details", kept), "the device's details are kept"
         before.locator(".life-new").click()
         assert wait_until(page, "!document.querySelector('.life-before')", 5), "answered: the question goes"
         assert posts == [{"new": True}], f"the answer sent: {posts}"
-        assert page.evaluate("!(%s in state.details)" % json.dumps(DEV)), "the answer forgets the details the page kept of the device"
+        assert page.evaluate("(p) => !(p in state.details)", kept), "the answer forgets the details the page kept of the device"
         opener = row.locator(".life-replaces-open")
         opener.wait_for(state="visible")
         assert opener.inner_text() == page.evaluate("t('life.replacesYes')"), "the second question"

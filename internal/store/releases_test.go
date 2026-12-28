@@ -90,7 +90,8 @@ func TestMigratesReleasedStores(t *testing.T) {
 					}
 				}
 			}
-			// 0405 takes configure from the built-in guest (D59-A, D60-B): the one
+			// 0302, and 0405 for a set an owner changed (D59-A, D60-B), take
+			// configure from the built-in guest: the one
 			// (role, capability) pair that may be lost, in a column or a row of
 			// role_capabilities
 			lost, pairsAfter := 0, capabilityPairs(t, Path(dir))

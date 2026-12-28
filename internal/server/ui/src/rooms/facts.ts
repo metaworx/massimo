@@ -94,7 +94,7 @@ function mismatchItem(m: Mismatch, whole?: boolean): Item {
   // not in an apartment's view, whose rooms are kept by their uid
   if (m.finding === "programme" && room !== undefined && !state.apt && can("configure")) {
     const serial = state.roomsOf || "";
-    item.action = () => openForm(serial, room, "program", cfgFormKey(serial, room, "program"));
+    item.action = () => openForm(serial, serial + ":" + room, "program", cfgFormKey(serial, room, "program"));
   }
   return item;
 }

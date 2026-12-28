@@ -42,8 +42,8 @@ var eventKinds = []string{
 	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
-	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned",
-	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments",
+	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
+	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments", "proxy_reset_refused",
 }
 
 // Limits of a page of the log.
@@ -69,7 +69,7 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		vis = store.VisibilityAudit
 	}
 	return store.Event{CubeID: cubeID, Time: ev.Time, Kind: ev.Kind, Source: ev.Source, Level: level, Device: ev.Device, Serial: ev.Serial,
-		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis}
+		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis, Ref: ev.ref, Like: ev.like}
 }
 
 // learnStoreID finds the row of a runtime that has none yet, at its
@@ -113,7 +113,8 @@ type logQuery struct {
 	userID   int64  // its row, once resolved
 	command  int64  // a command's id
 	// setpoints keeps the setpoint changes alone, the events with a
-	// set_by; noProgram those of them that are not the week programme's.
+	// set_by; noProgram those of them that are not the week programme's,
+	// its own or passed on by a linked device.
 	setpoints, noProgram bool
 	room                 string // a room's uid
 	audit                bool   // the rows of the audit visibility too: the caller holds audit
@@ -123,6 +124,9 @@ type logQuery struct {
 	// window (store.EventQuery.Windows): a scoped principal's log (AP
 	// Apartments v1.5, Block 12).
 	windows []store.LogWindow
+	// setpointUsers are the users whose setpoint changes command= finds in a
+	// page of windows.
+	setpointUsers []int64
 }
 
 // parseLogQuery reads after (an event's id, 0 for the start: the page
@@ -276,9 +280,6 @@ func (s *Server) getLog(w http.ResponseWriter, r *http.Request) error {
 // Cubes' rings merged by id, the server's events, which every ring
 // holds, once.
 func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
-	if principalOf(r).scoped() {
-		r = withoutSetpointFilters(r)
-	}
 	lq, err := parseLogQuery(r)
 	if err != nil {
 		return err
@@ -336,23 +337,6 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// withoutSetpointFilters is r without setpoints and room, which a caller
-// limited to apartments is not offered yet (AP Apartments v1.6, Block 19
-// item 2): they are ignored as any parameter the route does not know.
-// Without this, setpoints would tell which lines have a set_by, which no
-// line of such a caller carries (D64-A), and room, by the room a line is
-// not read by, where a device moved to.
-func withoutSetpointFilters(r *http.Request) *http.Request {
-	q := r.URL.Query()
-	q.Del("setpoints")
-	q.Del("room")
-	u := *r.URL
-	u.RawQuery = q.Encode()
-	cp := *r
-	cp.URL = &u
-	return &cp
-}
-
 // scopedWindows are the windows of the log rows a scoped principal reads:
 // its stays' (store.LogWindows), of the rooms its scope reaches now; none for
 // a call through an integration. An error
@@ -392,6 +376,15 @@ func (s *Server) scopedLog(ctx context.Context, p *principal, lq logQuery, names
 	if err != nil {
 		return nil, err
 	}
+	if lq.room != "" {
+		// The asked room's windows alone: a room with none, another's as
+		// one no Cube has, asks the log nothing, and so answers as fast.
+		room, err := st.RoomByUID(ctx, lq.room)
+		if err != nil && !errors.Is(err, store.ErrNoRoom) {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		ws = slices.DeleteFunc(ws, func(w store.LogWindow) bool { return err != nil || w.RoomID != room.ID })
+	}
 	var rows []event
 	if len(ws) > 0 {
 		if err := st.FlushEvents(ctx); err != nil {
@@ -407,6 +400,9 @@ func (s *Server) scopedLog(ctx context.Context, p *principal, lq logQuery, names
 				cubes[id] = ""
 			}
 			lq.windows = ws
+			// command= must not tell a hidden user's change from a proxy's
+			// (store.EventQuery.SetpointUsers).
+			lq.setpointUsers = names.allowed()
 			if rows, err = s.storedLog(ctx, st, cubes, lq); err != nil {
 				return nil, err
 			}
@@ -609,7 +605,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	ids := slices.Sorted(maps.Keys(cubes))
 	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
-		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, Windows: lq.windows, Limit: lq.limit})
+		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, Windows: lq.windows, SetpointUsers: lq.setpointUsers, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
 		return nil, afterBeyond(lq.after)
 	}
@@ -634,6 +630,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}
+		ev.cubeRow, ev.roomRow = rows[i].CubeID, rows[i].RoomID
 		if id := rows[i].CubeID; id != 0 {
 			ev.CubeSerial = cubes[id]
 		}
@@ -684,7 +681,7 @@ func filterEvents(all []event, lq logQuery) []event {
 			lq.kind != "" && ev.Kind != lq.kind || lq.source != "" && ev.Source != lq.source ||
 			lq.serial != "" && ev.Serial != lq.serial || lq.device != "" && ev.Device != lq.device ||
 			lq.userID != 0 && ev.userID != lq.userID && ev.realUserID != lq.userID || lq.command != 0 && ev.Command != lq.command ||
-			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && ev.SetBy == "program" ||
+			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && (ev.SetBy == setByProgram || ev.SetBy == setByLinked) ||
 			ev.audit && !lq.audit || level < lq.minLevel {
 			continue
 		}

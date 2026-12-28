@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 202
+-- min_reader: 303
 --
 -- Apartments (AP Apartments v1.4, Block 4, D12-A, D41-A, D43-A, D51-E;
 -- docs/store.md section 5): an apartment is the access group of Block 12,
@@ -47,7 +47,7 @@
 --                     version. The apartments' zone check reads it (D51-E).
 --
 -- Additive: it adds three tables, three indexes and a column, and drops
--- nothing. A binary for 202 to 401 reads the file and ignores them, which
+-- nothing. A binary for 303 to 401 reads the file and ignores them, which
 -- none of its routes asks, and no capability of it reaches an apartment.
 -- A raise of min_reader would make every rollback a downgrade and keep
 -- nothing out: the down part drops the tables and the column, and that

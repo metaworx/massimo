@@ -565,7 +565,8 @@ function TargetPanel({ tg }: { tg: ServerBackupTarget }) {
       <TargetForm tg={tg} held={ask.sending.busy} />
       {ask.asking && (
         <Question ask={ask} kind="warning" text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} onYes={async () => {
-          if (!(await removeTarget(tg))) ask.done();
+          await removeTarget(tg);
+          ask.done(); // taken or refused: a reload that failed leaves the row
         }} />
       )}
     </Fold>

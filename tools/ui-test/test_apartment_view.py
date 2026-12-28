@@ -26,9 +26,12 @@ real room and the writes to it answered by the test, nothing of it reaches
 a Cube."""
 import copy
 import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from conftest import CUBE, api_call
-from helpers import (own_page, TOAST, close_toasts, make_apartment, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
+from helpers import (own_page, TOAST, close_toasts, make_apartment, pause_clock, expert, log_event, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
                      held_poll, held_stream, in_tile, first_thermostat_room, named_buttons, open_by_key, page_text, safe_route, scroll_width, sent_requests, settled,
                      show_view, stub_me, undo, wait_held, wait_log_live, wait_until, LEAVING_DIALOG)
 
@@ -466,7 +469,7 @@ def test_a_room_is_routed_by_the_apartment_it_was_read_through(page, case, after
       const room = state.rooms.find((r) => r.room_uid === loft);
       const route = MassimoParts.rooms.route;
       const other = { ...room, apt: "someone-else", devices: room.devices.map((d) => ({ ...d, apt: "someone-else" })) };
-      return [route.roomRoute(room), route.deviceRoute(room.devices[0]), route.roomRoute(other), route.deviceRoute(other.devices[0])];
+      return [route.roomRoute(room), route.deviceRoute(room.cubeSerial, room.devices[0]), route.roomRoute(other), route.deviceRoute(other.cubeSerial, other.devices[0])];
     }""", LOFT)
     assert paths[0] == f"api/v1/apartments/{view.uid}/rooms/{LOFT}", f"the room's path: {paths}"
     assert paths[1].startswith(f"api/v1/apartments/{view.uid}/devices/"), f"the device's path: {paths}"
@@ -687,15 +690,152 @@ def test_the_home_notice_of_the_cube_is_not_shown_above_an_apartment(page, case,
         page.evaluate("() => { loadCubes(); }")
 
 
-def test_the_setpoint_view_is_a_cubes_alone(page, case, after_pages):
-    """The log's view of setpoint changes is not offered where an apartment is
-    shown: its address opened there, at once or after a reload, shows the
-    plain log."""
+def test_the_setpoint_view_stays_where_an_apartment_is_shown(page, case, after_pages):
+    """The log's view of setpoint changes is offered where an apartment is
+    shown: its address opened there, at once or after a reload, reads the
+    server's log by the apartment's rooms; a Cube chosen ends the view."""
     view = View(page, case, after_pages)
-    plain = "location.hash.startsWith('#log') && !location.hash.includes('setpoints') && !MassimoParts.log.state.setpoints && !document.querySelector('#sp-lines[aria-busy]')"
+    shown = ("!!MassimoParts.log.state.setpoints && !!document.querySelector('#sp-lines[aria-busy=false]')"
+             " && !!state.apt && state.apt.uid === %s" % json.dumps(view.uid))
     choose_apartment(page, view.uid)
+    reads = sent_requests(page, "GET", "**/api/v1/log?setpoints=*")
     page.evaluate("() => { location.hash = '#log?setpoints=all'; }")
-    assert wait_until(page, plain, 10), "the plain log, the apartment chosen"
-    page.evaluate("() => { location.hash = '#log?setpoints=all'; }")
+    assert wait_until(page, shown, 10), "the view, the apartment chosen"
+    assert any("&room=" + view.real[0]["room_uid"] in r.url for r in reads), [r.url for r in reads]
     page.reload()
-    assert wait_until(page, "typeof state !== 'undefined' && !!state.apt && state.apt.uid === %s && %s" % (json.dumps(view.uid), plain), 15), "and after a reload"
+    assert wait_until(page, "typeof state !== 'undefined' && %s" % shown, 15), "and after a reload"
+    choose_cube(page, CUBE)
+    assert wait_until(page, "location.hash === '#log' && !MassimoParts.log.state.setpoints", 10), "the Cube's plain log"
+
+
+def test_no_setpoint_changes_item_in_an_apartments_menus(page, case, after_pages):
+    """The menu ⋯'s "Setpoint changes" reads a Cube's log, which is refused
+    where an apartment is chosen: no room's and no device's menu has it
+    there, a row whose menu would hold nothing else has no ⋯, and the Cube's
+    view has it again."""
+    view = View(page, case, after_pages)
+    view.open()
+    page.evaluate("document.querySelectorAll('.room .tile-info').forEach((b) => b.click())")
+    row = ".room .device[data-rf]:not(.virtual)"
+    assert wait_until(page, "document.querySelectorAll(%r).length > 0" % row, 5), "the device lists are open"
+    assert page.locator(".menu-setpoints").count() == 0, "in no menu"
+    routed = stub_me(page, ["read", "apartments"])  # no lock: nothing is left for a device's menu
+    ok = wait_until(page, "document.querySelectorAll(%r).length > 0 && !document.querySelector(%r)" % (row, row + " details.dots"), 10)
+    assert ok, "a ⋯ on an apartment's device row"
+    page.unroute("**/api/v1/me", routed)
+    page.evaluate("loadMe()")
+    choose_cube(page, CUBE)
+    assert wait_until(page, "state.roomsOf === state.serial && !!document.querySelector('.room .menu-setpoints')", 10), "the Cube's rooms have it"
+
+
+def baita(case, after_pages, room_uid):
+    """A second apartment, Baita, holding the room as well; its uid."""
+    key, uid = make_apartment(case, after_pages, "b", "Baita")
+    api_call("PUT", f"api/v1/apartments/{key}/rooms/{room_uid}")
+    return uid
+
+
+def room_of(view):
+    """The uid of the apartment's room with a thermostat."""
+    return next(r["room_uid"] for r in view.real if r["id"] == view.like)
+
+
+def test_a_change_of_apartment_closes_a_room_of_both(page, case, after_pages):
+    """A room two apartments hold, its configuration open in the one, is
+    shown closed once the other is chosen."""
+    view = View(page, case, after_pages)
+    room = room_of(view)
+    second = baita(case, after_pages, room)
+    view.open()
+    apartment_tile(page, room).locator(".tile-cog").click()
+    apartment_tile(page, room).locator(".config-body form").first.wait_for()
+    choose_apartment(page, second)
+    assert wait_until(page, "!(state.ui[%s] || {}).config && !document.querySelector('#rooms .config-body form')" % json.dumps(room), 5), \
+        "the configuration is closed"
+
+
+@pytest.mark.clock
+def test_an_outcome_names_the_apartment_written(page, case, after_pages):
+    """A value stepped in one apartment and sent once another is chosen is
+    said with the name of the apartment it was written to."""
+    view = View(page, case, after_pages)
+    room = room_of(view)
+    second = baita(case, after_pages, room)
+    name = next(r["name"] for r in view.real if r["id"] == view.like)
+    safe_route(page, f"**/api/v1/apartments/{view.uid}/rooms/{room}/setpoint", lambda route: route.fulfill(status=200, content_type=JSON, body="{}"))
+    view.open()
+    pause_clock(page)  # so that the value is not sent before the choice
+    apartment_tile(page, room).locator(".step-plus").click()
+    choose_apartment(page, second)
+    page.clock.run_for(2500)
+    start = json.dumps(f"Casa, {name}: ")
+    assert wait_until(page, f"document.getElementById('message').textContent.startsWith({start})", 5), page.locator("#message").text_content()
+
+
+@pytest.mark.parametrize("capabilities, held", [
+    (["repair"], False), (["structure", "configure"], False), (["setpoint"], True), (["lock"], True)],
+    ids=["repair", "structure", "setpoint", "lock"])
+def test_an_apartments_tile_has_a_menu_only_with_an_item(page, case, after_pages, capabilities, held):
+    """A room's ⋯ in an apartment's view, which offers Boost, Lock and Unlock
+    alone, is shown where the role holds one of them and nowhere else."""
+    view = View(page, case, after_pages)
+    view.open()
+    stub_me(page, ["read", "apartments", *capabilities])
+    room = apartment_tile(page, room_of(view))
+    menu = room.locator("details.dots:has(.menu-boost)")
+    assert wait_until(page, "document.body.classList.contains(%s)" % json.dumps("no-setpoint" if "setpoint" not in capabilities else "no-lock"), 10), "who is in is read"
+    if not held:
+        assert wait_until(page, "![...document.querySelectorAll('#rooms details.dots:has(.menu-boost)')].some((d) => d.offsetParent)", 5), "no ⋯ without an item"
+        return
+    menu.locator("summary").click()
+    menu.locator(".menu-items button:visible").first.wait_for()
+    named = [b.get_attribute("class") for b in menu.locator(".menu-items button:visible").all()]
+    assert named, "⋯ holds an item"
+
+
+def test_a_linked_change_of_an_apartments_room_names_its_partner(page, case, after_pages):
+    """The apartment's view of setpoint changes names the other device of a
+    linked change by the room's devices, and says a linked one where the
+    line names none, as a scoped reader's may not."""
+    view = View(page, case, after_pages)
+    view.open()
+    # a room with two real devices: the view keeps a virtual WT apart from them
+    room = page.evaluate("state.rooms.find((r) => r.room_uid && r.devices.length > 1 && !r.cube?.startsWith('5ec'))")
+    thermostat, other = room["devices"][:2]
+    now = datetime.now(timezone.utc)
+    lines = [log_event(n, "state", source="device", time=(now - timedelta(minutes=10 - n * 5)).isoformat().replace("+00:00", "Z"),
+                       device=thermostat["rf_address"], set_by="linked", summary=summary,
+                       changes={"setpoint": {"from": 17.0, "to": 21.0 + n}},
+                       state={"name": thermostat["name"], "type": thermostat["type"], "state": {"setpoint": 21.0 + n, "mode": "auto"}})
+             for n, summary in ((0, {"partner": other["rf_address"]}), (1, None))]
+    safe_route(page, "**/api/v1/log?setpoints=*", lambda route: route.fulfill(
+        status=200, content_type=JSON, body=json.dumps([] if "before=" in route.request.url else lines)))
+    page.evaluate("(uid) => { location.hash = '#log?setpoints=all&room=' + uid; }", room["room_uid"])
+    assert wait_until(page, "document.querySelectorAll('#sp-lines .sp-entry').length === 2", 10), "the two changes"
+    kind = {"wall_thermostat": "WT ", "radiator_thermostat": "RT "}.get(other["type"], "")
+    said = page.locator("#sp-lines .sp-entry").all_inner_texts()
+    assert page_text(page, "setpoints.by.linkedUnknown") in said[0], said
+    assert page_text(page, "setpoints.by.linked", device=kind + other["name"]) in said[1], said
+
+
+def test_an_apartment_offers_no_factory_reset(page, case, after_pages):
+    """A factory reset is a Cube's: with an apartment chosen neither
+    Maintenance's reset nor the Cube panel's window is drawn, and a Cube
+    chosen has both again."""
+    view = View(page, case, after_pages)
+    view.open()
+    row, window = "#sys-maint .factory-reset", "#cube-page .cube-reset"
+    try:
+        show_view(page, "maint")
+        page.locator("#sys-maint-body .action-title").first.wait_for()
+        assert page.locator(row).count() == 0, "no reset on Maintenance"
+        expert(page)
+        show_view(page, "cube")
+        page.locator("#cube-page .cube-panel").wait_for(state="visible")
+        assert page.locator(window).count() == 0, "no window on the Cube's panel"
+        choose_cube(page, CUBE)
+        page.locator(window).wait_for(state="attached")
+        show_view(page, "maint")
+        page.locator(row).wait_for(state="attached")
+    finally:
+        expert(page, False)

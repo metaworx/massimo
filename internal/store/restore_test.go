@@ -490,6 +490,34 @@ func TestRestoreHistoryAbove(t *testing.T) {
 	}
 }
 
+// A restored count of a proxy's repeated lines names the line it
+// counts more of by that line's new id.
+func TestRestoreHistoryMovesTheCountsLike(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	s := a.s
+	first := &LogRef{}
+	line := Event{Kind: "proxy_connected", Source: "proxy", Data: []byte(`{"summary":{}}`), Ref: first}
+	if err := s.InsertEvent(ctx, line); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertEvent(ctx, Event{Kind: "proxy_connected", Source: "proxy", Data: []byte(`{"summary":{"more":3}}`), Like: first}); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+	if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeHistory}, Source: from}); err != nil {
+		t.Fatal(err)
+	}
+	var low, like int64
+	if err := s.db.QueryRow(`SELECT min(id), max(json_extract(data, '$.summary.like')) FROM log WHERE source = 'proxy'`).Scan(&low, &like); err != nil {
+		t.Fatal(err)
+	}
+	if low <= first.ID() || like != low {
+		t.Errorf("the first line's id is %d, once %d; its count names %d", low, first.ID(), like)
+	}
+}
+
 // A cubes restore alone of an older backup: the device moved since is
 // back in its old room, a newer device is removed and its log row's
 // device_id cleared, and every reference still resolves.

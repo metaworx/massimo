@@ -90,6 +90,8 @@ export interface ProbeResult {
   password_reveal?: boolean;
   app_min?: number;
   features?: Record<string, number>;
+  /** `/healthz`'s maintenance: the server is in maintenance mode. */
+  maintenance?: boolean;
   fingerprint?: string;
   self_signed?: boolean;
   subject?: string;
@@ -139,6 +141,8 @@ export interface Probe {
   reveal?: boolean;
   appMin?: number;
   features?: Record<string, number>;
+  /** The server that answered is in maintenance mode, so that no sign-in is offered. */
+  maintenance?: boolean;
   /** For the state cert: the certificate's fingerprint, and the CA's. */
   fingerprint?: string;
   ca?: string;
@@ -254,7 +258,7 @@ export interface CoreStatus {
   owner?: boolean;
 }
 
-/** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge"). */
+/** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge, window.massimo"). */
 export interface CoreCalls {
   status(): Promise<CoreStatus>;
   setMode(mode: string): Promise<CoreStatus>;

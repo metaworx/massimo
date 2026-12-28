@@ -14,7 +14,7 @@
  */
 
 import type { Identity, NewKey, Token, TokenHeirs } from "../api";
-import type { OkText } from "./action";
+import { type OkText, taken } from "./action";
 import { me } from "./me";
 
 /**
@@ -120,9 +120,14 @@ export function addressList(v: string): string[] {
   return v.split(/[\s,;]+/).filter(Boolean);
 }
 
-/** setTokenLife changes the life of one of a user's API keys (PUT, AP KeyLife, Blocks 3 and 4): kept from the idle limit or held to it again, its end date set, moved or removed. */
-export function setTokenLife(run: Run, name: string, tk: Token, life: TokenLife): Promise<boolean> {
-  return run(name, () => api("PUT", accountPath(name, "/tokens/" + tk.id), life), t("users.keyChanged", { id: tk.id }));
+/**
+ * setTokenLife changes the life of one of a user's API keys (PUT, AP
+ * KeyLife, Blocks 3 and 4): kept from the idle limit or held to it again,
+ * its end date set, moved or removed. The key as the PUT answers it goes
+ * to stored before the caller reads again (taken).
+ */
+export function setTokenLife(run: Run, name: string, tk: Token, life: TokenLife, stored: (now: Token) => void): Promise<boolean> {
+  return run(name, () => taken(api<Token>("PUT", accountPath(name, "/tokens/" + tk.id), life), stored), t("users.keyChanged", { id: tk.id }));
 }
 
 /**
