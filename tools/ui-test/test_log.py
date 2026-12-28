@@ -1492,8 +1492,12 @@ def test_log_reads_newest_first(page, case):
         assert wait_until(page, "document.querySelectorAll('#log-lines .kind-hello').length === 60", 5), "the page is in"
     finally:
         page.unroute(pattern)
-    times = page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => l.querySelector('.log-time').textContent)")
-    assert times == sorted(times, reverse=True), "newest first"
+    # the order is the lines' own data, not the text of their times: the stub's
+    # id grows with its time, and the text of a line of another day starts with
+    # its date, so that the 60 lines across the browser's midnight (the stub
+    # starts two hours before the test) would not sort as text
+    ids = page.evaluate("[...document.querySelectorAll('#log-lines .kind-hello')].map((l) => l.dataset.id)")
+    assert ids == [str(i) for i in range(60, 0, -1)], f"newest first: {ids}"
     rf = page.evaluate("state.rooms[0].devices[0].rf_address")
     live = """(rf) => state.events.dispatchEvent(new MessageEvent("config", { data: JSON.stringify({
       kind: "config", device: rf, time: new Date().toISOString() }) }))"""
@@ -1603,7 +1607,13 @@ def test_log_range_by_time(page, case):
     finally:
         page.unroute(LOG_ROUTE)
     times = page.evaluate("[...document.querySelectorAll('#log-lines .log-time')].map((e) => e.textContent)")
-    assert len(times[0]) == 8 and len(times[1]) > 8, f"today's time alone, another day's with its date: {times}"
+    # whether a line is of another day is the page's own date at the check, not
+    # the test's clock: the line of ten seconds ago is yesterday's in the first
+    # ten seconds of a day, and the day can turn between the stub and the draw
+    # (the state's lines are oldest first, the view's newest first)
+    other = page.evaluate("MassimoParts.log.state.lines.map((l) => l.time.toDateString() !== new Date().toDateString()).reverse()")
+    assert other[-1], "the line of two days ago is of another day"
+    assert [len(t) > 8 for t in times] == other, f"today's time alone, another day's with its date: {times}"
     show_view(page, "tiles")
 
 

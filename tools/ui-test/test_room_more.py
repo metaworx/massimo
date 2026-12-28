@@ -27,8 +27,8 @@ import json
 
 import pytest
 
-from helpers import (ROOMS, answer_all, change_room, click_aside, hold, open_by_key, open_problem_list, pause_clock, settled,
-                     stub_me, toast_look, unhold, wait_held, wait_toast, wait_until)
+from helpers import (ROOMS, StubLog, answer_all, change_room, click_aside, has_focus, hold, log_event, open_by_key, open_problem_list,
+                     pause_clock, scroll_width, settled, show_view, stub_me, toast_look, unhold, wait_held, wait_toast, wait_until)
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -765,11 +765,11 @@ HOLIDAY_ROW = """(sel) => {
   const box = (el) => el.getBoundingClientRect();
   const first = box(tile.querySelector('.mode-row .mode-group > button'));
   const rows = [...tile.querySelectorAll('.devices .device')].flatMap((row) => {
-    const cells = [...row.querySelectorAll('.device-vals > .cell:not(.wide)')];
-    const right = cells.filter((c, i) => i % 2 === 1 && c.querySelector('.num').textContent !== '');
+    const right = [...row.querySelectorAll('.device-vals .cell.end')].filter((c) => c.querySelector('.num').textContent !== '');
     if (!right.length || !box(row).width) return [];
     const ends = [...right[right.length - 1].querySelectorAll('*')].map(box).filter((b) => b.width > 0).map((b) => b.right);
-    return [{ end: Math.round(Math.max(...ends) * 10) / 10, edge: Math.round(box(row).right * 10) / 10 }];
+    const cols = row.querySelector('.device-vals').children;
+    return [{ beside: Math.abs(box(cols[0]).top - box(cols[1]).top) <= 1, end: Math.round(Math.max(...ends) * 10) / 10, edge: Math.round(box(row).right * 10) / 10 }];
   });
   return { first: first.top, tools: box(tile.querySelector('.tile-tools .tool-btn')).top,
            wrapped: box(tile.querySelector('.mode-row .more-sum')).top >= first.bottom, rows,
@@ -784,7 +784,8 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
     when, wraps under AUTO and MANU, and the tile's tools stay at the top
     of the modes' row, level with AUTO, not centred on its two lines; in
     the open device list, each row's right column, Set and Actual, ends
-    at the row's right edge, at 390 px and at 1100 px. Measured in a look
+    at the row's right edge, at 390 px and at 1100 px, where the font
+    leaves room for both columns beside each other. Measured in a look
     in which More says the holiday, and the values are as old as a
     server's are all day, two digits (Reads.age), not as old as the run:
     once a run had lasted ten minutes, an age widened its cell (AP
@@ -803,17 +804,44 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
         assert geo["wrapped"] or case.width > 480, f"on a phone More wraps under AUTO: {geo}"
         assert abs(geo["tools"] - geo["first"]) <= 1, f"the tools level with AUTO: {geo}"
         assert geo["rows"], f"a device row with Set and Actual: {geo}"
-        assert all(abs(r["edge"] - r["end"]) <= 2 for r in geo["rows"]), f"the values end at the row's edge: {geo['rows']}"
+        assert all(abs(r["edge"] - r["end"]) <= 2 if r["beside"] else r["end"] <= r["edge"] for r in geo["rows"]), \
+            f"the values end at the row's edge, inside it where the font puts the right column under the left: {geo['rows']}"
     finally:
         tile.locator(".tile-info").click()
 
 
+def test_the_rooms_menu_lists_its_setpoint_changes(page, case):
+    """The tile's ⋯ has Setpoint changes, which lists the room's last changes
+    in a box under it, the menu kept open; More … opens the room's view, the
+    focus on its title."""
+    rid = page.evaluate(SET_MODE, ["auto", None, False])
+    tile, sel = tile_of(page, rid)
+    uid, device = page.evaluate("""(rid) => { const r = state.rooms.find((x) => x.id === rid);
+      const d = r.devices.find(isThermostat); return [r.room_uid, [d.rf_address, d.serial]]; }""", rid)
+    lines = [log_event(n, "state", time="2026-01-0%dT10:00:00Z" % n, device=device[0], serial=device[1], set_by="user",
+                       changes={"setpoint": {"from": 16.0 + n, "to": 17.0 + n}}) for n in range(1, 6)]
+    log = StubLog(page, lines)
+    tile.locator(".tile-head > details.dots > summary").click()
+    tile.locator(".tile-head .menu-setpoints").click()
+    assert wait_until(page, "!!document.querySelector('.sp-box:not(.hidden) .sp-list[aria-busy=false]')", 5), "the list"
+    assert tile.locator(".tile-head .sp-entry").count() == 3, "the last three"
+    assert "room=" + uid in log.asked[0], log.asked
+    assert tile.locator(".tile-head > details.dots").get_attribute("open") is not None, "the menu stays open"
+    assert scroll_width(page) <= case.width, "nothing wider than the window"
+    tile.locator(".sp-box .sp-more").click()
+    assert wait_until(page, "location.hash === '#log?setpoints=all&room=%s'" % uid, 5), page.evaluate("location.hash")
+    assert has_focus(page, "#logview h2", 5), "the focus on the view's title"
+    log.off()
+    show_view(page, "tiles")
+
+
 @pytest.mark.parametrize("role", ["viewer", "guest"])
-def test_a_role_without_the_dots_keeps_more_and_the_pill(page, reads, role):
-    """A role that may not lock, restructure or repair has no ⋯ on a
-    room's tile, but its problems pill, which the not ready line's Show
-    opens; a guest, who may set temperatures, has More with Eco, Comfort
-    and Holiday…; a viewer has neither More nor a button in the pill."""
+def test_a_role_without_the_menus_writes_keeps_more_and_the_pill(page, reads, role):
+    """A role that may not lock, restructure or repair has a room's ⋯ for
+    its Setpoint changes alone (test_setpoints.py), and its problems pill,
+    which the not ready line's Show opens; a guest, who may set
+    temperatures, has More with Eco, Comfort and Holiday…; a viewer has
+    neither More nor a button in the pill."""
     rid = page.evaluate(ROOM)
     reads.room(rid)  # the server's own events of its thermostats say it is ready
 
@@ -821,10 +849,10 @@ def test_a_role_without_the_dots_keeps_more_and_the_pill(page, reads, role):
     tile, sel = tile_of(page, rid)
     dots = tile.locator(".tile-head > details.menu")
     assert dots.is_visible(), "the owner has the ⋯"
-    stub_me(page, ["read", "preferences"] + (["setpoint", "configure"] if role == "guest" else []))
+    stub_me(page, ["read", "preferences"] + (["setpoint"] if role == "guest" else []))
     page.evaluate("() => { loadRooms(); }")
-    dots.wait_for(state="hidden")
     tile.locator(".tile-notices-show").wait_for(state="visible")
+    assert dots.is_visible(), "the ⋯ stays for Setpoint changes"
     assert tile.locator(".room-problems .problems-sum").is_visible(), "the problems pill"
     tile.locator(".tile-notices-show").click()
     not_ready_text = page.evaluate("t('room.notReady')")

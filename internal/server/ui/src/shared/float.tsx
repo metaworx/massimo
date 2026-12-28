@@ -44,6 +44,8 @@ import { signOuts, useFloating } from "./popup";
  * leave the page for the browser's own controls (a box that takes the focus,
  * and the keyboard can leave while it stays over what it explains); the focus
  * is not given back then.
+ * grown is a value whose change scrolls the page for the box again, as when it
+ * opened: what was read into it came after it was placed.
  * scrolls puts the box's body in the Tab order, for content without a
  * control of its own, which a keyboard could not scroll else; quiet keeps a
  * screen reader from telling the content as the box opens in a live region
@@ -55,7 +57,7 @@ import { signOuts, useFloating } from "./popup";
  * labelledBy name it; cls is added to its class "float"; boxRef, where
  * given, holds the box.
  */
-export function Float({ button, boxRef, align = "right", above, whole, open, onClose, held, keep, focus, leave, placed, scrolls, quiet, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, boxRef, align = "right", above, whole, open, onClose, held, keep, focus, leave, placed, grown, scrolls, quiet, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
   align?: "left" | "right";
@@ -68,6 +70,7 @@ export function Float({ button, boxRef, align = "right", above, whole, open, onC
   focus?: string;
   leave?: boolean;
   placed?: (covering: boolean) => void;
+  grown?: unknown;
   scrolls?: boolean;
   quiet?: boolean;
   id?: string;
@@ -85,6 +88,10 @@ export function Float({ button, boxRef, align = "right", above, whole, open, onC
   useLayoutEffect(() => {
     place();
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: place is a new function at every drawing; the page is scrolled again where grown changes alone.
+  useLayoutEffect(() => {
+    if (open && grown) place(true);
+  }, [grown]);
   // after the effects above, which have placed it
   // biome-ignore lint/correctness/useExhaustiveDependencies: the focus goes in as it opens, not again where the caller's selector changes
   useLayoutEffect(() => {

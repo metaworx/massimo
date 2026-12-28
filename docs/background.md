@@ -1,5 +1,7 @@
 # Background: the evaluation before the project, and the routes to a public server
 
+> A record of 2026-11-05: it may not describe the current state.
+
 Two texts from before the first line of code,
 kept as the reasoning behind docs/design.md.
 Dates and facts are as of the evaluation (autumn 2026);

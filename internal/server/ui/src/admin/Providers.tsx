@@ -219,7 +219,8 @@ function ProviderPanel({ p }: { p: Provider }) {
       <ProviderForm p={p} held={ask.sending.busy} />
       {ask.asking && (
         <Question ask={ask} kind="warning" text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} onYes={async () => {
-          if (!(await removeProvider(p))) ask.done();
+          await removeProvider(p);
+          ask.done(); // taken or refused: a reload that failed leaves the row
         }} />
       )}
     </Fold>

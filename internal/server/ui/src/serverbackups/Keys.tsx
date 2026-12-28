@@ -163,7 +163,8 @@ function KeyRow({ k }: { k: ServerBackupKey }) {
       {owner && <LabelForm k={k} held={ask.sending.busy} />}
       {owner && ask.asking && (
         <Question ask={ask} kind="warning" text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} onYes={async () => {
-          if (!(await removeKey(k))) ask.done();
+          await removeKey(k);
+          ask.done(); // taken or refused: a reload that failed leaves the row
         }} />
       )}
     </ListRow>

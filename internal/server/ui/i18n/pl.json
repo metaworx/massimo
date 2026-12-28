@@ -1340,7 +1340,7 @@
   "discover.failed": "Wyszukiwanie nie powiodło się: {error}",
   "discover.show": "Pokaż",
   "discover.hint": "„Dodaj” od razu obsługuje Cube, tutaj. Proxy Massimo należy do innego serwera: jest na liście, aby jego Cube nie został dodany dwa razy. Inną drogą jest plik ustawień serwera, z ponownym uruchomieniem:",
-  "discover.hintFile": "Plik ustawień to /etc/massimo/env dla serwera zainstalowanego poleceniem „massimo install” lub z pakietu Debiana (w systemie Windows C:\\ProgramData\\Massimo\\env), w przeciwnym razie .env w katalogu roboczym serwera lub plik podany przez -env. Przy kilku Cube każdy potrzebuje też adresu _PROXY; zmienne opisuje https://massimo.metaworx.ch/docs/, w README pod nagłówkiem „Cube variables”.",
+  "discover.hintFile": "Plik ustawień to /etc/massimo/env dla serwera zainstalowanego poleceniem „massimo install” lub z pakietu Debiana (w systemie Windows C:\\ProgramData\\Massimo\\env), w przeciwnym razie .env w katalogu roboczym serwera lub plik podany przez -env. Przy kilku Cube każdy potrzebuje też adresu _PROXY; zmienne opisuje https://massimo.metaworx.ch/docs/, w dokumencie „Configuration” (docs/admin/configuration.md).",
   "discover.log": "Cube {serial} pod adresem {address}, nieskonfigurowany",
 
   "cubes.title": "Cube",
@@ -2056,6 +2056,9 @@
   "log.cfg.end_others": "zakończono inne sesje i klucze",
 
   "setpoints.title": "Zmiany temperatury zadanej",
+  "setpoints.loading": "Wczytywanie…",
+  "setpoints.retry": "Spróbuj ponownie",
+  "setpoints.more": "Więcej …",
   "setpoints.titleOf": "Zmiany temperatury zadanej: {name}",
   "setpoints.program": "Program tygodniowy",
   "setpoints.wholeLog": "Cały dziennik",
@@ -2365,7 +2368,7 @@
   "integrations.name": "Nazwa",
   "integrations.nameHint": "Jej użytkownicy są pokazywani pod tą nazwą: Nazwa › użytkownik.",
   "integrations.saveName": "Zapisz nazwę",
-  "integrations.nameSaved": "Zmieniono nazwę integracji na {name}",
+  "integrations.nameSaved": "Zmieniono nazwę integracji na {name}.",
   "integrations.nameFormName": "Integracja {name}, nazwa",
   "integrations.reportedName": "Nazwa w Home Assistant",
   "integrations.uuid": "Id",

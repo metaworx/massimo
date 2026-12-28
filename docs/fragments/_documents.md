@@ -7,10 +7,12 @@ The documents of the project, in the README and on the site's docs index.
 and fails on a document under `docs/` that is neither listed here
 nor named in `packaging/site/site.py` as left unlisted.
 
-## Using it
+## Start
 
-- [README.md](README.md): what Massimo is, installing it in short, the server,
-  the command line, the versions and channels
+- [docs/start.md](docs/start.md): start here: what Massimo needs,
+  what is supported, what it writes to the Cube, and going back
+- [README.md](README.md): what Massimo is, installing it in short,
+  and where each part is described
 - [docs/install/overview.md](docs/install/overview.md):
   installing: which binary, what its checks prove, the first settings
 - [docs/install/linux.md](docs/install/linux.md):
@@ -23,12 +25,32 @@ nor named in `packaging/site/site.py` as left unlisted.
   installing the Android app
 - [docs/install/source.md](docs/install/source.md):
   building from source
-- [packaging/README.md](packaging/README.md): the packages and services,
-  the apt repository, Homebrew, updates
+- [docs/troubleshooting.md](docs/troubleshooting.md):
+  symptom, check and fix: the Cube not found, one client at a time,
+  the certificate warning, a public network on Windows, the logs
+
+## Use
+
+- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
+  and screenshots
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
   chapter the app's login by fingerprint
 - [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the Android app
+
+## Run
+
+- [docs/admin/server.md](docs/admin/server.md): running `massimo serve`:
+  the API, the log, restarts, the Cubes, the proxy, the original software
+- [docs/admin/https.md](docs/admin/https.md): HTTPS,
+  the certificates and the listener
+- [docs/admin/backup.md](docs/admin/backup.md): the key file,
+  moving to a new box, a stolen key
+- [docs/admin/cli.md](docs/admin/cli.md): the command line, `massimo store`
+  and `massimo user` included
+- [docs/admin/configuration.md](docs/admin/configuration.md): the settings file
+  and every variable
+- [packaging/README.md](packaging/README.md): the packages and services,
+  the apt repository, Homebrew, updates
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later
@@ -41,15 +63,15 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/known-issues.md](docs/known-issues.md):
   what a release is known to do wrong, and the line that fixes it
 
-## The API
+## Reference
 
 - [docs/api-v1.md](docs/api-v1.md),
   [docs/api-v1-openapi.yaml](docs/api-v1-openapi.yaml): the HTTP API
+- [docs/cube-protocol.md](docs/cube-protocol.md):
+  everything learned about the Cube, the portal and the radio commands
 
 ## How it works
 
-- [docs/cube-protocol.md](docs/cube-protocol.md):
-  everything learned about the Cube, the portal and the radio commands
 - [docs/background.md](docs/background.md): the evaluation before the project,
   licence reasoning, routes to a public server, sources
 - [docs/design.md](docs/design.md): the design proposal, target environments,
@@ -64,8 +86,12 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ## Contributing
 
+- [CONTRIBUTING.md](CONTRIBUTING.md):
+  where a contributor starts: building, testing, the documents,
+  proposing a change
 - [GUIDELINES/README.md](GUIDELINES/README.md): how the project is worked on:
   the guidelines, the project's contract and its coding standard
+- [docs/releasing.md](docs/releasing.md): versions, releases and channels
 - [docs/roadmap.md](docs/roadmap.md): what comes next, in order
 - [docs/testing.md](docs/testing.md): the front page of the tests:
   every suite and how it runs, the rules of a steady test, the authors' rule,
@@ -76,3 +102,6 @@ nor named in `packaging/site/site.py` as left unlisted.
   its kit first, for the page's own reads and its stream, and the guard of
   the page's parts; then the evaluation of 2026-11-06, the smoke test,
   Cypress and Playwright compared, screenshots, the recommendation
+- [docs/app.md](docs/app.md): how the Android app is built:
+  the connect page, the bridge, the server on the phone
+  (installing it: docs/install/android.md)

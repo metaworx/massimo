@@ -1313,7 +1313,7 @@
   "discover.failed": "Search failed: {error}",
   "discover.show": "Show",
   "discover.hint": "Add serves a Cube at once, here. A Massimo proxy is another server's: it is listed so that its Cube is not added twice. The other way is the server's settings file, with a restart:",
-  "discover.hintFile": "The settings file is /etc/massimo/env for a server installed with “massimo install” or the Debian package (on Windows C:\\ProgramData\\Massimo\\env), otherwise .env in the server's working directory or the file given with -env. With several Cubes each also needs a _PROXY address; the variables are described at https://massimo.metaworx.ch/docs/, in the README under “Cube variables”.",
+  "discover.hintFile": "The settings file is /etc/massimo/env for a server installed with “massimo install” or the Debian package (on Windows C:\\ProgramData\\Massimo\\env), otherwise .env in the server's working directory or the file given with -env. With several Cubes each also needs a _PROXY address; the variables are described at https://massimo.metaworx.ch/docs/, in “Configuration” (docs/admin/configuration.md).",
   "discover.log": "Cube {serial} at {address}, not configured",
 
   "cubes.title": "Cubes",
@@ -1989,6 +1989,9 @@
   "log.cfg.end_others": "other sessions and keys ended",
 
   "setpoints.title": "Setpoint changes",
+  "setpoints.loading": "Loading…",
+  "setpoints.retry": "Try again",
+  "setpoints.more": "More …",
   "setpoints.titleOf": "Setpoint changes: {name}",
   "setpoints.program": "Week programme",
   "setpoints.wholeLog": "Whole log",
@@ -2294,7 +2297,7 @@
   "integrations.name": "Name",
   "integrations.nameHint": "Its users are shown under this name: Name › user.",
   "integrations.saveName": "Save the name",
-  "integrations.nameSaved": "Integration renamed {name}",
+  "integrations.nameSaved": "Integration renamed {name}.",
   "integrations.nameFormName": "Integration {name}, its name",
   "integrations.reportedName": "Name in Home Assistant",
   "integrations.uuid": "Id",

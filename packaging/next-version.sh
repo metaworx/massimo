@@ -7,7 +7,7 @@
 # itself. It refuses what would sort before a release already out: a
 # pre-release of a version released as stable (BUMP starts the next), one
 # of a flavour less stable than one already cut at that version, and a
-# stable release that exists. ../README.md, "Versions"; the
+# stable release that exists. ../docs/releasing.md; the
 # Makefile's release.
 set -euo pipefail
 

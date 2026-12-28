@@ -250,10 +250,10 @@ or is a secret that the owner sets
 | `MASSIMO_ENV_FILE`, `-env` | names the file |
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
-| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
-| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (docs/admin/server.md, "The announcement on the LAN") |
+| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (docs/admin/server.md, "Common passwords") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
-| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
+| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (docs/admin/server.md, "The announcement on the LAN"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
 | `MASSIMO_LAN_ADDRESSES`, `MASSIMO_PROXY_LAN_ADDRESS` | the box's and the reverse proxy's addresses in the home network, which the box tells signed-in users (docs/api-v1.md, "GET /api/v1/app-link"); settings of the file, never of the store, so that no account can point an app elsewhere |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -1642,6 +1642,14 @@ and leaves the rows.
 Its down part, `0301_config_runs.down.sql`, drops both tables,
 taking the file back to 300; only the settings runs are lost.
 
+`0302_guest_without_configure.sql` takes `configure` from the role `guest`
+where it still holds exactly its seeded set, `read`, `setpoint` and `configure`
+(section 6); a set an owner changed stays as it is.
+It keeps `min_reader` 202: a binary for 202 or later reads the set like any other.
+Its down part changes nothing, taking the file back to 301:
+a set of `read` and `setpoint` may be one an owner narrowed,
+and a downgrade gives nobody a capability.
+
 Rules:
 
 - A migration is additive when it only adds tables,
@@ -1649,7 +1657,8 @@ Rules:
   It may also remove rows that no reader in its range needs,
   and its paragraph above says why (0104),
   and add rows, or entries to a list a column holds,
-  that a reader in its range ignores (0022, 0103, 0105).
+  that a reader in its range ignores (0022, 0103, 0105),
+  or take a capability from a default role's seeded set (0302).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -1726,7 +1735,8 @@ Rules:
   migrated to the newest version and downgraded for its own release,
   equals the dump migrated only as far as that downgrade stops,
   in `sqlite_master` and in every row but for the columns of the losses (`losses0024`,
-  which names them by L1 to L8);
+  which names them by L1 to L8)
+  and the guest's `configure`, which 0302's down part does not give back;
   a store of version 23 with a row of every kind 0024 changes goes up and down again so,
   and the losses themselves are checked where the raised schema holds what 23 cannot;
   two rows of one serial go down and up again with all their rows,
@@ -1907,7 +1917,7 @@ The default roles, as seeded.
 | `notifications` | ✓ | ✓ | | ✓ | ✓ |
 | `setpoint` | ✓ | ✓ | ✓ | | ✓ |
 | `lock` | ✓ | ✓ | | | ✓ |
-| `configure` | ✓ | ✓ | ✓ | | ✓ |
+| `configure` | ✓ | ✓ | | | ✓ |
 | `rename` | ✓ | | | | ✓ |
 | `structure` | ✓ | | | | ✓ |
 | `pair` | ✓ | | | | ✓ |
@@ -1944,8 +1954,9 @@ a Cube's factory reset loses its rooms, devices and programmes,
 so that the owner alone holds it until giving it to a role,
 and the role integration never holds it;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications;
+`guest` reads and sets temperatures;
+it had `configure`, and with it the week programmes, the settings of rooms
+and devices and the mark of new batteries, until migration 0302 (2026-12-27);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,

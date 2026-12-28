@@ -72,8 +72,8 @@ and `status`, `backup` and `restore` end after 30 s with
 `no greeting from <address> within 30 s` ("What a client gets").
 
 `massimo discover` lists the proxy among the Cubes, marked `proxy`,
-and the servers that announce themselves by mDNS in a table of their own (README.md,
-"Server").
+and the servers that announce themselves by mDNS in a table of their own
+(docs/admin/cli.md, "Command line").
 The proxy answers a search with the serial of the Cube it serves,
 unless `-proxy-serial` gives another,
 once the Cube has sent its first greeting, which carries the serial;
@@ -125,7 +125,9 @@ a client that speaks the protocol sends its own `z:` and `r:` lines,
 as the original software does.
 
 A client's radio write (`s:`) that the Cube took is followed up as the server's
-own writes are (README, "Server"): after a configuration write (week programme,
+own writes are (docs/admin/server.md,
+"Refresh, poll and a lost Cube"):
+after a configuration write (week programme,
 preset temperatures, valve settings,
 room group) the server reads the device's `C` line again for about six minutes
 until it shows what was written (docs/api-v1.md,
@@ -152,7 +154,7 @@ A write the Cube discarded is not followed up.
 
 The devices of room 255 and those on the server's hidden list
 (`MASSIMO_CUBE_<SERIAL>_IGNORE`,
-see the README) are hidden from proxy clients too:
+see docs/admin/configuration.md) are hidden from proxy clients too:
 they are left out of the greeting's metadata and C lines and of every L line,
 so `status` on another computer and the original software do not show them.
 Room 255 itself is hidden as well;
@@ -429,7 +431,8 @@ One that connects meanwhile waits up to 15 s for the Cube
 and is refused without it ("What a client gets").
 The server itself is found whatever its Cube does:
 it announces itself by mDNS as `_massimo._tcp`, which the apps,
-`massimo discover` and Home Assistant browse (README.md, "Server");
+`massimo discover` and Home Assistant browse (docs/admin/server.md,
+"The announcement on the LAN");
 the Cube's discovery has no answer for a server,
 since the original software would take one for another Cube.
 
