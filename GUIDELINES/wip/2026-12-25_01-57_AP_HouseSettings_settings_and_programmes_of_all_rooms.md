@@ -1,4 +1,4 @@
-# AP HouseSettings v1.14: Programmes and settings of all rooms
+# AP HouseSettings v1.15: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -17,7 +17,7 @@ and send what was chosen in one run on the server per Cube.
 Blocks 1 to 4, the server part, are in main, for 0.21.
 Block 5 starts after Block 6a of AP HomePage; Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
-Open: D15, D16, D17.
+No decision is open; Blocks 5 to 10 wait for the owner's go.
 
 ### Blocks
 
@@ -52,6 +52,9 @@ Open: D15, D16, D17.
 | D12-C | A restore's failed names step ends the run; a failed move is named and only that device's later steps are skipped; everything else goes on. Today the first failure ends it. |
 | D13-A | A restore never ends for waiting on budget or because its starter is gone, since one that stops half-way leaves a mixed Cube; a Cube not reachable for 2 hours, or the server away for over 24 hours, ends it as interrupted, and Retry continues it. |
 | D14-A | The server part, Blocks 1 to 4, is built now (taken 2026-12-25). The all-Cubes page is needed from Block 5 on. It narrows D5-A's order. |
+| D15-A | Where the page loads one Cube at a time (AP HomePage's Block 6c), **Week programmes** and **Settings** show one Cube, chosen in the head; the selection is kept for every Cube, and Review sends to all of them. The other Cubes' runs are read by `GET` every 10 s, while one is going (taken 2026-12-28). |
+| D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube (taken 2026-12-28). |
+| D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -63,38 +66,6 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
-
-### Open decisions
-
-**D15: our pages where the page loads one Cube at a time** (Block 5).
-AP HomePage's Block 6c adds a setting for weak machines
-("Cubes loaded at once": All, One, Automatic).
-Under One, how do **Week programmes** and **Settings** show a house of several Cubes?
-
-- **A (recommended)**: one Cube at a time, chosen in the page's head.
-  The selection is kept for every Cube, and Review sends to all of them.
-  The other Cubes' runs are read by `GET` every 10 s, while one is going.
-- **B**: all Cubes always, whatever the setting says.
-- **C**: one Cube first, and a button **Load all Cubes** for this visit.
-
-**D16: `massimo restore` where no server of this computer runs** (Block 8).
-
-- **A (recommended)**: straight to the Cube, as today, with the present warning;
-  refused where the store holds a run of that Cube that is not over,
-  since the server takes it up again at its next start.
-  `-direct` goes past that refusal.
-- **B**: refused; only `-direct` goes straight to the Cube.
-- **C**: straight to the Cube always, with a warning where a run is not over.
-
-**D17: the key `massimo restore` shows the server** (Block 8).
-
-- **A (recommended)**: `MASSIMO_API_TOKEN` of the settings file or the environment,
-  as `massimo store restore` does; none on an open server.
-  Without a key, or with one that may not `restore`,
-  the command ends, says what is missing and names `-direct`.
-- **B**: as A, but it then goes straight to the Cube by itself, with a warning.
-- **C**: as A, and without a key the command makes itself one for this run,
-  in the store it can write.
 
 ### Chosen while building Block 4 (the builder's, for the owner to see)
 
@@ -624,7 +595,7 @@ and tell the Cubes apart by `cube_serial`.
     its failure is still said then, naming the Cube.
   - What the room's stored settings lack is left out, as today,
     and a week programme that could not be read cannot be copied.
-- **One Cube at a time** (D15, as A):
+- **One Cube at a time** (D15-A):
   where `GET /healthz` says `cubes_loaded` `one`,
   the head has no **All Cubes**, one Cube is read and followed,
   and the budget strip, the foot and the lock take the other Cubes' runs
@@ -855,8 +826,7 @@ the language files, documents.
       and serves the Cube meant:
       by its serial with `-sn` or none given, by its address with `-addr`
       (the Cube's or its proxy's in `GET /api/v1/cubes`).
-      A Cube it does not serve, a server on another computer
-      and `-direct` go straight to the Cube, as today.
+      A Cube it does not serve and `-direct` go straight to the Cube, as today.
     - **How:** `POST …/restore/plan` with the file, the plan printed as today,
       the question, `POST …/restore?plan=`,
       then `GET …/restore` every 2 s until its end, a line per step,
@@ -872,7 +842,10 @@ the language files, documents.
       a refusal, a Cube not connected or a lost server ends the command.
     - A backup of another Cube is refused, as the API does;
       with `-direct` it is a note, as today.
-    - **No server running:** D16. **Key:** D17.
+    - **No server running** on this computer, one on another included:
+      the command ends without a line to the Cube, with `-dry-run` too,
+      and names `-direct` (D16-B).
+    - **Key:** `MASSIMO_API_TOKEN` (D17-A).
     - **The warning** (`lateChangeNote`) goes where the server restores,
       and stays where the command goes straight to the Cube;
       `TestRestorePlanSaysWhatItMayMiss` then tests that path alone.
@@ -886,7 +859,7 @@ today's restore and UI tests adapted.
 The command: through the server by serial, by `-addr` and by the proxy's address;
 a pending change planned as the server plans it;
 no key, a key without `restore`, a Cube not connected: no line to the Cube;
-no server, with and without a run not over; `-direct`; Ctrl-C;
+no server: refused, and with `-direct` straight to the Cube; Ctrl-C;
 the warning on the straight path alone.
 
 Documents: `docs/api-v1.md` (routes, codes, the structure lock),
@@ -946,9 +919,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.14, a restore on the command line goes through the server
+    chore(aps): HouseSettings v1.15, a restore on the command line needs the server or -direct
 
-    Block 5 starts after HomePage's Block 6a and keeps a copy with its room's Cube. Block 8 takes the owner's decision on massimo restore. D15 to D17 are open.
+    D15-A, D16-B and D17-A are taken: the pages show one Cube at a time where only one is loaded, and massimo restore uses MASSIMO_API_TOKEN and refuses without a running server.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -989,3 +962,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   with the Copy tab's Cube and one Cube at a time;
   Block 8: `massimo restore` through the running server, in place of straight to the Cube;
   D15, D16 and D17 opened; neighbours and branches brought up to date.
+- **v1.15** (2026-12-28): D15-A, D16-B and D17-A taken;
+  Block 8: `massimo restore` is refused without a running server, except with `-direct`.
