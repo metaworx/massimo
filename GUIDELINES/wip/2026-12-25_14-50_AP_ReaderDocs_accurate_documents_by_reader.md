@@ -1,9 +1,10 @@
-# AP ReaderDocs v1.1: Accurate documents by reader
+# AP ReaderDocs v1.2: Accurate documents by reader
 
 ## TL;DR
 
 This plan corrects the published documents and the site on the released lines,
-then splits the four reader-facing documents by reader on `main`.
+then splits the four reader-facing documents by reader on `main`,
+and orders the names of the commands they describe.
 
 - security, install, stale text, app claims → fixed on `maint/0.19`, merged up
 - faults of 0.20 only → fixed on `maint/0.20`
@@ -15,8 +16,10 @@ then splits the four reader-facing documents by reader on `main`.
 - command line page: long blocks of text → a heading per command,
   synopsis and flags made from the program
 - the release with the fixes → the session "RELEASES", after Block 5
-- Blocks 1 to 10 merged; Block 16 runs after 11 and before 15
-- open: D22
+- printed API token, ignored arguments → fixed on the release lines
+- Cube commands → `massimo cube …` in 0.21; the rest noun first in 0.22
+- Blocks 1 to 10 merged; next: Blocks 17, 11, 18, 16
+- open: D24 to D28
 
 ### Blocks
 
@@ -36,15 +39,18 @@ then splits the four reader-facing documents by reader on `main`.
 14. Site navigation, landing page and versions
 15. Checks for commands, screenshots and install steps
 16. A command reference made from the program
+17. A printed API token and ignored arguments, on the release lines
+18. Renaming, step one: the Cube commands form a group
+19. Renaming, step two: noun first
 
 ## Discussion
 
 ### Decisions
 
 Numbers up to D11 are those of the evaluation of 2026-12-25;
-D12 to D15 and D22 are this plan's.
-D17 to D21 are taken by questions on the command names
-that are not part of this plan.
+D12 to D28 are this plan's.
+The options of D17 to D21, and D23, are set out in the analysis of the names
+(Analysis, "The command names").
 
 - **D1-D. Full split of the reader-facing documents only.**
   `README.md`, `packaging/README.md`, `docs/user-manual.md` and `docs/ui.md`
@@ -102,21 +108,92 @@ that are not part of this plan.
 - **D15-A. "Documents move with the code"
   names the pages under `docs/admin/` for the command line**
   (the owner, 2026-12-26).
+- **D16-A. The run NOTE rides with the next block's first pull request;**
+  nothing is pushed alone (the owner, 2026-12-28).
+  That is Block 11's, the next into `main`.
+- **D17-E. The commands are renamed in two steps**
+  (the owner, 2026-12-28).
+  Step one, in 0.21: the Cube commands form the group `cube`
+  (Block 18).
+  Step two, in 0.22: the rest goes noun first;
+  `store`, `tls`, `user`, `maintenance`, `credits`, `version` and `help`
+  keep their names (Block 19).
+- **D18-C. An old name works for two minor releases,**
+  with a one-line notice on stderr, and is then removed
+  (the owner, 2026-12-28):
+  `status`, `watch`, `backup`, `restore` and `netconfig`
+  work in 0.21 and 0.22 and are gone in 0.23;
+  `config`, `link`, `decode` and `fakecube`
+  work in 0.22 and 0.23 and are gone in 0.24.
+- **D19-A. The names a program calls are frozen,**
+  written down and held by a test (the owner, 2026-12-28):
+  `serve`, `update`, `restart`, `version`, `install`, `store info`,
+  `store downgrade`, `-env` and `-data`.
+  They stay for good.
+  `serve`, `update`, `restart` and `install` get a second name in step two,
+  so these four have two names for good,
+  and units and helpers keep the old words.
+- **D20-A. The two faults are fixed now, on their own,**
+  from the lowest release line that takes fixes;
+  the differing help forms go with the renaming
+  (the owner, 2026-12-28; Block 17).
+- **D21-A. Rename first, then the reference** (the owner, 2026-12-28):
+  Block 16 runs after Block 18.
+- **D22-A. `serve`, `install` and `update` get a row and a link**
+  on the command line page,
+  and no generated flag tables on their own pages (the owner, 2026-12-28).
+- **D23. `legacy` keeps its name and stays at the top level**
+  (the owner, 2026-12-28).
+  It is not a developer's command only:
+  it is also how someone runs the original software beside Massimo.
+  `discover` stays at the top level too (D17-E).
 
 ### Open points
 
 Not answered yet; the plan is built on option A.
 
-- **D22. Flag tables for `serve`, `install` and `update`.**
-  Block 16 gives these a row and a link on the command line page,
-  since other pages describe them.
-  None of those pages lists all of their flags.
-  - **A (recommended).** Leave it so: the block stays on one page,
-    and Block 15 checks the commands the other pages name.
-  - **B.** Put a generated flag table on their pages too,
-    by the same program and check:
-    complete flags for the service and the installers,
-    and three more pages for Block 16 to restructure.
+- **D24. `store` and the `server` group (step two).**
+  The owner asked why `store backup`, `backups`, `push`, `pull`, `restore`,
+  `keygen`, `inspect` and `decrypt` are not part of `server`.
+  Read in the code: the first five go through the box's running `serve`
+  where one answers, and act on the store otherwise;
+  `keygen` reads no store;
+  `inspect` and `decrypt` work on a backup file,
+  and read the data directory's key only to say which box signed it.
+  - **A (recommended).** `store` stays a top-level group:
+    `store info` and `store downgrade` are frozen there (D19-A),
+    it is a noun group already,
+    and `server store backup` would add a third level.
+  - **B.** `server backup`, `server restore` and the like become the new names,
+    with `store …` kept, the frozen ones for good:
+    nearer to what the five do while `serve` runs,
+    and two groups for one store.
+  - **C.** `store` stays, and `keygen`, `inspect` and `decrypt`,
+    which act on files, move to a group of their own.
+- **D25. Where the fix of the ignored arguments starts (Block 17).**
+  By the contract a line frozen before the last one releases only
+  a security fix, and every line from 0.17 has both faults.
+  - **A (recommended).** The printed token is a security fix,
+    from `maint/0.17`;
+    the ignored arguments from the last frozen line, `maint/0.20`
+    on 2026-12-28.
+  - **B.** Both from `maint/0.17` in one pull request:
+    `install remove` installs on every line,
+    and the older lines then change what a script of theirs may do.
+- **D26. The label "the netconfig line" (Block 18).**
+  The web UI builds a `massimo netconfig` line for a Cube,
+  and the label of its copy button says "netconfig" in six languages.
+  - **A (recommended).** The six labels say "the network line":
+    the line no longer holds the word.
+  - **B.** Keep the labels and change the line alone.
+- **D27. `install -remove` once it is `service remove` (Block 19).**
+  `install` is frozen (D19-A); its flag `-remove` is not named there.
+  - **A (recommended).** It stays for good, as part of `install`:
+    the CI runs it, and the Debian package's scripts name it to the user.
+  - **B.** It goes in 0.24, as other old names do (D18-C).
+- **D28. Who removes the old names (0.23 and 0.24).**
+  - **A (recommended).** Two roadmap items, written when this plan retires.
+  - **B.** Two more blocks here, which keep the plan open until 0.24.
 
 The owner's, outside any block: D3-A's step,
 publishing the app host, and whether the default of S5
@@ -366,6 +443,28 @@ A link to one of them then goes to GitHub at that commit.
 - Other documents cite or link the title "Command line"
   and the headings of `store` and `user` by name or anchor.
 
+### The command names
+
+The commands, their flags, the findings on their names and help,
+who calls which name, and the schemes of D17 with a table of old and new names
+are in `2026-12-28_18-13_ANALYSIS_ReaderDocs_command_names.md`.
+Read again for this revision, on `main`:
+
+- No program on a box was found to call `install`;
+  it is frozen by D19-A all the same.
+- The callers of the frozen names pass flags with them:
+  `serve -listen -log -update-request -update-status`,
+  `update -request -status -restart -health`,
+  `restart -service`, `store downgrade -to`;
+  `update` reads the schema version from the text of `store info`
+  and the version from that of `version`.
+- `backup`, `restore`, `watch`, `status`, `config`, `discover`, `install`,
+  `legacy`, `update` and `fakecube` check nothing of what is left over,
+  on `main` and on `maint/0.17` to `maint/0.20`;
+  `decode` ignores a second file, `tls show` and `version` what follows.
+- `serve -h` prints the API token's variable as the default of `-token`
+  on each of those lines.
+
 ### Other plans
 
 - **AP DocLeftovers** (another session's, on `maint/0.19`)
@@ -405,12 +504,22 @@ A link to one of them then goes to GitHub at that commit.
   Block 5 has a second pull request into `maint/0.20`.
 - The first step of each reads its findings again on the target line.
   Each pull request says which lines were checked.
-- Blocks 7 to 16 are pull requests into `main`,
-  7 to 15 in order of number.
-  Block 16 runs after Block 11, whose pages it links,
-  and before Block 15, which builds on its reading of commands;
-  Blocks 12 to 14 neither wait for it nor hold it.
+- Blocks 7 to 16, 18 and 19 are pull requests into `main`;
+  Block 17 goes into release lines and is merged up.
   Block 8 starts when Blocks 1 to 6 have reached `main`.
+- The order of the open blocks:
+
+  | Order | Block | Waits for |
+  |---|---|---|
+  | 1 | Block 17, the two faults | nothing |
+  | 2 | Block 11, the maintainer's document | nothing |
+  | 3 | Block 18, renaming step one, for 0.21 | Block 17 in `main`; Block 11, so that moved text is changed once |
+  | 4 | Block 16, the command reference | Blocks 11 and 18 |
+  | 5 | Block 15, the checks | Block 16 |
+  | 6 | Block 19, renaming step two, for 0.22 | `main` on 0.22, D24, Block 16 |
+
+  Blocks 12 to 14 run in that order among themselves,
+  and neither wait for Blocks 15 to 19 nor hold them.
 - Each block carries its own document updates.
   A change to a shipped path has its fragment under `CHANGELOG.d/<line>/`.
 - Every commit cites `AP ReaderDocs v<X.Y>, Block <n>`,
@@ -710,6 +819,69 @@ Verification: the documentation checks and `tools/doccheck/`;
 each command of the two new pages and the quick start run
 against the fake Cube.
 
+### Block 17: A printed API token and ignored arguments, on the release lines
+
+Into release lines, not `main`; merged up (D20-A).
+Runs first, and Block 18 waits for it.
+
+Which line: the contract's rule, the lowest line whose code has the fault
+among the lines that still release.
+The first step finds it out again:
+`changelog.sh lower-lines` and the line files name the frozen lines,
+the session "RELEASES" or the owner says which of them still release,
+and the code of each is read.
+On 2026-12-28 both faults stand on `maint/0.17` to `maint/0.20`
+and on `main`.
+With D25-A there are two pull requests:
+the token's from `maint/0.17`, the arguments' from `maint/0.20`.
+The upward merge is made by the session that makes the upward merges,
+not as a step of this plan.
+
+Steps:
+
+1. `serve`: the `-token` flag takes no default from the environment
+   into its value.
+   Without the flag the token comes from `MASSIMO_API_TOKEN` as before;
+   `-h` names the variable and prints no value.
+   `-token ""` still means no authentication.
+   Read the other defaults of `serve -h` for secrets.
+2. Refuse what is left over, before anything is read or done:
+   `backup`, `restore`, `watch`, `status`, `config`, `discover`, `install`,
+   `legacy`, `update`, `fakecube` and `version` on any argument,
+   `tls show` on any, `decode` on a second file;
+   on each line, those it has.
+   `help <word>` is left to Block 18.
+3. The message has the form `netconfig` has already:
+   `error: backup: unexpected argument "mybackup.yaml"`, exit 1,
+   and names the first one left over.
+4. Read every command line of the units, plists, the formula,
+   the Windows service and the helpers: each passes flags alone.
+5. A fragment on each line: the token's under
+   `CHANGELOG.d/<line>/Security/`, the arguments' under
+   `CHANGELOG.d/<line>/Fixed/`,
+   saying that a command line with extra arguments now fails.
+
+What breaks: a script that passed an extra argument,
+and so lost every flag after it, ran until now and now ends with 1.
+`massimo install remove -dry-run` installed; it now changes nothing.
+
+A commit on a branch whose history does not hold this revision
+names the plan's revision commit by its summary line
+in place of the block, since `commit-msg.sh` refuses a revision
+the branch does not have.
+
+Verification: on each line `go test ./cmd/massimo/ ./packaging/`
+and the whole suite on CI;
+a test for each command of step 2, with a flag after the extra argument,
+that nothing was written, sent or connected;
+a test that `serve -h` with a placeholder token in the environment
+and in a settings file prints neither,
+and that `serve` still takes the token from each;
+a test that parses each packaged command line with nothing left over.
+
+Unverified until run: the Windows service and the launchd jobs
+on their platforms.
+
 ### Block 11: `packaging/README.md` becomes the maintainer's document
 
 Into `main`. Covers P6, P7.
@@ -760,9 +932,92 @@ Verification: the documentation checks and `tools/doccheck/`;
 each UI test file that asserts a changed message;
 `packaging/apt/test.sh` and `packaging/fdroid/test.sh` on CI.
 
+### Block 18: Renaming, step one: the Cube commands form a group
+
+Into `main`, for 0.21, before the line is frozen.
+Covers D17-E's first step, D18-C and D19-A.
+Runs after Blocks 17 and 11.
+
+| Old | New |
+|---|---|
+| `status` | `cube status` |
+| `watch` | `cube watch` |
+| `backup` | `cube backup` |
+| `restore` | `cube restore` |
+| `netconfig` | `cube network` |
+| `cube [line…]` | `cube send [line…]`; the bare form stays |
+
+`discover` and `legacy` keep their names.
+
+The dispatch: `cube` followed by a known word is that subcommand,
+anything else is a raw line, as today.
+Flags follow the subcommand;
+a flag before it leaves the raw form.
+
+One place decides the names: a table in `cmd/massimo`
+with each command's name, its old names and the release that drops them.
+Dispatch, help, the notice and the error hints read it.
+An old name does what the new one does, flags and exit code included,
+and first prints one line on stderr,
+such as `note: "massimo restore" is now "massimo cube restore"`.
+Standard output, `-json` included, does not change.
+`serve`, `update`, `restart`, `install`, `version`, `store info`
+and `store downgrade` never print a notice.
+
+Help, one form for every command and subcommand:
+`-h` and `help <command>` print its own usage, end with 0 and run nothing
+(`tls -h`, `tls show -h`, `decode -h`, `version -h` and the subcommands
+of `store`, `user`, `tls` and `maintenance` among them),
+and `help` writes to standard output.
+An unknown command or flag stays an error.
+The notice and the help name the new names only.
+
+Units, plists, the formula, the Windows service arguments
+and the helpers are not touched.
+Translations are touched only as D26 says.
+
+Steps:
+
+1. Add the table and the `cube` group, with the aliases and the notice.
+2. Make the help forms alike.
+3. Change the hint strings of the program and the line the web UI builds
+   (`internal/server/ui/home.js`, and its UI tests); the labels by D26.
+4. Change the documents on `main` to the new names:
+   `git grep` for each old name, each hit read,
+   the pages under `docs/`, `packaging/README.md`, `README.md`
+   and `docs/cube-protocol.md`'s commands among them.
+   The older lines' documents keep the old names, which their binaries know;
+   text merging up from them is changed at the merge.
+   The pages of `packaging/site/` name none of these commands.
+5. The test of the frozen names: each command line of the units, plists,
+   formula, Windows service arguments, helpers and of
+   `internal/update`'s runs of another binary parses against the table,
+   uses frozen words alone and no old or new alias,
+   and `store info` keeps the line `update` reads.
+   `docs/releasing.md` lists the frozen names and their flags.
+6. A fragment under `CHANGELOG.d/0.21/Changed/`,
+   with the old names and that 0.23 drops them.
+7. Tell the owner of `feat/apartments`, `feat/heatsource` and `feat/mail`
+   that a command of theirs needs its entry in the table.
+
+Verification: the documentation checks and `tools/doccheck/`;
+`go test ./cmd/massimo/ ./packaging/ ./internal/update/`;
+`go test ./tools/helpers/`;
+the UI tests that assert the network line;
+each old and new name run against the fake Cube, outputs compared;
+a test that walks every command and subcommand with `-h`.
+
+Unverified until run: rollback.
+A script with a new name fails on 0.20;
+from the code, `massimo cube backup` there connects to the Cube,
+reads its greeting, refuses `backup` as no protocol line and sends nothing,
+which holds the Cube's one connection for some seconds.
+Also the service and the helpers on Windows, macOS and Homebrew
+after an update.
+
 ### Block 16: A command reference made from the program
 
-Into `main`, after Block 11 and before Block 15.
+Into `main`, after Blocks 11 and 18 and before Block 15 (D21-A).
 Covers P10 for the command line.
 The owner, 2026-12-28: the page is not well readable for a human,
 with little structure and very large blocks of text,
@@ -774,7 +1029,7 @@ The page, `docs/admin/cli.md`:
 |---|---|---|
 | Overview | a table: command, what it does, what it acts on (a Cube, the server's store, the running service, this computer, the LAN, nothing), where described | generated |
 | Global options | the flags before the command | generated table, text by hand |
-| Commands for a Cube | `status`, `watch`, `backup`, `restore`, `netconfig`, `cube`, `discover` | a heading each |
+| "Commands for a Cube: `massimo cube`" | `cube status`, `cube watch`, `cube backup`, `cube restore`, `cube network`, `cube send`; `discover` | the group's heading and one for each |
 | "The server's store: `massimo store`" | its subcommands | the group's heading and one for each subcommand or close group |
 | "Maintenance mode: `massimo maintenance`" | `on`, `off`, `status` | as above |
 | "Users: `massimo user`" | its subcommands | as above |
@@ -788,23 +1043,25 @@ then the explanation, one or two examples and "See also",
 written by hand.
 `serve`, `restart`, `tls`, `config`, `install`, `update` and `legacy`
 have a row of the overview with a link to the page that describes them,
-and no second description.
+and no second description (D22-A).
+`legacy` stands among the commands for everyone,
+not under "For development" (D23).
 The title and the headings of `store`, `maintenance` and `user`
 keep their words, so that citations and anchors hold.
 
 The mechanism:
 
-- A table in `cmd/massimo` lists every command and subcommand:
-  path, positional arguments, one-line purpose, what it acts on,
+- Block 18's table of commands and subcommands is extended:
+  path, old names, positional arguments, one-line purpose, what it acts on,
   where it is described, and whether it has flags.
   The command list of `massimo help` is printed from it,
-  with today's text.
+  with the text it then has.
 - The flags come from the commands' own flag sets:
   each `flag.NewFlagSet` becomes a `newFlagSet` helper that records the set,
   and a test calls each command that has flags with `-h`,
   which registers them and returns before anything acts.
-  A command without flags is never called
-  (`tls show -h` would run it).
+  A command without flags is never called,
+  since it has none to register.
 - The renderer and the check are Go tests in `cmd/massimo`.
   `make cli-docs` rewrites the page's generated regions,
   each between a `<!-- BEGIN GENERATED … -->`
@@ -830,29 +1087,23 @@ The output is the same everywhere:
 - Commands stand in the table's order, flags by name, lines end with LF.
   A flag with an empty help text is hidden.
 
-Prerequisites, which this block works around and does not decide:
-help that prints a value of the environment (`serve -h`),
-and the differing forms of help and usage.
-Fixing either changes no generated region
-unless a flag or its help text changes.
+Blocks 17 and 18 have by then ended the printed token
+and the differing help forms;
+the probes of the environment stay as the guard against another such default.
 
-The command names are under evaluation, and no decision is taken.
-The block works in either order:
-
-- A renaming before it: the table is written with the new names.
-  Where the old names stay as aliases, an entry lists them,
-  the generator writes one short table of old and new names,
-  and the check accepts them.
-- A renaming after it: the generator and the check stay.
-  Redone are the table's paths, the headings of the renamed commands,
-  the examples and text written by hand,
-  `make cli-docs`, and the anchors the link check then reports.
+The names are those of step one (D17-E).
+The old ones stand in one short table of old and new names,
+made from the program, and the check accepts them while the program does.
+Block 19 keeps the generator and the check,
+and redoes the table's paths, the headings of the renamed commands,
+the examples and text written by hand, the generated regions
+and the anchors the link check then reports.
 
 Steps:
 
 1. Read the page, the commands and the dispatch again on `main`,
    since commands arrive from other plans.
-2. Add the table and `newFlagSet`; change no command's behaviour.
+2. Extend the table and add `newFlagSet`; change no command's behaviour.
    Improve a flag's help text where the table would read badly.
 3. Restructure the page by hand:
    move the text under the headings, without rewriting it,
@@ -1021,7 +1272,8 @@ Steps:
 
 1. K4: every `massimo <command> -flag` in a fenced block
    parses against that command's flags,
-   by Block 16's reading of commands and its table, old names included.
+   by Block 16's reading of commands and the table of Blocks 18 and 16,
+   old names included while they are accepted.
    Block 16 holds `docs/admin/cli.md`; K4 holds every other document.
 2. K5: the UI test writes the screenshots; a release cut refreshes them;
    every image named exists.
@@ -1032,21 +1284,83 @@ Verification: the documentation checks;
 each check fails once on a planted fault;
 the draft pull request's CI is green.
 
+### Block 19: Renaming, step two: noun first
+
+Into `main`, for 0.22 (D17-E).
+It waits until `make freeze 0.21` has moved `main` to 0.22,
+so that no 0.21 release carries half of it,
+and for D24 and D27.
+
+| Old | New | Old name |
+|---|---|---|
+| `serve` | `server run` | for good |
+| `config` | `server settings` | gone in 0.24 |
+| `link` | `server link` | gone in 0.24 |
+| `install` | `service install` | for good |
+| `install -remove` | `service remove` | D27 |
+| `update` | `service update` | for good |
+| `restart` | `service restart` | for good |
+| `decode` | `dev decode` | gone in 0.24 |
+| `fakecube` | `dev fakecube` | gone in 0.24 |
+
+`store` (subject to D24), `tls`, `user`, `maintenance`, `credits`,
+`version`, `help`, `discover` and `legacy` keep their names.
+The frozen words of D19-A work for good and print no notice;
+`serve`, `update`, `restart` and `install` then have two names for good.
+Units, plists, the formula, the Windows service arguments, the helpers,
+and `internal/update`'s calls keep the old words,
+so that a rollback finds a binary that knows them.
+
+Every place class it touches:
+
+- the table, dispatch, help and the notices of `cmd/massimo`;
+- hint strings in Go, and the texts the installers
+  and the package's scripts print;
+- web UI hints in all six languages, and the UI tests that assert them;
+- `packaging/app-host/`, which names `link`
+  and changes on its host when the owner publishes it;
+- `packaging/site/`: `privacy.html` is published from `main` at once,
+  so no page there uses a new name before a release has it;
+- `README.md`, `packaging/README.md` and the pages under `docs/`,
+  the command line page with its headings and generated regions
+  and every citation of them; install steps use a new name
+  only once a release knows it;
+- the CI workflows and the tools that run the current binary;
+  `tools/store-fixture` keeps the old words for older releases.
+
+Steps:
+
+1. Read the places again on `main`, and add the names to the table.
+2. Change the texts by the classes above, `make cli-docs` among them.
+3. Extend the frozen-names test where a caller was added since.
+4. A fragment under `CHANGELOG.d/0.22/Changed/`,
+   with the old names and which release drops which.
+
+Verification: as Block 18's, with the UI tests of each changed text;
+`GUIDELINES/shared/tools/check` and the site's build.
+
+Unverified until run: rollback from 0.22 to 0.21 with units in place,
+the Windows service, launchd and Homebrew after an update,
+and the French, Italian, Dutch and Polish hints by a native speaker.
+
 ## Proposed commit message
 
 For this revision:
 
 ```
-chore(aps): +ReaderDocs v1.1
+chore(aps): +ReaderDocs v1.2, +ANALYSIS ReaderDocs
 
-The command line page is one of little structure and long blocks of text, so a block is added that orders it by command and makes its synopses and flag tables from the program.
+The owner decided the names of the commands, and two faults found on the way, so the plan takes them in ahead of the command reference.
 
 Key changes:
-- Block 16: a heading per command, generated regions, and a check in the Guidelines job; it runs after Block 11 and before Block 15, which builds on it.
-- The NOTEs on Blocks 1 to 10 folded in: the owner's decisions, D13-B in Blocks 12 and 13, and what was left open.
-- D22 open.
+- D16-A, D17-E, D18-C, D19-A, D20-A, D21-A, D22-A and D23 recorded; D24 to D28 open.
+- Block 17 fixes the printed API token and the ignored arguments on the release lines.
+- Block 18 forms the cube group for 0.21, and Block 19 renames the rest for 0.22.
+- Block 16 runs after Block 18 and uses the new names.
+- The analysis of the command names is added beside the plan.
 
-File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.1::2026-12-28::TL;DR, Discussion, Analysis, Blocks 12 to 16::Block 16, D22
+File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.2::2026-12-28::TL;DR, Discussion, Analysis, Blocks 15 to 19::Blocks 17 to 19, D24 to D28
+File-revision-v1: GUIDELINES/wip/2026-12-28_18-13_ANALYSIS_ReaderDocs_command_names.md::v1::2026-12-28::All::The names of the commands, the schemes of D17 and what was taken
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1063,3 +1377,11 @@ Assisted-by: claude-code:claude-sonnet-5-6
   and "NOTE ReaderDocs v1.0: blocks 7 to 10 as run":
   the decisions, D13-B in Blocks 12 and 13,
   Block 14's eco buttons, Block 15's screenshots and what is left open.
+- **v1.2** (2026-12-28): the owner's D16-A, D17-E, D18-C, D19-A, D20-A,
+  D21-A, D22-A and D23; D24 to D28 open.
+  New: Block 17, the two faults; Block 18, renaming step one;
+  Block 19, step two.
+  Block 16 runs after Block 18, names the Cube commands as the group
+  and lists `legacy` for everyone; Block 15 accepts old names
+  only while the program does.
+  The analysis of the command names added, which the plan rests on.
