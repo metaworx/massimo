@@ -11,39 +11,62 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// The users of another box's backup wait for the sensitive mail settings
-// from the restore; those of this box's own backup keep what it says (AP
-// Mail v1.0, Block 11).
+// olgaCounts is from when olga's password counts for the sensitive mail
+// settings on the box of c.
+func olgaCounts(t *testing.T, c *Catalogue) time.Time {
+	t.Helper()
+	u, ok, err := c.Store.User(context.Background(), "olga")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	at, err := c.Store.PasswordMailFrom(context.Background(), u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// waits fails unless olga waits a day from a time since before.
+func waits(t *testing.T, what string, c *Catalogue, before time.Time) {
+	t.Helper()
+	if at := olgaCounts(t, c); at.Before(before.Add(24*time.Hour-time.Second)) || at.After(time.Now().Add(24*time.Hour)) {
+		t.Errorf("%s: counts from %v, restored at %v", what, at, before)
+	}
+}
+
+// The accounts a restore changes wait for the sensitive mail settings, and a
+// second backup of the same maker, which the box's keys then verify, ends
+// no wait (AP Mail v1.0, Block 11).
 func TestRestoreMailWait(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	countsFrom := func(t *testing.T, c *Catalogue) time.Time {
-		t.Helper()
-		u, ok, err := c.Store.User(ctx, "olga")
-		if err != nil || !ok {
-			t.Fatal(ok, err)
-		}
-		at, err := c.Store.PasswordMailFrom(ctx, u.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return at
-	}
 
-	t.Run("another box", func(t *testing.T) {
+	t.Run("two restores of another box's backups", func(t *testing.T) {
 		t.Parallel()
-		_, path, key := oldBox(t)
-		c := newRestoreSide(t).c
+		old, path, key := oldBox(t)
+		side := newRestoreSide(t)
 		before := time.Now()
-		if _, err := c.Restore(ctx, RestoreOptions{File: path, Key: key, Scopes: []string{ScopeUsers}}); err != nil {
+		if _, err := side.c.Restore(ctx, RestoreOptions{File: path, Key: key, Scopes: []string{ScopeUsers}}); err != nil {
 			t.Fatal(err)
 		}
-		if at := countsFrom(t, c); at.Before(before.Add(24*time.Hour-time.Second)) || at.After(time.Now().Add(24*time.Hour)) {
-			t.Errorf("counts from %v, restored at %v", at, before)
+		waits(t, "the first restore", side.c, before)
+		side.c.Store = reopenSide(t, side)
+
+		// the maker's next backup, with a password it chooses
+		if err := old.SetPassword(ctx, "olga", "the maker's password 1", store.FromBox); err != nil {
+			t.Fatal(err)
 		}
+		k, _ := GenerateKey(KindX25519)
+		k.Recipient.Label = "safe"
+		second, _ := write(t, old, Inputs{KeyInBackups: true}, k.Recipient)
+		before = time.Now()
+		if _, err := side.c.Restore(ctx, RestoreOptions{File: second, Key: k.File(time.Now()), Scopes: []string{ScopeUsers}}); err != nil {
+			t.Fatal(err)
+		}
+		waits(t, "the second restore", side.c, before)
 	})
 
-	t.Run("this box", func(t *testing.T) {
+	t.Run("this box's own, nothing changed", func(t *testing.T) {
 		t.Parallel()
 		c := newRestoreSide(t).c
 		if _, err := c.Store.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "olga's secret", store.FromBox); err != nil {
@@ -55,7 +78,7 @@ func TestRestoreMailWait(t *testing.T) {
 		if _, err := c.Restore(ctx, RestoreOptions{File: path, Key: k.File(time.Now()), Scopes: []string{ScopeUsers}}); err != nil {
 			t.Fatal(err)
 		}
-		if at := countsFrom(t, c); !at.IsZero() {
+		if at := olgaCounts(t, c); !at.IsZero() {
 			t.Errorf("counts from %v, want at once", at)
 		}
 	})

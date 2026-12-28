@@ -5661,9 +5661,7 @@ The wait is the account's, and starts when
 - another user adds the account with a password;
 - the account's role is raised to `owner`,
   the only role that may change these settings;
-- a restore brings the account from a backup that this box did not sign,
-  whatever that backup says of it.
-  A backup of this box brings each account's own time.
+- a restore of users and sign-in changes the account, as below.
 
 It never starts for
 
@@ -5677,8 +5675,28 @@ It never starts for
   as the first owner's password on a new server.
   Removing passwords, `massimo new-key` or a restore never brings this back.
 
+A restore judges each account against the one the server has
+just before it, of the same identity (its uuid), not merely the same name;
+who made or signed the backup plays no part.
+
+- An account that the server has with the very same stored password,
+  and that does not become an owner by the restore,
+  keeps the later of its own wait and the backup's.
+- Every other restored account that ends with a password, or as an owner,
+  waits 24 hours from the restore:
+  one the server does not have, or has removed,
+  one whose password the restore changes,
+  and one it makes an owner.
+- No time from a backup shortens a wait.
+
+This holds for a restore over the API and on the box alike,
+on a new server too.
+A restricted restore brings accounts back without a password
+and changes none that exists.
+
 Of two waits the later end holds.
-`massimo mail off` on the box needs no password at all.
+`massimo mail off` on the box needs no password at all;
+it keeps mail off, and no command switches it on.
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
 so a password is never sent to a server it was not entered for.

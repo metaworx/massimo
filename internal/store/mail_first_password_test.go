@@ -355,46 +355,156 @@ func TestMailNoWaitBeforeTheFirstWayIn(t *testing.T) {
 	next(t, s, "after a restore")
 }
 
-// A restore of this box's backup brings from when each password counts; of
-// any other, every user waits from the restore, whatever the backup says.
+// restoreUsers restores the users of the backup in dir into b's store, an
+// hour on.
+func (b *waitBox) restoreUsers(t *testing.T, dir string) {
+	t.Helper()
+	b.now = b.now.Add(time.Hour)
+	if _, err := b.s.Restore(t.Context(), RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// counts writes the time the user's password counts from, as none of the
+// store's writes does.
+func (b *waitBox) counts(t *testing.T, id int64, at string) {
+	t.Helper()
+	if _, err := b.s.db.ExecContext(t.Context(), `UPDATE users SET password_mail_from = ? WHERE id = ?`, at, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A restore judges each account against the live one it replaces: with the
+// password it had and no new role owner it keeps the later wait, and every
+// other one that has a password, or is an owner, waits from the restore,
+// whatever the backup says of it.
 func TestMailWaitAfterARestore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
+	var (
+		past  = "2000-01-01T00:00:00.000Z"
+		later = "2030-01-01T00:00:00.000Z"
+		at    = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	)
+	// run restores a backup taken after of, into the store as since leaves
+	// it; want is the user's time, zero with waits false
+	for name, c := range map[string]struct {
+		of, since func(t *testing.T, b *waitBox, u User)
+		waits     bool
+		want      time.Time
+	}{
+		"nothing changed": {},
+		"nothing changed, a wait running": {
+			of:   func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, later) },
+			want: at,
+		},
+		"a wait begun since the backup": {
+			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, later) },
+			want:  at,
+		},
+		"the backup's wait later than the live one": {
+			of:    func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, later) },
+			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, past) },
+			want:  at,
+		},
+		"an early time in the backup": {
+			of:    func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, past) },
+			since: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, later) },
+			want:  at,
+		},
+		"another password": {
+			of: func(t *testing.T, b *waitBox, u User) { b.counts(t, u.ID, past) },
+			since: func(t *testing.T, b *waitBox, u User) {
+				b.typed(t, u.Name, "a placeholder 2", FromBox)
+			},
+			waits: true,
+		},
+		"a password removed since": {
+			since: func(t *testing.T, b *waitBox, u User) { b.typed(t, u.Name, "", 0) },
+			waits: true,
+		},
+		"demoted since": {
+			since: func(t *testing.T, b *waitBox, u User) { b.role(t, u.Name, RoleViewer, b.root.ID) },
+			waits: true,
+		},
+		"removed since": {
+			since: func(t *testing.T, b *waitBox, u User) {
+				if err := b.s.DeleteUser(ctx, u.Name, 0); err != nil {
+					t.Fatal(err)
+				}
+			},
+			waits: true,
+		},
+		"the same name and password on another account": {
+			since: func(t *testing.T, b *waitBox, u User) {
+				if _, err := b.s.db.ExecContext(ctx, `UPDATE users SET uuid = ? WHERE id = ?`, newUUID(), u.ID); err != nil {
+					t.Fatal(err)
+				}
+			},
+			waits: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := startWait(t)
+			u := b.add(t, "val", RoleOwner, "a placeholder 1", FromBox)
+			if c.of != nil {
+				c.of(t, b, u)
+			}
+			from := backupDir(t, b.s)
+			if c.since != nil {
+				c.since(t, b, u)
+			}
+			b.restoreUsers(t, from)
+			back, ok, err := b.s.User(ctx, "val")
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			want := c.want
+			if c.waits {
+				want = b.day()
+			}
+			b.is(t, "restored", back.ID, want)
+			// an owner the restore left as it was, with no password too
+			b.is(t, "kay", b.kay.ID, time.Time{})
+			b.is(t, "root", b.root.ID, time.Time{})
+		})
+	}
+}
+
+// Into a store that has none of its accounts, every one with a password and
+// every owner waits, whatever time the backup gives; one that is neither
+// has none.
+func TestMailWaitAfterARestoreIntoAnotherStore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
 	b := startWait(t)
-	b.typed(t, "kay", "a placeholder 1", b.root.ID)
-	wait := b.day()
-	// times a backup's maker chose: long past, and none
-	val := b.add(t, "val", RoleOwner, "a placeholder 1", FromBox)
-	if _, err := b.s.db.ExecContext(ctx, `UPDATE users SET password_mail_from = '2000-01-01T00:00:00.000Z' WHERE id = ?`, val.ID); err != nil {
+	b.counts(t, b.root.ID, "2000-01-01T00:00:00.000Z")
+	b.add(t, "vic", RoleViewer, "a placeholder 1", FromBox)
+	b.add(t, "nil", RoleViewer, "", FromBox)
+	from := backupDir(t, b.s)
+	to := open(t, t.TempDir())
+	to.now = func() time.Time { return b.now }
+	if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from}); err != nil {
 		t.Fatal(err)
 	}
-	from := backupDir(t, b.s)
-	for _, own := range []bool{true, false} {
-		to := open(t, t.TempDir())
-		now := b.now.Add(time.Hour)
-		to.now = func() time.Time { return now }
-		if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, OwnBackup: own}); err != nil {
-			t.Fatal(err)
+	for name, waits := range map[string]bool{"root": true, "kay": true, "vic": true, "nil": false} {
+		u, ok, err := to.User(ctx, name)
+		if err != nil || !ok {
+			t.Fatal(name, ok, err)
 		}
-		restored := now.Add(24 * time.Hour)
-		for name, kept := range map[string]time.Time{"root": {}, "kay": wait, "val": time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)} {
-			u, ok, err := to.User(ctx, name)
-			if err != nil || !ok {
-				t.Fatal(name, ok, err)
-			}
-			want := restored
-			if own {
-				want = kept
-			}
-			if at := countsFrom(t, to, u.ID); !at.Equal(want) {
-				t.Errorf("own %v, %s: %v, want %v", own, name, at, want)
-			}
+		want := time.Time{}
+		if waits {
+			want = b.day()
+		}
+		if at := countsFrom(t, to, u.ID); !at.Equal(want) {
+			t.Errorf("%s: %v, want %v", name, at, want)
 		}
 	}
 }
 
-// A backup from before migration 0320, which has no column, restores as this
-// box's with no wait.
+// A backup from before migration 0320, which has no column, restores: an
+// account it leaves as it was has no wait.
 func TestMailWaitRestoredFromBefore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -402,7 +512,7 @@ func TestMailWaitRestoredFromBefore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// written as a binary of that schema writes: no column, no wait
+	// written as a binary of that schema writes: no column
 	if _, err := old.db.ExecContext(ctx, `INSERT INTO users (uuid, name, role_id, created_at, updated_at, origin) SELECT ?, 'root', id, ?, ?, ? FROM roles WHERE key = ?`,
 		newUUID(), old.nowText(), old.nowText(), old.nodeID, RoleOwner); err != nil {
 		t.Fatal(err)
@@ -413,15 +523,15 @@ func TestMailWaitRestoredFromBefore(t *testing.T) {
 	}
 	// migrated as a server's restore migrates its copy of an older backup
 	migrated := openFresh(t, dir)
-	to := open(t, t.TempDir())
-	if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, migrated), OwnBackup: true}); err != nil {
+	from := backupDir(t, migrated)
+	if _, err := migrated.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from}); err != nil {
 		t.Fatal(err)
 	}
-	restored, ok, err := to.User(ctx, "root")
+	u, ok, err := migrated.User(ctx, "root")
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	if at := countsFrom(t, to, restored.ID); !at.IsZero() {
+	if at := countsFrom(t, migrated, u.ID); !at.IsZero() {
 		t.Errorf("restored: %v", at)
 	}
 }
@@ -447,7 +557,7 @@ func TestMailFirstPasswordTimeRestricted(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	b := startWait(t)
-	kay := b.add(t, "val", RoleViewer, "a placeholder 1", b.root.ID)
+	kay := b.add(t, "val", RoleOwner, "a placeholder 1", b.root.ID)
 	from := backupDir(t, b.s)
 	if err := b.s.DeleteUser(ctx, "val", 0); err != nil {
 		t.Fatal(err)

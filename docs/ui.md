@@ -4534,6 +4534,9 @@ for that reason and how many mails wait, with **Dismiss**
 (mail stays off; it asks for the password);
 the switch **Send mail** reads off, and switching it on
 and saving sends what waited.
+The block says that an owner whose password or role the restore changed
+does either only 24 hours later (docs/api-v1.md, "Mail", "The wait"),
+and that `massimo mail off` on the box keeps mail off at once.
 
 The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)
 have no part in the page but the owner's switch above: a user cannot turn them off.

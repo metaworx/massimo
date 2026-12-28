@@ -4897,8 +4897,12 @@ Restore `units` with `integrations` to have the backup's units instead.
 A restore of the users cancels every waiting request to a manager
 (class 3; AP Mail v1.0, Block 8), which was judged against the accounts
 it replaces; `users.factor_asked_at` comes from the backup with its user,
-and `users.password_mail_from` from a backup that this box signed;
-from any other backup every user restored waits 24 hours from the restore.
+while `users.password_mail_from` is judged anew
+(`internal/store/restore_mailwait.go`):
+each account against the live one of its uuid before the restore replaces it,
+with the same stored password and no new role owner keeping the later
+of the two waits, every other one with a password or the role owner
+waiting from the restore (docs/api-v1.md, "Mail", "The wait").
 A restore of `users` adds the backup's security notices that still wait
 (the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
 and asks nothing.
@@ -4955,6 +4959,14 @@ transaction, whether or not mail is set up:
   (the outbox is then held until the restart, and off by the restore after it);
 - after a restore of `users`, the waiting mails that carry a link cancelled:
   the restore removed the links.
+
+Ending the hold asks the password itself,
+so an owner whose password or role the restore changed ends it
+only after the wait (docs/api-v1.md, "Mail", "The wait").
+No command on the box ends it:
+`massimo mail off` works at once and keeps mail off.
+The card and the restore's notice say so;
+the notice waits with the other mails while the hold stands.
 
 The restore also cancels every waiting mail to an address at which its
 restored user gets no security notices.

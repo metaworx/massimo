@@ -359,13 +359,13 @@ func (c *Catalogue) openBackup(ctx context.Context, o RestoreOptions, migrate bo
 // storeSelection is what the store replaces for the options: the scopes,
 // the identity's with Identity, and the key file with users and sign-in,
 // from the place chosen for it (chooseKey).
-func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, own, dry bool) store.RestoreSelection {
+func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, dry bool) store.RestoreSelection {
 	scopes := slices.Clone(sel.Scopes)
 	if o.Identity {
 		scopes = append(scopes, ScopeIdentity)
 	}
 	take := sel.Has(ScopeUsers) && !ob.restricted
-	return store.RestoreSelection{Restricted: ob.restricted, AccountsConfirm: o.AccountsConfirm, Scopes: scopes, Serials: sel.Serials, Source: ob.dir, OwnBackup: own, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
+	return store.RestoreSelection{Restricted: ob.restricted, AccountsConfirm: o.AccountsConfirm, Scopes: scopes, Serials: sel.Serials, Source: ob.dir, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
 		NoData: o.NoData, MergeFormer: take && ob.proves(), SignedBy: ob.sig.publicKey}
 }
 
@@ -581,7 +581,7 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		return p, nil
 	}
 	p.Files = append(p.Files, c.handover(ob, o)...)
-	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob, ob.sig.Verdict(c.Store.NodeKeys()...) == ThisBox, true))
+	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob, true))
 	switch {
 	case errors.Is(err, store.ErrRestoreNoSourceKey):
 		err = noKeyFor(err)
@@ -658,7 +658,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 			data[i] = keepKeyOption(data[i], box)
 		}
 	}
-	ss := storeSelection(sel, o, ob, ob.sig.Verdict(c.Store.NodeKeys()...) == ThisBox, true)
+	ss := storeSelection(sel, o, ob, true)
 	if len(ss.Scopes) > 0 {
 		if res.Report, err = c.Store.Restore(ctx, ss); err != nil {
 			if errors.Is(err, store.ErrRestoreNoSourceKey) {

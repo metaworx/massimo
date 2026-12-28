@@ -371,3 +371,26 @@ func TestMailFirstPasswordHoldsARestore(t *testing.T) {
 	}
 	wantAlerts(t, n, "restored true")
 }
+
+// The notice and the card of a restore say who waits before mail can be
+// switched on again, and name the command that works at once, in all six
+// languages.
+func TestMailRestoreSaysTheWait(t *testing.T) {
+	t.Parallel()
+	tables := mailTables(t)
+	if len(store.LabelLanguages) != 6 {
+		t.Fatal(store.LabelLanguages)
+	}
+	for _, lang := range store.LabelLanguages {
+		for _, key := range []string{"mail.notice_restored.wait", "mail.restoredOff"} {
+			if text := tables[lang][key]; !strings.Contains(text, "24") || !strings.Contains(text, "massimo mail off") {
+				t.Errorf("%s, %s: %q", lang, key, text)
+			}
+		}
+		_, body, err := renderMail(slog.Default(), noticeRestored, lang,
+			map[string]string{"user": "ann", "when": "x", "from": "x", "by": "x", "backup": "x"})
+		if err != nil || !strings.Contains(body, "\n"+tables[lang]["mail.notice_restored.wait"]+"\n\n") {
+			t.Errorf("%s: %v %q", lang, err, body)
+		}
+	}
+}
