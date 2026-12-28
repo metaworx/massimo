@@ -23,6 +23,10 @@ package store
 //
 // The other way round, the backup's side stands as it is: a newer factor,
 // and a reset made after this store's factor.
+//
+// Of every such user, of any kind or none, the record that a factor, a
+// one-time code or a password taken away was there (users.factor_begun) is
+// never lowered (keepBegun).
 
 import "context"
 
@@ -40,6 +44,7 @@ func (r *restorer) holdFactors(ctx context.Context) error {
 	const held = `AS SELECT m.id AS uid, u.id AS bid,
 		(u.password_hash != '' OR u.opaque_record IS NOT NULL) AS password,
 		m.provider_2fa, m.factor_begun,
+		(m.password_hash != '' OR m.opaque_record IS NOT NULL) AS had_password,
 		c.uuid AS code, c.at_sign_in, c.replaces_password,
 		coalesce(x.replaces_password, 0) AS backup_replaces,
 		(c.uuid IS NOT NULL AND c.uuid IS x.uuid) AS code_in_backup,
@@ -169,4 +174,19 @@ func (r *restorer) keepFactors(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// keepBegun sets users.factor_begun of a user who is here before the
+// restore and in the backup where it was set here, the backup being older
+// than what set it, or where the user had a password here and ends without
+// one, as a password removed is recorded (passwordRemoved). A user new
+// from the backup keeps the backup's value. It stands behind every step
+// that changes a password.
+func (r *restorer) keepBegun(ctx context.Context) error {
+	if !r.scopes[ScopeUsers] {
+		return nil
+	}
+	_, err := r.exec(ctx, `UPDATE main.users SET factor_begun = 1 WHERE factor_begun = 0 AND id IN (SELECT h.uid FROM temp.restore_held h
+		WHERE h.factor_begun = 1 OR h.had_password AND users.password_hash = '' AND users.opaque_record IS NULL)`)
+	return err
 }
