@@ -214,6 +214,7 @@ func TestRestoreRecordsPasswordLeftOut(t *testing.T) {
 	add("kept", "kept's secret")
 	add("late", "")
 	add("never", "")
+	add("fresh", "")
 	before := backupDir(t, s)
 	if _, err := s.RemoveAllPasswords(ctx); err != nil {
 		t.Fatal(err)
@@ -224,6 +225,11 @@ func TestRestoreRecordsPasswordLeftOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.SetPasswordOpaque(ctx, "late", "late's new secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	// none in the backup, one since the step, which stays: the restore
+	// leaves them with it, so nothing is recorded
+	if err := s.SetPassword(ctx, "fresh", "fresh's new secret", 0); err != nil {
 		t.Fatal(err)
 	}
 	execIn(t, s, `UPDATE users SET factor_begun = 0`)
@@ -240,7 +246,7 @@ func TestRestoreRecordsPasswordLeftOut(t *testing.T) {
 	if _, err := s.Restore(ctx, sel); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]bool{"gone": true, "late": true, "kept": false, "never": false} {
+	for name, want := range map[string]bool{"gone": true, "late": true, "kept": false, "never": false, "fresh": false} {
 		u, ok, err := s.User(ctx, name)
 		if err != nil || !ok {
 			t.Fatal(name, ok, err)
