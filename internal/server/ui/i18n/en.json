@@ -2620,7 +2620,7 @@
   "mail.notice_factor_asked.subject": "A reset of your Massimo second factor was asked for",
   "mail.notice_factor_asked.intro": "A reset of your second factor was asked for in your name, after your password was entered.",
   "mail.notice_password_set.subject": "A password was set for your Massimo account",
-  "mail.notice_password_set.intro": "A password was set for your account. Where the account may change the server's e-mail settings, this password counts for them only 24 hours from now.",
+  "mail.notice_password_set.intro": "A password was set for your account. Where the account may change the server's e-mail settings, this password counts for them only from {until} on.",
   "mail.notice_password_changed.subject": "Your Massimo password was changed",
   "mail.notice_password_changed.intro": "The password of your account was changed.",
   "mail.notice_password_removed.subject": "The password of your Massimo account was removed",

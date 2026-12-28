@@ -2622,7 +2622,7 @@
   "mail.notice_factor_asked.subject": "È stata chiesta la reimpostazione del tuo secondo fattore di Massimo",
   "mail.notice_factor_asked.intro": "Dopo l'inserimento della tua password è stata chiesta a tuo nome la reimpostazione del tuo secondo fattore.",
   "mail.notice_password_set.subject": "È stata impostata una password per il tuo account Massimo",
-  "mail.notice_password_set.intro": "È stata impostata una password per il tuo account. Se l'account può modificare le impostazioni e-mail del server, questa password vale per esse solo fra 24 ore.",
+  "mail.notice_password_set.intro": "È stata impostata una password per il tuo account. Se l'account può modificare le impostazioni e-mail del server, questa password vale per esse solo a partire da {until}.",
   "mail.notice_password_changed.subject": "La tua password di Massimo è stata cambiata",
   "mail.notice_password_changed.intro": "La password del tuo account è stata cambiata.",
   "mail.notice_password_removed.subject": "La password del tuo account Massimo è stata rimossa",

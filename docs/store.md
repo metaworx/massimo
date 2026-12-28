@@ -2472,10 +2472,10 @@ Its down part drops the two columns.
 when a user who had no password last got one:
 the mail settings take such a password only 24 hours later
 (docs/api-v1.md, "Mail: /api/v1/mail and /api/v1/mail/test").
-It is NULL for a user added with a password
-and for every password set before the migration.
+It is NULL for every password set before the migration.
 A change of a password leaves it, and a removal too;
-the next password given sets it anew.
+the next password given to a user without one sets it anew.
+A value that cannot be read refuses what waits for it.
 It keeps `min_reader` 305: a binary for 305 writes users without it.
 Its down part drops the column.
 

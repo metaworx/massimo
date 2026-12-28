@@ -5655,8 +5655,7 @@ does none of them for 24 hours either
 refused before any password or proof is looked at).
 A change of the password within those hours leaves the time as it is;
 a password removed and given again starts them anew.
-A user added with a password waits for none,
-and `massimo mail off` on the box needs no password at all.
+`massimo mail off` on the box needs no password at all.
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
 so a password is never sent to a server it was not entered for.

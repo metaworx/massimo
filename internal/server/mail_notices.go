@@ -109,7 +109,7 @@ func noticeKinds() map[string]mailKind {
 			k.serverValues = append(k.serverValues, "role")
 		case noticeRestored:
 			k.serverValues = append(k.serverValues, "backup")
-		case noticeAddressUnvouched:
+		case noticeAddressUnvouched, noticePasswordSet:
 			k.serverValues = append(k.serverValues, "until")
 		}
 		out[kind] = k
@@ -463,11 +463,20 @@ func (s *Server) tellIdentity(r *http.Request, u store.User, kind, provider stri
 // tellPassword tells the user of userID that its password was set, changed
 // or removed.
 func (s *Server) tellPassword(userID int64, had, has bool, by toldBy) {
+	if s.opts.Store == nil {
+		return
+	}
 	switch {
 	case has && had:
 		s.tellAccount(userID, noticePasswordChanged, by, nil)
 	case has:
-		s.tellAccount(userID, noticePasswordSet, by, nil)
+		// the notice names when this password counts for the mail settings
+		at, err := s.opts.Store.PasswordFirstSetAt(context.Background(), userID)
+		if err != nil || at.IsZero() {
+			s.log.Warn("mail: a security notice: when the password was set not read", "user", userID, "error", err)
+			at = s.askNow()
+		}
+		s.tellAccount(userID, noticePasswordSet, by, map[string]string{"until": at.Add(firstPasswordHold).Format(time.RFC3339)})
 	case had:
 		s.tellAccount(userID, noticePasswordRemoved, by, nil)
 	}

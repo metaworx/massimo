@@ -2621,7 +2621,7 @@
   "mail.notice_factor_asked.subject": "Er is gevraagd je tweede factor van Massimo te resetten",
   "mail.notice_factor_asked.intro": "Nadat je wachtwoord was ingevoerd, is in jouw naam gevraagd je tweede factor te resetten.",
   "mail.notice_password_set.subject": "Voor je Massimo-account is een wachtwoord ingesteld",
-  "mail.notice_password_set.intro": "Voor je account is een wachtwoord ingesteld. Mag het account de e-mailinstellingen van de server wijzigen, dan geldt dit wachtwoord daarvoor pas over 24 uur.",
+  "mail.notice_password_set.intro": "Voor je account is een wachtwoord ingesteld. Mag het account de e-mailinstellingen van de server wijzigen, dan geldt dit wachtwoord daarvoor pas vanaf {until}.",
   "mail.notice_password_changed.subject": "Je wachtwoord van Massimo is gewijzigd",
   "mail.notice_password_changed.intro": "Het wachtwoord van je account is gewijzigd.",
   "mail.notice_password_removed.subject": "Het wachtwoord van je Massimo-account is verwijderd",

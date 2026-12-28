@@ -54,13 +54,18 @@ const noteFirstPassword = `password_first_set_at = CASE WHEN password_hash = '' 
 // PasswordFirstSetAt is when the user id, who had no password, last got
 // one (migration 0320); zero for a user added with a password, and for one
 // that got it before the store kept this. It stays after the password is
-// removed, and the next one given sets it anew.
+// removed, and the next one given sets it anew. A time that is stored and
+// cannot be read is an error, never zero: what waits for it stays refused.
 func (s *Store) PasswordFirstSetAt(ctx context.Context, id int64) (time.Time, error) {
 	var at sql.NullString
 	if err := s.db.QueryRowContext(ctx, `SELECT password_first_set_at FROM users WHERE id = ?`, id).Scan(&at); err != nil {
 		return time.Time{}, fmt.Errorf("store: password of user %d: %w", id, err)
 	}
-	return parseTime(at), nil
+	t := parseTime(at)
+	if at.Valid && t.IsZero() {
+		return time.Time{}, fmt.Errorf("store: password of user %d: the time it was first set cannot be read", id)
+	}
+	return t, nil
 }
 
 // writePassword stores p as the user's password within tx, set by the user

@@ -166,3 +166,150 @@ func TestMailFirstPasswordTimeRestored(t *testing.T) {
 		t.Errorf("restored %v, want %v", at, given)
 	}
 }
+
+// A time that is stored and cannot be read is an error, never none.
+func TestMailFirstPasswordTimeUnreadable(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ann := annUser(t, s)
+	for _, stored := range []string{"yesterday", ""} {
+		if _, err := s.db.ExecContext(t.Context(), `UPDATE users SET password_first_set_at = ? WHERE id = ?`, stored, ann.ID); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := s.PasswordFirstSetAt(t.Context(), ann.ID); err == nil {
+			t.Errorf("%q: %v and no error", stored, at)
+		}
+	}
+}
+
+// The upgrade of a record leaves the time, and a one-time code given in the
+// place of a password makes the next one wait.
+func TestMailFirstPasswordTimeUpgradeAndCode(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	ann := annUser(t, s)
+	upgrade := func() {
+		t.Helper()
+		record, err := s.opaqueRecordFor(ctx, "ann", "ann's secret")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpgradeOpaqueRecord(ctx, "ann", record, OpaqueKSF, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upgrade()
+	if at := firstSet(t, s, ann.ID); !at.IsZero() {
+		t.Fatalf("after an upgrade: %v", at)
+	}
+	now = now.Add(time.Hour)
+	_, c, err := s.GivePasswordCode(ctx, ann.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.TypedPassword(ctx, "a placeholder 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := finish(t, s, CodeSignIn{UserID: ann.ID, Code: c.UUID, Password: &p}); err != nil {
+		t.Fatal(err)
+	}
+	if at := firstSet(t, s, ann.ID); !at.Equal(now) {
+		t.Errorf("after a code: %v, want %v", at, now)
+	}
+}
+
+// massimo new-key takes every password, so the next one given waits.
+func TestMailFirstPasswordTimeAfterANewKey(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := t.TempDir()
+	s := open(t, dir)
+	ann := annUser(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newKeyAt(t, dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	s = openFresh(t, dir)
+	if err := s.SetPassword(ctx, "ann", "a placeholder 1", 0); err != nil {
+		t.Fatal(err)
+	}
+	if at := firstSet(t, s, ann.ID); at.IsZero() {
+		t.Error("no time after a new key")
+	}
+}
+
+// A backup from before migration 0320, which has no column, restores, its
+// users with no time.
+func TestMailFirstPasswordTimeRestoredFromBefore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	old, err := Open(t.TempDir(), Options{Logger: quiet(), migrations: migrationsUpTo(t, 319), readerVersion: 319})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "a placeholder 1", 0); err != nil {
+		t.Fatal(err)
+	}
+	dir := old.Dir()
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// migrated as a server's restore migrates its copy of an older backup
+	migrated := openFresh(t, dir)
+	to := open(t, t.TempDir())
+	if _, err := to.AddUser(ctx, User{Name: "here", Role: RoleOwner}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	restoreScopes(t, to, backupDir(t, migrated), false, ScopeUsers)
+	restored, ok, err := to.User(ctx, "root")
+	if err != nil || !ok || !restored.HasPassword {
+		t.Fatal(restored, ok, err)
+	}
+	if at := firstSet(t, to, restored.ID); !at.IsZero() {
+		t.Errorf("restored: %v", at)
+	}
+}
+
+// A restricted restore brings an account back without credentials, over a
+// removed row of its own too: with no time.
+func TestMailFirstPasswordTimeRestricted(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	if _, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	kay, err := s.AddUser(ctx, User{Name: "kay", Role: RoleViewer}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPassword(ctx, "kay", "a placeholder 1", 0); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+	if err := s.DeleteUser(ctx, "kay", 0); err != nil {
+		t.Fatal(err)
+	}
+	sel := RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, Restricted: true, DryRun: true}
+	rep, err := s.Restore(ctx, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel.DryRun, sel.AccountsConfirm = false, rep.AccountsOnly.Hash
+	if _, err := s.Restore(ctx, sel); err != nil {
+		t.Fatal(err)
+	}
+	back, ok, err := s.User(ctx, "kay")
+	if err != nil || !ok || back.ID != kay.ID || back.HasPassword {
+		t.Fatal(back, ok, err)
+	}
+	if at := firstSet(t, s, back.ID); !at.IsZero() {
+		t.Errorf("brought back: %v", at)
+	}
+}

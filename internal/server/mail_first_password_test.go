@@ -9,11 +9,14 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // firstRig is the notice rig with olaf, an owner without a password, signed
@@ -153,20 +156,27 @@ func TestMailFirstPasswordNotForOthers(t *testing.T) {
 	r.ok(t, 200, "PUT", mailRoute, signedIn(t, r.st, "oda"), `{"host":"fourth.example.org"}`, proofFor(t, r.s, u.ID))
 }
 
-// The user is told of a first password, with what it does not count for yet:
-// given by itself, by another, and at a sign-in with a one-time code.
+// The user is told of a first password, with what it does not count for yet
+// and until when: given by itself, by another, and at a sign-in with a
+// one-time code.
 func TestMailNoticeFirstPassword(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)
-	intro := mailTables(t)["en"]["mail.notice_password_set.intro"]
-	if !strings.Contains(intro, "24 hours") {
-		t.Fatalf("the notice says no wait: %q", intro)
+	zone, _ := n.st.ServerZone(t.Context())
+	// until is the end of ann's wait as the notice writes a time
+	until := func() string {
+		t.Helper()
+		at, err := n.st.PasswordFirstSetAt(t.Context(), n.ann.ID)
+		if err != nil || at.IsZero() {
+			t.Fatal(at, err)
+		}
+		return at.Add(day).In(zone).Format("2006-01-02 15:04 MST")
 	}
 	said := func(got []noticed, by string) {
 		t.Helper()
 		n.want(t, got, "ann@example.org", by, []string{"new-placeholder-1"}, noticePasswordSet)
-		if len(got) == 1 && !strings.Contains(strings.ReplaceAll(got[0].body, "\r\n", " "), "24 hours") {
-			t.Errorf("no wait in %q", got[0].body)
+		if len(got) == 1 && !strings.Contains(strings.ReplaceAll(got[0].body, "\r\n", " "), until()) {
+			t.Errorf("no end of the wait, %s, in %q", until(), got[0].body)
 		}
 	}
 	remove := func() {
@@ -205,4 +215,109 @@ func TestMailNoticeFirstPassword(t *testing.T) {
 			t.Fatalf("the new password: %d %s", done.status, done.text)
 		}
 	}), atSignIn)
+}
+
+// Each of the six languages has the sentence that names the end of the wait.
+func TestMailNoticeFirstPasswordInEveryLanguage(t *testing.T) {
+	t.Parallel()
+	const key, until = "mail.notice_password_set.intro", "2026-12-02 10:00 UTC"
+	tables := mailTables(t)
+	if len(store.LabelLanguages) != 6 {
+		t.Fatal(store.LabelLanguages)
+	}
+	for _, lang := range store.LabelLanguages {
+		text := tables[lang][key]
+		if !strings.Contains(text, "{until}") || lang != "en" && text == tables["en"][key] {
+			t.Errorf("%s: %q", lang, text)
+		}
+		_, body, err := renderMail(slog.Default(), noticePasswordSet, lang,
+			map[string]string{"user": "ann", "when": "x", "from": "x", "by": "x", "until": until})
+		if err != nil || !strings.Contains(body, until) {
+			t.Errorf("%s: %v %q", lang, err, body)
+		}
+	}
+}
+
+// A stored time that cannot be read refuses the change, as one that does not
+// count yet, and never passes for none.
+func TestMailFirstPasswordUnreadable(t *testing.T) {
+	t.Parallel()
+	r := startFirstPassword(t)
+	r.ok(t, 200, "PUT", olafRoute, r.session, `{"password":"`+olafPassword+`"}`, "")
+	for _, stored := range []string{"yesterday", ""} {
+		if _, err := storekit.Raw(t, r.st).ExecContext(t.Context(), `UPDATE users SET password_first_set_at = ? WHERE id = ?`, stored, r.olaf.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.call(t, "PUT", mailRoute, r.session, `{"host":"other.example.org"}`, proofFor(t, r.s, r.olaf.ID)); got.status != 500 {
+			t.Errorf("%q: %d %s, want 500", stored, got.status, got.text)
+		}
+	}
+	if m, _, err := r.st.Mail(t.Context()); err != nil || m.Host == "other.example.org" {
+		t.Errorf("the settings: %+v %v", m, err)
+	}
+}
+
+// The reset turned on waits too, and an API key of the user as its session
+// does; a change that is not sensitive still passes on the mark.
+func TestMailFirstPasswordOtherChanges(t *testing.T) {
+	t.Parallel()
+	r := startFirstPassword(t)
+	r.ok(t, 200, "PUT", olafRoute, r.session, `{"password":"`+olafPassword+`"}`, "")
+	r.refusedNew(t, "the reset turned on", "PUT", mailRoute, `{"reset":true}`, "")
+	_, key, err := r.st.AddToken(t.Context(), r.olaf.ID, store.TokenAPI, "test", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.call(t, "PUT", mailRoute, key, `{"host":"other.example.org"}`, proofFor(t, r.s, r.olaf.ID))
+	if got.status != 403 || got.code != "mail_password_too_new" {
+		t.Errorf("an API key: %d %s", got.status, got.text)
+	}
+	r.ok(t, 200, "PUT", mailRoute, r.session, `{"per_day":250}`, "")
+}
+
+// The mark of a real sign-in at a provider sets a first password, sent as a
+// record, and it waits as a typed one.
+func TestMailFirstPasswordFromAProvidersSignIn(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	u, err := n.st.AddUser(t.Context(), store.User{Name: "pia", Role: store.RoleOwner}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := providerSession(t, n.sec, newFakeIdP(t), u.ID)
+	n.ok(t, 200, "PUT", "/api/v1/users/pia", session,
+		`{"record":"`+recordFrom(t, n.s, "pia", "first placeholder 1", session)+`","ksf":"`+store.OpaqueKSF+`"}`, "")
+	got := n.call(t, "PUT", mailRoute, session, `{"host":"other.example.org"}`, "")
+	if got.status != 403 || got.code != "mail_password_too_new" {
+		t.Errorf("after a provider's sign-in: %d %s", got.status, got.text)
+	}
+}
+
+// Every way to end a restore's hold waits: the card's dismissal, the log
+// alert's settle and switching mail on.
+func TestMailFirstPasswordHoldsARestore(t *testing.T) {
+	t.Parallel()
+	n := heldByRestore(t)
+	wantAlerts(t, n, "restored true")
+	// olga's password taken and given again: a first one
+	for _, password := range []string{"", "first placeholder 1"} {
+		if err := n.st.SetPassword(t.Context(), "olga", password, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, ids := mailAlerts(t, n)
+	for what, change := range map[string][3]string{
+		"the log's settle":     {"POST", "/api/v1/log/alerts/" + strconv.FormatInt(ids[0], 10) + "/settle", ""},
+		"the card's dismissal": {"POST", mailRoute + "/dismiss", ""},
+		"switched on":          {"PUT", mailRoute, `{"on":true}`},
+	} {
+		got := n.call(t, change[0], change[1], n.olgaSession, change[2], n.olgaProof(t))
+		if got.status != 403 || got.code != "mail_password_too_new" {
+			t.Errorf("%s: %d %s", what, got.status, got.text)
+		}
+	}
+	if v := cardOf(t, n, "GET", "/api/v1/mail", "", ""); !v.OffByRestore {
+		t.Error("the hold was lifted")
+	}
+	wantAlerts(t, n, "restored true")
 }

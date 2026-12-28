@@ -2620,7 +2620,7 @@
   "mail.notice_factor_asked.subject": "Um das Zurücksetzen deines zweiten Faktors bei Massimo wurde gebeten",
   "mail.notice_factor_asked.intro": "Nach der Eingabe deines Passworts wurde in deinem Namen darum gebeten, deinen zweiten Faktor zurückzusetzen.",
   "mail.notice_password_set.subject": "Für dein Massimo-Konto wurde ein Passwort gesetzt",
-  "mail.notice_password_set.intro": "Für dein Konto wurde ein Passwort gesetzt. Darf das Konto die E-Mail-Einstellungen des Servers ändern, gilt dieses Passwort dafür erst in 24 Stunden.",
+  "mail.notice_password_set.intro": "Für dein Konto wurde ein Passwort gesetzt. Darf das Konto die E-Mail-Einstellungen des Servers ändern, gilt dieses Passwort dafür erst ab {until}.",
   "mail.notice_password_changed.subject": "Dein Massimo-Passwort wurde geändert",
   "mail.notice_password_changed.intro": "Das Passwort deines Kontos wurde geändert.",
   "mail.notice_password_removed.subject": "Das Passwort deines Massimo-Kontos wurde entfernt",

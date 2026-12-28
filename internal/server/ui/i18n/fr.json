@@ -2622,7 +2622,7 @@
   "mail.notice_factor_asked.subject": "La réinitialisation de votre second facteur Massimo a été demandée",
   "mail.notice_factor_asked.intro": "Après la saisie de votre mot de passe, la réinitialisation de votre second facteur a été demandée en votre nom.",
   "mail.notice_password_set.subject": "Un mot de passe a été défini pour votre compte Massimo",
-  "mail.notice_password_set.intro": "Un mot de passe a été défini pour votre compte. Si le compte peut modifier les réglages e-mail du serveur, ce mot de passe ne vaut pour eux que dans 24 heures.",
+  "mail.notice_password_set.intro": "Un mot de passe a été défini pour votre compte. Si le compte peut modifier les réglages e-mail du serveur, ce mot de passe ne vaut pour eux qu'à partir du {until}.",
   "mail.notice_password_changed.subject": "Votre mot de passe Massimo a été modifié",
   "mail.notice_password_changed.intro": "Le mot de passe de votre compte a été modifié.",
   "mail.notice_password_removed.subject": "Le mot de passe de votre compte Massimo a été supprimé",
