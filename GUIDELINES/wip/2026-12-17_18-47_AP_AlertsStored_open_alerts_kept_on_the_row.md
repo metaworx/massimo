@@ -1,4 +1,4 @@
-# AP AlertsStored v1.12: Open alerts kept on the row
+# AP AlertsStored v1.13: Open alerts kept on the row
 
 ## TL;DR
 
@@ -24,7 +24,8 @@ and the list reads only the open rows.
   `0302_guest_without_configure` (#1078), which `main` took first
 - during the backfill the list answers `pending` (D7-A)
 - pruning keeps open alerts a person must settle (D8-A),
-  but failed sign-ins and the proxy's refusals age out again (D9-A)
+  but failed sign-ins and the proxy's refusals age out again (D9-A),
+  and so do failed and unconfirmed commands (D13-A)
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
 - Block 1 merged (#1082); Blocks 2 and 3 built, Block 2's pull request next
@@ -69,6 +70,7 @@ not how; the options below are the plan's.
 | D7-A | During the backfill the alert list answers `pending`, and the ☰ sign stays. | 2026-12-25 |
 | D8-A | Pruning keeps the open alerts that a person has to settle. | 2026-12-25 |
 | D10-D | Floods of proxy alert rows from a LAN client: a rate limit with a count row, built under AP ProxyLimits; it does not hold this plan. | 2026-12-25 |
+| D13-A | Open `command` and `unconfirmed` alerts age out after `log.keep_days` too. It narrows D8-A for these two kinds. | 2026-12-28 |
 
 **The release.**
 v1.1 named 0.20 (the owner, 2026-12-20).
@@ -311,6 +313,31 @@ The owner, 2026-12-25: D7-A and D8-A.
   - A, not taken: a plain rate limit, as a separate fix.
   - B, not taken: settle in small batches.
   - C, not taken: accept it.
+
+### Commands that nobody settles, taken at v1.13
+
+- **D13.
+  Do open `command` and `unconfirmed` alerts stay for ever?**
+  A person may settle both (`hand`), so D8-A kept them past `log.keep_days`.
+  A client of the LAN proxy can cause any number of them,
+  a command that fails or a write that nobody confirms, as it can the refusals of D9.
+  - **A (taken; the owner, 2026-12-28).**
+    Both age out after `log.keep_days`, open or not: `byAge: true` on both,
+    as D9-A has it for the sign-ins and the proxy's refusals.
+    It narrows D8-A for these two kinds.
+    What a person settles and nobody can cause at will stays kept:
+    a second factor's reset, `open_setup`, `invalidated` and `wall_reset`.
+  - B, not taken.
+    Only the rows that the LAN proxy wrote age out.
+  - C, not taken.
+    Both stay until somebody settles them.
+
+  The index stays as D9-A has it, and the migration as Block 1 merged it.
+  `log_open` leads with the Cube and the kind, whichever kind it is,
+  so the reads by kind find these two as any other,
+  and a command's settling reads its own device's rows in it.
+  The prune does not use it: it walks `log_cube_time`
+  and asks each row's kind, of a list that is two longer.
 
 ### Asked at v1.0
 
@@ -844,7 +871,9 @@ merging it is the owner's (Discussion, "The run").
   `-b2`, `-b3`), with 0301 and with D9-A:
   the one index above, and `byAge` on the rules of `login_failed`,
   `proxy_discarded` and `proxy_delete_refused` (`settleRules`),
-  which the prune reads.
+  which the prune reads;
+  since v1.12 on `proxy_reset_refused`,
+  and since v1.13 on `command` and `unconfirmed` (D13-A).
   Block 1 is merged.
   The plan's text follows them where it says "as built".
   The Fable review's check of the last state ("merge:
@@ -886,7 +915,8 @@ merging it is the owner's (Discussion, "The run").
     that have ended and marks them settled by themselves;
     `pruneWalk` spares the open rows of the kinds the settler names (D8-A):
     those a person settles, less `login_failed`, `proxy_discarded` and
-    `proxy_delete_refused` (D9-A), which go by their age;
+    `proxy_delete_refused` (D9-A) and, since v1.13, `command` and
+    `unconfirmed` (D13-A), which go by their age;
     it takes nothing until the backfill is through.
   - `BackfillSettled`:
     walks the rows in id order from the watermark to the end it is given,
@@ -1095,7 +1125,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.12`
+The plan: `chore(aps): +AlertsStored v1.13`
 
 Block 1:
 
@@ -1196,3 +1226,8 @@ Assisted-by: claude-code:claude-opus-5-6
   `massimo maintenance off` settles the maintenance warning from the command
   line, by `server.SettleAlertsIn`; `proxy_reset_refused` ages out though open,
   as D9-A has it for the proxy's other two.
+- v1.13 (2026-12-28): D13 asked and D13-A taken:
+  open `command` and `unconfirmed` alerts age out after `log.keep_days` too,
+  which narrows D8-A for these two kinds; the index stays.
+  The server backups' card reads the alerts' pages and asks again on `pending`
+  ("The command line and `main` at v1.12").
