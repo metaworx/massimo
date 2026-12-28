@@ -56,6 +56,9 @@ func tlsCommand(args []string, w io.Writer) error {
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
+		if err := noLeftover(fs); err != nil {
+			return err
+		}
 		listen := os.Getenv("MASSIMO_LISTEN")
 		certPath, keyPath := certs.SelfSignedPaths(dataDir())
 		st, err := certs.Generate(certPath, keyPath, certs.Names(serve.ListenHost(listen), certs.ParseNames(*names)), time.Now())

@@ -15,19 +15,20 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
-// runLeftover runs the built massimo in dir with args after -env and
-// -data, and vars added to an environment without MASSIMO_ variables;
-// it returns the exit status and the two outputs.
-func runLeftover(t *testing.T, dir, data string, vars []string, args ...string) (code int, stdout, stderr string) {
+// runBare runs the built massimo in dir with args, and vars added to an
+// environment without MASSIMO_ variables; it returns the exit status and
+// the two outputs.
+func runBare(t *testing.T, dir string, vars []string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	// A command that runs on, as fakecube would, is ended.
 	ctx, cancel := context.WithTimeout(t.Context(), testkit.Scale(30*time.Second))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, builtBinary(t), append([]string{"-env", os.DevNull, "-data", data}, args...)...)
+	cmd := exec.CommandContext(ctx, builtBinary(t), args...)
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "MASSIMO_") {
@@ -43,6 +44,13 @@ func runLeftover(t *testing.T, dir, data string, vars []string, args ...string) 
 		t.Fatal(err)
 	}
 	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+}
+
+// runLeftover is runBare with no settings file and the data directory
+// data.
+func runLeftover(t *testing.T, dir, data string, vars []string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	return runBare(t, dir, vars, append([]string{"-env", os.DevNull, "-data", data}, args...)...)
 }
 
 // nobodyDialled fails the test where a connection to ln waits or was
@@ -142,5 +150,40 @@ func TestCommandsRefuseALeftoverArgument(t *testing.T) {
 			}
 			nobodyDialled(t, ln)
 		})
+	}
+}
+
+// tls self-signed with an argument left over keeps the certificate there
+// is: a new one, without the names after the argument, would have every
+// browser ask again.
+func TestTLSSelfSignedKeepsTheCertificateOnALeftover(t *testing.T) {
+	t.Parallel()
+	skipBuilt(t)
+	data := t.TempDir()
+	certPath, keyPath := certs.SelfSignedPaths(data)
+	if _, err := certs.Generate(certPath, keyPath, certs.Names("127.0.0.1", nil), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pair := func() (b []byte) {
+		t.Helper()
+		for _, p := range []string{certPath, keyPath} {
+			f, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = append(b, f...)
+		}
+		return b
+	}
+	before := pair()
+	code, stdout, stderr := runLeftover(t, t.TempDir(), data, nil, "tls", "self-signed", "extra", "-names", "box.example")
+	if line := `error: tls self-signed: unexpected argument "extra"` + "\n"; code != 1 || !strings.HasSuffix(stderr, line) {
+		t.Errorf("exit %d, stderr %q; want 1 and %q", code, stderr, line)
+	}
+	if stdout != "" {
+		t.Errorf("stdout %q", stdout)
+	}
+	if !bytes.Equal(before, pair()) {
+		t.Error("the certificate pair changed")
 	}
 }

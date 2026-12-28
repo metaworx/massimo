@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,22 +36,16 @@ func TestServeHelpPrintsNoSecret(t *testing.T) {
 		{"the settings file", []string{env.FileVar + "=" + settingsFile}},
 	} {
 		for _, arg := range []string{"-h", "-no-such-flag"} {
-			cmd := exec.Command(builtBinary(t), "-data", t.TempDir(), "serve", arg)
-			for _, kv := range os.Environ() {
-				if !strings.HasPrefix(kv, "MASSIMO_") {
-					cmd.Env = append(cmd.Env, kv)
-				}
-			}
-			cmd.Env = append(cmd.Env, c.env...)
 			// Both end with an error, after the usage.
-			out, _ := cmd.CombinedOutput()
+			_, stdout, stderr := runBare(t, t.TempDir(), c.env, "-data", t.TempDir(), "serve", arg)
+			out := stdout + stderr
 			for _, want := range []string{"default " + tokenVar, "default " + env.TLSKey} {
-				if !strings.Contains(string(out), want) {
+				if !strings.Contains(out, want) {
 					t.Errorf("%s, serve %s: the usage does not say %q:\n%s", c.name, arg, want, out)
 				}
 			}
 			for _, secret := range []string{token, keyPath} {
-				if strings.Contains(string(out), secret) {
+				if strings.Contains(out, secret) {
 					t.Errorf("%s, serve %s prints %q:\n%s", c.name, arg, secret, out)
 				}
 			}
