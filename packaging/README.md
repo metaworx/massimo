@@ -5,6 +5,7 @@ how the packages, the repositories and the site are published,
 and what a release needs.
 Installing and running massimo: [docs/install/overview.md](../docs/install/overview.md)
 and [docs/admin/updates.md](../docs/admin/updates.md).
+The "Moved to" lines below stay for one release.
 
 `massimo serve` is meant to run all the time on a small always-on Linux box next
 to the Cubes, such as a Raspberry Pi.
@@ -1138,7 +1139,9 @@ Moved to [docs/install/macos.md](../docs/install/macos.md#the-service-in-detail)
 Installing with it, and updating, moved to
 [docs/install/macos.md](../docs/install/macos.md#homebrew).
 
-Each rolling build's run renders its formula from the build's commit,
+The rolling channels have a tap of their own, `metaworx/massimo-rolling`,
+with `massimo-devel` and `massimo-nightly`:
+each rolling build's run renders its formula from the build's commit,
 versioned as `packaging/version.sh` names it, `git describe`'s name
 off the nearest tag of the branch's own line (`0.14.0-alpha.1-94-g38cfa28`),
 which brew sorts after the tag it follows,
