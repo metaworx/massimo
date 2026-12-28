@@ -1857,7 +1857,9 @@ function selectCube(serial) {
   // outcomes said with their Cube's name (keepElsewhere); a reconnect of the stream and a read that works leave it (refresh)
   readWorks();
   if (!keepElsewhere()) showMessage("");
-  closeEvents(); // what the streams of the view left bring meanwhile is not the new view's
+  // what the streams of an apartment's view bring meanwhile is not the new view's; a Cube's stream goes on while its rooms stay drawn,
+  // until the next Cube's is read (connectEvents)
+  if (state.apt) closeEvents();
   state.serial = serial;
   state.apt = null;
   store("massimo.serial", serial);
@@ -2080,7 +2082,8 @@ const EVENTS_RETRY_MAX_MS = 60000;
 // cursor of every Cube of it. Each has its own cursor and its own retry, and each handler drops an event of a view no longer shown.
 let eventsRetry = EVENTS_RETRY_MS;
 let eventsTimer = null;
-const cubeStream = { gen: 0, connecting: false, last: null }; // the Cube's: gen counts its connections, an outdated one does nothing
+// the Cube's: gen counts its connections, an outdated one does nothing; serial is the Cube the open one is of
+const cubeStream = { gen: 0, connecting: false, last: null, serial: null };
 const aptStream = { gen: 0, retry: EVENTS_RETRY_MS, timer: null, last: null, lost: false }; // the apartment's; lost: an error since it was last open
 // last is the last event id read and what it is of (a Cube's serial, or "apt:<uid>"): the next stream of it sends it as last_event_id
 // and resumes after it, without the state burst, or answers resync when it cannot.
@@ -2128,7 +2131,8 @@ function retryAptEvents(gen) {
 
 // ensureCubeEvents opens the Cube's stream where it is not open, not waiting to retry and not being opened: the apartment chosen leaves it.
 function ensureCubeEvents() {
-  if (!state.events && !eventsTimer && !cubeStream.connecting) connectCubeEvents();
+  // another Cube's stream is closed first (connectCubeEvents): one Cube's at a time, the chosen one's
+  if (state.events ? cubeStream.serial !== state.serial : !eventsTimer && !cubeStream.connecting) connectCubeEvents();
 }
 
 // connectEvents opens the streams the shown view calls for: the Cube's, and the apartment's where one is chosen.
@@ -2175,10 +2179,12 @@ async function connectCubeEvents() {
   const es = new EventSource("api/v1/cubes/" + encodeURIComponent(serial) + "/events?devices=all&lang=" + encodeURIComponent(i18n.lang) + "&ticket=" +
     encodeURIComponent(ticket) + (resume ? "&last_event_id=" + encodeURIComponent(resume) : ""));
   state.events = es;
+  cubeStream.serial = serial;
   // on adds a listener that drops an event of a Cube no longer the chosen one, or of a stream closed, and else first notes the event's id
   // for the next stream.
   const on = (kind, fn) => es.addEventListener(kind, (ev) => {
-    if (gen !== cubeStream.gen || state.serial !== serial) return;
+    // another Cube's once chosen, but while this one's rooms stay drawn (drawn, below)
+    if (gen !== cubeStream.gen || (state.serial !== serial && state.roomsOf !== serial)) return;
     if (ev.lastEventId) cubeStream.last = { serial, id: ev.lastEventId };
     fn(ev);
   });
@@ -2222,10 +2228,14 @@ async function connectCubeEvents() {
   // Cube may list the same radio address or room number, so that only then
   // does an event change what a room or a device shows.
   const drawn = () => state.roomsOf === serial;
+  // logs adds an event to the log, which is the chosen Cube's: not one of this Cube's once another is chosen
+  const logs = (data) => {
+    if (state.serial === serial) MassimoParts.log.event(data);
+  };
   on("state", (ev) => {
     const data = JSON.parse(ev.data);
     if (rooms() && data.state && drawn()) updateDevice(data.state);
-    if (!initial && !(data.state && data.state.virtual)) MassimoParts.log.event(data); // the log is the real devices
+    if (!initial && !(data.state && data.state.virtual)) logs(data); // the log is the real devices
     // the Cube gained or lost the state of a thermostat of a room: the one
     // that stands for the room, the first of its order with the dead passed
     // over (room.thermostat), and the room's eco and comfort may be others;
@@ -2237,7 +2247,7 @@ async function connectCubeEvents() {
   // other call sites catch theirs.
   const logged = (handler) => (ev) => {
     const data = JSON.parse(ev.data);
-    MassimoParts.log.event(data);
+    logs(data);
     const done = handler(data);
     if (done && typeof done.catch === "function") done.catch(() => {});
   };
@@ -2252,7 +2262,7 @@ async function connectCubeEvents() {
   on("pairing_ended", logged(() => MassimoParts.cubes.pairingEvent(serial)));
   on("paired", (ev) => {
     const data = JSON.parse(ev.data);
-    MassimoParts.log.event(data);
+    logs(data);
     MassimoParts.cubes.pairingJoined(serial, data.paired);
     if (rooms()) loadRooms().catch(() => {});
   });
@@ -2299,7 +2309,7 @@ async function connectCubeEvents() {
   }));
   on("cube_found", (ev) => {
     const data = JSON.parse(ev.data);
-    MassimoParts.log.event(data);
+    logs(data);
     addFound(data.cube);
   });
   // A restore's steps and its end go to the log and to the backup panel

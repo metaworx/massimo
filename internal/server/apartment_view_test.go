@@ -44,7 +44,7 @@ func startViewRigAt(t *testing.T, clock *testkit.Clock) viewRig {
 
 // startViewRigWith is startViewRigAt with the server's options changed by
 // tweak first (none for nil).
-func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options)) viewRig {
+func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options), more ...startOpt) viewRig {
 	t.Helper()
 	g2, err := fakecube.RoomsFixtureOf("KEQ0000300", 3)
 	if err != nil {
@@ -82,7 +82,7 @@ func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := startServer(t, withOptions(opts), rooms(), hiddenParked(0x0a0205), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2}), alsoCube(darkCfg))
+	r := startServer(t, append([]startOpt{withOptions(opts), rooms(), hiddenParked(0x0a0205), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2}), alsoCube(darkCfg)}, more...)...)
 	v := viewRig{rig: r, fc2: fc2, room: map[string]map[uint8]string{}}
 	testkit.Eventually(t, "the second Cube's lives", func() bool {
 		v.rt2 = r.s.runtimeOfSerial("KEQ0000300")

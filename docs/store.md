@@ -5292,6 +5292,8 @@ and one whose settling line was pruned stays settled.
   took 2 to 3 ms each.
 - A store without a settler, the command line's, writes its rows open and
   settles nothing.
+  `massimo maintenance off` alone takes the server's rules before it writes,
+  since its line settles the alert of the mode that was on.
   The server's has it from its start, also where it cannot read
   how far the backfill is: the alerts are then pending until the backfill has looked.
 - The rows that end by their time, a hold, a lockout and a settings run,
@@ -5299,8 +5301,9 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are three kinds a person settles (D9-A):
-  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  Among these are six kinds a person settles (D9-A, D13-A):
+  `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+  `proxy_reset_refused`, `command` and `unconfirmed`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,
@@ -5316,6 +5319,51 @@ and one whose settling line was pruned stays settled.
   over the rows still open.
   Until it is through, `AlertsSettled` says no and the prune takes nothing,
   since a line it has not read may settle a row that would then stay open.
+
+The server's settler is `internal/server/settler.go`:
+`settleRules` of `logalerts.go`, a person's settled line beside them,
+and `settleVersion`, which a change of a rule raises
+(`TestSettleVersion` fails where it does not).
+A rule's `byAge` names a kind that a person settles
+and that the prune takes by its age all the same (above).
+The server gives it to the store in `New`,
+and runs the backfill in the background as it starts
+and after each restore of the history, a failed one again after a minute.
+
+The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
+`GET /api/v1/me` and a settle read the open rows, each in its own way:
+
+- The list reads a page of them through `log_open`, newest first,
+  and the worst level of all of them from the groups that have open rows,
+  without the rows themselves.
+  An open row is in the list however old it is,
+  until it is settled or the prune takes it.
+  A hold, a lockout or a settings run that has ended since the daily pass
+  is left out at the read.
+- `GET /api/v1/me` looks for a person's own failed sign-ins
+  among the newest 1000 open ones of all names, through `log_open` too,
+  and says `failed_sign_ins_more` where older ones were not looked at;
+  for the last reset of their second factor it looks as far, and says nothing.
+- A settle reads the one row by its id (`OpenEvent`), on whatever page it is.
+- A scoped principal's list reads the open rows of its stays' windows alone,
+  by `EventQuery.Windows` in the same walk, which goes through a group's rows
+  until the page is full; its failed sign-ins are looked for
+  among the newest 1000 open ones of all names before the page asked for.
+- It used to read the newest 1000 warnings and the newest 1000 lines that may
+  settle one, and to work out from those which are open:
+  a flood of either hid an open alert, or kept a settled one open.
+  Both numbers are gone.
+- What is left is the size of an answer, a page of 1000 with a cursor,
+  and its work, ten reads of 1000 rows at most:
+  a reader who may see few of them gets a short page and goes on from its cursor.
+  The worst level is looked for as far too, where the groups cannot tell:
+  a guests' manager's failed sign-ins, whose names are in the lines' JSON,
+  and the holds, lockouts and settings runs that may have ended.
+  Where that search ends with older ones left, the level is `warn`, never empty.
+- A device's flag is no row of the log's open ones:
+  it is an alert while the device has it, at the line that set it,
+  looked for in the device's newest 200 state lines (`flagScan`).
+- Until the backfill is through, the list says `pending` and a settle is refused.
 
 ### (e) Backup history
 

@@ -111,7 +111,12 @@ const log = register("log", {
   cubeRooms: logLoadCubeRooms,
   cubeChanged: logCubeChanged,
   apartmentChosen: logApartmentChosen,
-  apartmentGone: logApartmentGone,
+  /** apartmentGone forgets the lines and the open alerts read, as a user limited to apartments has lost one (app.js forgetLost), and reads them anew. */
+  apartmentGone(): void {
+    forgetLogAlerts(); // an answer that the alerts are being worked out would keep those read before
+    logApartmentGone();
+    void loadLogAlerts();
+  },
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,
   loadAlerts: loadLogAlerts,

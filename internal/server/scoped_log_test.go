@@ -482,7 +482,7 @@ func TestScopedAlertsAreNotCrowdedOutByTheHouse(t *testing.T) {
 			Summary: map[string]any{"room": 1, "write": writeSetpoint, "target": "room:1", "n": n}})
 	}
 	mine := warn(now.Add(-30*time.Minute), room1, 0)
-	for i := 0; i < alertScan+100; i++ {
+	for i := 0; i < maxAlertPage+100; i++ {
 		warn(now.Add(-20*time.Minute+time.Duration(i)*time.Millisecond), room2, i+1)
 	}
 	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{mine}) {

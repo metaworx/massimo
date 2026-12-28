@@ -1103,7 +1103,8 @@ paths:
         that nobody has settled yet, which the user may settle (POST
         /api/v1/log/alerts/{id}/settle); absent where there are none, and
         through an integration, for an integration's user and outside users
-        mode. factor_resets lists the resets of the user's second factor
+        mode, and, as last_factor_reset, while the log's alerts are pending
+        (GET /api/v1/log/alerts). factor_resets lists the resets of the user's second factor
         since the user last set one up, settled or not, to the same
         callers, and last_factor_reset the newest of them, which My
         profile keeps saying until a holder of audit settles the finding,
@@ -7114,8 +7115,9 @@ paths:
         Every Cube's and the server's warnings and errors that no later
         event has settled: a disconnect by the next connect, a command by
         the same command acknowledged, a failed backup by the next one;
-        a hold and a lockout once they end; a kind without a counterpart
-        or an end by a person's settle (POST
+        a hold and a lockout once they end, and a settings run
+        (config_run) as it is written, so that it is never among them; a
+        kind without a counterpart or an end by a person's settle (POST
         /api/v1/log/alerts/{id}/settle), for everyone, and such an alert
         carries settle; so do a command, an unconfirmed write and a
         wall_reset, settled by their counterpart or a person's settle,
@@ -7127,7 +7129,11 @@ paths:
         wall_reset's counterpart is its room's members agreeing again (a
         disagree of its room, outcome agree). A failed sign-in
         (login_failed) is settled by a person's settle alone, of who may
-        settle it, which a later sign-in of the name does not do. A reset
+        settle it, which a later sign-in of the name does not do. An open
+        alert that a person settles stays in the log past log.keep_days,
+        but a login_failed, a proxy_discarded, a proxy_delete_refused, a
+        proxy_reset_refused, a command and an unconfirmed, which leave it
+        by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
@@ -7144,13 +7150,21 @@ paths:
         (the preference log.seen) are left out, unless seen asks for them.
         A Cube without a row in the store adds nothing, and a Cube removed
         takes its alerts with its row; without a store, none.
+        The answer is a page, the newest alerts, limit of the log's at
+        most; where more is true, next_before is the before of the next
+        page. The devices' flags come with the page without before, beside
+        its limit. While the server works the alerts out, after an update
+        that brought the stored state or a restore of the history, pending
+        is true and no alert is listed.
       parameters:
         - {name: after, in: query, description: "An event's id: only the alerts after it", schema: {type: integer, minimum: 0, example: 4711}}
+        - {name: before, in: query, description: "The next_before of the page before: only the alerts before it", schema: {type: integer, minimum: 1, example: 4711}}
+        - {name: limit, in: query, description: "The most alerts of the log's in the answer", schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}}
         - {name: seen, in: query, description: "true: the alerts the signed-in user marked seen too, each with seen; true or false, 1 or 0, or no value for true", schema: {type: boolean, default: false}}
         - {name: lines, in: query, description: "true: each alert with its line as GET /api/v1/log lists it; true or false, 1 or 0, or no value for true", schema: {type: boolean, default: false}}
       responses:
         "200":
-          description: The alerts, newest first, and the worst level of those listed
+          description: The alerts, newest first, and the worst level of all the open ones
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LogAlerts"}
@@ -7216,6 +7230,13 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "503":
+          description: "The server is working the alerts out, after an update or a restore of the history (code alerts_pending); Retry-After says when to try again"
+          headers:
+            Retry-After: {schema: {type: integer}, description: In seconds}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/cubes/{sn}/events:
     get:
       summary: Server-sent events for connection and state changes
@@ -10304,6 +10325,7 @@ components:
           type: array
           description: "As GET /api/v1/me lists them; absent where there are none"
           items: {$ref: "#/components/schemas/FailedSignIn"}
+        failed_sign_ins_more: {type: boolean, description: "As in GET /api/v1/me; absent where false"}
         factor_resets:
           type: array
           description: "As GET /api/v1/me lists them; absent where there are none"
@@ -10573,6 +10595,7 @@ components:
           type: array
           description: "The failed sign-ins on a regular user's own name since the account was made that nobody has settled yet, newest first; absent where there are none, through an integration, for an integration's user and outside users mode"
           items: {$ref: "#/components/schemas/FailedSignIn"}
+        failed_sign_ins_more: {type: boolean, description: "failed_sign_ins was looked for among the newest 1000 open failed sign-ins of all names, and there are older ones; absent where false"}
         factor_resets:
           type: array
           description: "The resets of the user's second factor since the user last set one up, settled or not, newest first; absent as failed_sign_ins is"
@@ -11538,7 +11561,10 @@ components:
       description: GET /api/v1/log/alerts' answer
       required: [level, alerts]
       properties:
-        level: {type: string, enum: ["", warn, error], description: "The worst of the alerts listed, the marked ones with seen=true; empty for none"}
+        level: {type: string, enum: ["", warn, error], description: "The worst of all the caller's open alerts, listed or not, marked seen or not; empty for none and with pending; warn also where the newest 10,000 open lines of a kind had none of the caller's and older ones follow"}
+        more: {type: boolean, description: "True where older alerts follow; absent at the end"}
+        next_before: {type: integer, description: "With more: the before of the next page"}
+        pending: {type: boolean, description: "True while the server works the alerts out: alerts is empty and says nothing of what is open; absent otherwise"}
         alerts:
           type: array
           description: Newest first

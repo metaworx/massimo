@@ -18,6 +18,8 @@ declare global {
   function presetTemps(room: PageRoom): Promise<{ eco?: number; comfort?: number }>;
   /** The end of the room's holiday, "YYYY-MM-DD HH:MM", where a write of the tile takes it as on holiday; else "". */
   function holidayEnd(room: PageRoom): string;
+  /** The ends of the holidays in the room that a write of Auto ends, "" where unknown; none where no thermostat is on one (tiles.js). */
+  function holidayEnds(room: PageRoom): string[];
   /** Sets the room to its eco or comfort temperature, permanently (manual), until the next switch point (auto) or until the holiday's end, until (vacation), from the More menu; said gives the toast's text of that last one. */
   function sendPreset(room: PageRoom, which: "eco" | "comfort", mode: "manual" | "auto" | "vacation", until?: string, said?: () => string): Promise<unknown>;
   /** Closes the holiday form and drops a stepper value waiting to be sent, for a mode that takes over. */

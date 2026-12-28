@@ -1,4 +1,4 @@
-# AP SetpointModes v1.1: A temperature keeps the mode
+# AP SetpointModes v1.3: A temperature keeps the mode
 
 ## TL;DR
 
@@ -13,9 +13,11 @@ and two thermostats that differ can be made to match again.
 - Eco, Comfort: Hold switch → sub-float: **Permanently**, or one **Until**
   (holiday's end in a holiday, else next switch point)
 - House ECO, COMFORT: "Until auto"
+- House: rooms on holiday are named before a send ends their holiday
 
 Blocks 1 to 4 go into maint/0.18,
-blocks 5 and 6 into maint/0.20 since its cut.
+block 5 into maint/0.20 since its cut,
+block 6 into main (0.21) since 0.20's freeze (D20-A).
 One pull request each, none merged by the run.
 Nothing has been tried on a real device.
 
@@ -60,6 +62,34 @@ The owner's 24-hour rule:
 an end within the next 24 hours by the Cube's clock shows the time alone,
 else the date;
 in the new menu, its toast and the House tile's entry (Block 6).
+
+D19, asked on 2026-12-25 at the review of Block 6:
+what does the House tile do with a room on holiday,
+whose holiday every `auto` or `manual` send ends?
+
+| Id | Option |
+|----|--------|
+| D19-A | Keep the room's holiday. |
+| **D19-B** | **Taken**: "end it, warn: send as now, and name those rooms in the panel before you send". |
+| D19-C | Leave rooms on holiday out of the send. |
+
+The owner extended it the same day:
+"show the warning for AUTO, MANU and Permanently too".
+So the line stands wherever the panel sends `auto` or `manual`,
+and not where it sends a holiday (**Until** a date, **Holiday**).
+
+D20, asked on 2026-12-26, with 0.20 frozen and v0.20.0-alpha.2 out:
+which line does Block 6 go into?
+
+| Id | Option |
+|----|--------|
+| **D20-A** | **Taken**: Block 6 goes into `main` (0.21). |
+| D20-B | Block 6 goes into `maint/0.20`. |
+
+It replaces D10's 0.20 for the House tile; Block 5 stays in 0.20.
+0.20 therefore lacks Block 6:
+its House tile has no **Until {time} (then Auto)** for Eco and Comfort,
+and names no holiday that a send ends.
 
 The manu end of a boost that began in a holiday follows from D1-B.
 
@@ -110,8 +140,10 @@ and `programOfRoom` the room's programme.
 0.20 has been cut to `maint/0.20`, which holds Blocks 1 to 3,
 and completions for it target that branch (`AGENTS.md`,
 "Branches and pull requests").
-So blocks 5 and 6 go into `maint/0.20`
-and write their fragment under `CHANGELOG.d/0.20/`.
+So block 5 goes into `maint/0.20`
+and writes its fragment under `CHANGELOG.d/0.20/`.
+Block 6 goes into `main` instead (D20-A),
+its fragment under `CHANGELOG.d/0.21/`.
 
 ## Implementation Plan
 
@@ -403,7 +435,8 @@ temperature, such as midnight; only a real device can say.
 ### Block 6: House until auto
 
 Branch `claude/setpointmodes-b6-house-until-auto`,
-base Block 5's branch (stacked). **Draft** (D10).
+base `main` (D20-A);
+it stands on Block 5, which reaches `main` with `maint/0.20`.
 
 1. `House.tsx`: ECO and COMFORT get a third duration beside
    "Permanently" and "Until"; MANU and Holiday keep theirs.
@@ -417,25 +450,70 @@ base Block 5's branch (stacked). **Draft** (D10).
    It is read when the panel opens, and again once a time passed;
    a read that fails leaves the text without a time.
 3. It sends `auto` with each room's eco or comfort temperature;
-   each result line names that room's time.
+   each result line names that room's time, as read at the send.
+4. A switch point is not named from a minute before it, as in Block 5;
+   where one of a ticked room has come, or its programme cannot be read,
+   the label names no time.
+5. D19-B: wherever the panel sends `auto` or `manual`,
+   a line names every ticked room on holiday, with the holiday's end,
+   one thermostat on holiday enough.
+   A holiday over by the one-minute rule is not named,
+   one with no known end is.
+   The line is told to screen readers.
+   Where a room's programme, which carries the Cube's clock, cannot be read,
+   the room is named all the same
+   and the line says that it could not be checked.
+6. With such a choice **Send** reads the rooms and programmes again,
+   and judges the rooms drawn as the answers are in.
+   Where other rooms would be on holiday, the rooms ticked would be others,
+   or the chosen label would read otherwise,
+   the panel follows, nothing is sent and the result line says so.
+   A press is dropped where the user changes the panel, mode, duration,
+   ticks or the temperature, where the mode takes it,
+   while the reads are out, and by a sign-out;
+   it does nothing for half a second after the label or the line's rooms
+   change by themselves.
+7. Every room's programme is read while ECO or COMFORT is chosen,
+   else those of the rooms on holiday, for `auto` and `manual` alone.
+8. All of it goes by the Cube whose rooms are drawn
+   (AP HomePage v1.1, Block 1):
+   programmes and Send's re-read by each room's `roomPath`,
+   what is kept of a room by `roomKey`,
+   each Cube by its own clock.
+   A Send pressed while another Cube is chosen
+   and these rooms are still drawn reads and writes the drawn one.
+   A Cube chosen while its reads are out does not drop the press:
+   it goes on to the Cube of the tile it was made on,
+   with the rooms, mode, duration and temperature of the press.
+   Where the panel has gone with the other Cube's rooms,
+   that Cube is read once more.
+   Where its reads differ or fail, nothing is sent,
+   and the message line says so with the Cube's name.
 
 Docs: `docs/ui.md` (the House tile).
-Fragment: `CHANGELOG.d/0.20/Added/claude-setpointmodes-b6-house-until-auto.md`.
+Fragment: `CHANGELOG.d/0.21/Added/claude-setpointmodes-b6-house-until-auto.md`.
 
 Tests: `tools/ui-test/test_send.py` (the panel's bodies; a mode changed
-from ECO with "until auto" to MANU sends permanently),
+from ECO with "until auto" to MANU sends permanently;
+the line for each choice, the send's re-read, a read that fails),
+`test_room_cube.py` (two Cubes with the same room numbers),
 `test_room_marks.py` and `test_room_updates.py` where they test the tile.
 
 **Verification:** with two rooms of different programmes the panel shows
-a range, sends `auto` to both and names each time.
+a range, sends `auto` to both and names each time;
+with a room on holiday it names that room before an `auto` or `manual` send.
 
 ## Proposed commit message
 
-    feat(ui/rooms): Eco and Comfort offer Permanently and one Until entry
+    chore(aps): +SetpointModes v1.3
 
-    The box of Eco or Comfort offered two Until entries in a holiday; now it offers one, the holiday's end while the room is on holiday, else the next switch point.
+    Block 6 goes into main (0.21), not maint/0.20, which is frozen with v0.20.0-alpha.2 out.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.1::2026-12-25::TL;DR, Discussion, Analysis, Block 5, Block 6, Change History::D17-D to D18-E and the 24-hour rule taken, Block 5 as built, into maint/0.20
+    Key changes:
+    - The plan records D20, D20-A taken: 0.20 goes without the House tile's "Until {time} (then Auto)" and without the holidays named before a send.
+    - Block 6's changelog fragment moves under 0.21.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.3::2026-12-26::TL;DR, Discussion, Analysis, Block 6, Change History::D20-A taken, Block 6 into main
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -444,3 +522,7 @@ a range, sends `auto` to both and names each time.
 - **v1.1** (2026-12-25): D17-D, D18-D, D18-E and the owner's 24-hour rule;
   Block 5 as built, with `cube_now`, the one-minute rule and the press guard;
   blocks 5 and 6 into `maint/0.20` since its cut.
+- **v1.2** (2026-12-25): D19-B and the owner's extension
+  to AUTO, MANU and Permanently;
+  Block 6 as built, with the send's re-read.
+- **v1.3** (2026-12-26): D20-A, Block 6 into `main` (0.21).

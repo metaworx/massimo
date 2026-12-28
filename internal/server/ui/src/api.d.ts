@@ -1167,6 +1167,8 @@ export interface Session {
   setup_code_expires_at?: string;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
+  /** As in GET /api/v1/me; absent where false */
+  failed_sign_ins_more?: boolean;
   /** As GET /api/v1/me lists them; absent where there are none */
   factor_resets?: FactorResetNotice[];
 }
@@ -1661,6 +1663,11 @@ export interface Me {
    * through an integration, for an integration's user and outside users mode
    */
   failed_sign_ins?: FailedSignIn[];
+  /**
+   * failed_sign_ins was looked for among the newest 1000 open failed sign-ins
+   * of all names, and there are older ones; absent where false
+   */
+  failed_sign_ins_more?: boolean;
   /**
    * The resets of the user's second factor since the user last set one up,
    * settled or not, newest first; absent as failed_sign_ins is
@@ -3421,10 +3428,20 @@ export interface FailedRadiogram {
 /** GET /api/v1/log/alerts' answer */
 export interface LogAlerts {
   /**
-   * The worst of the alerts listed, the marked ones with seen=true; empty for
-   * none
+   * The worst of all the caller's open alerts, listed or not, marked seen or
+   * not; empty for none and with pending; warn also where the newest 10,000
+   * open lines of a kind had none of the caller's and older ones follow
    */
   level: "" | "warn" | "error";
+  /** True where older alerts follow; absent at the end */
+  more?: boolean;
+  /** With more: the before of the next page */
+  next_before?: number;
+  /**
+   * True while the server works the alerts out: alerts is empty and says
+   * nothing of what is open; absent otherwise
+   */
+  pending?: boolean;
   /** Newest first */
   alerts: LogAlert[];
 }

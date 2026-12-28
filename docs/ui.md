@@ -1453,6 +1453,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   which opens them in System settings and stays until closed;
   or that none was found;
   a failed search as an error, with the server's reason.
+  Where the search went well and only the list cannot be read after it,
+  the message says what was found all the same,
+  then why the list cannot be loaded,
+  with **Show** only where the list as it stood holds one of the Cubes found.
   Cubes it finds but does not serve are listed in the choice under "Found,
   not configured",
   as long as they answer: one that a search or the server's own look no
@@ -1732,6 +1736,8 @@ until another message takes the line, its × or a sign-out;
 a success goes after its time and takes no failure away.
 Of the House tile's Send it names the rooms that failed,
 or, where none did, every room.
+The House tile's Send says it there too
+where its panel is closed as the last room is answered, by **Cancel** as well.
 A failed read of the rooms is said below them and taken back once a read works.
 A form's **Save** is not said there: the header's problem list names it.
 As the rooms of another Cube are drawn, the House tile's panel closes
@@ -2373,10 +2379,111 @@ The form's choice of the five sets what it offers and its defaults:
 
 | Choice | Temperature | Duration |
 |--------|-------------|----------|
-| ECO, COMFORT | none: each room's own preset, as its tile's More has them | Permanently or until a date |
+| ECO, COMFORT | none: each room's own preset, as its tile's More has them | Permanently, until a date, or until the next switch point |
 | AUTO | none | none |
 | MANU | a field, the first room's setpoint | Permanently or until a date |
 | Holiday | a field, OFF (4.5) | until a date alone, a week ahead at 06:00 |
+
+**Permanently** is the duration chosen at first.
+ECO and COMFORT's third, **Until {time} (then Auto)**,
+sends each room ticked `auto` with its eco or comfort temperature,
+which holds it until that room's week programme next changes
+its temperature; the room is in Auto again from then on,
+and a holiday of the room ends at the send.
+{time} is the ticked rooms' next switch point by the Cube's clock:
+one time where they share it, else the first and the last,
+as "17:00–22:00".
+A time within the next 24 hours, exactly 24 hours among them,
+is written as its time of day alone, tomorrow's 06:00 seen at 20:00 so,
+a later one with its date,
+and every one with its date where the Cube's time is unknown,
+in the choice and in the result line,
+whatever the browser's clock and time zone are.
+A room whose programme never changes its temperature
+has no switch point and is passed over there,
+and where none of the ticked rooms has one, the choice reads
+**Until the next switch point (then Auto)**.
+As in MORE, a switch point is no longer named from a minute before it
+by the Cube's clock: where that of a ticked room has come,
+or a ticked room's programme cannot be read,
+the choice reads so too, rather than name the other rooms' times alone.
+It follows the rooms ticked.
+The week programmes are read while the form is open,
+each of the room's own Cube:
+every room's with ECO or COMFORT chosen,
+for the switch points,
+and with AUTO or MANU those of the ticked rooms on holiday alone,
+as it opens, every minute,
+a minute before a switch point or a holiday's end and right after a switch point.
+Each room's line of the result names its own time as just read,
+or "until the next switch point" where that is unknown or has come.
+A long send can cross a switch point:
+a room reached after it holds the temperature until its next one.
+
+**Send ends a room's holiday** wherever it sends `auto` or `manual`:
+for AUTO, for MANU, ECO and COMFORT permanently
+and until the next switch point.
+With such a choice a line above **Send**
+names each ticked room that is on holiday,
+one thermostat on holiday enough, with the holiday's end,
+and says that sending ends it:
+"Sending ends the holiday in: Kitchen (until 17:00), Office."
+A holiday that counts as over, from a minute before its end
+by the Cube's clock, is not named;
+one whose end is unknown is named without it.
+The Cube's clock comes with a room's week programme:
+where that cannot be read, the room is named all the same,
+and the line adds that it could not check
+whether the holiday is still on there.
+A screen reader is told of the line.
+A choice with an end, **Until** a date or **Holiday**,
+sends a holiday, which takes the place of the room's, and names none.
+
+With a choice that sends `auto` or `manual`,
+**Send** reads the rooms once more,
+and the week programmes it goes by,
+those of the Cube whose rooms are drawn,
+and judges them by that Cube's clock.
+Where other rooms would then be on holiday,
+where the rooms ticked would be others,
+or where the choice until the next switch point, chosen, would read otherwise,
+as after a holiday or a programme changed elsewhere
+or in a tab that slept,
+the panel follows, nothing is sent and the result line says so.
+Where the rooms cannot be read, nothing is sent either.
+Another Cube chosen in the header while those reads are out,
+or before **Send**, its rooms not yet there, drops nothing:
+the rooms of the Cube the form was of are written to,
+as **Send** was pressed.
+Where the form has closed with the other Cube's rooms,
+that Cube is read once more, and where nothing is sent to it,
+the message line says so with the Cube's name.
+The message line says it too while the form still shows that Cube's rooms
+and another is chosen.
+An apartment's view goes the same way, for a guest too:
+the programmes and the rooms are read, and the rooms written,
+by the apartment's routes,
+and what is said of an apartment names it where a Cube's name stands.
+Where the apartment is no longer the user's (`lostView`),
+nothing more is read or written for it and nothing is said of it.
+A press is dropped where the form is closed,
+or the mode, the duration, the rooms ticked
+or the temperature, where the mode takes it, are changed,
+while those reads are out, and by a sign-out;
+and for half a second after that line's rooms,
+or the chosen switch point, change by themselves,
+a press does nothing.
+
+A holiday can still end unnamed:
+that of a thermostat that has reported no state;
+one set elsewhere in a room
+whose last write from this page is still waited for,
+which may not show;
+and one set elsewhere while the rooms are being written.
+
+Where another choice does not offer the duration chosen,
+**Permanently** is what it shows and sends,
+and ECO or COMFORT chosen again have their third back.
 
 Another choice in the form gives its defaults
 to a temperature and an end the user has not changed,
@@ -2736,6 +2843,9 @@ and that settles it for everyone;
 a lost connection,
 a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
+Unsettled, a failed command, a write not confirmed,
+a failed sign-in and a refusal of the proxy still leave the log
+after the days it is kept.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
 A failed sign-in stays open until someone settles it by hand:
@@ -2766,6 +2876,13 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
+The page reads the newest 1000; where older ones follow, the number has a "+",
+"1000+", said "more than 1000",
+the unseen are counted among those read,
+and the colour is still the worst of them all.
+Where the server found none to list as far as it reads at once
+and older ones follow, the count is "0+", in the warning's colour,
+said "Log: older alerts may be open".
 On ☰ the count stands in its badge, straight after the sign,
 a number above 99 as "99+";
 at the Log entry, after its label, whole.
@@ -2774,8 +2891,15 @@ The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
 through the Cubes, the kind, the source or device, who and the filter,
 the unseen highlighted with **Mark seen**, the seen plain;
-the range choice and Older are hidden, and no line comes in live:
+the range choice is hidden, and no line comes in live:
 the list follows the alerts, at every poll and after a mark or a settle.
+Older is hidden too, but where older open alerts follow those read:
+it is **And older ones** then, and reads the next 1000 beside them,
+until the log shows the open alerts no more.
+After an update that brought the stored state, and after a restore of the history,
+the server works the open alerts out first, for minutes on a large log:
+meanwhile ☰'s sign and count stay as they were,
+and "open alerts" says that they are being worked out.
 Under **this Cube** it shows this Cube's alone;
 while the other Cubes or the server have open alerts that the other choices show,
 the Cubes choice is amber and its all Cubes says how many, "all Cubes (3 more)",
@@ -5383,8 +5507,10 @@ The server's sign, when it says an update is out, opens it at Software update.
   and a backup made before that restores no password.
   It stands while the log's alert `invalidated`
   of the step `passwords` or `keys` is open
-  (`GET /api/v1/log/alerts`, with its lines, which name the step;
-  the newest one's day),
+  (`GET /api/v1/log/alerts`, with its lines, which name the step,
+  page after page until one is found; the newest one's day),
+  stays as it was while the server answers `pending`,
+  which the card asks again every 5 seconds while it is shown,
   and goes once it is settled under **Log**;
   ending the sessions alone brings none.
   The card reads the alerts each time Maintenance is shown,
@@ -7312,7 +7438,8 @@ the problems of a tile's head and of a device's row with their label,
 the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
 `Presets.tsx` MORE's Eco and Comfort with their boxes,
-and the next switch point they name (`useNextSwitch`),
+and the next switch point they name (`useNextSwitch`,
+`useNextSwitches` for the House panel's rooms),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,
@@ -7565,13 +7692,17 @@ even with the stream open.
 An apartment's view holds two event streams, so over plain HTTP/1.1 it takes two of the
 browser's six connections per host, shared by all its tabs;
 over HTTP/2 (a TLS reverse proxy, `docs/reverse-proxy.md`) there is no such limit.
-Each stream's handler drops an event when the view it was opened for is no
-longer the shown one (the Cube chosen, the apartment chosen),
-and choosing a Cube closes both streams at once (`selectCube`),
-choosing an apartment closes the apartment's (`selectApartment`),
-so that an event of the view left, which arrives in the moment of the switch,
-is not applied by the new view's rules; the Cube's stream stays open
-beside the apartment's, and is opened where it is not.
+The apartment's stream is closed as another view is chosen
+(`selectApartment`, and `selectCube` from an apartment),
+so that an event of the apartment left is not applied by the new view's rules.
+A Cube's stream stays open while its Cube is chosen or its rooms stay drawn:
+until then its events go on updating those rooms' tiles,
+but none of another Cube's than the chosen one goes to the log.
+Choosing another Cube replaces it once that Cube's rooms are read;
+choosing a Cube from an apartment closes it with the apartment's.
+Beside an apartment's stream the chosen Cube's stays open,
+and is opened where none is, or where the open one is another Cube's
+(`ensureCubeEvents`): one Cube's stream at a time.
 The log's device choice follows the Cube the log follows:
 where an apartment's rooms are the page's, the log reads that Cube's rooms for it
 (`log.cubeRooms`).

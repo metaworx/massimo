@@ -21,9 +21,10 @@ package server
 //   - it holds and was not told: the line, with the occasion, the
 //     listeners' count and the apartments' count and no names (the line is
 //     no audit line, and a reader of a scope sees the server's lines);
-//   - it does not hold and was told: the server settles the open lines
-//     with a settled line (user 0), as settleFactorResets does for a
-//     factor's reset;
+//   - it does not hold: the server settles the open lines with a settled
+//     line (user 0), as settleFactorResets does for a factor's reset, and
+//     clears the record; whatever the record says, since a restore brings
+//     back a line without one, and a crash can part the two;
 //   - otherwise nothing.
 //
 // "Told" is the box's own record store.ProxyApartmentsToldKey, which no
@@ -36,6 +37,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -114,7 +116,7 @@ func (s *Server) proxyTold(ctx context.Context) (string, error) {
 // that cannot be read or written leaves the alert as it is.
 //
 // The record says what was told: "open" is a line told and not settled by a
-// person, so that a line the log's prune took away, or one lost with a crash
+// person, so that a line a restore took away, or one lost with a crash
 // between the record and the log's writer, is raised again at the next read
 // while the condition holds; "settled" is a person's settle, which keeps it
 // quiet. The record is written before the line, so that one that cannot be
@@ -162,15 +164,17 @@ func (s *Server) proxyAlert(ctx context.Context, occasion string) {
 		ev := systemEvent("proxy_apartments", 0, map[string]any{"occasion": occasion, "listeners": listeners, "apartments": apartments})
 		ev.Level = "warn"
 		s.logServer(ev)
-	case told != "":
+	default:
 		open, err := s.openAlertLines(ctx, kindProxyApartments)
 		if err == nil {
 			for _, a := range open {
 				s.logServer(systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind}))
 			}
-			err = st.DeleteSetting(ctx, store.ProxyApartmentsToldKey)
+			if told != "" {
+				err = st.DeleteSetting(ctx, store.ProxyApartmentsToldKey)
+			}
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, errAlertsPending) {
 			// the record stays, and the next read settles and clears again
 			s.log.Warn("log: the shared-LAN alert not settled", "error", err)
 		}

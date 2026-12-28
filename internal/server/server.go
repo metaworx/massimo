@@ -696,11 +696,15 @@ type Server struct {
 
 	// The runtimes' and the proxies' goroutines, see runtimes.go.
 	wg       sync.WaitGroup
-	cubeMu   sync.Mutex    // serialises adding, changing and removing Cubes (cubes_api.go)
-	settleMu sync.Mutex    // serialises the settles of the log's alerts (logalerts.go)
-	discWake chan struct{} // wakeDiscovery
-	proxyMu  sync.Mutex
-	proxies  []*proxyRun
+	cubeMu   sync.Mutex // serialises adding, changing and removing Cubes (cubes_api.go)
+	settleMu sync.Mutex // serialises the settles of the log's alerts (logalerts.go)
+	// backfillWake has backfillAlerts run again (settler.go).
+	backfillWake chan struct{}
+	// beforeBackfill runs before each run of it, nil but in the tests.
+	beforeBackfill func()
+	discWake       chan struct{} // wakeDiscovery
+	proxyMu        sync.Mutex
+	proxies        []*proxyRun
 	// proxyPlans are the listeners each Cube is meant to have, running or
 	// stopped by a switch, under proxyMu; proxySwitchMu serialises what
 	// starts and stops them; proxyDisabled is the setting proxy.enabled
@@ -1262,8 +1266,11 @@ func New(opts Options) *Server {
 	// the logger with their own (cube, queue, proxy, push).
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
-		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
+		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1), backfillWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery}}
+	if opts.Store != nil {
+		s.setAlertSettler(opts.Store)
+	}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = ringSeed(s.started)
 	if s.authLockout <= 0 {
@@ -1346,6 +1353,8 @@ func (s *Server) Run(ctx context.Context) error {
 		writerDone = st.StartEvents(wctx)
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.pruneBackupsDaily(ctx, st) }()
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.backfillAlerts(ctx, st) }()
 		if err := st.FlushEvents(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("the log's events queued before the start not written", "error", err)
 		}
