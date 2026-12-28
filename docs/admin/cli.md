@@ -86,18 +86,23 @@ and `massimo help <command>`, or `-h` after a command, says what one takes.
 
 ## Run it as the service user
 
-The `store`, `user` and `maintenance` commands open the server's store.
+The `store`, `user`, `maintenance` and `link` commands open the server's store,
+but for `store keygen`, `inspect` and `decrypt`, which open none;
+`tls` works on the certificates in its data directory.
 Run as the service user, they read the service's settings and act on its store,
 from any directory;
 run by anyone else without `-data` or `MASSIMO_DATA`,
 they look for a store in the current directory.
+A file you name to a command run so is read and written as that user:
+give an absolute path it can reach.
 The examples on this page that open the store use the first of these forms:
 
 - Linux and macOS: `sudo -u _massimo massimo store info`.
   On macOS after `massimo install`, name the program in full,
   `/usr/local/bin/massimo`, which sudo's `PATH` there lacks.
 - Homebrew has no such user: name its settings and data,
-  `massimo -env "$(brew --prefix)/etc/massimo/env" -data "$(brew --prefix)/var/massimo" store info`.
+  `massimo -env "$(brew --prefix)/etc/massimo/env" -data "$(brew --prefix)/var/massimo" store info`,
+  with `sudo` where `sudo brew services` started the server.
 - Windows, in PowerShell opened with "Run as administrator":
   `& "C:\Program Files\Massimo\massimo.exe" -env "C:\ProgramData\Massimo\env" -data "C:\ProgramData\Massimo" store info`.
 
@@ -105,8 +110,13 @@ The examples on this page that open the store use the first of these forms:
 
 `-addr` names the Cube, and `cube`, `cube send`, `status`, `watch`, `backup`
 and `restore` work without it: they then take the first of these.
+The names with `<SN>` count only with a serial,
+from `-sn` or `MASSIMO_CUBE_SN`.
+The commands read the settings, from the environment and the settings file,
+not the Cubes added in the web UI.
 
-1. The proxy `MASSIMO_CUBE_<SN>_PROXY` (a running `serve`), where one is set,
+1. The proxy `MASSIMO_CUBE_<SN>_PROXY`, else `MASSIMO_CUBE_PROXY`
+   (a running `serve`), where one is set,
    `-direct` is not given and it answers within two seconds.
    Where it does not answer, the command warns and goes on,
    or ends there with `-no-direct`.
@@ -114,10 +124,13 @@ and `restore` work without it: they then take the first of these.
 3. With a serial (`-sn` or `MASSIMO_CUBE_SN`),
    the Cube that answers a UDP broadcast with that serial.
 
-[`cube network`](#massimo-cube-network) does not look:
-it needs `-addr`, unless `-broadcast` sends the write to every Cube's address.
+Where none of these gives an address,
+the command ends with an error that names `-addr`.
 
-[Getting started](../start.md) sets these up,
+[`cube network`](#massimo-cube-network) does not look:
+it needs `-addr`, or `-sn` with `-broadcast`.
+
+The settings are described in [Configuration](configuration.md),
 and [Troubleshooting](../troubleshooting.md) says what to try where no Cube answers.
 
 ## Global options
@@ -531,7 +544,7 @@ Without a file it makes a server backup now,
 and `-label <text>` in plain in its manifest.
 
 ```bash
-sudo -u _massimo massimo store backup copy.db
+sudo -u _massimo massimo store backup /var/tmp/massimo-copy.db
 sudo -u _massimo massimo store backup -label "before the change"
 ```
 
@@ -607,7 +620,7 @@ The order of work:
 3. Restore, with the key in `-key`: it is read into memory and written nowhere.
 
 ```bash
-sudo -u _massimo massimo store restore <id> -scope users -key key.txt -plan
+sudo -u _massimo massimo store restore <id> -scope users -key <absolute-path-of-key.txt> -plan
 ```
 
 A file that `-env` or `-tls` replaces is kept beside as `<name>.before-restore`
@@ -715,6 +728,7 @@ For a stolen key file, or a copy of the box's data in other hands
 (["A stolen key"](backup.md#a-stolen-key)).
 **Stop the service first.**
 The command says what stops working and asks before it changes anything.
+It cannot be undone: no backup made before brings the passwords back.
 
 - Every password is removed, and every sign-in and one-time code ends.
   Each user needs a new password.
@@ -1147,6 +1161,7 @@ massimo [-data <dir>] user remove-passwords -all [-yes]
 It ends every session, with its notification subscription,
 removes every user's password and ends every open one-time code.
 API keys, second factors with their recovery codes and linked accounts stay.
+It cannot be undone: no `store restore` brings a removed password back.
 It says what stops working, asks once,
 and then prints a one-time code for each enabled owner, shown this once
 ([Invalidating for all](../server.md#invalidating-for-all)).
@@ -1175,7 +1190,9 @@ massimo [-data <dir>] user end-keys -all [-yes]
 It does what [`remove-passwords`](#massimo-user-remove-passwords) does,
 and ends every API key, the apps' and integrations' among them,
 and every integration's open request.
-The settings file's key (`MASSIMO_API_TOKEN`) is not ended:
+It cannot be undone: no `store restore` brings an ended key back.
+The settings file's key (`MASSIMO_API_TOKEN`) is not ended,
+where the command reads the server's settings file:
 where someone may know it, change that line and reload or restart the server.
 Second factors with their recovery codes and linked accounts stay.
 
@@ -1314,8 +1331,8 @@ where the server cannot see them.
 System info in the web UI and the app's Server info show the same.
 
 ```bash
-massimo link
-massimo link -no-qr
+sudo -u _massimo massimo link
+sudo -u _massimo massimo link -no-qr
 ```
 
 See also: [HTTPS and the listener](https.md).
@@ -1524,7 +1541,8 @@ for tests that drive the fake from outside.
 | `POST /silent` | pulls the Cube's cable: the fake keeps its connections and holds every line |
 | `DELETE /silent` | puts the cable back |
 | `POST /release` | forgets a dead session (below) |
-| `GET /connections` | counts the connections so far and open now |
+| `PUT /duty` | sets the duty cycle reported, from JSON `{"duty": n}`, 0 to 100 |
+| `GET /connections` | counts the connections so far and open now, and the restarts; says whether a dead session is held, and until when |
 
 The state's JSON is such as `{"actual_temp": 18.5, "battery_low": true}`.
 It takes also `mode`, `setpoint`, `valve_pct`, `window_open`, `error`, `link_error`,
