@@ -104,8 +104,9 @@ type settleRule struct {
 	device bool
 	// byAge has the log's prune take it by its age though it is open: of a
 	// kind that a person settles and that whoever reaches the server or its
-	// proxy can have written, any number of times (D9-A). The prune spares
-	// the others a person settles.
+	// proxy can have written, any number of times (D9-A), a proxy client's
+	// commands among them (D13-A). The prune spares the others a person
+	// settles.
 	byAge bool
 }
 
@@ -122,7 +123,7 @@ var settleRules = map[string]settleRule{
 	// a command retried, failed or dropped: the same command key
 	// acknowledged for the same device later, or a person, since a
 	// command may never be sent again (D15-A)
-	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true},
+	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true, byAge: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -214,7 +215,7 @@ var settleRules = map[string]settleRule{
 	// member shows (resend.go); every write's warning by a person too,
 	// since only a room setpoint is sent again and its re-send may never
 	// come (D15-A)
-	"unconfirmed": {by: []string{"unconfirmed"}, when: says("outcome", outcomeResendOK), match: resendSettles, hand: true},
+	"unconfirmed": {by: []string{"unconfirmed"}, when: says("outcome", outcomeResendOK), match: resendSettles, hand: true, byAge: true},
 	// a device's battery level low (battery.go): the same device's level
 	// ok again, by new batteries marked or by the server's rules
 	"battery": {by: []string{"battery"}, when: says("level", string(battery.OK)), match: ofSameDevice, device: true},

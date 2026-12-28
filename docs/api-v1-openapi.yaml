@@ -5006,8 +5006,9 @@ paths:
         (login_failed) is settled by a person's settle alone, of who may
         settle it, which a later sign-in of the name does not do. An open
         alert that a person settles stays in the log past log.keep_days,
-        but a login_failed, a proxy_discarded, a proxy_delete_refused and
-        a proxy_reset_refused, which leave it by their age. A reset
+        but a login_failed, a proxy_discarded, a proxy_delete_refused, a
+        proxy_reset_refused, a command and an unconfirmed, which leave it
+        by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the

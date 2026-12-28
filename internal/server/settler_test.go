@@ -327,7 +327,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "86ea05e62c2985bb"
+	const version, sum = 1, "03406dd0d478720e"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
@@ -409,9 +409,10 @@ func TestLinesThatCannotSettleAskForNoAlert(t *testing.T) {
 
 // An open alert that whoever reaches the server can have caused goes from
 // the log by its age, and so from the list; any other that a person
-// settles stays until then, a reset of a second factor among them. Every
-// kind of the proxy's that a person settles is one a client on the LAN
-// causes: a new one without byAge fails here.
+// settles stays until then, a reset of a second factor among them. A
+// client on the LAN causes a command that fails and a write that nobody
+// confirms (D13-A), and every kind of the proxy's that a person settles: a
+// new one of these without byAge fails here.
 func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored())
@@ -423,14 +424,14 @@ func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
 			continue
 		}
 		insertLine(t, r.st, 0, event{Kind: kind, Source: "server", Level: "warn", Time: old, audit: ofName(kind), Summary: map[string]any{"user": "gast"}})
-		if kind == "login_failed" || strings.HasPrefix(kind, "proxy_") {
+		if slices.Contains([]string{"login_failed", "command", "unconfirmed"}, kind) || strings.HasPrefix(kind, "proxy_") {
 			aged = append(aged, kind)
 		} else {
 			stay = append(stay, kind)
 		}
 	}
 	insertLine(t, r.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", audit: true, Summary: map[string]any{"user": "gast"}})
-	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused"} {
+	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused", "command", "unconfirmed"} {
 		if !slices.Contains(aged, kind) {
 			t.Errorf("%s is not settled by a person", kind)
 		}

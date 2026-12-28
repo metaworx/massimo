@@ -8478,8 +8478,8 @@ and a room put right within 10 minutes, or a line without a `room`,
 has no agreement that settles it.
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
-`login_failed`, `proxy_discarded`, `proxy_delete_refused`
-and `proxy_reset_refused`:
+`login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+`proxy_reset_refused`, `command` and `unconfirmed`:
 whoever reaches the server or its proxy can cause any number of them,
 so that they leave the log by their age, settled or not.
 Within that time a failed sign-in stays open until someone who may settles it:

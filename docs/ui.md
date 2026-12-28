@@ -2655,6 +2655,9 @@ and that settles it for everyone;
 a lost connection,
 a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
+Unsettled, a failed command, a write not confirmed,
+a failed sign-in and a refusal of the proxy still leave the log
+after the days it is kept.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
 A failed sign-in stays open until someone settles it by hand:
