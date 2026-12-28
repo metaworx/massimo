@@ -1831,12 +1831,10 @@ jobs:
       # The command line's page against the program (docs/admin/cli.md,
       # make cli-docs): a Go test, since it reads the program's own commands
       # and flags, and after the guidelines' checks, which are cheap. massimo
-      # embeds the web UI's bundle. The modules' download goes through
-      # packaging/net-retry.sh, the test does not.
+      # embeds the web UI's bundle.
       - uses: ./.github/actions/ui-bundle
       - name: Command line's page
         run: |
-          packaging/net-retry.sh -- go mod download
           if ! MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '^TestCommandReference' ./cmd/massimo/; then
             echo "::error::docs/admin/cli.md does not match the program: run make cli-docs and commit what it writes (the test's messages above say what differs)"
             exit 1

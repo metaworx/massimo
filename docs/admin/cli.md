@@ -1500,8 +1500,10 @@ The fake carries out the radio commands it acknowledges, as the devices do:
 
 The device list and the C lines show the change, also in a new connection's greeting.
 
-- An `r:` clears the communication error of the devices it lists, with or without `-apply`.
-  It keeps the type of the radiogram that failed, as the Cube does (docs/cube-protocol.md).
+- An `r:` clears the communication error of the devices it lists,
+  with or without `-apply`.
+  It keeps the type of the radiogram that failed,
+  as the Cube does (docs/cube-protocol.md).
 - `-apply-after 30s` applies each command that long after the S reply,
   as a device confirms it after its wakeup.
 - `-apply=false` acknowledges only.

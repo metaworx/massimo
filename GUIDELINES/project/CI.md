@@ -2054,8 +2054,7 @@ It runs here because a change of documents alone runs no Vet and test,
 which runs the same tests where code changed.
 The program embeds the web UI's bundle,
 so the job runs `.github/actions/ui-bundle` before the step.
-The step downloads the modules through `packaging/net-retry.sh`,
-and a failure names `make cli-docs`.
+A failure of the step names `make cli-docs`.
 The job keeps no Go cache,
 so the test's build of `cmd/massimo` is cold in every run.
 
