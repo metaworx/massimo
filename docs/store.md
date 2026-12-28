@@ -573,7 +573,8 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
     room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
-    set_by     TEXT                               -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
+    set_by     TEXT,                              -- 0300: who or what changed a setpoint; NULL but on the row of a setpoint change
+    settled_by_id INTEGER                         -- migration 0303: the line that settled a warning or an error, its own id where it ended by its time; NULL: open, or no alert
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -586,6 +587,8 @@ CREATE INDEX log_user ON log (effective_user_id) WHERE effective_user_id IS NOT 
 CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;  -- 0024
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
+-- migration 0303: the open ones among them
+CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a room's rows by time, for AP Apartments
@@ -910,6 +913,11 @@ Notes on the tables:
   `id < (SELECT max(id) FROM log)`, which SQLite reads at the table's end:
   its last chunk, which finds nothing, reads no row but the one it keeps
   (`TestEventsPrunePlan`).
+  Since migration 0303 it spares the open rows of the kinds a person settles,
+  however old, but those that whoever reaches the server can have written,
+  and waits for the backfill (section 9 (d), "The open alerts").
+  Each chunk begins at the time of the last row the one before took,
+  so that the rows it spares are read once a prune.
   Measured in `TestEventSize` (stage (d), and again with 0009's columns):
   a state event of about 420 bytes of JSON takes about 730 bytes in the file,
   its indexes included (640 before 0009),
@@ -1177,6 +1185,10 @@ else rows of their own, as `TestEventsPageQuery` fills them,
 3000 under `-short`.
 No writer runs, so nothing is pruned,
 and each batch adds its rows to the store the pages read.
+`BenchmarkLogSettled` makes a store of its own of `MASSIMO_STORE_BENCH_ROWS` rows
+at 204, the version before 0300,
+and times migration 0303's statements, the open that takes 0300 to 0303,
+the backfill and the downgrade to 204 on it, once.
 CI runs each once, to see that it still runs, and compares no time.
 
 On one of the owner's boxes, only with the owner's go:
@@ -1649,6 +1661,43 @@ It keeps `min_reader` 202: a binary for 202 or later reads the set like any othe
 Its down part changes nothing, taking the file back to 301:
 a set of `read` and `setpoint` may be one an owner narrowed,
 and a downgrade gives nobody a capability.
+
+`0303_log_settled.sql`, after 0302 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
+adds `log.settled_by_id`, the line that settled a warning or an error,
+and the index of the open rows, `log_open`
+(section 9 (d), "The open alerts").
+It raises `min_reader` to 303 though it only adds:
+a binary for 302 or before writes the lines that settle a row without saying so on the row,
+and the backfill, once through, would not look at them again,
+so that the alert would stay open for good after a rollback and back.
+The rows that are there are not touched in the migration;
+the server brings them to the same state in the background.
+Its down part, `0303_log_settled.down.sql`,
+drops the index and the column, taking the file back to 302;
+it loses which line settled what,
+which a binary for 302 works out at each read,
+and which the backfill works out again after an update.
+Both delete the setting `log.settled`, how far the backfill is,
+so that it reads the rows a binary for 302 wrote meanwhile.
+On a log of 1,000,000 rows, 520 MB, at 204, a third of them warnings
+and 1000 of them failed commands that nothing settles
+(`BenchmarkLogSettled`), on a PC with several times the work it has cores for,
+where the processor time counts and not the clock,
+the migration's statements take about 2 s of it,
+and the open from 204, which takes 0300 too, took 11 s,
+nearly all of it the copy of the file that a raise makes first;
+the backfill took 2 min 30 s in the background,
+and `massimo store downgrade` to 204 with its copy 19 s.
+Emulated as a Pi 1 (`qemu-arm`, arm1176) on the same PC
+the statements take 29 to 34 s (nine runs, 30 s in the middle),
+and the open, the backfill and the downgrade took 2 min 44 s, 39 minutes and 3 min 14 s.
+An index of the same rows in the order of their ids took 26 s there;
+the rest is the sorting by kind, visibility and level.
+The open of so large a log can so take longer than the 2 minutes
+`massimo update` waits for the server (`-health-timeout`);
+of 300,000 rows it took 40 to 50 s.
+The backfill's time grows with the failed commands left open too,
+which each command acknowledged after them is held against.
 
 Rules:
 
@@ -3984,13 +4033,13 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
+| `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired`, `push.renewals` and `log.settled`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
-| `history` | `audit`, `log`, the commands of no Cube | – |
+| `history` | `audit`, `log`, the commands of no Cube; `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 ##### A backup older than an invalidation
 
@@ -4190,6 +4239,13 @@ A restore, in this order:
    - The audit's and the log's rows take ids above those this store gave,
      as new rows would, so that the newest line a user saw (`log.seen`)
      or hid (`signins.hidden`) hides nothing that comes after.
+     The ids the log's rows name move with them (AP AlertsStored v1.3, Block 1):
+     the line that settled a warning (`settled_by_id`),
+     and the alert a person's `settled` line names in its summary.
+     The setting `log.settled` is deleted in the same transaction,
+     so that the backfill runs over the restored rows,
+     which a backup from before migration 0303 brings without their state:
+     after a restore by the server at once, else at its next start.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
    - The sealed secrets of the rows taken are opened with the backup's
@@ -4541,6 +4597,70 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
   After the review: findings 1 to 8 fixed, 9 documented, 10's gaps closed (D8);
   each fix on the branch of its code (D9);
   migration 0004 after all, D7 reversed (D10).
+
+#### The open alerts
+
+Whether a warning or an error is settled is on its row
+(AP AlertsStored v1.3; `internal/store/settle.go`):
+`log.settled_by_id` is the id of the line that settled it,
+the row's own id where it ended by its time, `NULL` while it is open.
+A row settled is never opened again,
+and one whose settling line was pruned stays settled.
+
+- What settles what is the server's to say, in the `Settler` it gives the store
+  once (`SetSettler`), before the first line is written.
+  The store applies it in the transaction that writes a line:
+  the open rows of the same Cube, or the server's, with a lower id take the
+  line's id where the rules say so, and both commit or neither does.
+  The settler is asked about rows and never reads the store,
+  whose one connection the transaction holds.
+- A line it cannot read, the new one or an open one,
+  is passed over and warned of once a minute; the batch is written.
+- Most lines of a kind that may settle something settle nothing.
+  The store therefore remembers which kinds of each Cube may have an open row,
+  and reads nothing for a line whose kinds have none;
+  it reads them again once a day, after a failed batch,
+  and once another connection has written to the file (`PRAGMA data_version`).
+  It reads nothing either for a line that can settle no row at all,
+  as a command only sent, which the settler says from the line alone.
+  Of a kind that only its own device's lines settle
+  it reads that device's rows alone, found in `log_open`.
+- `log_open` holds the open rows by their Cube, kind, visibility and level,
+  and within these, a group, by their id, with the device.
+  A read lists the groups of a Cube first, by three seeks for each at most,
+  takes those it wants and merges their newest ids:
+  a page, a kind, what a line settles and the kinds that are open
+  cost nothing for the rows of other groups, however many there are,
+  and the worst level is read from the groups alone.
+  With 500,000 failed sign-ins open, on a busy PC,
+  the worst level and a page of a user who may see none of them
+  took 2 to 3 ms each.
+- A store without a settler, the command line's, writes its rows open and
+  settles nothing.
+  The server's has it from its start, also where it cannot read
+  how far the backfill is: the alerts are then pending until the backfill has looked.
+- The rows that end by their time, a hold, a lockout and a settings run,
+  are marked by the writer's daily pass and its pass at the start,
+  so that those of a busy box do not stay among the open ones.
+- The prune spares the open rows of the kinds a person settles, however old,
+  until somebody settles them (D8-A); it takes every other row by its age.
+  Among these are three kinds a person settles (D9-A):
+  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  which whoever reaches the server or its proxy can have written,
+  so that a flood of them does not fill the store for good.
+- `BackfillSettled` brings the rows from before migration 0303,
+  and a restored log's, to the same state:
+  the same rules, in id order, up to the newest row there was when it began,
+  at most 5000 ids, 100 lines that may settle a row or are open,
+  or, those read, about 200 ms a transaction,
+  so that the writer and the reads go on between two.
+  The setting `log.settled`, which the API neither takes nor gives,
+  says how far it is, in the same transaction:
+  `rules`, the version of the rules, `through`, `end` and `done`.
+  A stop loses nothing, and rules of another version start it again,
+  over the rows still open.
+  Until it is through, `AlertsSettled` says no and the prune takes nothing,
+  since a line it has not read may settle a row that would then stay open.
 
 ### (e) Backup history
 
