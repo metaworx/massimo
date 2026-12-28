@@ -156,6 +156,13 @@ func TestNewBoxFromBackup(t *testing.T) {
 	if restart["started"] != true || restart["by"] != "systemd" || restarts.Load() != 1 || v["before_backup"] != nil || len(v["scopes"].([]any)) != 7 {
 		t.Fatalf("restore %v", v)
 	}
+	// a server that never had a way in: its restored owner waits for
+	// nothing (AP Mail v1.0, Block 11)
+	if u, ok, err := st.User(ctx, "olga"); err != nil || !ok {
+		t.Error("olga:", ok, err)
+	} else if from, err := st.PasswordMailFrom(ctx, u.ID); err != nil || !from.IsZero() {
+		t.Errorf("olga's password counts from %v: %v", from, err)
+	}
 	if bs, _ := st.ServerBackups(ctx); len(bs) != 0 {
 		t.Errorf("a backup was taken first: %+v", bs)
 	}

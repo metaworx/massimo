@@ -123,6 +123,9 @@ type RestoreOptions struct {
 	// holds a configured Cube, a room or an integration, which a restore
 	// without a backup first would lose (store.NewBoxHolds).
 	NoData bool
+	// OnBox is the command's restore on the box, into the store itself
+	// (store.RestoreSelection.OnBox). No route of the server sets it.
+	OnBox bool
 }
 
 // PlannedFile is a file of the backup a restore would put in place, or
@@ -366,7 +369,7 @@ func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, dry bool)
 	}
 	take := sel.Has(ScopeUsers) && !ob.restricted
 	return store.RestoreSelection{Restricted: ob.restricted, AccountsConfirm: o.AccountsConfirm, Scopes: scopes, Serials: sel.Serials, Source: ob.dir, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
-		NoData: o.NoData, MergeFormer: take && ob.proves(), SignedBy: ob.sig.publicKey}
+		NoData: o.NoData, MergeFormer: take && ob.proves(), SignedBy: ob.sig.publicKey, OnBox: o.OnBox}
 }
 
 // placeFiles are the files of the backup the options put in place, and

@@ -34,6 +34,16 @@ func waits(t *testing.T, what string, c *Catalogue, before time.Time) {
 	}
 }
 
+// inUse is a box to restore on that has had its way in.
+func inUse(t *testing.T) restoreSide {
+	t.Helper()
+	side := newRestoreSide(t)
+	if _, err := side.c.Store.AddUser(context.Background(), store.User{Name: "amy", Role: store.RoleOwner}, "amy's secret", store.FromBox); err != nil {
+		t.Fatal(err)
+	}
+	return side
+}
+
 // The accounts a restore changes wait for the sensitive mail settings, and a
 // second backup of the same maker, which the box's keys then verify, ends
 // no wait (AP Mail v1.0, Block 11).
@@ -44,7 +54,7 @@ func TestRestoreMailWait(t *testing.T) {
 	t.Run("two restores of another box's backups", func(t *testing.T) {
 		t.Parallel()
 		old, path, key := oldBox(t)
-		side := newRestoreSide(t)
+		side := inUse(t)
 		before := time.Now()
 		if _, err := side.c.Restore(ctx, RestoreOptions{File: path, Key: key, Scopes: []string{ScopeUsers}}); err != nil {
 			t.Fatal(err)
@@ -65,6 +75,25 @@ func TestRestoreMailWait(t *testing.T) {
 		}
 		waits(t, "the second restore", side.c, before)
 	})
+
+	// the command's restore on the box starts none; the same backup
+	// restored as a route does starts one
+	for name, onBox := range map[string]bool{"by the command on the box": true, "by a route": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, path, key := oldBox(t)
+			side := inUse(t)
+			before := time.Now()
+			if _, err := side.c.Restore(ctx, RestoreOptions{File: path, Key: key, Scopes: []string{ScopeUsers}, OnBox: onBox}); err != nil {
+				t.Fatal(err)
+			}
+			if !onBox {
+				waits(t, name, side.c, before)
+			} else if at := olgaCounts(t, side.c); !at.IsZero() {
+				t.Errorf("counts from %v, want at once", at)
+			}
+		})
+	}
 
 	t.Run("this box's own, nothing changed", func(t *testing.T) {
 		t.Parallel()

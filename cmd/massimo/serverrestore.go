@@ -188,7 +188,8 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 		return err
 	}
 	defer st.Close()
-	o := serverbackup.RestoreOptions{Backup: uuid, File: file, Key: key, Scopes: a.scopes, Identity: a.identity, IdentityKey: idKey, Env: a.env, TLS: a.tls,
+	// the store itself, serve stopped: the one restore that is on the box
+	o := serverbackup.RestoreOptions{OnBox: true, Backup: uuid, File: file, Key: key, Scopes: a.scopes, Identity: a.identity, IdentityKey: idKey, Env: a.env, TLS: a.tls,
 		TLSPlace: serve.RestoreTLSPlace(serve.TLS{Mode: os.Getenv(env.TLS), Cert: os.Getenv(env.TLSCert), Key: os.Getenv(env.TLSKey)}, c.dir)}
 	cat := c.catalogue(st)
 	if a.plan {

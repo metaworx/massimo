@@ -27,8 +27,9 @@ func (r *restorer) keepMailStanding(ctx context.Context) error {
 // whoever makes a backup chooses as they like. With the stored password it
 // had, byte for byte, and no new role owner, it keeps the later of the wait
 // that ran and the backup's. Every other one that has a password, or is an
-// owner, waits from the restore.
-func (r *restorer) noteMailWaits(ctx context.Context) error {
+// owner, waits from the restore. An exempt restore starts no wait: every
+// account keeps the later of the two.
+func (r *restorer) noteMailWaits(ctx context.Context, exempt bool) error {
 	const owner = `EXISTS (SELECT 1 FROM main.roles o WHERE o.id = users.role_id AND o.key = '` + RoleOwner + `')`
 	const live = `(SELECT counts FROM temp.mail_standing w WHERE w.uuid = users.uuid)`
 	// later is the later of two waits, either of them none
@@ -36,15 +37,18 @@ func (r *restorer) noteMailWaits(ctx context.Context) error {
 		return `CASE WHEN ` + live + ` IS NULL THEN ` + other + ` WHEN ` + other + ` IS NULL THEN ` + live +
 			` ELSE max(` + live + `, ` + other + `) END`
 	}
-	if _, err := r.exec(ctx, `UPDATE main.users SET password_mail_from = CASE
+	set, args := later("password_mail_from"), []any(nil)
+	if !exempt {
+		set, args = `CASE
 		WHEN EXISTS (SELECT 1 FROM temp.mail_standing w WHERE w.uuid = users.uuid AND w.hash = users.password_hash
 			AND w.record IS users.opaque_record AND w.ksf = users.opaque_ksf AND (w.owner OR NOT `+owner+`))
 			THEN `+later("password_mail_from")+`
 		WHEN password_hash <> '' OR opaque_record IS NOT NULL OR `+owner+`
 			THEN max(coalesce(`+live+`, ''), ?)
 		ELSE `+live+`
-		END
-		WHERE deleted_at IS NULL`, r.s.mailWaitEnd()); err != nil {
+		END`, []any{r.s.mailWaitEnd()}
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET password_mail_from = `+set+` WHERE deleted_at IS NULL`, args...); err != nil {
 		return err
 	}
 	_, err := r.exec(ctx, `DROP TABLE temp.mail_standing`)

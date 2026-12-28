@@ -356,8 +356,9 @@ func wayInOf(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 
 // keepWayIn latches within a restore's transaction that the server has had
-// a way in: where it had before (had), or the backup, attached as bk, says
-// its server had.
+// a way in: where it had before (had), the backup, attached as bk, says its
+// server had, or what the restore brought is one. A backup without the latch
+// leaves no server that a later restore would take for a new one.
 func (s *Store) keepWayIn(ctx context.Context, tx *sql.Tx, had bool) error {
 	if !had {
 		var latch string
@@ -366,6 +367,12 @@ func (s *Store) keepWayIn(ctx context.Context, tx *sql.Tx, had bool) error {
 			return fmt.Errorf("the backup's first way in: %w", err)
 		}
 		had = latch == "true"
+	}
+	if !had {
+		var err error
+		if had, err = wayInOf(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if !had {
 		return nil

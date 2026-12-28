@@ -485,6 +485,9 @@ func TestMailWaitAfterARestoreIntoAnotherStore(t *testing.T) {
 	from := backupDir(t, b.s)
 	to := open(t, t.TempDir())
 	to.now = func() time.Time { return b.now }
+	if _, err := to.AddUser(ctx, User{Name: "amy", Role: RoleOwner}, "a placeholder 1", FromBox); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from}); err != nil {
 		t.Fatal(err)
 	}
@@ -499,6 +502,129 @@ func TestMailWaitAfterARestoreIntoAnotherStore(t *testing.T) {
 		}
 		if at := countsFrom(t, to, u.ID); !at.Equal(want) {
 			t.Errorf("%s: %v, want %v", name, at, want)
+		}
+	}
+}
+
+// The command's restore on the box starts no wait, and neither does one of a
+// server that never had a way in; a wait that runs, live or in the backup,
+// stays to the later end.
+func TestMailNoWaitAfterAnExemptRestore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const soon, late = "2030-01-01T00:00:00.000Z", "2031-01-01T00:00:00.000Z"
+	at := func(year int) time.Time { return time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC) }
+	for name, c := range map[string]struct {
+		backup, live string
+		want         time.Time
+	}{
+		"none":              {},
+		"the live one runs": {live: soon, want: at(2030)},
+		"the backup's runs": {backup: soon, want: at(2030)},
+		"the live is later": {backup: soon, live: late, want: at(2031)},
+		"the backup later":  {backup: late, live: soon, want: at(2031)},
+	} {
+		t.Run("on the box, "+name, func(t *testing.T) {
+			t.Parallel()
+			b := startWait(t)
+			u := b.add(t, "val", RoleViewer, "a placeholder 1", FromBox)
+			// an owner in the backup, with a password of then
+			b.role(t, u.Name, RoleOwner, FromBox)
+			if c.backup != "" {
+				b.counts(t, u.ID, c.backup)
+			}
+			from := backupDir(t, b.s)
+			b.typed(t, u.Name, "a placeholder 2", FromBox)
+			b.role(t, u.Name, RoleViewer, FromBox)
+			if c.live != "" {
+				b.counts(t, u.ID, c.live)
+			}
+			if _, err := b.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, OnBox: true}); err != nil {
+				t.Fatal(err)
+			}
+			b.is(t, "restored", u.ID, c.want)
+		})
+	}
+
+	// into is a server that never had a way in, at b's time
+	into := func(t *testing.T, b *waitBox) *Store {
+		to := open(t, t.TempDir())
+		to.now = func() time.Time { return b.now }
+		return to
+	}
+	latch := func(t *testing.T, s *Store) bool {
+		t.Helper()
+		on, _, err := s.SettingBool(t.Context(), WayInKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return on
+	}
+	restore := func(t *testing.T, s *Store, from string) time.Time {
+		t.Helper()
+		if _, err := s.Restore(t.Context(), RestoreSelection{Scopes: []string{ScopeUsers, ScopeSettings}, Source: from}); err != nil {
+			t.Fatal(err)
+		}
+		u, ok, err := s.User(t.Context(), "root")
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return countsFrom(t, s, u.ID)
+	}
+	for name, latched := range map[string]string{"latched": "true", "latched false": "false", "without the latch": ""} {
+		t.Run("a new server, a backup "+name, func(t *testing.T) {
+			t.Parallel()
+			b := startWait(t)
+			b.typed(t, "root", "a placeholder 1", FromBox)
+			b.latch(t, latched)
+			first := backupDir(t, b.s)
+			to := into(t, b)
+			if got := restore(t, to, first); !got.IsZero() {
+				t.Errorf("the first restore: %v", got)
+			}
+			if !latch(t, to) {
+				t.Error("the restored server is not latched: its users have passwords")
+			}
+			// the server has had a way in now, whatever the next backup says
+			b.typed(t, "root", "a placeholder 2", FromBox)
+			b.latch(t, "false")
+			if got := restore(t, to, backupDir(t, b.s)); !got.Equal(b.day()) {
+				t.Errorf("the second restore: %v, want %v", got, b.day())
+			}
+			if !latch(t, to) {
+				t.Error("a backup cleared the latch")
+			}
+		})
+		t.Run("a server in use, a backup "+name, func(t *testing.T) {
+			t.Parallel()
+			b := startWait(t)
+			b.latch(t, latched)
+			from := backupDir(t, b.s)
+			to := into(t, b)
+			if err := to.NoteWayIn(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := restore(t, to, from); !got.Equal(b.day()) {
+				t.Errorf("%v, want %v", got, b.day())
+			}
+			if !latch(t, to) {
+				t.Error("a backup cleared the latch")
+			}
+		})
+	}
+}
+
+// latch writes the store's latch of the first way in as a backup's maker may,
+// none for "".
+func (b *waitBox) latch(t *testing.T, value string) {
+	t.Helper()
+	if _, err := b.s.db.ExecContext(t.Context(), `DELETE FROM settings WHERE key = ?`, WayInKey); err != nil {
+		t.Fatal(err)
+	}
+	if value != "" {
+		on := value == "true"
+		if err := b.s.SetSetting(t.Context(), WayInKey, on); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
