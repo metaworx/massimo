@@ -1,4 +1,4 @@
-# AP HouseSettings v1.15: Programmes and settings of all rooms
+# AP HouseSettings v1.16: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -53,7 +53,7 @@ No decision is open; Blocks 5 to 10 wait for the owner's go.
 | D13-A | A restore never ends for waiting on budget or because its starter is gone, since one that stops half-way leaves a mixed Cube; a Cube not reachable for 2 hours, or the server away for over 24 hours, ends it as interrupted, and Retry continues it. |
 | D14-A | The server part, Blocks 1 to 4, is built now (taken 2026-12-25). The all-Cubes page is needed from Block 5 on. It narrows D5-A's order. |
 | D15-A | Where the page loads one Cube at a time (AP HomePage's Block 6c), **Week programmes** and **Settings** show one Cube, chosen in the head; the selection is kept for every Cube, and Review sends to all of them. The other Cubes' runs are read by `GET` every 10 s, while one is going (taken 2026-12-28). |
-| D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube (taken 2026-12-28). |
+| D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube. The same holds for a Cube the running server does not manage. `-dry-run` sends nothing and is allowed in both cases without `-direct` (taken 2026-12-28). |
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
@@ -826,7 +826,9 @@ the language files, documents.
       and serves the Cube meant:
       by its serial with `-sn` or none given, by its address with `-addr`
       (the Cube's or its proxy's in `GET /api/v1/cubes`).
-      A Cube it does not serve and `-direct` go straight to the Cube, as today.
+      Only `-direct` goes straight to the Cube, as today.
+    - **A Cube the server does not manage:**
+      the command ends, says so and names `-direct` (D16-B).
     - **How:** `POST …/restore/plan` with the file, the plan printed as today,
       the question, `POST …/restore?plan=`,
       then `GET …/restore` every 2 s until its end, a line per step,
@@ -843,8 +845,10 @@ the language files, documents.
     - A backup of another Cube is refused, as the API does;
       with `-direct` it is a note, as today.
     - **No server running** on this computer, one on another included:
-      the command ends without a line to the Cube, with `-dry-run` too,
-      and names `-direct` (D16-B).
+      the command ends without a line to the Cube and names `-direct` (D16-B).
+    - **`-dry-run` in these two cases** needs no `-direct`:
+      it reads the Cube itself, prints the plan with the warning below
+      and says that the restore itself needs `-direct`.
     - **Key:** `MASSIMO_API_TOKEN` (D17-A).
     - **The warning** (`lateChangeNote`) goes where the server restores,
       and stays where the command goes straight to the Cube;
@@ -859,7 +863,9 @@ today's restore and UI tests adapted.
 The command: through the server by serial, by `-addr` and by the proxy's address;
 a pending change planned as the server plans it;
 no key, a key without `restore`, a Cube not connected: no line to the Cube;
-no server: refused, and with `-direct` straight to the Cube; Ctrl-C;
+no server, and a Cube the server does not manage:
+refused, with `-dry-run` the plan and nothing sent,
+with `-direct` straight to the Cube; Ctrl-C;
 the warning on the straight path alone.
 
 Documents: `docs/api-v1.md` (routes, codes, the structure lock),
@@ -919,9 +925,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.15, a restore on the command line needs the server or -direct
+    chore(aps): HouseSettings v1.16, a dry run needs no server, an unmanaged Cube needs -direct
 
-    D15-A, D16-B and D17-A are taken: the pages show one Cube at a time where only one is loaded, and massimo restore uses MASSIMO_API_TOKEN and refuses without a running server.
+    massimo restore -dry-run works without a running server, and a restore to a Cube the server does not manage is refused without -direct.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -964,3 +970,6 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   D15, D16 and D17 opened; neighbours and branches brought up to date.
 - **v1.15** (2026-12-28): D15-A, D16-B and D17-A taken;
   Block 8: `massimo restore` is refused without a running server, except with `-direct`.
+- **v1.16** (2026-12-28): D16-B made exact by the owner:
+  `-dry-run` works without a server,
+  and a Cube the server does not manage needs `-direct` too.
