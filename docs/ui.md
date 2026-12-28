@@ -2792,7 +2792,7 @@ the mode where it changed, and who or what changed it:
 | a boost or holiday that ran out | **Boost or holiday ended** |
 | a window contact | **Window** |
 | the week programme | **Week programme** |
-| another device's week programme, followed or set back to | **Follows** and that device, as **Follows WT Window**; **Follows a linked device** where the page does not know it |
+| another device's week programme, followed or set back to | **Follows** and that device, as **Follows WT Window**; **Follows a linked device** where the page does not know it; of an entry of several rows, the one that the first row follows |
 | nothing above | **At the device** with the device seen first, "(RT Window)", or WT, and a help tip: found by elimination, and often it cannot be told whether it was the RT or the WT |
 | a change nobody watched | **Changed while the server was not watching** |
 

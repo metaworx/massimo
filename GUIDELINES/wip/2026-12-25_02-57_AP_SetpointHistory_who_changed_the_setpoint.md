@@ -134,7 +134,8 @@ It takes the first that fits, but after a gap `unseen` comes before
 | 4 | `end` | a boost or holiday ran out | good |
 | 5 | `window` | a contact opened or closed | good with a contact |
 | 6 | `program` | auto, the value at a switch point | good |
-| 7 | `device` | none of these, while watching | by elimination |
+| 7 | `linked` | another device's programme passed on (Block 8) | good |
+| 8 | `device` | none of these, while watching | by elimination |
 | 8 | `unseen` | differs after a gap | not known |
 
 A hand change to the same value in the same minutes looks like 1, 2 or 6.
@@ -542,18 +543,23 @@ Both read `device`, a hand nobody had there.
 1. A new source `linked`, judged in `setpointSource` after all the others and
    just before `device`, never after a gap, only for a row whose setpoint
    changed and whose mode did not. Another RT or WT of the same room, watched
-   (no gap), is known to hold the new setpoint, and one of these holds:
+   (no gap), is known to hold the new setpoint, both are in auto,
+   and one of these holds:
    - **it follows:** that device came to this setpoint by its own `program`,
-     or by `linked`, at most 5 minutes before;
+     or by following another one's, whose switch is at most 5 minutes ago,
+     and nobody turned this device away since;
    - **it is set back:** this device's own last setpoint change was `program`,
      at most 5 minutes before, away from the setpoint it returns to,
-     which the other device held all the time.
+     which the other device held all the time and its own programme
+     still says 5 minutes from now.
+     Devices with one programme switch minutes apart: one that is only late
+     sets nothing back, and the hand that turns another back stays `device`.
 2. "Known to hold" is the pump's own record (`rt.known`), not the snapshot,
    which can be ahead. Where both devices' rows come from one reading,
    the follower's may be handled first: the other's state in the snapshot counts
    too where its own programme explains it.
-3. A turn by hand is **not** `linked`: it shows at both devices, and each row
-   stays `device`, which the page folds into one entry.
+3. A turn by hand is **not** `linked`, but for the case below: it shows at both
+   devices, and each row stays `device`, which the page folds into one entry.
    Nor is a change that follows a request, a window or an end: they have rules.
 4. The row names the other device: `summary.partner`, its radio address,
    the WT first where more than one fits.
@@ -561,11 +567,14 @@ Both read `device`, a hand nobody had there.
    it is always the work of a week programme.
 6. Page: "Follows {device}", the device by its kind and name as in
    "At the device (…)", "Follows a linked device" where it is not known.
-   Six languages. The fold needs nothing new.
+   Six languages. An entry of several rows names what its first row follows.
 
-Cannot be told: a turn by hand to exactly the other device's setpoint
-within those 5 minutes reads `linked`; and one at both devices, in one reading,
+Cannot be told: a turn by hand to exactly the setpoint of a device
+with another programme within those 5 minutes reads `linked`; and one at both devices, in one reading,
 to exactly what one of them switches to then reads `linked` and `program`.
+A device that followed and is then set back reads `device`,
+as does one set back after an edit of its programme.
+A device that moved to another room begins anew, as all do after a server's start.
 After a loss of the connection a device is not known to have held its setpoint
 all the time, so "set back" waits for its next switch.
 A hidden device is never named.
@@ -576,7 +585,8 @@ reads `device` goes. Fragment: the text of Block 4's gains the linked device.
 
 Tests: in `setby_unasked_test.go`, two devices of a room with different
 programmes: follows; set back; the partner's row second in one reading;
-later than 5 minutes → `device`; a hand turn at both → `device` twice;
+later than 5 minutes → `device`; a hand turn at both → `device` twice,
+also with one programme for all and one device late; in manual → `device`;
 another room's device → `device`; after a gap → `unseen`; the filter.
 UI: one case in `test_setpoints.py`, the name and the fallback.
 

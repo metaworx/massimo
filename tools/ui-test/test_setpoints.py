@@ -625,6 +625,19 @@ def test_the_list_holds_the_last_hour(page):
     log.off()
 
 
+def test_the_list_names_the_linked_device(page):
+    """In a device's list too, a change names the device it follows."""
+    room = page.evaluate(ROOM)
+    b = next(d for d in room["devices"] if d["type"].startswith("radiator_thermostat"))
+    a = next(d for d in room["devices"] if d is not b)
+    log = SetpointLog(page, [row(1, b, since_base(), 21.0, "linked", summary={"partner": a["rf"]})])
+    choose_dots(device_row(page, room["id"], b["rf"]), ".menu-setpoints")
+    assert listed(page, 1) == [21]
+    kind = "WT " if a["type"] == "wall_thermostat" else "RT "
+    assert page.locator(LIST + " .sp-source").inner_text() == page_text(page, "setpoints.by.linked", device=kind + a["name"])
+    log.off()
+
+
 def test_the_list_by_keyboard(page):
     """Enter opens the list from its item, the focus on More …, the arrows
     moving between the box's buttons alone; Escape closes the box alone, the focus on the item,

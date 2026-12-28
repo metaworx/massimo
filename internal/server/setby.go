@@ -99,14 +99,30 @@ type lastKnown struct {
 	by   string
 	at   time.Time
 	left *float64
+	// switchedAt is when the week programme's switch that this change is
+	// the work of was seen: its own, or for a device that follows another
+	// one that one's; zero for every other change, a set-back one too.
+	switchedAt time.Time
+	// room is the room that by to since are of.
+	room uint8
 	// since is from when on the server has watched the device hold its
 	// setpoint: its last change, its first sight or the end of a gap.
 	since time.Time
 }
 
-// changed keeps a setpoint change from left, made by by at at.
-func (k *lastKnown) changed(by string, at time.Time, left *float64) {
-	k.by, k.at, k.left, k.since = by, at, left, at
+// changed keeps a setpoint change from left, made by by at at; switchedAt
+// as in lastKnown.
+func (k *lastKnown) changed(by string, at time.Time, left *float64, switchedAt time.Time) {
+	k.by, k.at, k.left, k.since, k.switchedAt = by, at, left, at, switchedAt
+}
+
+// placed forgets the last setpoint change of a device that is in another
+// room now: it says nothing of that room's devices.
+func (k *lastKnown) placed(room uint8, at time.Time) {
+	if k.room != room {
+		k.changed("", time.Time{}, nil, time.Time{})
+		k.room, k.since = room, at
+	}
 }
 
 // settingOf is the part of st that a setpoint change is about.
@@ -196,12 +212,12 @@ func (rt *runtime) unwatchedDevice(rf cube.RFAddress) {
 // the last known mode, setpoint and holiday end for: their first valid
 // state after it has been seen, those that did not change having sent no
 // event. at is the server's time. One that differs was not handled, a
-// hidden device's, and stays
-// unseen. After a gap longer than contactWithin, when a contact that
-// shows another state changed is not known, so no change from before the
-// connection is a recent one (windows); after a shorter one every change
-// is within its own length of its time, one seen before it too. A
-// routine reconnect (the refresh) reports no disconnect and is no gap.
+// hidden device's, and stays unseen. After a gap longer than
+// contactWithin, when a contact that shows another state changed is not
+// known, so no change from before the connection is a recent one
+// (windows); after a shorter one every change is within its own length of
+// its time, one seen before it too. A routine reconnect (the refresh)
+// reports no disconnect and is no gap.
 func (rt *runtime) watched(at time.Time) {
 	if rt.lost && at.Sub(rt.lostAt) > contactWithin {
 		// The contacts' times are the snapshot's, by this host's clock.
@@ -217,6 +233,9 @@ func (rt *runtime) watched(at time.Time) {
 					k.since = at
 				}
 				k.gap = false
+				if c := snap.Config(rf); c != nil {
+					k.placed(c.RoomID, at)
+				}
 			}
 		}
 	}
@@ -245,7 +264,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	k := rt.known[e.Device]
 	if k == nil {
 		// Nothing to differ from: a new device, or none in the log.
-		rt.knownAs(e.Device, &lastKnown{state: now, since: s.now()})
+		rt.knownAs(e.Device, &lastKnown{state: now, since: s.now(), room: c.RoomID})
 		return askedBy{}, false
 	}
 	before, gap := k.state, k.gap
@@ -253,6 +272,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	if gap {
 		k.since = s.now()
 	}
+	k.placed(c.RoomID, s.now())
 	rebase(ev, before, now)
 	// The values that changed and are there now: an end that left with the
 	// holiday's mode asks nothing.
@@ -293,11 +313,12 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	}
 	if who, ok := rt.asked.claim(e.Device, changed, st); ok {
 		if setpoint {
-			k.changed(who.by, s.now(), before.Setpoint)
+			k.changed(who.by, s.now(), before.Setpoint, time.Time{})
 		}
 		return who, true
 	}
 	var by, partner string
+	var switchedAt time.Time
 	switch {
 	case gap:
 		// When it happened is not known, so what the time would say of it
@@ -310,7 +331,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	case setpoint && !mode && recent && windowMoved(c, k, before, now, open, rt.programNow(snap, e.Device)):
 		by = setByWindow
 	case !mode && switching:
-		by = setByProgram
+		by, switchedAt = setByProgram, s.now()
 	default:
 		// What is left while the server watched: a turn of the wheel or a
 		// press at this device or a linked one, a window an RT saw by
@@ -318,8 +339,8 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		// something the rules missed.
 		by = setByDevice
 		if setpoint && !mode {
-			if other, ok := s.linkedTo(rt, snap, e.Device, c.RoomID, k, *now.Setpoint); ok {
-				by, partner = setByLinked, other.String()
+			if other, at, ok := s.linkedTo(rt, snap, e.Device, k, *now.Setpoint); ok {
+				by, partner, switchedAt = setByLinked, other.String(), at
 			}
 		}
 	}
@@ -327,60 +348,87 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		k.unseenAt = s.now()
 	}
 	if setpoint {
-		k.changed(by, s.now(), before.Setpoint)
+		k.changed(by, s.now(), before.Setpoint, switchedAt)
 	}
 	return askedBy{by: by, partner: partner}, true
 }
 
 // linkedTo is the RT or WT of rf's room whose week programme rf's change
 // to the setpoint to is the work of, the WT first where more than one
-// is, and whether there is one; k is what is known of rf, from before
-// the change. Such a device is watched and known to hold to, and either
-// came to it by its own programme, or by another's, within linkedWithin
-// (rf follows it), or held it all the time since rf's programme switched
-// away from it, within linkedWithin (rf is set back). Where both rows
-// come from one reading, rf's may be handled first: a device that the
-// snapshot shows at to by its own programme counts too. A turn by hand
-// shows at both devices, and neither is any of these.
-func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, k *lastKnown, to float64) (cube.RFAddress, bool) {
-	if room == 0 {
-		return 0, false
+// is, with the time of the switch that rf follows (lastKnown.switchedAt),
+// and whether there is one; k is what is known of rf, from before the
+// change. Both are in auto, and the other is watched and holds to:
+//
+//   - rf follows it: it came to to by its own programme, or by following
+//     another one's, whose switch is at most linkedWithin ago, and nobody
+//     turned rf away since;
+//   - rf is set back: rf's own programme switched it away from to at most
+//     linkedWithin ago, the other held to all the time, and its own
+//     programme says to. One that holds to only because it has not
+//     switched yet does not count: the devices of a room with one
+//     programme switch minutes apart, and a hand turns one back.
+//
+// Where both rows come from one reading, rf's may be handled first: a
+// device that the snapshot shows at to by its own programme counts too.
+func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, k *lastKnown, to float64) (cube.RFAddress, time.Time, bool) {
+	if k.room == 0 || !autoRules(snap, rf, k.state) {
+		return 0, time.Time{}, false
 	}
 	now := s.now()
 	back := k.by == setByProgram && now.Sub(k.at) <= linkedWithin && k.left != nil && *k.left == to
 	hidden := rt.hidden()
 	var first cube.RFAddress
+	var firstAt time.Time
 	var found bool
 	for _, other := range snap.Devices() {
 		c, o := snap.Config(other), rt.known[other]
-		if other == rf || c == nil || !c.Type.IsThermostat() || c.RoomID != room || o == nil || o.gap || hidden[other] {
+		if other == rf || c == nil || !c.Type.IsThermostat() || c.RoomID != k.room || o == nil || o.gap || hidden[other] {
 			continue
 		}
+		st, ok := snap.State(other)
+		if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || !autoRules(snap, other, settingOf(view.StateOf(st))) {
+			continue
+		}
+		var at time.Time
 		var fits bool
-		if o.state.Setpoint != nil && *o.state.Setpoint == to {
-			came := (o.by == setByProgram || o.by == setByLinked) && now.Sub(o.at) <= linkedWithin
-			fits = came || back && o.since.Before(k.at)
-		} else {
-			fits = s.programBrings(rt, snap, other, c, o, to)
+		switch {
+		case o.state.Setpoint == nil || *o.state.Setpoint != to:
+			at, fits = now, s.programBrings(rt, snap, other, c, o, to)
+		case o.room != k.room:
+		case !o.switchedAt.IsZero() && now.Sub(o.switchedAt) <= linkedWithin && (!k.switchedAt.IsZero() || k.at.Before(o.at)):
+			at, fits = o.switchedAt, true
+		default:
+			fits = back && o.since.Before(k.at) && programStays(snap, other, to)
 		}
 		switch {
 		case !fits:
 		case c.Type == cube.DeviceWallThermostat:
-			return other, true
+			return other, at, true
 		case !found:
-			first, found = other, true
+			first, firstAt, found = other, at, true
 		}
 	}
-	return first, found
+	return first, firstAt, found
 }
 
-// programBrings reports whether the snapshot, ahead of what is known of
-// rf, shows it at the setpoint to by its own week programme: the change
-// whose event is still to come is then the programme's.
+// programStays reports whether rf's week programme says to still
+// switchWithin from now, by when a device whose clock is ahead of the
+// Cube's, or that is late, has switched.
+func programStays(snap *cubelan.Snapshot, rf cube.RFAddress, to float64) bool {
+	at, ok := snap.CubeClock(time.Now().Add(switchWithin))
+	if !ok {
+		return false
+	}
+	temp, ok := programTemp(snap, rf, at)
+	return ok && temp == to
+}
+
+// programBrings reports whether rf, which the snapshot shows in auto at
+// the setpoint to ahead of what is known of it, came there by its own
+// week programme: the change whose event is still to come is then the
+// programme's.
 func (s *Server) programBrings(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, k *lastKnown, to float64) bool {
-	st, ok := snap.State(rf)
-	if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || st.Mode != k.state.Mode ||
-		!autoRules(snap, rf, settingOf(view.StateOf(st))) {
+	if st, ok := snap.State(rf); !ok || st.Mode != k.state.Mode {
 		return false
 	}
 	_, switching := s.switched(rt, snap, rf, c, to, k.switched)
