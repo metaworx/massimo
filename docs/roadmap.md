@@ -186,3 +186,12 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     notices by mail, the command line's runs included;
     reset by mail as a way back for a user whose password a step removed;
     "Confirm your address again", with its restore rule.
+33. **What the LAN proxy does to a client's commands**
+    (no plan yet; the owner, 2026-12-28):
+    decide between a transparent mode, which only relays and logs,
+    rate-limited perhaps, and nothing else,
+    and a default mode, which applies every correction
+    Massimo applies to its own writes.
+    Today a client's command gets some of that handling and not all of it:
+    its radio writes, for one, do not take the lock
+    of the configuration writes.
