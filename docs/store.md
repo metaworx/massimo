@@ -3169,6 +3169,10 @@ migration 0201).
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
   made for the user, or a password of theirs removed,
   and nothing sets it back.
+  The removals that count include those for everybody
+  (`massimo user remove-passwords` and `end-keys`, a removed user's too)
+  and a password a restore leaves out
+  ("A backup older than an invalidation", "A backup from before the box's key").
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.
@@ -4071,6 +4075,8 @@ A store that holds no such time restores as ever.
   a user whose name the restore changes,
   or every such user where it takes another key,
   comes without a password too.
+  Who had a password, in the backup or here, and comes without one
+  has it recorded as removed (`users.factor_begun`).
   As after every restore, no one-time code works, a live one included.
   Second factors, recovery codes, linked accounts and preferences come back
   as the backup holds them.
@@ -4119,6 +4125,9 @@ Of a restricted backup nothing that lets someone in is restored:
   without a password record, second factor, recovery code, one-time code,
   identity, API key or session,
   and a role of theirs that is missing comes without capabilities.
+  Who had a password, in the backup or in the row removed here
+  that the account takes, has it recorded as removed (`users.factor_begun`),
+  as has who had it recorded in that row or in the backup.
   A missing role whose uuid a role here has, under another role key,
   refuses the restore of users and sign-in:
   no role keeps its uuid and changes its key, so the backup was altered.

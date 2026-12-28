@@ -196,6 +196,112 @@ func TestRestoreRestrictedAfterInvalidation(t *testing.T) {
 	}
 }
 
+// A password a restore leaves out is recorded as removed
+// (users.factor_begun): one of the backup's, and one set here that the
+// restore cannot keep; not for a user who keeps one or never had one, and
+// a dry run records nothing (ANALYSIS ReviewThree, M1).
+func TestRestoreRecordsPasswordLeftOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	add := func(name, password string) {
+		t.Helper()
+		if _, err := s.AddUser(ctx, User{Name: name, Role: RoleViewer}, password, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("gone", "gone's secret")
+	add("kept", "kept's secret")
+	add("late", "")
+	add("never", "")
+	before := backupDir(t, s)
+	if _, err := s.RemoveAllPasswords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// set since the step: a hash stays, an OPAQUE record does not outlast
+	// another key
+	if err := s.SetPassword(ctx, "kept", "kept's new secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPasswordOpaque(ctx, "late", "late's new secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	execIn(t, s, `UPDATE users SET factor_begun = 0`)
+	c := invalidateBox{s: s}
+	const begun = `SELECT count(*) FROM users WHERE factor_begun = 1`
+	sel := RestoreSelection{Scopes: []string{ScopeUsers}, Source: before, TakeKey: true, SourceKey: bytes.Repeat([]byte{7}, IdentityKeyLen), DryRun: true}
+	if _, err := s.Restore(ctx, sel); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.count(t, begun); n != 0 {
+		t.Fatalf("a dry run recorded %d", n)
+	}
+	sel.DryRun = false
+	if _, err := s.Restore(ctx, sel); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"gone": true, "late": true, "kept": false, "never": false} {
+		u, ok, err := s.User(ctx, name)
+		if err != nil || !ok {
+			t.Fatal(name, ok, err)
+		}
+		if got, err := s.FactorBegun(ctx, u.ID); err != nil || got != want {
+			t.Errorf("%s: recorded %v %v, want %v", name, got, err, want)
+		}
+	}
+}
+
+// An account a restricted restore brings back comes without its password,
+// which is recorded as removed, also where it was removed here; one that
+// never had a password is left as it is (ANALYSIS ReviewThree, M1).
+func TestRestoreRestrictedRecordsPasswordLeftOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old := open(t, t.TempDir())
+	for name, password := range map[string]string{"anna": "anna's secret", "never": "", "rita": ""} {
+		if _, err := old.AddUser(ctx, User{Name: name, Role: RoleViewer}, password, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// removed before the backup: the backup's record says it
+	if _, err := old.AddUser(ctx, User{Name: "gail", Role: RoleViewer}, "gail's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.SetPassword(ctx, "gail", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	// here, rita had a password and was removed
+	s := openFresh(t, backupDir(t, old))
+	execIn(t, s, `DELETE FROM users WHERE name <> 'rita'`)
+	if _, err := s.AddUser(ctx, User{Name: "olga", Role: RoleOwner}, "olga's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPassword(ctx, "rita", "rita's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteUser(ctx, "rita", 0); err != nil {
+		t.Fatal(err)
+	}
+	sel := RestoreSelection{Scopes: []string{ScopeUsers}, Source: backupDir(t, old), Restricted: true, DryRun: true}
+	plan, err := s.Restore(ctx, sel)
+	if err != nil || plan.AccountsOnly == nil {
+		t.Fatal(err)
+	}
+	sel.DryRun, sel.AccountsConfirm = false, plan.AccountsOnly.Hash
+	if _, err := s.Restore(ctx, sel); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"anna": true, "gail": true, "rita": true, "never": false} {
+		u, ok, err := s.User(ctx, name)
+		if err != nil || !ok || u.HasPassword {
+			t.Fatal(name, ok, err, u.HasPassword)
+		}
+		if got, err := s.FactorBegun(ctx, u.ID); err != nil || got != want {
+			t.Errorf("%s: recorded %v %v, want %v", name, got, err, want)
+		}
+	}
+}
+
 // latchText is the setting of a step's time as the store holds it, "" for
 // none.
 func latchText(t *testing.T, s *Store, key string) string {

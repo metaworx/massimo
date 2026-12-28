@@ -228,6 +228,9 @@ func TestPasswordRemovedIsRecorded(t *testing.T) {
 		"set":    func(n string) error { return s.SetPassword(ctx, n, "", 0) },
 		"keys":   func(n string) error { _, err := s.SetKeyOnly(ctx, n, 0, nil); return err },
 		"rename": func(n string) error { _, err := s.RenameUser(ctx, n, n+"-b", "", 0); return err },
+		// for everybody (massimo user remove-passwords and end-keys)
+		"all":      func(string) error { _, err := s.RemoveAllPasswords(ctx); return err },
+		"all-keys": func(string) error { _, err := s.EndAllKeys(ctx, ""); return err },
 	} {
 		for who, password := range map[string]string{name: "placeholder-pass-1", name + "-never": ""} {
 			u, err := s.AddUser(ctx, User{Name: who, Role: RoleViewer}, password, 0)

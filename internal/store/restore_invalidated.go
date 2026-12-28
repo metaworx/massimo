@@ -168,7 +168,9 @@ func (r *restorer) withhold(ctx context.Context) error {
 // one again. An OPAQUE record is bound to the user's name and to the
 // store's key: where the restore changes either, it cannot sign in, and
 // the user comes without one. A backup that had a password latches that
-// the server has had a way in (WayInKey), so that none is set unasked.
+// the server has had a way in (WayInKey), so that none is set unasked. A
+// user who had a password, in the backup or here before, and ends without
+// one has it recorded as removed (users.factor_begun).
 func (r *restorer) withholdPasswords(ctx context.Context) error {
 	had, err := r.count(ctx, `SELECT count(*) FROM bk.users WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND `+r.selOf("users", "bk"))
 	if err != nil {
@@ -181,6 +183,12 @@ func (r *restorer) withholdPasswords(ctx context.Context) error {
 	if _, err := r.exec(ctx, `UPDATE main.users SET (`+passwordColumns+`) = (SELECT `+passwordColumns+` FROM temp.`+livePasswords+` k WHERE k.uuid = users.uuid)
 		WHERE `+r.fromBackup("users")+` AND EXISTS (SELECT 1 FROM temp.`+livePasswords+` k WHERE k.uuid = users.uuid
 			AND (k.opaque_record IS NULL OR ? AND k.name = users.name))`, sameKey); err != nil {
+		return err
+	}
+	const password = `(password_hash <> '' OR opaque_record IS NOT NULL)`
+	if _, err := r.exec(ctx, `UPDATE main.users SET factor_begun = 1
+		WHERE `+r.fromBackup("users")+` AND NOT `+password+` AND uuid IN (SELECT uuid FROM bk.users WHERE `+password+`
+			UNION SELECT uuid FROM temp.`+livePasswords+` WHERE `+password+`)`); err != nil {
 		return err
 	}
 	if had == 0 {
