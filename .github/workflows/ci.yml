@@ -1831,8 +1831,14 @@ jobs:
       # The command line's page against the program (docs/admin/cli.md,
       # make cli-docs): a Go test, since it reads the program's own commands
       # and flags, and after the guidelines' checks, which are cheap. massimo
-      # embeds the web UI's bundle.
+      # embeds the web UI's bundle. The modules' download and the test's
+      # build are steps of their own, so that only a page that differs is
+      # reported as one.
       - uses: ./.github/actions/ui-bundle
+      - name: Command line's page, modules
+        run: go mod download
+      - name: Command line's page, build
+        run: go test -c -o "$RUNNER_TEMP/cli.test" ./cmd/massimo/
       - name: Command line's page
         run: |
           if ! MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '^TestCommandReference' ./cmd/massimo/; then

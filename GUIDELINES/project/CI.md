@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.125.1)
+# Massimo — CI Conventions (v1.125.2)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2054,7 +2054,10 @@ It runs here because a change of documents alone runs no Vet and test,
 which runs the same tests where code changed.
 The program embeds the web UI's bundle,
 so the job runs `.github/actions/ui-bundle` before the step.
-A failure of the step names `make cli-docs`.
+The modules' download and the build of the test (`go test -c`)
+are steps before it,
+so that each failure names its own cause:
+only the run's says that the page differs, and names `make cli-docs`.
 The job keeps no Go cache,
 so the test's build of `cmd/massimo` is cold in every run.
 
