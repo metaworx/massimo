@@ -210,7 +210,7 @@ func proxyHeader(r *http.Request) bool {
 // for a token the box does not know, so that it says nothing and counts
 // nothing.
 func (s *Server) discardHandover(w http.ResponseWriter, r *http.Request) error {
-	req, err := s.handoverAtHome(r)
+	req, err := s.handoverAtHome(w, r)
 	if err != nil {
 		return err
 	}
@@ -221,10 +221,15 @@ func (s *Server) discardHandover(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// maxHandoverBody bounds the body of a check, an exchange and a discard,
+// which holds a token alone.
+const maxHandoverBody = 1 << 10
+
 // handoverAtHome reads the token of a request without a sign-in: where the
 // request does not come from home the token is not read, so that it is
-// neither used up nor counted.
-func (s *Server) handoverAtHome(r *http.Request) (handoverRequest, error) {
+// neither used up nor counted. Of the body no more than maxHandoverBody is
+// read: nothing else bounds the discard's, which has no audit.
+func (s *Server) handoverAtHome(w http.ResponseWriter, r *http.Request) (handoverRequest, error) {
 	var req handoverRequest
 	if err := s.loginMode(r.Context()); err != nil {
 		s.logHandoverRefused(r, "the server has no users or no store")
@@ -234,7 +239,7 @@ func (s *Server) handoverAtHome(r *http.Request) (handoverRequest, error) {
 		s.logHandoverRefused(r, reason)
 		return req, refuse(http.StatusForbidden, codeHandoverNotHome)
 	}
-	dec := json.NewDecoder(r.Body)
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxHandoverBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		s.logHandoverRefused(r, "the body holds no token")
@@ -286,7 +291,7 @@ func (s *Server) handoverRefusal(r *http.Request, err error) error {
 // address's, so that a token held buys no guesses. The page at home asks it
 // before it asks its user (Block 20).
 func (s *Server) checkHandover(w http.ResponseWriter, r *http.Request) error {
-	req, err := s.handoverAtHome(r)
+	req, err := s.handoverAtHome(w, r)
 	if err != nil {
 		return err
 	}
@@ -311,7 +316,7 @@ func (s *Server) checkHandover(w http.ResponseWriter, r *http.Request) error {
 // for the password, and it gets no handover token of its own.
 func (s *Server) loginHandover(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	req, err := s.handoverAtHome(r)
+	req, err := s.handoverAtHome(w, r)
 	if err != nil {
 		return err
 	}
