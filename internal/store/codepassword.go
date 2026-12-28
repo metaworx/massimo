@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 )
 
 // NewPassword is a password chosen and not stored yet: a registration
@@ -42,12 +43,32 @@ func (s *Store) TypedPassword(ctx context.Context, password string) (NewPassword
 	return NewPassword{credential{hash: hash}}, nil
 }
 
+// noteFirstPassword is the assignment, in an UPDATE of a user's password,
+// that keeps when a user who had none got one (PasswordFirstSetAt):
+// its arguments are whether the statement sets a password, and the time. In
+// a SET clause the columns read as the row was before the statement, so it
+// stands anywhere in it. A change of a password, or of its record, leaves
+// the time as it is.
+const noteFirstPassword = `password_first_set_at = CASE WHEN password_hash = '' AND opaque_record IS NULL AND ? THEN ? ELSE password_first_set_at END, `
+
+// PasswordFirstSetAt is when the user id, who had no password, last got
+// one (migration 0320); zero for a user added with a password, and for one
+// that got it before the store kept this. It stays after the password is
+// removed, and the next one given sets it anew.
+func (s *Store) PasswordFirstSetAt(ctx context.Context, id int64) (time.Time, error) {
+	var at sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT password_first_set_at FROM users WHERE id = ?`, id).Scan(&at); err != nil {
+		return time.Time{}, fmt.Errorf("store: password of user %d: %w", id, err)
+	}
+	return parseTime(at), nil
+}
+
 // writePassword stores p as the user's password within tx, set by the user
 // by now.
 func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p NewPassword, by int64) error {
 	now := s.nowText()
-	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
-		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
+	_, err := tx.ExecContext(ctx, `UPDATE users SET `+noteFirstPassword+`password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE id = ? AND deleted_at IS NULL`, p.c.changedAt(now) != nil, now, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
 	if err != nil {
 		return err
 	}

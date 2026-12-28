@@ -256,8 +256,8 @@ func (r *restorer) note(table, uuid string, cols []string, vals []any) error {
 // noCredentials are a user row's columns that hold what signs it in, as a
 // row without any has them.
 func noCredentials() ([]string, []any) {
-	return []string{"password_hash", "opaque_record", "opaque_ksf", "auth_version", "password_changed_at", "provider_2fa", "factor_begun", "last_login_at", "invited_by"},
-		[]any{"", nil, "", 1, nil, 0, 0, nil, nil}
+	return []string{"password_hash", "opaque_record", "opaque_ksf", "auth_version", "password_changed_at", "password_first_set_at", "provider_2fa", "factor_begun", "last_login_at", "invited_by"},
+		[]any{"", nil, "", 1, nil, nil, 0, 0, nil, nil}
 }
 
 // restoreRole is the role an account that comes back gets: this store's

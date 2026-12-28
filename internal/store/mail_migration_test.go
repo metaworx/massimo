@@ -27,6 +27,7 @@ var mailMigrations = []struct {
 	{317, "0317_users_email_release", ""},
 	{318, "0318_users_email_old_identity", ""},
 	{319, "0319_users_factor_asked", ""},
+	{320, "0320_users_password_first_set", ""},
 }
 
 // Each of mail's migrations is additive: a binary for 305 reads the file,
@@ -51,7 +52,7 @@ func TestMigrationsOfMailDownLeaveNoMailData(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	migrateOnly(t, dir, migrationsUpTo(t, 319), fixedClock())
+	migrateOnly(t, dir, migrationsUpTo(t, 320), fixedClock())
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 	if err != nil {
 		t.Fatal(err)

@@ -672,8 +672,8 @@ func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect
 	}
 	now := s.nowText()
 	return s.setCredential(ctx, name, expect, password != "", true,
-		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
-		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
+		`UPDATE users SET `+noteFirstPassword+`password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+		password != "", now, hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
 
 // PasswordState is a user's password as the store holds it: the three
@@ -1110,8 +1110,8 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 		return User{}, err
 	}
 	now := s.nowText()
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET `+noteFirstPassword+`name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		c.changedAt(now) != nil, now, to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := endHandovers(ctx, tx, u.ID); err != nil {

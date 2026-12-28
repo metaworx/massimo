@@ -426,7 +426,8 @@ CREATE TABLE users (
     email_identity INTEGER,                      -- migration 0315: the identity that verified email; NULL for a link
     email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0317: 1, email_old is still to be mailed its release link
     email_old_identity INTEGER,                  -- migration 0318: the identity that verified email_old; NULL for a link
-    factor_asked_at TEXT                         -- migration 0319: when a reset of the factor was last asked for
+    factor_asked_at TEXT,                        -- migration 0319: when a reset of the factor was last asked for
+    password_first_set_at TEXT                   -- migration 0320: when a user without a password last got one
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -2465,6 +2466,18 @@ when the user last asked a manager to reset the second factor
 and keeps `min_reader` 305: a binary for 305 writes users without it.
 It is written with no new version of the row.
 Its down part drops the two columns.
+
+`0320_users_password_first_set.sql` (AP Mail v1.0, Block 11) adds
+`users.password_first_set_at`,
+when a user who had no password last got one:
+the mail settings take such a password only 24 hours later
+(docs/api-v1.md, "Mail: /api/v1/mail and /api/v1/mail/test").
+It is NULL for a user added with a password
+and for every password set before the migration.
+A change of a password leaves it, and a removal too;
+the next password given sets it anew.
+It keeps `min_reader` 305: a binary for 305 writes users without it.
+Its down part drops the column.
 
 #### Two lines of releases
 
@@ -4877,7 +4890,8 @@ Restore `units` with `integrations` to have the backup's units instead.
 `mail_outbox` belongs to no scope's replacement: the live queue stays as it is.
 A restore of the users cancels every waiting request to a manager
 (class 3; AP Mail v1.0, Block 8), which was judged against the accounts
-it replaces; `users.factor_asked_at` comes from the backup with its user.
+it replaces; `users.factor_asked_at` comes from the backup with its user,
+and so does `users.password_first_set_at`.
 A restore of `users` adds the backup's security notices that still wait
 (the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
 and asks nothing.
