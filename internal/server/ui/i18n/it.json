@@ -1490,7 +1490,7 @@
   "cubes.clockBehind": "All'ultima connessione l'orologio del Cube era indietro di circa {by} rispetto a quello del server (il Cube indicava {cube}, il server {server}): i suoi programmi commutano in ritardo. Regola gli orologi, nel menu ⋯ qui sopra, dà a lui e ai suoi dispositivi l'ora del server.",
   "cubes.otherNetwork": "{address} è fuori dalle reti di questa macchina: il server lo raggiunge solo tramite un router.",
   "cubes.otherNetworkFix": "Un Cube senza lease DHCP usa 192.168.0.222. Controlla il DHCP del router e riavvia il Cube, oppure dagli un indirizzo fisso nella rete di questa macchina:",
-  "cubes.netconfigLine": "la riga netconfig",
+  "cubes.netconfigLine": "la riga di rete",
   "cubes.useFound": "Usa l'indirizzo trovato",
   "cubes.followFound": "Segui la ricerca",
   "field.changedMeanwhile": "Modificato nel frattempo sul server, ora: {value}. Salva mantiene il tuo.",

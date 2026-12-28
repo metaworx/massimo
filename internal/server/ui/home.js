@@ -10,11 +10,11 @@
 // otherNetworkEls says that a Cube's address lies outside this machine's
 // networks (other_network), as the children of a notice: that the
 // server reaches it only through a router, the address a Cube without a
-// DHCP lease uses, and the netconfig line that gives it a fixed address,
+// DHCP lease uses, and the cube network line that gives it a fixed address,
 // which copies (components.js copyEl). The parts put it in an element they
 // leave to it: a Cube's panel's and the home notice's.
 function otherNetworkEls(c, address) {
-  const line = "massimo netconfig -sn " + c.serial + " -broadcast -static <ip> -gateway <gateway> -netmask <netmask>";
+  const line = "massimo cube network -sn " + c.serial + " -broadcast -static <ip> -gateway <gateway> -netmask <netmask>";
   return [t("cubes.otherNetwork", { address }) + " " + t("cubes.otherNetworkFix") + " ",
     copyEl(line, { label: t("cubes.netconfigLine"), icon: true, cls: "mono netconfig-line" })];
 }

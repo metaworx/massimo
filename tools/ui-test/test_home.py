@@ -115,7 +115,7 @@ def test_a_cube_in_another_network_says_how_to_reach_it(page, case, reads):
         check = notice_text(page, "check")
         assert OTHER_NETWORK[case.lang] in check and "192.168.0.222" in check, f"why, and the fallback address: {check}"
         line = page.locator("#home-notice .netconfig-line")
-        assert line.inner_text().startswith("massimo netconfig -sn KEQ0000100 -broadcast -static"), "the netconfig line"
+        assert line.inner_text().startswith("massimo cube network -sn KEQ0000100 -broadcast -static"), "the cube network line"
         page.evaluate("document.querySelector('#home-notice .netconfig-line').dataset.mark = '1'")
         page.evaluate("loadCubes()")
         page.wait_for_timeout(300)

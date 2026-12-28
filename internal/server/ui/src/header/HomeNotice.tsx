@@ -37,7 +37,7 @@ function detailOf(cube: Cube): string {
 /**
  * Check is what to check: the usual checks; for a Cube outside this
  * machine's networks why and the way to an address here, with the
- * netconfig line that copies, plain (home.js otherNetworkEls), filled
+ * cube network line that copies, plain (home.js otherNetworkEls), filled
  * again only where the Cube or its address changed, so that a poll leaves
  * a focused copy icon where it is; nothing without a Cube.
  */

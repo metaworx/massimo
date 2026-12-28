@@ -522,7 +522,7 @@ OTHER_NETWORK = {"en": "lies outside the networks of this machine", "de": "liegt
 def test_cube_in_another_network(page, case, reads):
     """A served Cube not connected whose address lies outside this
     machine's networks (other_network, stubbed): its open panel says so
-    above its facts, with the netconfig line of its serial, which copies;
+    above its facts, with the cube network line of its serial, which copies;
     the notice goes once the Cube is connected."""
     reads.cube("KEQ0000100", connected=False, other_network=True)
     try:
@@ -532,7 +532,7 @@ def test_cube_in_another_network(page, case, reads):
         note = panel.locator(".cube-link-state .other-network")
         note.wait_for(state="visible")
         assert OTHER_NETWORK[case.lang] in note.inner_text() and "192.168.0.222" in note.inner_text(), "why, and the fallback address"
-        assert note.locator(".netconfig-line").inner_text().startswith("massimo netconfig -sn KEQ0000100 -broadcast"), "the line"
+        assert note.locator(".netconfig-line").inner_text().startswith("massimo cube network -sn KEQ0000100 -broadcast"), "the line"
         assert note.locator("button.copy-icon").count() == 1, "which copies"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the line"
         panel.locator(":scope > summary").click()
