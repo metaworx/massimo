@@ -375,6 +375,40 @@ func TestRestoreThroughServeWatches(t *testing.T) {
 	r.noLine(t)
 }
 
+// A move that left its device in no room is said once, with how to retry;
+// an abort or an interruption that names a parted move says both; a wait
+// for the budget says the figure the restore counts with.
+func TestRestoreThroughServePartedMove(t *testing.T) {
+	t.Parallel()
+	r := newRestoreRig(t)
+	parted := map[string]any{"what": "move one", "state": "unknown", "kind": "move", "device": "0a010a", "no_room": true}
+	const words = "the Cube did not take the move"
+	for why, want := range map[string]string{
+		"aborted": "restore: the restore was aborted after 0 steps sent: " + words,
+		"away":    "restore: the restore was interrupted (the server was off for more than a day) after 0 steps sent: " + words,
+	} {
+		ended := map[string]any{"id": "r1", "state": "failed", "why": why, "code": "restore_move_failed", "error": words, "steps": []any{parted}}
+		r.set(func() {
+			r.gets = 0
+			r.statuses = []map[string]any{
+				{"id": "r1", "state": "running", "waiting": "budget", "counted_pct": 68, "ceiling_pct": 70,
+					"budget": map[string]any{"duty_cycle_pct": 0, "free_memory_slots": 40}, "steps": []any{parted}},
+				ended,
+			}
+		})
+		out, err := r.run(t, cubeRestoreArgs{yes: true}, "", "")
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v", why, err)
+		}
+		contains(t, out, "waiting: for the radio budget: counted at 68%, the Cube last reported 0%: what was sent since counts too (ceiling 70%), 40 free slots",
+			"the device 0a010a may be in no room. Retry puts it right", "Backup and restore", "?retry=r1")
+		if n := strings.Count(out, "may be in no room"); n != 1 {
+			t.Errorf("said %d times:\n%s", n, out)
+		}
+	}
+	r.noLine(t)
+}
+
 // Ctrl-C ends the watching alone, and the command says so and where to
 // abort the restore.
 func TestRestoreThroughServeInterrupted(t *testing.T) {

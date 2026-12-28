@@ -125,11 +125,13 @@ function PlanBox({ place, serial }: { place: string; serial: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const ask = useAsk<HTMLButtonElement>();
   const asked = c.asked === place;
-  // a plan shown is brought into view once, in the box that asked for it
+  const title = useRef<HTMLParagraphElement>(null);
+  // a plan shown is brought into view once, in the box that asked for it, and its title takes the focus
   useEffect(() => {
     if (!asked) return;
     of(serial).asked = "";
     ref.current?.scrollIntoView({ block: "nearest" });
+    title.current?.focus({ preventScroll: true });
   }, [asked, serial]);
   // the question was asked of the plan shown: another plan, or none (its backup deleted elsewhere, a sign-out), takes it back, so that the next plan does not come up asking
   // biome-ignore lint/correctness/useExhaustiveDependencies: ask.done and ask.asking are of the drawing that sees the plan change; this runs on that change alone.
@@ -144,7 +146,7 @@ function PlanBox({ place, serial }: { place: string; serial: string }) {
   const now = plan.budget?.updated_at && !plan.budget.updated_at.startsWith("0001") ? String(plan.budget.duty_cycle_pct ?? "?") : "?";
   return (
     <div ref={ref} class="panel restore-plan">
-      <p class="restore-title">{p.title}</p>
+      <p ref={title} class="restore-title" tabIndex={-1}>{p.title}</p>
       <ol class="restore-steps small">
         {steps.map((s, i) => (
           <li key={i}>
@@ -216,13 +218,14 @@ export function Box({ serial, place, served = true }: { serial: string; place: s
       </div>
       {!served && <p class="backup-unserved-note muted small">{t("backup.notServedNote")}</p>}
       <p class={"backup-pending muted small" + hid(!due)}>{due ? t("backup.pending", { changed: fmtWhen(c.changed || ""), due: fmtWhen(c.due || "") }) : ""}</p>
+      <div class="restore-box">{c.plan ? <PlanBox place={place} serial={serial} /> : served && <RestoreRun place={place} serial={serial} />}</div>
+      <ResultLine cls="restore-msg small" role="status" res={ui.restoreSaid} />
       <div class="backups-list">
         {c.loaded && !c.history && <p class="muted small">{t("backup.noHistory")}</p>}
         {c.loaded && c.history && !list.length && <p class="muted small">{t("backup.none")}</p>}
         {c.loaded && c.history && list.map((b, i) => <Row key={b.id} place={place} serial={serial} b={b} older={list[i + 1]} served={served} />)}
         {clean && <p class="backup-clean muted small">{t("backup.unchanged")}</p>}
       </div>
-      <div class="restore-box">{c.plan ? <PlanBox place={place} serial={serial} /> : served && <RestoreRun place={place} serial={serial} />}</div>
       <ResultLine cls="backup-msg small cubes-msg" role="status" res={ui.said} />
     </div>
   );

@@ -104,14 +104,23 @@ type apiRestore struct {
 		What   string `json:"what"`
 		State  string `json:"state"`
 		Why    string `json:"why"`
+		Device string `json:"device"`
+		// NoRoom marks a move that ended with its device perhaps linked in
+		// neither room.
+		NoRoom bool `json:"no_room"`
 		Result *struct {
 			OK     bool           `json:"ok"`
 			Error  string         `json:"error"`
 			Budget cubelan.Budget `json:"budget"`
 		} `json:"result"`
 	} `json:"steps"`
-	Sent       int            `json:"sent"`
-	Waiting    string         `json:"waiting"`
+	Sent    int    `json:"sent"`
+	Waiting string `json:"waiting"`
+	// Why says an abort or an interruption's reason, also where Code names
+	// a parted move.
+	Why string `json:"why"`
+	// CountedPct is what a restore waiting for the budget counts it at.
+	CountedPct int            `json:"counted_pct"`
 	Budget     cubelan.Budget `json:"budget"`
 	CeilingPct int            `json:"ceiling_pct"`
 	Error      string         `json:"error"`
@@ -465,6 +474,7 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 		return fmt.Errorf("restore: no longer watching; the restore goes on on the server: %s", where)
 	}
 	shown := map[int]string{}
+	parted := map[int]bool{}
 	waiting := ""
 	for {
 		var r apiRestore
@@ -478,6 +488,11 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			return fmt.Errorf("restore: the server no longer shows this restore (%s); look at its log at %s", id, api.base)
 		}
 		for i, s := range r.Steps {
+			if s.NoRoom && !parted[i] {
+				parted[i] = true
+				fmt.Fprintf(c.out, "%2d. the device %s may be in no room. Retry puts it right, once the restore is over: "+
+					"on the Cube's Backup and restore at %s, or with POST %s%s?retry=%s\n", i+1, s.Device, api.base, api.base, path, id)
+			}
 			state := s.State
 			if state == "" && s.Result != nil { // a server that names no states
 				state = "sent"
@@ -526,12 +541,28 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			return nil
 		default:
 			why := cmp.Or(r.Error, r.Code, r.State)
-			// The server's words for an abort and an interruption say
-			// it all.
-			if r.Code == "restore_aborted" || r.Code == "restore_interrupted" {
+			aborted := r.Why == "aborted" || r.Code == "restore_aborted"
+			interrupted := !aborted && (r.Why != "" || r.Code == "restore_interrupted")
+			switch {
+			case !aborted && !interrupted:
+				return fmt.Errorf("restore: the restore failed after %d steps sent: %s", r.Sent, why)
+			case r.Code == "restore_aborted":
+				// The server's words for an abort and an interruption say
+				// it all.
 				return fmt.Errorf("restore: %s after %d steps sent", why, r.Sent)
 			}
-			return fmt.Errorf("restore: the restore failed after %d steps sent: %s", r.Sent, why)
+			end := "the restore was aborted"
+			if interrupted {
+				end = "the restore was interrupted"
+				if reason := interruption[r.Why]; reason != "" {
+					end += " (" + reason + ")"
+				}
+			}
+			// A parted move's words stand beside the end.
+			if r.Code != "" && r.Code != "restore_interrupted" {
+				return fmt.Errorf("restore: %s after %d steps sent: %s", end, r.Sent, why)
+			}
+			return fmt.Errorf("restore: %s after %d steps sent", end, r.Sent)
 		}
 		select {
 		case <-ctx.Done():
@@ -552,13 +583,24 @@ var stepWhy = map[string]string{
 	"restart":     "sent again after a restart once already",
 }
 
+// interruption is why a restore was interrupted, in words.
+var interruption = map[string]string{
+	"idle":    "the Cube was not reachable for two hours",
+	"away":    "the server was off for more than a day",
+	"stopped": "the server stopped or the Cube was removed",
+}
+
 // waitingFor is what a waiting restore waits for.
 func waitingFor(r apiRestore) string {
 	switch r.Waiting {
 	case "cube":
 		return "for the Cube, which is not connected or does not answer"
 	case "budget":
-		return fmt.Sprintf("for the radio budget: duty cycle %d%% (ceiling %d%%), %d free slots", r.Budget.DutyCyclePct, r.CeilingPct, r.Budget.FreeMemorySlots)
+		duty := fmt.Sprintf("duty cycle %d%%", r.Budget.DutyCyclePct)
+		if r.CountedPct > r.Budget.DutyCyclePct {
+			duty = fmt.Sprintf("counted at %d%%, the Cube last reported %d%%: what was sent since counts too", r.CountedPct, r.Budget.DutyCyclePct)
+		}
+		return fmt.Sprintf("for the radio budget: %s (ceiling %d%%), %d free slots", duty, r.CeilingPct, r.Budget.FreeMemorySlots)
 	case "queue":
 		return "for other commands in the server's queue"
 	case "reading":

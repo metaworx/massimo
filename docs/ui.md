@@ -5522,18 +5522,26 @@ The server's sign, when it says an update is out, opens it at Software update.
   and where the server refuses it, the plan stays, the box says it was not sent,
   and **Send N commands** is back with the focus.
 - **A Cube's restore, going and over** (AP HouseSettings, Block 8),
-  in the Cube's box on both pages, as the server keeps it (`GET …/restore`):
+  in the Cube's box on both pages, above the list of backups
+  as the planned restore is, as the server keeps it (`GET …/restore`):
   also one another user started, and after a reload.
   Its title says the state in words with its mark:
   running, waiting, done, aborted, interrupted or failed.
-  Under it: when it started and by whom, what it waits for or how it ended
-  with the reason (a status a screen reader is told of),
+  Under it, first and marked, one line for each device a move left in no room
+  (`no_room`), with that **Retry** puts it right; the line stands also
+  while the restore is closed.
+  Then when it started and by whom, what it waits for or how it ended
+  with the reason (`why`; an abort or an interruption that names a parted move
+  says both; a status a screen reader is told of),
   how many steps are done,
-  while it runs the budget used, the ceiling and what is locked,
+  while it runs the budget used, the ceiling and what is locked
+  (where the restore counts more than the Cube last reported, `counted_pct`,
+  it says that figure and why),
   and every step with its state in words.
   **Abort** asks first and says what stays on the Cube.
-  Once over, the box names the devices not in their planned room
-  and lists the steps not sent with why, all steps under a fold,
+  Once over, the box names the devices whose move is not done
+  and lists the steps not sent with why, the settings apart (`kind`),
+  all steps under a fold,
   with **Retry** (the steps not done; a restore that did not end done)
   and **Restore the backup from before**,
   which opens that backup's plan like any restore
@@ -5545,6 +5553,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   The page reads it with the Cube's list, at the stream's events
   (`restore_started`, `restore_step`, `restore_done`, a restore's `config_run`
   and a resync) and every 5 s while it goes and its page is shown.
+  A plan shown is brought into view and its title has the focus;
+  a refused Send, Retry or Abort is said right under the restore.
   A Cube's boxes on both pages show the same restore, and a fold open,
   a deletion asking,
   the format chosen and a restore planned stay while the lists are read again;

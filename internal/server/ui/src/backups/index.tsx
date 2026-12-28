@@ -67,7 +67,10 @@ const mountPage = mounter("cube-backup-body", () => <Page />);
 
 /** quiet takes every box's message back, as a page is shown. */
 function quiet(): void {
-  for (const s of foldSerials()) for (const place of ["cube", "sys"]) boxUI.of(place + ":" + s).said = null;
+  for (const s of foldSerials()) for (const place of ["cube", "sys"]) {
+    const ui = boxUI.of(place + ":" + s);
+    ui.said = ui.restoreSaid = null;
+  }
 }
 
 /** showPage draws Cube settings' card and reads the chosen Cube's list again. */

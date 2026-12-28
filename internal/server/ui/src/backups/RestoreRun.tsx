@@ -7,8 +7,9 @@
  * A Cube's restore as it goes and as it went (AP HouseSettings, Block 8):
  * its state and what it waits for, who started it, the budget and the
  * ceiling, every step with its state, and Abort, which asks first; once
- * over, how it ended, the devices not in their planned room, the steps not
- * sent, Retry and the backup from before. Closed, it is one line that opens
+ * over, how it ended, the devices not in their planned room, the steps and
+ * settings not sent, Retry and the backup from before; above all the rest,
+ * and closed too, each device a move left in no room. Closed, it is one line that opens
  * it again. A component of its own, which the shared progress view of a
  * later block replaces; it draws what the store keeps of GET …/restore.
  */
@@ -16,6 +17,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { RestoreState, RestoreStep } from "../api";
 import { Badge, ResultLine, StateLine } from "../shared/badge";
+import { Mark } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { isShown } from "../shared/pages";
@@ -34,22 +36,30 @@ const STATE_KIND: Record<string, string> = {
   waiting: "mode", sending: "mode", sent: "mode", confirmed: "ok", unconfirmed: "warn", partial: "warn", failed: "bad", skipped: "warn", unsent: "warn", unknown: "warn",
 };
 
-/** endOf is how a restore that is over ended: done, aborted, interrupted or failed. */
+/**
+ * endOf is how a restore that is over ended: done, aborted, interrupted or
+ * failed. Its why says an abort or an interruption also where the code
+ * names a move it parted.
+ */
 function endOf(r: RestoreState): "done" | "aborted" | "interrupted" | "failed" {
   if (r.state === "done") return "done";
-  if (r.code === "restore_aborted") return "aborted";
-  return r.code === "restore_interrupted" ? "interrupted" : "failed";
+  if (r.why === "aborted" || r.code === "restore_aborted") return "aborted";
+  return r.why || r.code === "restore_interrupted" ? "interrupted" : "failed";
 }
 
-/** endText says how it ended, with the reason where there is one. */
-function endText(r: RestoreState, why: string, serial: string): string {
+/** endText says how it ended, with the reason where there is one, and the error beside an abort or an interruption that names one of its own. */
+function endText(r: RestoreState, serial: string): string {
   const end = endOf(r);
-  if (end === "failed") return t("restore.end.failed", { error: refusalText(r, serial, r.error || "") });
+  const error = refusalText(r, serial, r.error || "");
+  if (end === "failed") return t("restore.end.failed", { error });
+  const said = [t("restore.end." + end)];
   if (end === "interrupted") {
-    const key = "restore.why." + (why === "idle" || why === "cube" ? "cube" : why);
-    return t(key) === key ? t("restore.end.interrupted") : t("restore.end.interrupted") + " " + t(key);
+    const key = "restore.why." + (r.why === "idle" ? "cube" : r.why);
+    if (t(key) !== key) said.push(t(key));
   }
-  return t("restore.end." + end);
+  // the move's words are a sentence of their own after the end's
+  if (end !== "done" && r.code && r.code !== "restore_aborted" && r.code !== "restore_interrupted") said.push(error.charAt(0).toUpperCase() + error.slice(1));
+  return said.join(" ");
 }
 
 /** whyText is a step's reason in the page's words, "" for none. */
@@ -83,16 +93,22 @@ function Steps({ steps, serial, cls, label }: { steps: RestoreStep[]; serial: st
   );
 }
 
-/** misplaced names the devices of steps not done that are not in the room the restore planned for them. */
-function misplaced(serial: string, steps: RestoreStep[]): string[] {
+/** names are the devices of steps, by their names, else their addresses, each once. */
+function names(serial: string, steps: RestoreStep[]): string[] {
   const devices = of(serial).devices || [];
-  const out = new Set<string>();
-  for (const s of steps) {
-    if (!s.device || stepDone(s)) continue;
-    const d = devices.find((x) => x.rf_address === s.device);
-    if (d && d.room_id !== (s.room || 0)) out.add(d.name || d.rf_address);
-  }
-  return [...out];
+  return [...new Set(steps.flatMap((s) => (s.device ? [devices.find((d) => d.rf_address === s.device)?.name || s.device] : [])))];
+}
+
+/** NoRoom names each device a move left in no room, the most important thing a restore can say, and what puts it right. */
+function NoRoom({ serial, steps, runs }: { serial: string; steps: RestoreStep[]; runs: boolean }) {
+  const key = !can("restore") ? "restore.noRoomOther" : runs ? "restore.noRoomRunning" : "restore.noRoom";
+  return (
+    <>
+      {names(serial, steps.filter((s) => s.no_room)).map((device) => (
+        <p key={device} class="restore-noroom" role="alert"><Mark state="bad" /> {t(key, { device })}</p>
+      ))}
+    </>
+  );
 }
 
 /** RestoreRun is the Cube's restore in the box of place, nothing where there is none. */
@@ -149,33 +165,49 @@ export function RestoreRun({ place, serial }: { place: string; serial: string })
 
   if (!open) {
     return (
-      <p class="restore-closed small">
-        <span>{t("restore.closed", { when })}</span> {badge}{" "}
-        <button ref={opener} type="button" class="restore-open" onClick={() => toggle(true)}>{t("restore.show")}</button>
-      </p>
+      <>
+        <NoRoom serial={serial} steps={steps} runs={runs} />
+        <p class="restore-closed small">
+          <span>{t("restore.closed", { when })}</span> {badge}{" "}
+          <button ref={opener} type="button" class="restore-open" onClick={() => toggle(true)}>{t("restore.show")}</button>
+        </p>
+      </>
     );
   }
   const budget = r.budget?.updated_at && !r.budget.updated_at.startsWith("0001") ? String(r.budget.duty_cycle_pct ?? "?") : "?";
-  const moved = runs ? [] : misplaced(serial, steps);
+  // a device in no room has its own line; one gone from the Cube is in no planned room's debt
+  const moved = runs ? [] : names(serial, notDone.filter((s) => s.kind === "move" && !s.no_room && s.why !== "gone"));
+  const settings = notDone.filter((s) => s.kind === "device" || s.kind === "state");
+  const others = notDone.filter((s) => !settings.includes(s));
+  const counted = r.waiting === "budget" && (r.counted_pct ?? 0) > (r.budget?.duty_cycle_pct ?? 0) ? r.counted_pct : undefined;
   const manage = can("restore");
   return (
     <section class="panel restore-run" aria-labelledby={"restore-run-" + place + "-" + serial}>
       <h4 ref={title} id={"restore-run-" + place + "-" + serial} class="restore-title" tabIndex={-1}>{t("restore.progressTitle")} {badge}</h4>
+      <NoRoom serial={serial} steps={steps} runs={runs} />
       <p class="restore-by muted small">{r.by ? t("restore.startedBy", { when, by: r.by }) : t("restore.started", { when })}</p>
       {runs ? (
         <StateLine cls="restore-status small" role="status" kept text={r.waiting ? t("restore.wait." + r.waiting) : t("restore.sendingNow")} />
       ) : (
-        <StateLine cls="restore-status small" role="status" kept ok={status === "done"} text={endText(r, c.why, serial)} />
+        <StateLine cls="restore-status small" role="status" kept ok={status === "done"} text={endText(r, serial)} />
       )}
       <p class="restore-count small">{t("restore.count", { done: n - notDone.length, n })}</p>
-      {runs && r.ceiling_pct !== undefined && <p class="restore-budget muted small">{t("restore.budget", { now: budget, ceiling: r.ceiling_pct })}</p>}
+      {runs && r.ceiling_pct !== undefined && (counted === undefined
+        ? <p class="restore-budget muted small">{t("restore.budget", { now: budget, ceiling: r.ceiling_pct })}</p>
+        : <p class="restore-budget small">{t("restore.budgetCounted", { counted, now: budget, ceiling: r.ceiling_pct })}</p>)}
       {runs && <p class="restore-locks muted small">{t("restore.locks")}</p>}
       {runs && <Steps steps={steps} serial={serial} cls="restore-all" label={t("restore.steps")} />}
       {!runs && !!moved.length && <p class="restore-misplaced small">{t("restore.misplaced", { devices: moved.join(", ") })}</p>}
-      {!runs && !!notDone.length && (
+      {!runs && !!others.length && (
         <>
-          <p class="restore-notsent small">{t("restore.notSent", { n: notDone.length })}</p>
-          <Steps steps={notDone} serial={serial} cls="restore-rest" label={t("restore.notSent", { n: notDone.length })} />
+          <p class="restore-notsent small">{t("restore.notSent", { n: others.length })}</p>
+          <Steps steps={others} serial={serial} cls="restore-rest" label={t("restore.notSent", { n: others.length })} />
+        </>
+      )}
+      {!runs && !!settings.length && (
+        <>
+          <p class="restore-notsent small">{t("restore.settingsNotSent", { n: settings.length })}</p>
+          <Steps steps={settings} serial={serial} cls="restore-rest restore-settings" label={t("restore.settingsNotSent", { n: settings.length })} />
         </>
       )}
       {!runs && n > notDone.length && (

@@ -718,7 +718,8 @@ The box shows each step, and others who see the Cube's backups see it too.
 **Abort** stops it: what was sent stays on the Cube.
 Once it is over, the box says which devices are not in their planned room
 and what was not sent.
-**Retry** sends the rest,
+A device that a move may have left in no room is named first.
+**Retry** sends the rest and puts such a device right,
 and **Restore the backup from before** takes the Cube back towards
 how it was before the restore.
 

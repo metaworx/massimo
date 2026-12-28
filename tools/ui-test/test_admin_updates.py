@@ -1438,7 +1438,7 @@ def test_a_refused_restore_leaves_its_plan(page, case, watch):
         assert wait_held(page, sent), "the restore sent to its stub"
         box.wait_for(state="detached")
         want = page.evaluate("t('restore.refused', { error: t('err.restore_plan_changed') })")
-        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .backup-msg')?.textContent === {json.dumps(want)}", 5), "it says it was not sent"
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-msg')?.textContent === {json.dumps(want)}", 5), "it says it was not sent"
         assert page.locator(plan + " .restore-steps li").count() == 1 and send.is_enabled(), "the plan stays, with Send"
         assert has_focus(page, plan + SEND, 5), "Send has the focus"
         send.click()
