@@ -60,8 +60,18 @@ which schedules the whole virtual machine.
 
 `TestCommandReference` of `cmd/massimo` holds the command line's page,
 [docs/admin/cli.md](admin/cli.md), to the program:
-its generated parts, and every command, subcommand and flag its text names.
-`make cli-docs` rewrites the generated parts.
+its generated parts, and the command lines of its hand-written text.
+Read are its code blocks, in backtick or tilde fences, and its code spans;
+prose is not read, and neither are headings' words outside a span.
+A line is split at `|`, `&&`, `||` and `;`,
+and each part is read where it starts with `massimo`
+(also `./massimo`, a path that ends in it, `massimo.exe`,
+and behind `sudo` or a variable's assignment),
+with a command's name, or with a flag;
+a command, subcommand or flag the program does not have fails the test.
+Where `massimo` is what another program is given, the line is not read.
+`make cli-docs` rewrites the generated parts,
+and writes nothing where a marker is at fault.
 
 CI on a branch needs no pull request:
 `gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
