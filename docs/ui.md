@@ -2777,6 +2777,7 @@ or one device, the header's Cube's,
 shown in the log's place at its own address:
 `#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
 `setpoints=no_program` without the week programme's changes,
+its own and those a linked device passes on,
 and `range=` as the log's, so that a reload and back show the same view.
 The title names the room or the device.
 An entry is one line, newest first:
@@ -2791,6 +2792,7 @@ the mode where it changed, and who or what changed it:
 | a boost or holiday that ran out | **Boost or holiday ended** |
 | a window contact | **Window** |
 | the week programme | **Week programme** |
+| another device's week programme, followed or set back to | **Follows** and that device, as **Follows WT Window**; **Follows a linked device** where the page does not know it; of an entry of several rows, the one that the first row follows |
 | nothing above | **At the device** with the device seen first, "(RT Window)", or WT, and a help tip: found by elimination, and often it cannot be told whether it was the RT or the WT |
 | a change nobody watched | **Changed while the server was not watching** |
 

@@ -2034,6 +2034,8 @@
   "setpoints.by.end": "Boost of vakantie afgelopen",
   "setpoints.by.window": "Raam",
   "setpoints.by.program": "Weekprogramma",
+  "setpoints.by.linked": "Volgt {device}",
+  "setpoints.by.linkedUnknown": "Volgt een gekoppeld apparaat",
   "setpoints.by.unseen": "Gewijzigd terwijl de server niet meekeek",
   "setpoints.deviceHelp": "Gevonden door uitsluiting: geen opdracht, raam, weekprogramma, boost of vakantie verklaart deze wijziging. Het genoemde apparaat toonde haar als eerste; vaak is niet te zeggen of het de RT (radiatorthermostaat) of de WT (wandthermostaat) was.",
   "setpoints.via": "{source} ({via})",

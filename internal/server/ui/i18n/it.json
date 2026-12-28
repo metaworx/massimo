@@ -2035,6 +2035,8 @@
   "setpoints.by.end": "Boost o vacanza terminati",
   "setpoints.by.window": "Finestra",
   "setpoints.by.program": "Programma settimanale",
+  "setpoints.by.linked": "Segue {device}",
+  "setpoints.by.linkedUnknown": "Segue un dispositivo collegato",
   "setpoints.by.unseen": "Modificata mentre il server non osservava",
   "setpoints.deviceHelp": "Trovato per esclusione: nessuna richiesta, finestra, programma settimanale, boost o vacanza spiega questa modifica. Il dispositivo indicato è quello che l'ha mostrata per primo; spesso non si può dire se sia stato l'RT (termostato per radiatore) o il WT (termostato a parete).",
   "setpoints.via": "{source} ({via})",

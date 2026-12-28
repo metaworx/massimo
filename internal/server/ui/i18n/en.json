@@ -2033,6 +2033,8 @@
   "setpoints.by.end": "Boost or holiday ended",
   "setpoints.by.window": "Window",
   "setpoints.by.program": "Week programme",
+  "setpoints.by.linked": "Follows {device}",
+  "setpoints.by.linkedUnknown": "Follows a linked device",
   "setpoints.by.unseen": "Changed while the server was not watching",
   "setpoints.deviceHelp": "Found by elimination: no request, window, week programme, boost or holiday explains this change. The device named is the one seen first; often it cannot be told whether it was the RT (radiator thermostat) or the WT (wall thermostat).",
   "setpoints.via": "{source} ({via})",

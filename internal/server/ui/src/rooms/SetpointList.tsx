@@ -23,7 +23,7 @@ import { MenuItem } from "../shared/menu";
 import { setAddress, showAddress } from "../shared/pages";
 import { cubePath } from "../shared/path";
 import { completeEntries, FOLD_WINDOW_MS, foldSetpoints, readSetpoints, type SetpointEntry, type SetpointEvent, type SetpointPages } from "../shared/setpoints";
-import { deviceSeen, SetpointLine } from "../shared/setpointline";
+import { devicePartner, deviceSeen, SetpointLine } from "../shared/setpointline";
 
 /** The changes the list shows at least, the time whose changes it shows all of, and the rows one read asks for. */
 const LAST = 3;
@@ -93,7 +93,8 @@ function List({ cube, query, grew }: { cube: string; query: string; grew: () => 
         </>
       )}
       {entries && !entries.length && <p class="sp-none muted">{t("setpoints.none")}</p>}
-      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, e.first.rf))} menu />)}
+      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, e.first.rf))}
+        partner={devicePartner(found(cube, e.first.partner))} menu />)}
     </div>
   );
 }

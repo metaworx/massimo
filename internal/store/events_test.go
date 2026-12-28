@@ -1120,7 +1120,7 @@ func TestEventsPageQuery(t *testing.T) {
 			if !slices.Contains(walks, e.CubeID) || (q.Kind != "" && e.Kind != q.Kind) || (q.Serial != "" && e.Serial != q.Serial) ||
 				(q.Device != "" && e.Device != q.Device) || (q.CommandID != 0 && e.CommandID != q.CommandID) ||
 				(q.Source != "" && e.Source != q.Source) || (q.UserID != 0 && e.EffectiveUserID != q.UserID && e.RealUserID != q.UserID) || (q.MinLevel != nil && e.Level < *q.MinLevel) ||
-				(q.RoomID != 0 && e.RoomID != q.RoomID) || (q.Setpoints && e.SetBy == "") || (q.NoProgram && e.SetBy == "program") ||
+				(q.RoomID != 0 && e.RoomID != q.RoomID) || (q.Setpoints && e.SetBy == "") || (q.NoProgram && (e.SetBy == "program" || e.SetBy == "linked")) ||
 				(q.BeforeID > 0 && e.ID >= q.BeforeID) || (!q.Before.IsZero() && !e.Time.Before(q.Before)) ||
 				(!q.Since.IsZero() && e.Time.Before(q.Since)) || (q.AfterID > 0 && e.ID <= q.AfterID) ||
 				(i > 0 && !q.Forward && e.ID >= page[i-1].ID) || (i > 0 && q.Forward && e.ID <= page[i-1].ID) {

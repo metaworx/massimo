@@ -2035,6 +2035,8 @@
   "setpoints.by.end": "Boost ou vacances terminés",
   "setpoints.by.window": "Fenêtre",
   "setpoints.by.program": "Programme hebdomadaire",
+  "setpoints.by.linked": "Suit {device}",
+  "setpoints.by.linkedUnknown": "Suit un appareil lié",
   "setpoints.by.unseen": "Modifiée pendant que le serveur ne surveillait pas",
   "setpoints.deviceHelp": "Trouvé par élimination : ni une demande, ni une fenêtre, ni le programme hebdomadaire, ni un boost ou des vacances n'expliquent ce changement. L'appareil nommé est celui qui l'a montré en premier ; souvent, on ne peut pas dire si c'était le RT (thermostat de radiateur) ou le WT (thermostat mural).",
   "setpoints.via": "{source} ({via})",

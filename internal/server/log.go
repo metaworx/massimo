@@ -108,7 +108,8 @@ type logQuery struct {
 	userID   int64  // its row, once resolved
 	command  int64  // a command's id
 	// setpoints keeps the setpoint changes alone, the events with a
-	// set_by; noProgram those of them that are not the week programme's.
+	// set_by; noProgram those of them that are not the week programme's,
+	// its own or passed on by a linked device.
 	setpoints, noProgram bool
 	room                 string // a room's uid
 	audit                bool   // the rows of the audit visibility too: the caller holds audit
@@ -520,7 +521,7 @@ func filterEvents(all []event, lq logQuery) []event {
 			lq.kind != "" && ev.Kind != lq.kind || lq.source != "" && ev.Source != lq.source ||
 			lq.serial != "" && ev.Serial != lq.serial || lq.device != "" && ev.Device != lq.device ||
 			lq.userID != 0 && ev.userID != lq.userID && ev.realUserID != lq.userID || lq.command != 0 && ev.Command != lq.command ||
-			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && ev.SetBy == "program" ||
+			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && (ev.SetBy == setByProgram || ev.SetBy == setByLinked) ||
 			ev.audit && !lq.audit || level < lq.minLevel {
 			continue
 		}

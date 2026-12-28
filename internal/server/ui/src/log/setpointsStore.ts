@@ -48,7 +48,7 @@ function roomsNow(): Map<string, string> {
 
 /** ofView reports whether a live row, which no server filtered, is of the view; room is its device's. */
 function ofView(r: SetpointRow, v: SetpointsView, room: string | undefined): boolean {
-  if (v.show === "no_program" && r.setBy === "program") return false;
+  if (v.show === "no_program" && (r.setBy === "program" || r.setBy === "linked")) return false;
   if (v.device && r.serial !== v.device && r.rf !== v.device) return false;
   return !v.room || room === v.room;
 }
