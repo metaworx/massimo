@@ -121,19 +121,116 @@ func TestTheBuiltInGuestAsksUnitsRead(t *testing.T) {
 	t.Parallel()
 	m := startMaker(t)
 	st := m.s.opts.Store
-	if _, err := st.AddRole(t.Context(), store.Role{Key: "warden", Capabilities: []string{"read", "setpoint", "guests"}}, 0); err != nil {
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "warden", Capabilities: []string{"read", "setpoint", "lock", "preferences", "notifications", "guests"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	hostess := m.r().key(t, m.r().user(t, "warden", "warden", 0))
 	const gus = `{"name":"gus","role":"guest"}`
-	if code, text := callAPI(t, m.ts, "POST", "/api/v1/users", hostess, gus); code != 403 || answerCode(text) != "role_beyond_yours" {
+	if code, text := callAPI(t, m.ts, "POST", "/api/v1/users", hostess, gus); !isRefusal(code, text, 403, "role_beyond_yours", `{"capability":["units.read"],"role":"guest"}`,
+		"the role guest has capabilities yours lacks: units.read") {
 		t.Errorf("a guest without units.read: %d %s", code, text)
 	}
-	if code, text := callAPI(t, m.ts, "PUT", "/api/v1/roles/warden", "secret", `{"capabilities":["read","setpoint","guests","units.read"]}`); code != 200 {
+	if code, text := callAPI(t, m.ts, "PUT", "/api/v1/roles/warden", "secret", `{"capabilities":["read","setpoint","lock","preferences","notifications","guests","units.read"]}`); code != 200 {
 		t.Fatalf("units.read given: %d %s", code, text)
 	}
 	if code, text := callAPI(t, m.ts, "POST", "/api/v1/users", hostess, gus); code != 201 {
 		t.Errorf("a guest with units.read: %d %s", code, text)
+	}
+}
+
+// A caller without roles is told what it lacks of a guest role alone: of
+// another role the answer has the status, code, params and text of one over a
+// role that is not there, the role's name aside. A holder of roles is told of
+// any role, until roles is switched off (D30-D).
+func TestBeyondYoursNamesByWhoMayReadRoles(t *testing.T) {
+	t.Parallel()
+	m := startMaker(t)
+	st := m.s.opts.Store
+	for _, r := range []store.Role{
+		{Key: "warden", Capabilities: []string{"read", "guests"}},
+		{Key: "reader", Capabilities: []string{"read", "guests", "roles"}},
+		{Key: "clerk", Capabilities: []string{"read", "audit"}},
+		{Key: "lodge", Guest: true, Capabilities: []string{"read", "lock"}},
+	} {
+		if _, err := st.AddRole(t.Context(), r, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warden := m.r().key(t, m.r().user(t, "warden", "warden", 0))
+	reader := m.r().key(t, m.r().user(t, "reader", "reader", 0))
+	refused := func(token, role, capability string) {
+		t.Helper()
+		params, text := `{"role":"`+role+`"}`, "the role "+role+" has capabilities yours lacks"
+		if capability != "" {
+			params = `{"capability":["` + strings.ReplaceAll(capability, ", ", `","`) + `"],"role":"` + role + `"}`
+			text += ": " + capability
+		}
+		code, out := callAPI(t, m.ts, "POST", "/api/v1/users", token, `{"name":"new1","role":"`+role+`"}`)
+		if !isRefusal(code, out, 403, "role_beyond_yours", params, text) {
+			t.Errorf("%s: %d %s, want %s", role, code, out, params)
+		}
+	}
+	// an unknown key, a role that is no guest role, built in or not
+	for _, role := range []string{"nobody", "manager", "clerk"} {
+		refused(warden, role, "")
+	}
+	refused(warden, "guest", "setpoint, units.read")
+	refused(warden, "lodge", "lock")
+	refused(reader, "clerk", "audit")
+	if err := st.SetCapabilityDisabled(t.Context(), "roles", true, 0); err != nil {
+		t.Fatal(err)
+	}
+	refused(reader, "clerk", "")
+}
+
+// A role_beyond_yours names the capabilities of the role that the caller's
+// lacks, in the order of capabilities and none besides, on every route that
+// answers it (D29-D): a user added, invited, changed or removed, its role
+// given, and its one-time code made.
+func TestBeyondYoursNamesWhatIsLacked(t *testing.T) {
+	t.Parallel()
+	r := newInviteRig(t)
+	for key, caps := range map[string][]string{
+		// a holder of guests that holds two capabilities the guest role lacks
+		"warden": {"read", "lock", "guests", "apartments"},
+		"pal":    {"read"},
+	} {
+		if _, err := r.st.AddRole(t.Context(), store.Role{Key: key, Guest: key == "pal", Capabilities: caps}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warden, _ := r.withSecond(t, "warden", "warden")
+	session := r.session(t, warden, true)
+	for _, u := range []store.User{{Name: "gus", Role: store.RoleGuest}, {Name: "pia", Role: "pal"}} {
+		if _, err := r.st.AddUser(t.Context(), u, "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		params = `{"capability":["setpoint","units.read"],"role":"guest"}`
+		text   = "the role guest has capabilities yours lacks: setpoint, units.read"
+	)
+	for _, c := range []struct{ what, method, path, body string }{
+		{"a user added", "POST", "/api/v1/users", `{"name":"new1","role":"guest"}`},
+		{"a user invited", "POST", "/api/v1/invitations", inviting("new2", []map[string]any{entry("a1", 1, 4)}, nil)},
+		{"the role given", "PUT", "/api/v1/users/pia", `{"role":"guest"}`},
+		{"a guest changed", "PUT", "/api/v1/users/gus", `{"display_name":"G"}`},
+		{"a guest removed", "DELETE", "/api/v1/users/gus", ""},
+		{"a guest's one-time code", "POST", "/api/v1/users/gus/second-factor/code", `{}`},
+	} {
+		if code, out := callAPI(t, r.ts, c.method, c.path, session, c.body); !isRefusal(code, out, 403, "role_beyond_yours", params, text) {
+			t.Errorf("%s: %d %s", c.what, code, out)
+		}
+	}
+}
+
+// A refusal that cannot name what is lacked, a role that moved while the
+// request ran, has no capability parameter.
+func TestBeyondYoursWithoutACapability(t *testing.T) {
+	t.Parallel()
+	status, body := refusalBody(t, roleMoved(store.RoleViewer))
+	if !isRefusal(status, body, 403, "role_beyond_yours", `{"role":"viewer"}`, "the role viewer has capabilities yours lacks") {
+		t.Errorf("%d %s", status, body)
 	}
 }
 
