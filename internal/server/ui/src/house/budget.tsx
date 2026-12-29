@@ -11,18 +11,18 @@
  * per Cube shown and per Cube with a choice or a run.
  */
 
-import { CEILING, usedPct, usePlan } from "./cost";
+import { CEILING, usedPct, useSharedPlan } from "./cost";
 import { requestOf, unsent } from "./selection";
 import { isLive, liveSerials, runOf } from "./store";
 
 /** BudgetLine is a Cube's budget: used and added, in percent, ceiling the run's limit, waits where a run waits at it. */
-export function BudgetLine({ name, used, added = 0, ceiling, waits }: { name: string; used: number | undefined; added?: number; ceiling: number; waits?: boolean }) {
+export function BudgetLine({ name, used, added = 0, ceiling, waits }: { name?: string; used: number | undefined; added?: number; ceiling: number; waits?: boolean }) {
   const now = Math.min(100, used ?? 0);
   const more = Math.max(0, Math.min(100 - now, added));
   const over = waits ? t("house.budget.waits") : added > 0 && (used ?? 0) + added > ceiling ? t("house.budget.over", { n: ceiling }) : "";
   return (
     <div class="budget-line">
-      <span class="budget-name">{name}</span>
+      {name && <span class="budget-name">{name}</span>}
       <svg class="budget-bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <rect class="budget-used" x="0" y="0" width={now} height="10" />
         <rect class="budget-add" x={now} y="0" width={more} height="10" />
@@ -40,7 +40,7 @@ export function BudgetLine({ name, used, added = 0, ceiling, waits }: { name: st
 /** CubeLine is a Cube's line of the strip: what its choices would add, as the server plans them. */
 function CubeLine({ serial }: { serial: string }) {
   const run = runOf(serial);
-  const { plan } = usePlan(serial, requestOf(serial));
+  const { plan } = useSharedPlan(serial, requestOf(serial));
   const waits = isLive(run) && run?.state === "waiting" && run.why === "budget";
   return (
     <BudgetLine name={cubeName(serial)} used={usedPct(serial)} added={plan?.cost_pct} ceiling={plan?.ceiling_pct ?? run?.ceiling_pct ?? CEILING} waits={waits} />

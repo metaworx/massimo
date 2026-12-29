@@ -13,17 +13,19 @@
  * by its own view (backups/).
  */
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ConfigRun, RunState } from "../api";
 import { Badge, Notice, StateLine } from "../shared/badge";
+import { Foldable } from "../shared/fold";
 import { can } from "../shared/me";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
+import { type Change, ChangeList } from "./changes";
 import { CEILING, type RunRequest, usedPct, usePlan } from "./cost";
 import { changedSince } from "./selection";
 import { abort, closeView, isLive, liveSerials, read, runOf, runs, send, type View } from "./store";
-import { fieldName, STATE_KIND, valueText } from "./words";
+import { lines, STATE_KIND } from "./words";
 
 /** How often the runs shown are read again: no event says a change of the budget alone. */
 const POLL_MS = 5000;
@@ -47,7 +49,10 @@ export function headText(run: ConfigRun, aborting: boolean): string {
     return t(key) + " " + done;
   }
   const parts = [done];
-  for (const [state, key] of [["unconfirmed", "house.tally.unconfirmed"], ["failed", "house.tally.failed"], ["unsent", "house.tally.unsent"], ["unknown", "house.tally.unknown"]] as const) {
+  for (const [state, key] of [
+    ["sent", "house.tally.sent"], ["partial", "house.tally.partial"], ["unconfirmed", "house.tally.unconfirmed"], ["failed", "house.tally.failed"],
+    ["skipped", "house.tally.skipped"], ["unsent", "house.tally.unsent"], ["unknown", "house.tally.unknown"],
+  ] as const) {
     const n = count(rooms, state);
     if (n) parts.push(t(key, { n }));
   }
@@ -63,42 +68,84 @@ function whyLine(run: ConfigRun): string {
   return run.state === "interrupted" ? t("house.why", { why }) : "";
 }
 
-/** values are what a room's run sets, each value once. */
-function values(r: Room): string {
-  return [...new Set(r.devices.flatMap((d) => d.changes.map((c) => fieldName(c.field) + " " + valueText(c.field, c.new))))].join("; ");
+/** How many lines of values a room shows before they are folded away. */
+const SHOWN = 4;
+
+/** values are what a room's run sets, each setting once. */
+function values(r: Room): Change[] {
+  const all = new Map(r.devices.flatMap((d) => d.changes.map((c) => [JSON.stringify([c.field, c.new]), { field: c.field, new: c.new }] as const)));
+  return [...all.values()];
 }
+
+/** Values are what a Retry would send to a room, a long list folded away. */
+function Values({ room }: { room: Room }) {
+  const [open, setOpen] = useState(false);
+  const list = values(room);
+  if (!list.length) return null;
+  if (lines(list).length <= SHOWN) return <ChangeList changes={list} />;
+  return (
+    <Foldable cls="house-values" open={open} onToggle={setOpen} summary={t("house.values", { n: list.length })}>
+      <ChangeList changes={list} />
+    </Foldable>
+  );
+}
+
+/** The states of a room of which nothing can have reached a device. */
+const NOTHING_SENT = new Set<RunState>(["waiting", "unsent", "skipped"]);
 
 /**
  * Again is a Retry or an Undo of the run that is over: a button with its
- * cost, which the plan says, none where the plan has nothing to send; the
- * plan changed meanwhile is made again and said.
+ * cost, which the plan says, none where the plan has nothing to send. A
+ * plan that cannot be made says why and offers to ask again; one changed
+ * meanwhile is made again and said. sent is told once it is started.
  */
-function Again({ serial, request, stamp, cls, label }: {
+function Again({ serial, request, stamp, cls, label, name, sent }: {
   serial: string;
   request: Extract<RunRequest, { of: string }>;
   stamp: string;
   cls: string;
   label: (cost: number) => string;
+  name?: (cost: number) => string;
+  sent: () => void;
 }) {
   const [turn, setTurn] = useState(0);
   const [error, setError] = useState("");
-  const { plan } = usePlan(serial, request, stamp + turn);
+  const planned = usePlan(serial, request, stamp + " " + turn);
   const busy = useBusy();
-  if (!plan) return error ? <StateLine text={error} ok={false} cls="small" role="alert" /> : null;
-  const used = usedPct(serial) ?? plan.duty_cycle_pct;
+  const button = useRef<HTMLButtonElement>(null);
+  const refused = useRef(false);
+  // a refused press: the button, off while it was sent, takes the focus back
+  useLayoutEffect(() => {
+    if (busy.busy || !refused.current) return;
+    refused.current = false;
+    button.current?.focus();
+  });
+  const { plan } = planned;
+  if (!plan) {
+    if (!planned.error || planned.code === "config_nothing_to_send") return null;
+    return (
+      <div class="house-again">
+        <StateLine text={planned.error} ok={false} cls="small" role="alert" />
+        <button type="button" class="house-replan" onClick={() => setTurn((n) => n + 1)}>{t("house.askAgain")}</button>
+      </div>
+    );
+  }
+  const used = usedPct(serial);
   return (
     <div class="house-again">
-      <button type="button" {...busyProps(cls, busy.busy)} onClick={() => busy.run(async () => {
+      <button ref={button} type="button" {...busyProps(cls, busy.busy)} aria-label={name?.(plan.cost_pct)} onClick={() => busy.run(async () => {
         setError("");
         try {
           await send(serial, request, plan);
+          sent();
         } catch (e) {
+          refused.current = true;
           const changed = (e as Error & { code?: string }).code === "config_plan_changed";
           setError(changed ? t("house.review.replanned") : (e as Error).message);
           if (changed) setTurn((n) => n + 1);
         }
       })}>{label(plan.cost_pct)}</button>
-      {used + plan.cost_pct > plan.ceiling_pct && <p class="muted small">{t("house.review.waits", { total: used + plan.cost_pct, n: plan.ceiling_pct })}</p>}
+      {used !== undefined && used + plan.cost_pct > plan.ceiling_pct && <p class="muted small">{t("house.review.waits", { total: used + plan.cost_pct, n: plan.ceiling_pct })}</p>}
       {!!plan.changed?.length && <p class="muted small">{tn("house.leftAlone", plan.changed.length)}</p>}
       <StateLine text={error} ok={false} cls="small" role="alert" />
     </div>
@@ -122,7 +169,7 @@ export function AbortButton({ serial, done }: { serial: string; done?: (error: s
           } catch (e) {
             error = (e as Error).message;
           }
-          ask.done(false);
+          ask.done(!!error); // refused, the focus goes back to Abort
           done?.(error);
         }} />
       )}
@@ -142,18 +189,21 @@ function CubePart({ serial }: { serial: string }) {
     return (
       <section class="house-cube" aria-label={name}>
         <h4>{name}</h4>
-        <p class="muted small">{t(run ? "house.restoreElsewhere" : "house.noRun")}</p>
+        <p class="muted small">{t(!run ? "house.noRun" : isLive(run) ? "house.restoreElsewhere" : "house.restoreOver")}</p>
       </section>
     );
   }
   const rooms = run.rooms || [];
   const why = whyLine(run);
   const manage = can("configure");
-  const stamp = (run.id || "") + run.state;
+  // the plans of Retry and Undo are of the rooms as they are: asked again where one's state changes
+  const stamp = [run.id, run.state, ...rooms.map((r) => r.state)].join();
+  const headFocus = () => head.current?.focus();
+  const undoable = rooms.some((r) => !NOTHING_SENT.has(r.state));
   return (
     <section class="house-cube" aria-label={name}>
       <h4>{name}</h4>
-      <BudgetLine name={name} used={usedPct(serial)} ceiling={run.ceiling_pct ?? CEILING} waits={run.state === "waiting" && run.why === "budget"} />
+      <BudgetLine used={usedPct(serial)} ceiling={run.ceiling_pct ?? CEILING} waits={run.state === "waiting" && run.why === "budget"} />
       <p ref={head} class="house-head" role="status" tabIndex={-1}>{headText(run, aborting)}</p>
       {why && <p class="small house-why">{why}</p>}
       {run.started && <p class="muted small">{t(run.by ? "restore.startedBy" : "restore.started", { when: fmtWhen(run.started), by: run.by || "" })}</p>}
@@ -168,8 +218,13 @@ function CubePart({ serial }: { serial: string }) {
               {skipped && <span class="muted small">{skipped}</span>}
               {!live && manage && run.id && RETRY.has(r.state) && (changedSince(serial, r)
                 ? <span class="muted small house-changed">{t("house.changedSince")}</span>
-                : <Again serial={serial} stamp={stamp} cls="house-retry" request={{ of: run.id, action: "retry", room_id: r.room_id }}
-                  label={(cost) => t("house.retry", { room, values: values(r), cost })} />)}
+                : (
+                  <>
+                    <Values room={r} />
+                    <Again serial={serial} stamp={stamp} cls="house-retry" request={{ of: run.id, action: "retry", room_id: r.room_id }}
+                      label={(cost) => t("house.retry", { cost })} name={(cost) => t("house.retryRoom", { room, cost })} sent={headFocus} />
+                  </>
+                ))}
             </li>
           );
         })}
@@ -181,12 +236,12 @@ function CubePart({ serial }: { serial: string }) {
         <div class="actions">
           <AbortButton serial={serial} done={(refused) => {
             setError(refused);
-            head.current?.focus();
+            if (!refused) headFocus(); // refused, the button keeps it
           }} />
         </div>
       )}
-      {!live && manage && run.id && run.kind === "send" && (
-        <Again serial={serial} stamp={stamp} cls="house-undo" request={{ of: run.id, action: "undo" }} label={(cost) => t("house.undo", { cost })} />
+      {!live && manage && run.id && run.kind === "send" && undoable && (
+        <Again serial={serial} stamp={stamp} cls="house-undo" request={{ of: run.id, action: "undo" }} label={(cost) => t("house.undo", { cost })} sent={headFocus} />
       )}
     </section>
   );
@@ -211,7 +266,7 @@ export function Progress({ v }: { v: Extract<View, { kind: "progress" }> }) {
     <div class="house-progress">
       {v.serials.map((s) => <CubePart key={s} serial={s} />)}
       <p class="muted small">{t("house.confirmedMeans")}</p>
-      <div class="actions">
+      <div class="actions house-foot">
         <button ref={close} type="button" class="house-close" onClick={closeView}>{t("action.close")}</button>
       </div>
     </div>

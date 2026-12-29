@@ -31,7 +31,8 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RunChange } from "../house/cost";
 import { useLock } from "../house/lock";
-import { review, show } from "../house/store";
+import { isLive, review, runOf, show } from "../house/store";
+import { RADIATOR_ONLY } from "../house/selection";
 import type { Draft } from "../shared/field";
 import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
@@ -252,9 +253,6 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   );
 }
 
-/** The settings only a radiator thermostat holds, which a room without one does not take. */
-const RADIATOR_ONLY = new Set<string>(["window_open_minutes", ...VALVE_FIELDS]);
-
 /**
  * copyChanges are the plan's changes of the Copy tab: for each room chosen
  * the stored settings of this room that are asked for, what they lack left
@@ -295,6 +293,10 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const what = cs.copyWhat;
   const changes = copyChanges(cs, chosenRooms, what);
   const lock = useLock(room.cubeSerial);
+  // the Cube's run of settings, going or over, whose progress or result, Retry and Undo open from here
+  const run = runOf(room.cubeSerial);
+  const held = !!run?.id && run.kind !== "restore";
+  const result = useRef<HTMLButtonElement>(null);
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (cs.sending || lock.locked || !changes.length) return;
@@ -304,6 +306,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       sent: () => {
         cs.copyRooms = [];
       },
+      back: () => result.current?.focus(),
     });
   };
   return (
@@ -319,8 +322,14 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
         cs.copyWhat = chosen;
       }} options={[["temps", t("copy.temps")], ["program", t("copy.program"), !cs.program], ["radiator", t("copy.radiator")]]} />
       <FormFooter cancel={() => closeConfig(room)} submit={t("copy.review")} off={!changes.length || !cs.cfg?.source} locked={lock.locked ? lock.press : undefined} />
+      {!!chosenRooms.length && !!what.length && !changes.length && cs.cfg?.source && !(what.includes("program") && !cs.program) && <p class="muted small copy-nothing">{t("copy.nothingApplies")}</p>}
       {lock.hint}
-      {lock.locked && <button type="button" class="copy-progress" onClick={() => show(room.cubeSerial)}>{t("house.showProgress")}</button>}
+      {held && (
+        <button ref={result} type="button" class="copy-result" onClick={(ev) => {
+          const button = ev.currentTarget;
+          show([room.cubeSerial], () => button.focus());
+        }}>{t(isLive(run) ? "house.showProgress" : "house.tray.result")}</button>
+      )}
     </form>
   );
 }

@@ -59,9 +59,13 @@ export function useLock(serial: string): Lock {
         } },
         { type: "default", cls: "confirm-yes", label: t("house.showProgress"), press: () => {
           setAsked(false);
-          // a restore is shown where it was started, on Cube settings
-          if (restore) pagesPart.showView("cube");
-          else show(serial);
+          // a restore is shown where it was started, on that Cube's settings
+          if (restore) {
+            if (state.serial !== serial) selectCube(serial);
+            pagesPart.showView("cube");
+          } else {
+            show([serial], () => button.current?.focus());
+          }
         } },
       ]} />
     ) : null,

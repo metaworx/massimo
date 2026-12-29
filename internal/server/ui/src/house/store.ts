@@ -31,13 +31,15 @@ export const runs = liveMap(() => ({ run: null as ConfigRun | null, aborting: ""
 
 /** The dialog shown: the review of what is to be sent, or the progress of the runs of serials and of any other that goes. */
 export type View =
-  | { kind: "review"; items: ReviewItem[]; fromSelection?: boolean; sent?: (serial: string) => void }
-  | { kind: "progress"; serials: string[] };
+  | { kind: "review"; items: ReviewItem[]; fromSelection?: boolean; sent?: (serial: string) => void; back?: () => void }
+  | { kind: "progress"; serials: string[]; back?: () => void };
 
 /** What a review asks to be sent to one Cube. */
 export interface ReviewItem {
   serial: string;
   request: RunRequest;
+  /** The settings chosen for a device itself, as "<radio address> <field>", which it does not lose by surprise. */
+  chosen?: Set<string>;
 }
 
 export const view = signal<View | null>(null);
@@ -156,29 +158,56 @@ export function loaded(cubesLoaded: unknown): void {
 
 let timer: number | undefined;
 
-/** missed are the Cubes whose run goes and whose events may not come. */
+/** How often a run over with rooms still sent is read again, at most. */
+const SENT_POLLS = 30;
+
+/** Per run id, the reads made since it ended with rooms still sent. */
+const sentPolls = new Map<string, number>();
+
+/** settling says whether a run that is over still has a room sent whose confirmation is worth reading for. */
+function settling(run: ConfigRun | null): boolean {
+  return !!run && !isLive(run) && !!run.rooms?.some((r) => r.state === "sent") && (sentPolls.get(run.id || "") || 0) < SENT_POLLS;
+}
+
+/** missed are the Cubes whose run goes, or has rooms still sent, and whose events may not come. */
 function missed(): string[] {
-  return liveSerials().filter((s) => !state.eventsOpen || (oneCube.peek() && s !== state.serial));
+  return state.cubes.map((c) => c.serial).filter((s) => {
+    const run = runOf(s);
+    return (isLive(run) || settling(run)) && (!state.eventsOpen || (oneCube.peek() && s !== state.serial));
+  });
 }
 
 /** arm sets the next read of the runs whose events cannot come, where there is one and none waits already. */
-function arm(): void {
+export function arm(): void {
   if (timer !== undefined || !missed().length) return;
   timer = window.setTimeout(async () => {
     timer = undefined;
-    await Promise.all(missed().map(read));
+    const due = missed();
+    for (const s of due) {
+      const run = runOf(s);
+      if (run && settling(run)) sentPolls.set(run.id || "", (sentPolls.get(run.id || "") || 0) + 1);
+    }
+    await Promise.all(due.map(read));
     arm();
   }, POLL_MS);
 }
 
-/** show opens the progress of the runs of serials, and of every run that goes. */
-export function show(...serials: string[]): void {
-  view.value = { kind: "progress", serials: [...new Set([...serials, ...liveSerials()])] };
+/**
+ * show opens the progress of the runs of serials, and of every run that
+ * goes; back puts the focus, once it is closed, where what opened it
+ * cannot take it back by itself.
+ */
+export function show(serials: string[], back?: () => void): void {
+  view.value = { kind: "progress", serials: [...new Set([...serials, ...liveSerials()])], back };
 }
 
-/** closeView closes the dialog shown. */
+/** closeView closes the dialog shown, as the user closes it. */
 export function closeView(): void {
+  const back = view.peek()?.back;
+  const kind = view.peek()?.kind;
   view.value = null;
+  // after the dialog is closed; a review closed goes back to its button by the browser
+  if (back && kind === "progress") window.setTimeout(back);
 }
 
 /** review opens the review of items. */
@@ -212,12 +241,14 @@ function starting(id: string, plan: ConfigPlan, kind: ConfigRun["kind"]): Config
  */
 export async function send(serial: string, request: RunRequest, plan: ConfigPlan): Promise<string> {
   const n = session();
+  const seq = ++readsOf(serial).asked;
   const res = await api<{ id: string }>("POST", cubePath(serial) + "/config/run?plan=" + encodeURIComponent(plan.plan), request);
   if (!stillSession(n)) return "";
-  // over any read still on its way, which was asked before the run was there
   const r = readsOf(serial);
-  r.taken = ++r.asked;
   const old = runs.of(serial).run;
+  // a read asked after the start and answered before it knows the run better than the plan does
+  if (seq < r.taken && old?.id === res.id) return res.id;
+  r.taken = ++r.asked; // over any read still on its way
   const kind = "action" in request ? (request.action === "undo" ? "undo" : old?.kind) : "send";
   // a retry goes on with the run held: its rooms stay
   take(serial, "action" in request && request.action === "retry" && old ? { ...old, state: "running", why: undefined } : starting(res.id, plan, kind));
@@ -228,12 +259,17 @@ export async function send(serial: string, request: RunRequest, plan: ConfigPlan
 /** abort aborts the Cube's run; a refusal is thrown, and the run read again. */
 export async function abort(serial: string): Promise<void> {
   const n = session();
+  // ordered with the reads: this answer is dropped where one asked later has come, and one asked earlier after it
+  const seq = ++readsOf(serial).asked;
   try {
     const r = await api<ConfigRun>("DELETE", cubePath(serial) + "/config/run");
     if (!stillSession(n)) return;
-    const entry = runs.of(serial);
-    entry.aborting = r.id || "";
-    take(serial, r); // it may still say running: the room being sent finishes
+    runs.of(serial).aborting = r.id || "";
+    if (seq >= readsOf(serial).taken) {
+      readsOf(serial).taken = seq;
+      take(serial, r); // it may still say running: the room being sent finishes
+    }
+    await read(serial);
   } catch (e) {
     if (stillSession(n)) await read(serial);
     throw e;
@@ -244,6 +280,7 @@ export async function abort(serial: string): Promise<void> {
 export function forgetRuns(): void {
   known.clear();
   reads.clear();
+  sentPolls.clear();
   runs.clear();
   view.value = null;
   if (timer !== undefined) window.clearTimeout(timer);

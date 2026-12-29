@@ -2103,6 +2103,7 @@ async function connectEvents() {
     es.close();
     state.events = null;
     state.eventsOpen = false;
+    MassimoParts.house.streamClosed();
     loadCubes().catch(() => {});
     retryEvents(gen);
   };

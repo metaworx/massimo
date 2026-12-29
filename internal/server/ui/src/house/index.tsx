@@ -17,7 +17,10 @@ import { mounter, register } from "../shared/region";
 import { Progress } from "./progress";
 import { Review } from "./review";
 import { forgetSelection } from "./selection";
-import { closeView, forgetRuns, isLive, loaded, resynced, runEvent, runOf, view } from "./store";
+import { forgetPlans } from "./cost";
+import { useLock } from "./lock";
+import { setSettingsLock } from "../shared/held";
+import { arm, closeView, forgetRuns, isLive, loaded, resynced, runEvent, runOf, view } from "./store";
 
 /** Host is the dialog, open while there is a view. */
 function Host() {
@@ -35,15 +38,26 @@ function Host() {
 const mount = mounter("house-runs", () => <Host />);
 
 /** What the plain code calls of the runs. */
-const housePart = { runEvent, resynced, loaded, signInAsked: closeView };
+const housePart = {
+  runEvent,
+  resynced,
+  loaded,
+  /** The stream closed: what its events would have said is read on a timer. */
+  streamClosed: arm,
+  signInAsked: () => {
+    view.value = null; // the card takes the focus
+  },
+};
 
 export type HousePart = typeof housePart;
 
 register("house", housePart);
+setSettingsLock(useLock); // what shared/ offers while a Cube is locked
 mount();
 
 /** signedOut forgets every run and choice and closes the dialog. */
 export function signedOut(): void {
   forgetRuns();
+  forgetPlans();
   forgetSelection();
 }

@@ -21,10 +21,12 @@ import { cubePath } from "../shared/path";
 import { busyProps } from "../shared/question";
 import { session, stillSession } from "../shared/session";
 import { BudgetLine } from "./budget";
-import { planRun } from "./cost";
+import { ChangeList } from "./changes";
+import { planRun, usedPct } from "./cost";
 import { lockWords } from "./lock";
+import { type Choice, discard, gone } from "./selection";
 import { closeView, lockOf, type ReviewItem, send, show, type View, view } from "./store";
-import { fieldName, valueText } from "./words";
+import { fieldName, fieldNames, valueText } from "./words";
 
 /** What the review read of a Cube. */
 interface Read {
@@ -61,14 +63,14 @@ function roomValue(value: Record<string, unknown> | undefined, field: string): u
   return value?.[field];
 }
 
-/** losses are the lines of the devices whose own value, another than their room's, a write to the room replaces. */
-function losses(serial: string, plan: ConfigPlan, overview: ConfigOverview): { key: string; device: string; what: string }[] {
+/** losses are the lines of the devices whose own value, another than their room's, a write nobody chose for them replaces. */
+function losses(serial: string, plan: ConfigPlan, overview: ConfigOverview, chosen?: Set<string>): { key: string; device: string; what: string }[] {
   return plan.rooms.flatMap((r) => {
     const n = namesOf(serial, overview, r.room_id);
     return r.devices.flatMap((d) => {
       const own = d.changes.filter((c) => {
         const room = roomValue(n.room?.value as Record<string, unknown> | undefined, c.field);
-        return room !== undefined && c.old !== null && JSON.stringify(c.old) !== JSON.stringify(room);
+        return !chosen?.has(d.rf_address + " " + c.field) && room !== undefined && c.old !== null && JSON.stringify(c.old) !== JSON.stringify(room);
       });
       if (!own.length) return [];
       return [{ key: d.rf_address, device: n.deviceName(d.rf_address), what: own.map((c) => fieldName(c.field) + " " + valueText(c.field, c.old)).join("; ") }];
@@ -76,31 +78,35 @@ function losses(serial: string, plan: ConfigPlan, overview: ConfigOverview): { k
   });
 }
 
-/** Changes are a room's changes, the same change of several devices once. */
-function Changes({ devices, deviceName }: { devices: ConfigPlan["rooms"][number]["devices"]; deviceName: (rf: string) => string }) {
-  const lines = new Map<string, { field: string; old: unknown; new: unknown; who: string[] }>();
+/** Changes are a room's changes under the devices they are of, those with the same ones together; a room of one thermostat names none. */
+function Changes({ devices, deviceName, one }: { devices: ConfigPlan["rooms"][number]["devices"]; deviceName: (rf: string) => string; one: boolean }) {
+  const groups = new Map<string, { who: string[]; changes: (typeof devices)[number]["changes"] }>();
   for (const d of devices) {
-    for (const c of d.changes) {
-      const key = JSON.stringify([c.field, c.old, c.new]);
-      const line = lines.get(key) || { ...c, who: [] };
-      line.who.push(deviceName(d.rf_address));
-      lines.set(key, line);
-    }
+    const key = JSON.stringify(d.changes.map((c) => [c.field, c.old, c.new]));
+    const group = groups.get(key) || { who: [], changes: d.changes };
+    group.who.push(deviceName(d.rf_address));
+    groups.set(key, group);
   }
   return (
-    <ul class="house-changes small">
-      {[...lines].map(([key, l]) => (
-        <li key={key}>
-          <span class="muted">{l.who.join(", ")}: </span>
-          {fieldName(l.field)}: {valueText(l.field, l.old)} → <strong>{valueText(l.field, l.new)}</strong>
-        </li>
+    <>
+      {[...groups].map(([key, g]) => (
+        <div key={key} class="house-device">
+          {(!one || groups.size > 1) && <h6>{g.who.join(", ")}</h6>}
+          <ChangeList changes={g.changes} />
+        </div>
       ))}
-    </ul>
+    </>
   );
 }
 
+/** leftWords says that a chosen device is in its room no more. */
+export function leftWords(c: Choice): string {
+  const d = [...roomsOfCube(c.serial).flatMap((r) => r.devices), ...unlistedOfCube(c.serial)].find((x) => x.rf_address === c.rf);
+  return t("house.left", { device: d ? deviceName(d) : c.rf, room: roomOfCube(c.serial, c.room)?.name || String(c.room), setting: fieldName(c.field) });
+}
+
 /** CubePart is the review of one Cube. */
-function CubePart({ serial, r }: { serial: string; r: Read | undefined }) {
+function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undefined; chosen?: Set<string>; left: Choice[] }) {
   const name = cubeName(serial);
   const locked = lockOf(serial);
   const body = () => {
@@ -108,38 +114,48 @@ function CubePart({ serial, r }: { serial: string; r: Read | undefined }) {
     if (!r) return <p class="muted small">{t("house.loading")}</p>;
     const { plan, overview } = r;
     if (!plan || !overview) return <StateLine text={r.error} ok={false} cls="small" role="alert" />;
-    const total = plan.duty_cycle_pct + plan.cost_pct;
+    // a budget the Cube never reported is not "0 %"
+    const known = usedPct(serial) === undefined ? undefined : plan.duty_cycle_pct;
+    const total = (known ?? 0) + plan.cost_pct;
     const wakeups = plan.rooms.reduce((n, x) => n + x.wakeups, 0);
     const radiograms = plan.rooms.reduce((n, x) => n + x.radiograms, 0);
     const silent: { key: string; device: OverviewDevice }[] = plan.rooms.flatMap((x) => (namesOf(serial, overview, x.room_id).room?.devices || [])
       .filter((d) => d.silent).map((d) => ({ key: d.rf_address, device: d })));
+    // the settings left out, those of the same devices together: a device's name once for them
     const equal = new Map<string, string[]>();
     for (const e of plan.equal) {
       const d = overview.rooms.flatMap((x) => x.devices).find((x) => x.rf_address === e.rf_address);
       equal.set(e.field, [...(equal.get(e.field) || []), d?.name || e.rf_address]);
     }
+    const same = new Map<string, string[]>();
+    for (const [field, who] of equal) {
+      const key = who.join(", ");
+      same.set(key, [...(same.get(key) || []), field]);
+    }
     return (
       <>
         {r.replanned && <Notice role="alert" text={t("house.review.replanned")} />}
         {r.error && <StateLine text={r.error} ok={false} cls="small" role="alert" />}
-        <BudgetLine name={name} used={plan.duty_cycle_pct} added={plan.cost_pct} ceiling={plan.ceiling_pct} />
-        {losses(serial, plan, overview).map((l) => <Notice key={l.key} cls="house-loses" text={t("house.review.loses", { device: l.device, what: l.what })} />)}
+        <BudgetLine used={known} added={plan.cost_pct} ceiling={plan.ceiling_pct} />
+        {losses(serial, plan, overview, chosen).map((l) => <Notice key={l.key} cls="house-loses" text={t("house.review.loses", { device: l.device, what: l.what })} />)}
         {plan.rooms.map((x) => {
           const n = namesOf(serial, overview, x.room_id);
           return (
             <div key={x.room_id} class="house-room">
-              <p class="house-room-name">{n.name}</p>
-              <Changes devices={x.devices} deviceName={n.deviceName} />
+              <h5 class="house-room-name">{n.name}</h5>
+              <Changes devices={x.devices} deviceName={n.deviceName} one={(n.room?.devices.length || 0) < 2} />
             </div>
           );
         })}
         {!!equal.size && (
-          <p class="muted small house-equal">{t("house.review.equal", { list: [...equal].map(([f, who]) => fieldName(f) + " (" + who.join(", ") + ")").join("; ") })}</p>
+          <p class="muted small house-equal">{t("house.review.equal", { list: [...same].map(([who, fields]) => fieldNames(fields) + " (" + who + ")").join("; ") })}</p>
         )}
         {silent.map((s) => (
           <Notice key={s.key} cls="house-silent" text={t(s.device.out_of_date ? "house.review.outOfDate" : "house.review.silent", { device: s.device.name || s.key })} />
         ))}
-        <p class="small house-cost">{t("house.review.cost", { wakeups: tn("house.wakeups", wakeups), radiograms: tn("house.radiograms", radiograms), cost: plan.cost_pct, now: plan.duty_cycle_pct })}</p>
+        <p class="small house-cost">
+          {t(known === undefined ? "house.review.costUnknown" : "house.review.cost", { wakeups: tn("house.wakeups", wakeups), radiograms: tn("house.radiograms", radiograms), cost: plan.cost_pct, now: plan.duty_cycle_pct })}
+        </p>
         <p class="muted small">{t("house.review.ceiling", { n: plan.ceiling_pct })}</p>
         {total > plan.ceiling_pct && <Notice cls="house-waits" text={t("house.review.waits", { total, n: plan.ceiling_pct })} />}
         <p class="muted small house-backup">{t(plan.backup ? "house.review.backup" : "house.review.noBackup", { cost: plan.cost_pct })}</p>
@@ -150,6 +166,12 @@ function CubePart({ serial, r }: { serial: string; r: Read | undefined }) {
     <section class="house-cube" aria-label={name}>
       <h4>{name}</h4>
       {locked && !r?.sent && <Notice cls="house-held" text={lockWords(serial)} />}
+      {!r?.sent && left.map((c) => (
+        <div key={c.rf + c.field} class="house-left">
+          <Notice text={leftWords(c)} />
+          <button type="button" class="house-left-remove" onClick={() => discard(c)}>{t("house.removeChoice")}</button>
+        </div>
+      ))}
       {body()}
     </section>
   );
@@ -196,12 +218,12 @@ export function Review({ v }: { v: Extract<View, { kind: "review" }> }) {
     }
     setBusy(false);
     // closed meanwhile, it stays closed: the run goes on, and its end is said
-    if (!left && started.length && view.peek() === v) show(...started);
+    if (!left && started.length && view.peek() === v) show(started, v.back);
   };
   return (
     <div class="house-review">
-      {v.items.map((i) => <CubePart key={i.serial} serial={i.serial} r={read[i.serial]} />)}
-      <div class="actions">
+      {v.items.map((i) => <CubePart key={i.serial} serial={i.serial} r={read[i.serial]} chosen={i.chosen} left={v.fromSelection ? gone(i.serial) : []} />)}
+      <div class="actions house-foot">
         <button ref={cancel} type="button" class="house-cancel" onClick={closeView}>{t("action.cancel")}</button>
         <button type="button" {...busyProps("house-send primary", busy, !ready.length)} onClick={() => void sendAll()}>{t("house.review.send")}</button>
       </div>

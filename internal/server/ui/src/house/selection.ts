@@ -13,7 +13,8 @@
  */
 
 import { effect, signal } from "@preact/signals";
-import type { ConfigRun, RunState } from "../api";
+import { me } from "../shared/me";
+import type { ConfigRun, Device, RunState } from "../api";
 import type { RunChange, RunRequest } from "./cost";
 import { isLive, runOf } from "./store";
 
@@ -29,27 +30,47 @@ export interface Choice {
 
 const KEY = "massimo.house.selection";
 
+/** What the tab keeps: whose choices they are, and the choices. */
+interface Kept {
+  user: string;
+  choices: Choice[];
+}
+
 /** A browser that keeps nothing for the tab keeps the choices in the page alone. */
-function stored(): Choice[] {
+function stored(): Kept | null {
   try {
-    const v = JSON.parse(sessionStorage.getItem(KEY) || "[]");
-    return Array.isArray(v) ? v : [];
+    const v = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    return v && typeof v.user === "string" && Array.isArray(v.choices) ? v : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-export const choices = signal<Choice[]>(stored());
+export const choices = signal<Choice[]>([]);
+
+/** Whose the choices in the page are; null before anyone is known. */
+let owner: string | null = null;
 
 function keep(next: Choice[]): void {
   choices.value = next;
   try {
-    if (next.length) sessionStorage.setItem(KEY, JSON.stringify(next));
+    if (next.length && owner !== null) sessionStorage.setItem(KEY, JSON.stringify({ user: owner, choices: next } satisfies Kept));
     else sessionStorage.removeItem(KEY);
   } catch {
     // the page's own copy serves
   }
 }
+
+// the tab's choices are its user's: taken up once who is in is known, dropped for another
+effect(() => {
+  const who = me.value;
+  if (!who) return;
+  const user = who.user?.name || "";
+  if (owner === user) return;
+  owner = user;
+  const kept = stored();
+  keep(kept?.user === user ? kept.choices : []);
+});
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -88,6 +109,30 @@ export function reset(): void {
 /** forgetSelection takes away every choice, at a sign-out. */
 export function forgetSelection(): void {
   keep([]);
+  owner = null;
+}
+
+/** inRoom are the room's devices and its virtual wall thermostat, which the page keeps apart: a room is written only where every one of them was chosen. */
+function inRoom(serial: string, room: number): Device[] {
+  const r = roomOfCube(serial, room);
+  return r ? [...r.devices, ...(r.vwt ? [r.vwt] : [])] : [];
+}
+
+/** left says whether the choice's device is in its room no more; not for a Cube whose rooms the page does not hold. */
+function left(c: Choice): boolean {
+  if (!roomsOfCube(c.serial).length) return false;
+  return !roomOfCube(c.serial, c.room)?.devices.some((d) => d.rf_address === c.rf);
+}
+
+/** gone are the Cube's choices whose device has left its room, which no plan takes. */
+export function gone(serial: string): Choice[] {
+  return unsent().filter((c) => c.serial === serial && left(c));
+}
+
+/** discard takes one choice away. */
+export function discard(choice: Choice): void {
+  const is = at(choice.serial, choice.rf, choice.field);
+  keep(choices.peek().filter((c) => !is(c)));
 }
 
 /** unsent are the choices no run is sending. */
@@ -95,20 +140,68 @@ export function unsent(): Choice[] {
   return choices.value.filter((c) => !isSending(c));
 }
 
-/** requestOf is the plan's request of the Cube's choices not being sent, null where it has none. */
-export function requestOf(serial: string): RunRequest | null {
-  const changes = new Map<string, RunChange>();
-  for (const c of unsent()) {
-    if (c.serial !== serial) continue;
-    let change = changes.get(c.room + " " + c.rf);
-    if (!change) changes.set(c.room + " " + c.rf, change = { room_id: c.room, rf_address: c.rf, set: {} });
-    if (c.field.startsWith("program.")) {
-      change.set.program = { ...(change.set.program as object | undefined), [c.field.slice("program.".length)]: c.value };
-    } else {
-      change.set[c.field] = c.value;
-    }
+/** The settings only a radiator thermostat holds. */
+export const RADIATOR_ONLY = new Set(["window_open_minutes", "decalc_day", "decalc_hour", "max_valve_pct", "valve_offset_pct"]);
+
+/** takes says whether a thermostat of the type holds the setting. */
+function takes(type: string, field: string): boolean {
+  if (field === "display_actual") return type === "wall_thermostat";
+  return type !== "wall_thermostat" || !RADIATOR_ONLY.has(field);
+}
+
+/** setOf is a change's set of fields, a week programme's days together. */
+function setOf(fields: [string, unknown][]): Record<string, unknown> {
+  const set: Record<string, unknown> = {};
+  for (const [field, value] of fields) {
+    if (field.startsWith("program.")) set.program = { ...(set.program as object | undefined), [field.slice("program.".length)]: value };
+    else set[field] = value;
   }
-  return changes.size ? { changes: [...changes.values()] } : null;
+  return set;
+}
+
+/**
+ * changesOf are a room's changes: a value chosen alike for every
+ * thermostat of the room that holds the setting is written once for the
+ * room, which keeps the request short; the rest per device.
+ */
+function changesOf(serial: string, room: number, list: Choice[]): RunChange[] {
+  const thermostats = inRoom(serial, room).filter(isThermostat);
+  const whole: [string, unknown][] = [];
+  const own = new Map<string, [string, unknown][]>();
+  const alike = new Map<string, Choice[]>();
+  for (const c of list) {
+    const key = JSON.stringify([c.field, c.value]);
+    alike.set(key, [...(alike.get(key) || []), c]);
+  }
+  for (const some of alike.values()) {
+    const { field, value } = some[0];
+    const holders = thermostats.filter((d) => takes(d.type, field));
+    // an offset is a device's alone (config_field_not_for_room)
+    if (field !== "temp_offset" && holders.length > 1 && holders.every((d) => some.some((c) => c.rf === d.rf_address))) {
+      whole.push([field, value]);
+      continue;
+    }
+    for (const c of some) own.set(c.rf, [...(own.get(c.rf) || []), [field, value]]);
+  }
+  return [
+    ...(whole.length ? [{ room_id: room, set: setOf(whole) }] : []),
+    ...[...own].map(([rf, fields]) => ({ room_id: room, rf_address: rf, set: setOf(fields) })),
+  ];
+}
+
+/** requestOf is the plan's request of the Cube's choices not being sent, those of a device that left its room left out; null where there are none. */
+export function requestOf(serial: string): RunRequest | null {
+  const rooms = new Map<number, Choice[]>();
+  for (const c of unsent()) {
+    if (c.serial === serial && !left(c)) rooms.set(c.room, [...(rooms.get(c.room) || []), c]);
+  }
+  const changes = [...rooms].flatMap(([room, list]) => changesOf(serial, room, list));
+  return changes.length ? { changes } : null;
+}
+
+/** chosenOf are the Cube's choices as "<radio address> <field>". */
+export function chosenOf(serial: string): Set<string> {
+  return new Set(unsent().filter((c) => c.serial === serial).map((c) => c.rf + " " + c.field));
 }
 
 /** changedSince says whether a choice for a device of the run's room differs from what the run set. */

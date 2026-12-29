@@ -37,10 +37,59 @@ export function fieldName(field: string): string {
   return field.startsWith(DAY) ? t("day." + field.slice(DAY.length)) : t(FIELD_KEYS[field] || field);
 }
 
+/** The days in the order a week is read. */
+const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+
+/** A line of a list of changes: a setting, or the days that change alike (days, as day keys or "from–to" runs). */
+export interface Line {
+  field: string;
+  old?: unknown;
+  new: unknown;
+  days?: string[];
+}
+
+/** runs joins three or more days in a row into "from–to". */
+function runs(days: string[]): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < days.length) {
+    let j = i;
+    while (j + 1 < days.length && WEEK.indexOf(days[j + 1]) === WEEK.indexOf(days[j]) + 1) j++;
+    if (j - i >= 2) out.push(days[i] + "–" + days[j]);
+    else out.push(...days.slice(i, j + 1));
+    i = j + 1;
+  }
+  return out;
+}
+
+/** dayName is a day's short name, or a run's two. */
+export function dayName(days: string): string {
+  return days.split("–").map((d) => t("dayShort." + d)).join("–");
+}
+
+/** lines are the changes as listed: the days with the same old and the same new programme in one line, in the week's order, after the settings. */
+export function lines(changes: { field: string; old?: unknown; new: unknown }[]): Line[] {
+  const out: Line[] = changes.filter((c) => !c.field.startsWith(DAY));
+  const days = new Map<string, Line & { days: string[] }>();
+  const of = (c: { field: string }) => WEEK.indexOf(c.field.slice(DAY.length));
+  for (const c of changes.filter((c) => c.field.startsWith(DAY)).sort((a, b) => of(a) - of(b))) {
+    const key = JSON.stringify([c.old, c.new]);
+    let line = days.get(key);
+    if (!line) days.set(key, line = { ...c, days: [] });
+    line.days.push(c.field.slice(DAY.length));
+  }
+  return [...out, ...[...days.values()].map((l) => ({ ...l, days: runs(l.days) }))];
+}
+
+/** fieldNames are the fields' names, the days of a week programme together ("Mon–Sun"). */
+export function fieldNames(fields: string[]): string {
+  return lines(fields.map((field) => ({ field, new: null }))).map((l) => (l.days ? l.days.map(dayName).join(", ") : fieldName(l.field))).join(", ");
+}
+
 /** valueText is a field's value, "?" for one the Cube does not say. */
 export function valueText(field: string, v: unknown): string {
   if (v === null || v === undefined) return "?";
-  if (field.startsWith(DAY)) return (v as { temp: number; until: string }[]).map((p) => fmtTemp(p.temp) + " → " + p.until).join(", ");
+  if (field.startsWith(DAY)) return (v as { temp: number; until: string }[]).map((p) => t("house.tempUntil", { temp: fmtTemp(p.temp), until: p.until })).join(" · ");
   if (typeof v === "boolean") return t(v ? "house.on" : "house.off");
   if (field === "decalc_day") return t("day." + String(v));
   if (field === "decalc_hour") return v + ":00";

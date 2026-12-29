@@ -10,8 +10,9 @@
  * and the plan of a request as a part follows it.
  */
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigPlan } from "../api";
+import { liveMap } from "../shared/live";
 import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { runOf } from "./store";
@@ -29,8 +30,12 @@ export interface RunChange {
 /** The body of a plan and of a run: changes, or a retry or an undo of the run held. */
 export type RunRequest = { changes: RunChange[] } | { of: string; action: "retry" | "undo"; room_id?: number };
 
-/** planRun asks what the request would send to the Cube; nothing is sent. */
+/** The longest request of a plan or a run the server reads (config_plan.go maxConfigRunBody). */
+const MAX_BODY = 1 << 16;
+
+/** planRun asks what the request would send to the Cube; nothing is sent. A request the server would not read is refused here, in words. */
 export function planRun(serial: string, request: RunRequest): Promise<ConfigPlan> {
+  if (new TextEncoder().encode(JSON.stringify(request)).length > MAX_BODY) return Promise.reject(new Error(t("house.tooLarge")));
   return api<ConfigPlan>("POST", cubePath(serial) + "/config/plan", request);
 }
 
@@ -42,22 +47,31 @@ export function usedPct(serial: string): number | undefined {
   return budgets[0]?.duty_cycle_pct;
 }
 
-/** What a part knows of a plan: the plan, or why there is none; neither while it is asked for. */
+/** What a part knows of a plan: the plan, or why there is none, with the refusal's code; neither while it is first asked for. */
 export interface Planned {
   plan: ConfigPlan | null;
   error: string;
+  code?: string;
+}
+
+/** refusalOf is a failed plan's answer. */
+function refusalOf(e: Error & { code?: string }): Planned {
+  return { plan: null, error: e.message, code: e.code };
 }
 
 /**
  * usePlan is the plan of request on the Cube, asked again where the
- * request or again changes; none for no request.
+ * request or again changes; the last one stays until the next has come,
+ * unless the request is another. None for no request.
  */
 export function usePlan(serial: string, request: RunRequest | null, again: string | number = ""): Planned {
   const [planned, set] = useState<Planned>({ plan: null, error: "" });
-  const key = request ? serial + " " + JSON.stringify(request) + " " + again : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: key holds serial, request and again
+  const of = request ? serial + " " + JSON.stringify(request) : "";
+  const shown = useRef("");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: of holds serial and request
   useEffect(() => {
-    set({ plan: null, error: "" });
+    if (shown.current !== of) set({ plan: null, error: "" });
+    shown.current = of;
     if (!request) return;
     let over = false;
     const n = session();
@@ -66,12 +80,64 @@ export function usePlan(serial: string, request: RunRequest | null, again: strin
         if (!over && stillSession(n)) set({ plan, error: "" });
       },
       (e: Error) => {
-        if (!over && stillSession(n)) set({ plan: null, error: e.message });
+        if (!over && stillSession(n)) set(refusalOf(e));
       },
     );
     return () => {
       over = true;
     };
-  }, [key]);
+  }, [of, again]);
   return planned;
+}
+
+/** How long a Cube's choices rest before their plan is asked. */
+const PAUSE_MS = 300;
+
+/** Per Cube, the one plan of its choices, which the strip and the foot both show. */
+const shared = liveMap(() => ({ plan: null as ConfigPlan | null, error: "", asked: "" }));
+const timers = new Map<string, number>();
+
+/**
+ * useSharedPlan is the plan of the Cube's choices, one for all that show
+ * it: asked once after a short pause in the choosing, the figures there
+ * staying until the next have come.
+ */
+export function useSharedPlan(serial: string, request: RunRequest | null): Planned {
+  const entry = shared.of(serial);
+  const of = request ? JSON.stringify(request) : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: of holds the request
+  useEffect(() => {
+    if (entry.asked === of) return;
+    entry.asked = of;
+    window.clearTimeout(timers.get(serial));
+    if (!request) {
+      entry.plan = null;
+      entry.error = "";
+      return;
+    }
+    const n = session();
+    timers.set(serial, window.setTimeout(() => {
+      const current = () => stillSession(n) && shared.of(serial).asked === of;
+      planRun(serial, request).then(
+        (plan) => {
+          if (!current()) return;
+          entry.plan = plan;
+          entry.error = "";
+        },
+        (e: Error) => {
+          if (!current()) return;
+          entry.plan = null;
+          entry.error = e.message;
+        },
+      );
+    }, PAUSE_MS));
+  }, [serial, of]);
+  return { plan: of ? entry.plan : null, error: of ? entry.error : "" };
+}
+
+/** forgetPlans forgets the shared plans, at a sign-out. */
+export function forgetPlans(): void {
+  for (const t of timers.values()) window.clearTimeout(t);
+  timers.clear();
+  shared.clear();
 }

@@ -744,6 +744,7 @@ a room that is *not confirmed* may still have taken the change.
 **Abort** stops before the next room,
 **Retry** sends one room again
 and **Undo** sends the old values back.
+The Copy tab opens the progress or the result again.
 
 While a Cube is being sent to, its settings cannot be changed.
 Temperature and mode stay free.

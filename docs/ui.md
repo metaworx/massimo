@@ -2566,19 +2566,30 @@ in one dialog (`ui/src/house/`).
 
 The **review**, per Cube: its radio budget and the cost
 (the server's plan; the page estimates nothing),
-each device that loses a value of its own to a write to its room,
-the changes old → new, what is left out as already equal,
+each device that loses a value of its own, nobody chose it, to a write to its room,
+the changes by room (a device's name above its own where the room has several):
+a setting as old → new, days with the same old and new week programme joined,
+their times as "17 °C until 06:30", present and new on lines of their own;
+what is left out as already equal,
 silent and out-of-date devices, the backup and the cost of an Undo,
 and that past the run's ceiling it waits.
 **Send** starts it; a plan that changed meanwhile is made and shown again.
+**Cancel** and **Send** stay in view over a long list.
+A request past what the server reads (64 KB) says to send less at once;
+a value chosen alike for every thermostat of a room is written once, for the room.
 
 The **progress**, per Cube: the budget, how many rooms are confirmed,
 each room with its state,
 **Abort**, which asks first and says what stays,
-and once it is over **Retry** per room with its values and cost,
-and **Undo** with its cost.
+and once it is over **Retry** per room, its values above it
+(folded past four lines), and **Undo**, each with its cost.
+Neither shows where nothing would be sent; no Undo is asked
+for a run of which nothing was sent;
+a plan that cannot be made says why, with **Ask again**.
 A room not confirmed is never said to have failed or to have been sent.
-Closed, the run goes on; **Show progress** opens it again.
+Closed, the run goes on;
+the Copy tab opens it again (**Show progress**, then **Result**)
+while the server holds it.
 A run that ends out of sight with rooms in trouble
 says so on the page's message line, naming the Cube.
 
@@ -2589,8 +2600,11 @@ are dimmed (`aria-disabled`);
 pressing one says which Cube is being sent to, that temperature and mode stay free,
 and offers **Show progress**.
 A settings run leaves names free, a restore does not.
-The key lock of a tile, a virtual thermostat's settings and repairs
-are not marked: the server refuses them.
+A thermostat's key lock and the repair **Re-send the configuration**
+are held the same way.
+A virtual thermostat's temperature method and radio address stay free;
+its other settings and the other repairs are not marked:
+the server refuses them.
 
 The coming pages of all rooms share further pieces of `ui/src/house/`,
 which no page shows yet.
@@ -2598,11 +2612,14 @@ The **selection** (`selection.ts`) keeps what is chosen and not sent,
 per Cube, device and setting, in the tab's `sessionStorage`:
 choosing the device's value takes the choice away,
 what a run sends cannot be changed until it ends,
-what it did not send stays chosen, and a sign-out forgets all.
+what it did not send stays chosen,
+and a sign-out, or another user in the tab, forgets all.
+A choice for a device that has left its room is not sent:
+the foot and the review name it and offer to remove it.
 A room whose choice changed since a run offers no **Retry** for it.
 The **head** (`filterbar.tsx`) chooses all Cubes or one,
 no choice where `cubes_loaded` is `one`, and only what differs.
-The **budget strip** (`budget.tsx`) stays at the window's top,
+The **budget strip** (`budget.tsx`) stays under the header and the page's row,
 a line per Cube shown, with a choice or with a run.
 The **foot** (`tray.tsx`) holds the runs,
 with **Abort**, **Undo…** and **Dismiss** for a result, in this browser,
@@ -2612,7 +2629,8 @@ how many devices the filter hides, **Reset** and **Review…**.
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
 and at a resync;
-every 10 s while it goes and no event can come
+every 10 s while it goes, or has a room still sent (30 reads at most),
+and no event can come
 (the stream closed, or `cubes_loaded` of `GET /healthz` being `one`
 and the run another Cube's).
 

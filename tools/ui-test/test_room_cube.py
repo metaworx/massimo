@@ -12,7 +12,7 @@ import pytest
 
 from conftest import api_call
 from helpers import (StubLog, choose_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, pause_clock, plan_of,
-                     question_box, run_of, safe_route, settled, show_view, wait_held, wait_until)
+                     question_box, run_of, safe_route, settled, show_view, stream_event, wait_held, wait_until)
 
 FIRST = "KEQ0000100"
 SECOND = "KEQ0000710"
@@ -130,7 +130,7 @@ class Cubes:
 
     def event(self, kind, data):
         """An event of the open stream, as the server would send it."""
-        self.page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
+        stream_event(self.page, kind, data)
 
     def release_first(self):
         """Lets the held read of the first Cube's rooms be answered."""
@@ -575,6 +575,7 @@ class Run:
         self.starts = []
         self.held = []
         self.run = {"state": "none"}
+        self.reads = 0
         safe_route(page, f"**/api/v1/cubes/{FIRST}/config/**", self.handle)
 
     def handle(self, route):
@@ -586,6 +587,7 @@ class Run:
             self.starts.append(request.url.split("/api/v1/", 1)[1])
             self.held.append(route)
         else:
+            self.reads += 1
             Cubes.json(route, self.run)
 
     def start(self):
@@ -656,6 +658,13 @@ def test_one_cube_followed_reads_another_cubes_run_on_a_timer(page, case, cubes)
     run.run = run_of("done", (one,), "failed")
     assert wait_until(page, f"document.getElementById('message').textContent.startsWith({json.dumps(name + ': ')})", 30), \
         page.locator("#message").text_content()
+    # over, a room still sent: its confirmation cannot come as an event, so the run is read again
+    seen = run.reads
+    run.run = run_of("done", (one,), "sent")
+    cubes.event("config_run", {"cube_serial": FIRST})
+    assert wait_until(page, "true", 1)
+    held, last = settled(page, lambda: run.reads, lambda n: n >= seen + 3, 40)
+    assert held, f"read again without an event while a room is sent: {last - seen} reads"
 
 
 def test_new_batteries_refused_after_the_choice_is_said(page, case, cubes, watch):

@@ -5,12 +5,14 @@ the review with its cost, the progress closed and opened again, Abort,
 Retry and Undo, and the lock of the Cube's settings, seen in another page
 too. The runs are the server's, against the fake Cube, its radio budget
 set through its control."""
+import json
 import time
 
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
-from helpers import budget_of, config_tab, control, in_tile, own_page, settled, wait_until
+from helpers import (budget_of, choose_dots, config_tab, control, first_thermostat_room, in_tile, own_page, plan_of, safe_route,
+                     settled, stream_event, wait_until)
 
 SERIAL = "KEQ0000100"
 CUBE = f"api/v1/cubes/{SERIAL}"
@@ -99,6 +101,7 @@ def test_copy_review_send_and_undo(page, case):
     assert dialog.locator(".house-undo").count() == 0, "an undo is not undone"
     dialog.locator(".house-close").click()
     assert page.locator(DIALOG).count() == 0, "closed"
+    assert focused(page, ".copy-result"), "the focus is on what opens the run again"
 
 
 def test_a_run_waits_locks_and_is_aborted_and_retried(page, case, new_context, watch, guard):
@@ -154,3 +157,296 @@ def test_a_run_waits_locks_and_is_aborted_and_retried(page, case, new_context, w
         budget_of(page, 0)
         over(page)
         control("POST", "/drop")
+
+
+class Stub:
+    """The Cube's settings run as the test answers it: what GET says of it,
+    the plans asked, the starts and the aborts, held while holding."""
+
+    def __init__(self, page):
+        self.run = {"state": "none"}
+        self.plans = []
+        self.starts = []
+        self.aborts = []
+        self.reads = 0
+        self.refuse_plans = 0
+        self.refuse_starts = 0
+        self.plan = None
+        safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/**", self.handle)
+
+    def handle(self, route):
+        request = route.request
+        if request.url.endswith("/config/plan"):
+            self.plans.append(request.post_data_json)
+            if self.refuse_plans:
+                self.refuse_plans -= 1
+                answer(route, 503, {"error": "the store is busy", "code": "store_failed"})
+            else:
+                answer(route, 200, self.plan)
+        elif request.method == "POST":
+            self.starts.append(request.post_data_json)
+            if self.refuse_starts:
+                self.refuse_starts -= 1
+                answer(route, 409, {"error": "the plan has changed", "code": "config_plan_changed"})
+            else:
+                self.run = {**self.run, "state": "running"}
+                answer(route, 202, {"id": "stubbed", "rooms": 1})
+        elif request.method == "DELETE":
+            self.aborts.append(route)
+        elif request.url.endswith("/config/run"):
+            self.reads += 1
+            answer(route, 200, self.run)
+        else:
+            route.fallback()
+
+
+def answer(route, status, body):
+    route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+
+def stubbed_run(state, *rooms, kind="send"):
+    """A run of (room, state) pairs, each thermostat's eco temperature in it."""
+    return {"id": "stubbed", "kind": kind, "state": state, "by": "owner", "started": "2026-01-01T00:00:00Z", "ceiling_pct": 70,
+            "budget": {"duty_cycle_pct": 3, "free_memory_slots": 50, "updated_at": "2026-01-01T00:00:00Z"},
+            "rooms": [{"room_id": room["id"], "state": room_state,
+                       "devices": [{"rf_address": room["devices"][0]["rf_address"], "state": room_state,
+                                    "changes": [{"field": "eco_temp", "old": 17, "new": 16, "state": room_state}]}]}
+                      for room, room_state in rooms]}
+
+
+def focused(page, selector):
+    return wait_until(page, "!!document.activeElement && document.activeElement.matches(%r)" % selector, 5)
+
+
+def copy_tab(page, room):
+    return config_tab(page.locator(in_tile(room)), "copy")
+
+
+def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
+    """A run over is opened from the Copy tab; after Retry and Undo the
+    focus is on the run's line, after a refused Undo on Undo, after a
+    lock's box on the control pressed. A plan that cannot be made is said
+    and asked again; a change of a room's state plans anew."""
+    over(page)
+    source, one, two, three = rooms_of_server()[:4]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    stub.run = stubbed_run("done", (one, "sent"), (two, "partial"), (three, "skipped"))
+    stub.refuse_plans = 10
+    watch.expected.append(("/config/plan", 503))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    button = copy_tab(page, source).locator(".copy-result")
+    button.click()
+    dialog = page.locator(DIALOG)
+    head = dialog.locator(".house-head").inner_text()
+    for word in ("sent", "partial", "skipped"):
+        assert page.evaluate("(k) => t(k, {n: 1})", "house.tally." + word) in head, f"the result line names the {word} room: {head}"
+    assert dialog.inner_text().count("Fake Cube") == 1, "the Cube's name once"
+    ask_again = dialog.locator(".house-undo, .house-replan").last
+    assert wait_until(page, f"!!document.querySelector({DIALOG!r} + ' .house-replan')", 10), dialog.inner_text()
+    assert "busy" in dialog.inner_text(), "why there is no plan is said"
+    stub.refuse_plans = 0
+    page.evaluate("document.querySelectorAll('.house-replan').forEach((b) => b.click())")
+    ask_again = dialog.locator(".house-undo")
+    ask_again.wait_for()
+
+    # a room confirmed meanwhile: planned anew, the button stays
+    plans = len(stub.plans)
+    stub.run = stubbed_run("done", (one, "confirmed"), (two, "partial"), (three, "skipped"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    held, last = settled(page, lambda: len(stub.plans), lambda n: n > plans, 10)
+    assert held, "planned anew once a room's state changed"
+
+    stub.refuse_starts = 1
+    watch.expected.append(("/config/run?plan=stubbed", 409))
+    dialog.locator(".house-undo").click()
+    assert focused(page, ".house-undo"), "refused, Undo keeps the focus"
+    dialog.locator(".house-undo").click()
+    assert focused(page, ".house-head"), "after Undo the focus is on the run's line"
+
+    stub.run = stubbed_run("done", (one, "unsent"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    retry = dialog.locator(".house-retry")
+    retry.wait_for()
+    assert retry.inner_text().startswith("Retry") or case.lang == "de", retry.inner_text()
+    assert one["name"] in retry.get_attribute("aria-label"), "its name says the room"
+    assert len(retry.inner_text()) < 40, "a short button: " + retry.inner_text()
+    retry.click()
+    assert focused(page, ".house-head"), "after Retry the focus is on the run's line"
+
+    # running again: the lock's box, Show progress, Close: back on the control
+    dialog.locator(".house-close").click()
+    form = config_tab(page.locator(in_tile(one)), "temps")
+    form.locator("input[name=eco_temp]").fill("17.5")
+    send = form.locator("button[type=submit]")
+    send.click(force=True)
+    page.locator(".float.house-lock .confirm-yes").click()
+    page.locator(DIALOG + " .house-close").click()
+    assert focused(page, ".config-body button[type=submit]"), "the focus is back on the control pressed"
+    form.locator(".form-cancel").click()
+
+
+def test_nothing_sent_asks_no_undo(page, case):
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    stub.run = stubbed_run("aborted", (one, "unsent"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    page.locator(DIALOG + " .house-retry").wait_for()
+    assert [p.get("action") for p in stub.plans] == ["retry"], stub.plans
+    assert page.locator(DIALOG + " .house-undo").count() == 0, "nothing was sent: no Undo"
+
+
+def test_a_late_abort_answer_does_not_bring_the_lock_back(page, case):
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.run = stubbed_run("running", (one, "sending"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    page.locator(DIALOG + " .house-abort").click()
+    page.locator(".float.confirm-box .confirm-yes").click()
+    held, _ = settled(page, lambda: len(stub.aborts), lambda n: n == 1, 5)
+    assert held, "the abort is on its way"
+    late = stub.run
+    stub.run = stubbed_run("aborted", (one, "unsent"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    ended = f"!document.querySelector({DIALOG!r} + ' .house-abort') && !!document.querySelector({DIALOG!r} + ' .flag.warn')"
+    assert wait_until(page, ended, 5), "the run read as aborted"
+    reads = stub.reads
+    answer(stub.aborts[0], 200, late)  # says running still
+    held, _ = settled(page, lambda: stub.reads, lambda n: n > reads, 5)
+    assert held, "read once more after the abort"
+    assert page.evaluate(ended.join(("!!(", ")"))), page.locator(DIALOG).inner_text()
+
+
+def test_the_review_reads_as_a_list(page, case):
+    """Days that change alike are joined, a day's times carry no arrow, the
+    present and the new programme are named, a room of one thermostat names
+    none, and Send stays in view."""
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    days = [f"program.{d}" for d in ("monday", "tuesday", "wednesday", "thursday", "friday")]
+    old = [{"temp": 17, "until": "06:30"}, {"temp": 21, "until": "24:00"}]
+    new = [{"temp": 12, "until": "18:20"}, {"temp": 17, "until": "24:00"}]
+    stub.plan = plan_of(one)
+    stub.plan["rooms"][0]["devices"][0]["changes"] = [{"field": "eco_temp", "old": 15, "new": 15.5}] + [{"field": f, "old": old, "new": new} for f in days]
+    page.set_viewport_size({"width": page.viewport_size["width"], "height": 420})
+    choose_copy(page, source, (one,)).locator("button[type=submit]").click()
+    dialog = page.locator(DIALOG)
+    dialog.locator(".house-days").wait_for()
+    assert dialog.locator(".house-days").count() == 1, "five days in one"
+    short = page.evaluate("[t('dayShort.monday'), t('dayShort.friday')]")
+    assert dialog.locator(".house-day-names").inner_text() == "–".join(short)
+    assert "→" not in dialog.locator(".house-days").inner_text(), "no arrow in a day's times"
+    for key, points in (("house.now", old), ("house.new", new)):
+        word = page.evaluate("(k) => t(k, {value: ''})", key).strip()
+        line = dialog.locator(".house-days ." + key.replace(".", "-")).inner_text()
+        assert line.startswith(word) and points[0]["until"] in line, line
+    assert dialog.locator(".house-device h6").count() == 0, "one thermostat: no name over its changes"
+    foot = dialog.locator(".house-send").bounding_box()
+    assert foot["y"] + foot["height"] <= 420, f"Send in view without scrolling: {foot}"
+    dialog.locator(".house-cancel").click()
+
+
+def test_the_copy_to_a_room_of_wall_thermostats_and_an_unknown_budget(page, case):
+    def unreported(route):
+        got = route.fetch().json()
+        for cube in got:
+            cube["budget"] = {**(cube.get("budget") or {}), "updated_at": "0001-01-01T00:00:00Z"}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(got))
+
+    safe_route(page, "**/api/v1/cubes", unreported)
+    stub = Stub(page)  # no run, whose budget would be a report
+    page.reload()
+    page.locator("#rooms .room").first.wait_for()
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub.plan = plan_of(one)
+    page.evaluate("(id) => { const r = state.rooms.find((x) => x.id === id);"
+                  " r.devices = [{...r.devices[0], type: 'wall_thermostat'}]; }", one["id"])
+    form = choose_copy(page, source, (one,))
+    form.locator(".choices").nth(1).locator(".switch").nth(2).click()  # the radiator settings too
+    form.locator("button[type=submit]").click()
+    dialog = page.locator(DIALOG)
+    dialog.locator(".house-cost").wait_for()
+    sent = stub.plans[0]["changes"][0]["set"]
+    assert {"boost_minutes", "boost_valve_pct"} <= sent.keys(), f"a WT takes the boost: {sent}"
+    assert not {"window_open_minutes", "max_valve_pct", "decalc_day"} & sent.keys(), sent
+    budget = dialog.locator(".budget-words").inner_text()
+    assert budget.startswith(page.evaluate("t('house.budget.unknown')")), f"an unknown budget is not 0 %: {budget}"
+    dialog.locator(".house-cancel").click()
+
+
+def test_review_is_off_with_a_reason_where_nothing_is_stored(page, case):
+    over(page)
+    source, one = rooms_of_server()[:2]
+
+    def empty(route):
+        got = route.fetch().json()
+        for name, value in got.items():
+            if isinstance(value, (int, float)) and name != "id":
+                got[name] = None
+        answer(route, 200, got)
+
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/rooms/{source['id']}/config", empty)
+    form = config_tab(page.locator(in_tile(source)), "copy")
+    form.locator(".choices").first.locator(".choices-list .switch").filter(has_text=one["name"]).first.click()
+    what = form.locator(".choices").nth(1).locator("input[type=checkbox]")
+    for i in (1, 2):
+        if what.nth(i).is_checked():
+            what.nth(i).locator("xpath=..").click()
+    form.locator(".copy-nothing").wait_for()
+    assert form.locator("button[type=submit]").is_disabled(), "Review… is off"
+
+
+def test_a_held_cube_holds_the_key_lock_and_the_configuration_again(page, case):
+    over(page)
+    first = first_thermostat_room(page)["id"]
+    one = next(r for r in rooms_of_server() if r["id"] == first)
+    stub = Stub(page)
+    stub.run = stubbed_run("running", (one, "sending"))
+    preview = {"plan": "stubbed", "cost_pct": 1, "notes": [], "steps": [], "warnings": []}
+    safe_route(page, "**/repair/config*", lambda route: answer(route, 200, preview))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    tile = page.locator(in_tile(one))
+    tile.locator(".tile-info").click()
+    row = tile.locator(".devices .device:not(.virtual)").filter(has=page.locator(".device-lock")).first
+    row.locator(".device-menu-sum").click()
+    lock = row.locator(".device-lock")
+    assert wait_until(page, "!!document.querySelector('.device-lock[aria-disabled=true]')", 10), "the key lock is held"
+    lock.click(force=True)
+    page.locator(".float.house-lock").wait_for()
+    page.locator(".float.house-lock .confirm-no").click()
+    choose_dots(row, ".repair-open")
+    again = row.locator("[data-repair=config] .repair-run")
+    again.wait_for()
+    assert again.get_attribute("aria-disabled") == "true", "Send configuration again is held"
+    again.click(force=True)
+    page.locator(".float.house-lock").wait_for()
+    assert page.locator(".float.confirm-box .confirm-text").count() == 1, "the hold alone, no question"
+
+
+def test_the_tabs_choices_are_their_users(page, case):
+    """The selection kept in the tab is dropped for another user, and at a
+    sign-out."""
+    over(page)
+    kept = "sessionStorage.getItem('massimo.house.selection')"
+    choice = {"serial": SERIAL, "room": 1, "rf": "0a0101", "field": "eco_temp", "value": 15}
+    user = page.evaluate("state.me.user.name")
+
+    def kept_for(owner):
+        page.evaluate("(v) => sessionStorage.setItem('massimo.house.selection', JSON.stringify(v))", {"user": owner, "choices": [choice]})
+        page.reload()
+        page.locator("#rooms .room").first.wait_for()
+
+    kept_for(user)
+    assert wait_until(page, f"!!{kept}", 5), "one's own stay"
+    kept_for("someone-else")
+    assert wait_until(page, f"!{kept}", 10), "another's are dropped"
+    kept_for(user)
+    page.evaluate("MassimoParts.signedOut()")
+    assert page.evaluate(f"!{kept}"), "a sign-out drops them"

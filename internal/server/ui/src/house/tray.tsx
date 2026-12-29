@@ -7,16 +7,20 @@
  * The foot of a page of the house-wide settings: the runs, going or over,
  * with their progress or result, Abort, and Undo once over, and what is
  * chosen and not sent yet, with its share of the radio budget, how much of
- * it the page's filter hides, Reset and Review. A finished result can be
+ * it the page's filter hides, Reset and Review. A chosen device that has
+ * left its room is named and can be taken away. A finished result can be
  * put away, in this browser.
  */
 
 import { signal } from "@preact/signals";
 import type { ConfigRun } from "../api";
 import { can } from "../shared/me";
-import { usePlan } from "./cost";
+import { StateLine } from "../shared/badge";
+import { useRef, useState } from "preact/hooks";
+import { useSharedPlan } from "./cost";
 import { AbortButton, headText } from "./progress";
-import { choices, requestOf, reset, unsent } from "./selection";
+import { leftWords } from "./review";
+import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "./selection";
 import { isLive, review, runOf, runs, show } from "./store";
 
 const KEY = "house.dismissed";
@@ -35,43 +39,58 @@ function RunLine({ serial, run }: { serial: string; run: ConfigRun }) {
   const name = cubeName(serial);
   const manage = can("configure") && run.kind !== "restore";
   const aborting = live && runs.of(serial).aborting === run.id;
+  const [refused, setRefused] = useState("");
+  const open = useRef<HTMLButtonElement>(null);
   return (
     <div class="house-job" data-cube={serial}>
       <span role="status">{name}: {run.kind === "restore" ? t("house.restoreElsewhere") : headText(run, aborting)}</span>
-      {run.kind !== "restore" && <button type="button" class="house-show" onClick={() => show(serial)}>{t(live ? "house.showProgress" : "house.tray.result")}</button>}
-      {live && manage && !aborting && <AbortButton serial={serial} />}
-      {!live && manage && run.kind === "send" && <button type="button" class="house-tray-undo" onClick={() => show(serial)}>{t("house.tray.undo")}</button>}
+      {run.kind !== "restore" && <button ref={open} type="button" class="house-show" onClick={() => show([serial])}>{t(live ? "house.showProgress" : "house.tray.result")}</button>}
+      {live && manage && !aborting && <AbortButton serial={serial} done={(error) => {
+        setRefused(error);
+        if (!error) open.current?.focus();
+      }} />}
+      {!live && manage && run.kind === "send" && <button type="button" class="house-tray-undo" onClick={() => show([serial])}>{t("house.tray.undo")}</button>}
       {!live && run.id && <button type="button" class="house-dismiss" onClick={() => dismiss(run.id || "")}>{t("house.tray.dismiss")}</button>}
+      <StateLine text={refused} ok={false} cls="small" role="alert" />
     </div>
   );
 }
 
 /** Cost is a Cube's share of the radio budget for what is chosen. */
 function Cost({ serial }: { serial: string }) {
-  const { plan, error } = usePlan(serial, requestOf(serial));
+  const { plan, error } = useSharedPlan(serial, requestOf(serial));
   if (error) return <span class="small" role="alert">{cubeName(serial)}: {error}</span>;
   return plan ? <span class="muted small">{t("house.tray.about", { cube: cubeName(serial), cost: plan.cost_pct })}</span> : null;
 }
 
-/** Draft is what is chosen and not sent yet, shown being the serial numbers of the Cubes the page shows. */
-function Draft({ shown }: { shown: string[] }) {
-  const waiting = unsent();
-  if (!waiting.length) return null;
+/** Draft is what is chosen and not sent yet, hides saying of a choice whether the page's filter hides it. */
+function Draft({ hides }: { hides: (c: Choice) => boolean }) {
+  const all = unsent();
+  if (!all.length) return null;
+  const serials = [...new Set(all.map((c) => c.serial))];
+  const stale = serials.flatMap(gone);
+  const waiting = all.filter((c) => !stale.includes(c));
   const devices = new Set(waiting.map((c) => c.serial + " " + c.rf)).size;
   const rooms = new Set(waiting.map((c) => c.serial + " " + c.room)).size;
-  const hidden = new Set(waiting.filter((c) => !shown.includes(c.serial)).map((c) => c.serial + " " + c.rf)).size;
-  const serials = [...new Set(waiting.map((c) => c.serial))];
+  const hidden = new Set(waiting.filter(hides).map((c) => c.serial + " " + c.rf)).size;
   return (
     <div class="house-draft">
-      <span role="status">{t("house.tray.selected", { devices: tn("house.devices", devices), rooms: tn("house.inRooms", rooms) })}</span>
+      {!!waiting.length && <span role="status">{t("house.tray.selected", { devices: tn("house.devices", devices), rooms: tn("house.inRooms", rooms) })}</span>}
       {serials.map((s) => <Cost key={s} serial={s} />)}
       {!!hidden && <span class="muted small">{tn("house.tray.hidden", hidden)}</span>}
+      {stale.map((c) => (
+        <div key={c.serial + c.rf + c.field} class="house-left">
+          <span class="small">{leftWords(c)}</span>
+          <button type="button" class="house-left-remove" onClick={() => discard(c)}>{t("house.removeChoice")}</button>
+        </div>
+      ))}
       <button type="button" class="house-reset" onClick={reset}>{t("action.reset")}</button>
-      {can("configure") && (
+      {can("configure") && !!waiting.length && (
         <button type="button" class="house-review-open primary" onClick={() => review({
+          fromSelection: true,
           items: serials.flatMap((serial) => {
             const request = requestOf(serial);
-            return request ? [{ serial, request }] : [];
+            return request ? [{ serial, request, chosen: chosenOf(serial) }] : [];
           }),
         })}>{t("house.tray.review")}</button>
       )}
@@ -79,8 +98,8 @@ function Draft({ shown }: { shown: string[] }) {
   );
 }
 
-/** Tray is the foot, shown being the serial numbers of the Cubes the page shows; nothing where there is nothing to say. */
-export function Tray({ shown }: { shown: string[] }) {
+/** Tray is the foot, hides saying of a choice whether the page's filter hides it; nothing where there is nothing to say. */
+export function Tray({ hides }: { hides: (c: Choice) => boolean }) {
   const jobs = state.cubes.flatMap((c) => {
     const run = runOf(c.serial);
     // a restore that is over is told where it was started (backups/)
@@ -90,7 +109,7 @@ export function Tray({ shown }: { shown: string[] }) {
   return (
     <section class="house-tray" aria-label={t("house.tray.label")}>
       {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} />)}
-      <Draft shown={shown} />
+      <Draft hides={hides} />
     </section>
   );
 }

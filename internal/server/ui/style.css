@@ -3597,11 +3597,21 @@ dialog.house-dialog { width: min(94vw, 620px); max-height: calc(100% - 32px); ov
 .house-cube { margin-bottom: 14px; }
 .house-cube h4 { margin: 0 0 6px; }
 .house-cube p, .house-again p { margin: 0 0 6px; }
-.house-room { margin-bottom: 8px; }
+.house-room { margin-bottom: 10px; }
+.house-room h5 { margin: 0 0 4px; font-size: 1rem; }
+.house-device h6 { margin: 4px 0 2px; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
 .house-room-name { font-weight: 600; overflow-wrap: anywhere; }
-.house-changes { margin: 2px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.house-changes { margin: 2px 0 4px; padding-left: 18px; overflow-wrap: anywhere; }
+.house-changes li { margin-bottom: 2px; }
+.house-days span { display: block; }
+.house-day-names { font-weight: 600; }
+.house-rooms .house-changes, .house-rooms .house-values { flex-basis: 100%; }
+/* Cancel and Send, or Close, stay in view over a long list */
+dialog.house-dialog { scroll-padding-bottom: 4rem; }
+dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin: 8px -20px -20px; padding: 10px 20px; background: var(--card); border-top: 1px solid var(--line); }
+.house-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex-basis: 100%; }
 .house-rooms { list-style: none; margin: 0 0 8px; padding: 0; }
-.house-rooms li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.house-rooms > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .house-rooms .flag { white-space: normal; }
 .house-again button { white-space: normal; text-align: left; }
 .house-rooms .house-again { flex-basis: 100%; }
@@ -3615,7 +3625,7 @@ dialog.house-dialog { width: min(94vw, 620px); max-height: calc(100% - 32px); ov
 /* the parts of the coming pages of the house-wide settings: head, budget strip, foot */
 .house-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
 .house-filter { display: flex; align-items: center; gap: 6px; }
-.budget-strip { position: sticky; top: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.budget-strip { position: sticky; top: calc(var(--top-h, 0px) + var(--bar-h, 0px)); z-index: 4; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .budget-strip p { margin: 0 0 4px; }
 .house-tray { position: sticky; bottom: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .house-job, .house-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; }

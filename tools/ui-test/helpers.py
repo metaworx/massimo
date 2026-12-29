@@ -784,6 +784,11 @@ def run_of(state, rooms, room_state):
             "rooms": [{"room_id": r["id"], "state": room_state, "devices": []} for r in rooms]}
 
 
+def stream_event(page, kind, data):
+    """An event of the open stream, as the server would send it."""
+    page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
+
+
 def answered(page, held=(), seconds=5):
     """Waits until the page's reads have all answered and none starts
     within the quiet time (ApiReads.answered of api_reads), held aside,
