@@ -116,15 +116,17 @@ export function cubeSettingItems(c: Cube, who: string): Item[] {
  * unsaved changes of its settings form and of its
  * rooms' forms, each the disk that opens the form, its text naming it,
  * and its devices with a problem under it, "Room › Device", with their
- * badges; a window open briefly is a state, not a problem.
+ * badges; a window open briefly is a state, not a problem, listed with
+ * windows alone (the home page's cards, whose head shows the Cube's open
+ * windows as a tile's head does).
  */
-export function cubeEntry(c: Cube, { settings, own }: { settings?: boolean; own?: boolean } = {}): Entry {
+export function cubeEntry(c: Cube, { settings, own, windows }: { settings?: boolean; own?: boolean; windows?: boolean } = {}): Entry {
   const st = linkSign(c);
   const items: Item[] = st === "ok" || own ? [] : [{ kind: "net", icon: "icon-net", sign: "net", tone: st === "bad" ? "bad" : "warn", text: linkWord(c) }];
   if (settings) items.push(...cubeSettingItems(c, ""));
   items.push(...unsavedItems(cubeFormKey(c.serial)), ...unsavedItems(roomFormKey(c.serial)));
   const subs = (c.problems || []).map((d) =>
-    deviceEntry(d, deviceProblems(d, true).filter((it) => it.tone !== "fill-open"), [d.room, deviceName(d)].filter(Boolean).join(" › ")));
+    deviceEntry(d, deviceProblems(d, true).filter((it) => windows || it.tone !== "fill-open"), [d.room, deviceName(d)].filter(Boolean).join(" › ")));
   return { icon: "icon-cube3d", tail: own ? undefined : <CubeSign c={c} />, title: c.name || c.serial, sub: c.name ? c.serial : "", items, subs };
 }
 

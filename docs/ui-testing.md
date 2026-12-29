@@ -1075,6 +1075,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   a result line's × pressed and the line closed, waited for as the page
   closes it, and where `focus` is named the focus given back to it.
   ("A result line's ×")
+- `press_house`:
+  a command for a whole Cube in the head of its card,
+  by its badge's menu below 900 px, else by its button.
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
@@ -1381,6 +1384,64 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the collection of a module that pauses the clock itself, which fails.
 - `Guard.verify`:
   the checks every test ends with.
+
+**helpers.py, two Cubes with the same room numbers**
+
+- `TWO_FIRST`:
+  the first Cube's serial, the fake Cube's.
+- `TWO_SECOND`:
+  the second Cube's, which never connects.
+- `TWO_OTHER`:
+  what the second Cube's rooms are named with.
+- `EMPTY_ROOM`:
+  a room without devices, which the menu offers to delete.
+- `NO_READ`:
+  no read of a Cube's rooms is under way or waiting.
+- `TwoCubes`:
+  the two Cubes as the test answers them, every write noted.
+- `TwoCubes.handle`:
+  the route: a write noted and answered or held, a read answered for its Cube.
+- `TwoCubes.json`:
+  a route answered with a body.
+- `TwoCubes.answer`:
+  a write answered ok.
+- `TwoCubes.release`:
+  the oldest held write answered.
+- `TwoCubes.refuse`:
+  the oldest held write refused.
+- `TwoCubes.refuse_route`:
+  a route refused with a status.
+- `TwoCubes.fail_read_of_second`:
+  the second Cube chosen, its first room read refused.
+- `TwoCubes.event`:
+  an event of the open stream, as the server would send it.
+- `TwoCubes.release_first`:
+  the held read of the first Cube's rooms answered.
+- `TwoCubes.release_reads`:
+  the held reads of the second Cube's rooms answered.
+- `TwoCubes.rooms`:
+  the first Cube's rooms with a radiator thermostat.
+- `TwoCubes.name`:
+  the first Cube's name.
+- `TwoCubes.choose_second`:
+  the second Cube chosen in the header, its card opened,
+  and with `fold` the first's closed.
+- `TwoCubes.fold_first`:
+  the first Cube's card closed.
+- `TwoCubes.wrote`:
+  so many writes waited for.
+- `TwoCubes.all_first`:
+  asserts that every write named the first Cube.
+- `connect_second`:
+  the second Cube of `TwoCubes` answered as connected, and the Cubes read.
+- `cube_card`:
+  the card of a Cube on Home.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `cubes`:
+  the second Cube added for the test, both Cubes' rooms answered by it (`TwoCubes`),
+  and removed again.
 
 ### The entries
 
@@ -2091,12 +2152,13 @@ Block 7):
   kind, tag, level, text and its look, for a test that compares the looks of a kind)
   and what is wrong with it:
   a title that is not the element of its level (a caption is an `h4`, an `h5`
-  inside a box of `group_boxes`, the repair box), a heading of no kind (a new plain
+  inside a box of `group_boxes`, the repair box; in a room's tile a group's title
+  and a caption are each a level lower), a heading of no kind (a new plain
   `h4` fails here until it takes `GroupTitle` or `Caption`), a first heading
   of the page that is not its `h1`, and a level that rises by more than one
   within the page's outline or a dialog's, where a level may fall by any steps.
   `test_headings.py` walks the states that show each kind
-  (Rooms with and without the House tile, a room's configuration and repairs,
+  (a Cube's card open and closed, a room's configuration and repairs,
   every page of the main area with a user's and an integration's panel open and
   the update's history, the Cube's repairs open on Cube settings, where the panel
   stands in no card, and under Cubes, the sign-in card, the first owner's card,
@@ -3382,7 +3444,7 @@ before the mark (AP TestSpeed, D9-A).
 
 The file's table, `REGIONS`, cuts the page into its regions:
 the header's Cube choice, its problems list and ☰ with the facts,
-the home notice, the room tiles, a tile's configuration, the House tile,
+the home notice, the room tiles, a tile's configuration, a card's summary,
 the devices without a room, the Cubes list, Cube settings, pairing,
 users, roles, capabilities, providers, integrations, backups, the log,
 software update, maintenance, system info, my settings, appearance,

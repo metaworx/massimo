@@ -100,9 +100,9 @@ function cubeName(serial) {
   return (cube && cube.name) || serial;
 }
 
-// cubeShown says whether the Cube is the one chosen and drawn.
+// cubeShown says whether the Cube's card is open, its tiles on the page.
 function cubeShown(serial) {
-  return serial === state.serial && serial === state.drawn;
+  return MassimoParts.rooms.cardOpen(serial);
 }
 
 // roomUI is what the room's tile keeps, made the first time it is asked
@@ -122,17 +122,6 @@ function roomUI(room) {
   return state.ui[key];
 }
 
-// closeOtherTiles closes what is open on the tiles of every Cube but
-// serial, as the rooms of that one are about to be drawn (readRooms of
-// app.js); a value waiting with its timer, a write running and a wait for
-// the thermostats are kept, under their Cube.
-function closeOtherTiles(serial) {
-  for (const [key, ui] of Object.entries(state.ui)) {
-    if (key.startsWith(serial + ":")) continue;
-    Object.assign(ui, { open: false, vacation: false, confirm: false, config: false, hold: false, result: null });
-  }
-}
-
 function clampTemp(v) {
   return Math.min(MAX_TEMP, Math.max(MIN_TEMP, Math.round(v * 2) / 2));
 }
@@ -149,26 +138,23 @@ function fmtUntil(text) {
   return new Intl.DateTimeFormat(i18n.lang, opts).format(new Date(y, mo - 1, d, hh, mm));
 }
 
-// renderRooms draws the rooms as the page has them now: every tile and
-// every row of the devices without a room follows in place
-// (MassimoParts.rooms.render), a tile's configuration with it; the House
-// tile and the devices without a room are shown where they have
-// something.
+// renderRooms draws the Cubes' cards as the page has them now: every tile
+// and every row of the devices without a room follows in place
+// (MassimoParts.rooms.render), a tile's configuration with it.
 function renderRooms() {
-  const rooms = roomsOfCube(state.drawn);
-  for (const r of rooms) settleAwaiting(r, false);
+  for (const serial of pageCubes()) {
+    for (const r of roomsOfCube(serial)) settleAwaiting(r, false);
+  }
   MassimoParts.rooms.render();
-  $("house").classList.toggle("hidden", !rooms.some(roomThermostat));
-  $("unlisted").classList.toggle("hidden", !unlistedOfCube(state.drawn).length);
 }
 
 // updateDevice applies a state event to the room or the unlisted list of
-// its Cube (the shown one's where none is named), where that was read:
+// its Cube (the chosen one's where none is named), where that was read:
 // a room's fields are signals (ui/src/shared/data.ts), so that its tile
 // follows in place, its configuration with it, with the focus in it or
 // not; the list is written whole, and its row follows, the form under it
 // as it is.
-function updateDevice(d, cube = state.drawn) {
+function updateDevice(d, cube = state.serial) {
   duringRead(cube, () => updateDevice(d, cube)); // app.js
   applyDevice(d, cube);
 }
@@ -201,7 +187,7 @@ function applyDevice(d, cube) {
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.
-function updateBattery(ev, cube = state.drawn) {
+function updateBattery(ev, cube = state.serial) {
   duringRead(cube, () => updateBattery(ev, cube));
   const level = ev.summary && ev.summary.level;
   if (!ev.device || !level) return;
@@ -251,7 +237,7 @@ function typeName(type) {
 // showTileResult says how an action went on the room's tile (at, tileAt;
 // roomUI's result, MassimoParts.rooms.result), or on the page's message
 // line when the tile is gone; waiting marks what is under way, "waiting",
-// which is no result yet. For a Cube other than the one chosen and drawn
+// which is no result yet. For a Cube whose card is closed
 // no tile is written: the outcome is said with the Cube and the room
 // (sayElsewhere; a device in no room has no room's name), and the tile no
 // longer says that the write is waiting; what is under way is not said there.
@@ -687,7 +673,7 @@ async function deleteRoom(room) {
 // come here.
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
-  for (const room of roomsOfCube(state.drawn)) {
+  for (const room of pageCubes().flatMap(roomsOfCube)) {
     const ui = state.ui[roomKey(room)];
     if (ui && ui.vacation) ui.vacation = false;
   }

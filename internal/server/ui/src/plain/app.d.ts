@@ -23,6 +23,8 @@ declare global {
     unlisted: Device[];
     loaded: boolean;
     stale: boolean;
+    /** Why the last read failed, "" once one works. */
+    failed: string;
   }
   /** Makes a Cube's record; shared/data.ts gives the one whose fields are signals. */
   let makeCubeData: () => CubeData;
@@ -32,6 +34,8 @@ declare global {
   function unlistedOfCube(serial: string | null): Device[];
   /** Whether the Cube's rooms have been read. */
   function cubeLoaded(serial: string): boolean;
+  /** The serials of the Cubes the page reads and follows. */
+  function pageCubes(): string[];
   /** Whether the Cube's data is current: read, with nothing lost since, and followed by the open stream. */
   function cubeFresh(serial: string): boolean;
   /** The Cube's room of the id, undefined where it has none. */
@@ -46,8 +50,6 @@ declare global {
     serial: string | null;
     /** What the page read of each Cube, by its serial: a part reads it by roomsOfCube and its neighbours. */
     data: Record<string, CubeData | undefined>;
-    /** The Cube whose rooms and devices the page shows, which follows serial once they are read. */
-    drawn: string | null;
     /** A device's detail by its path (devicePath), fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
     /** What each room's tile keeps, by its Cube and its id (rooms.js roomKey). */
@@ -147,7 +149,7 @@ declare global {
   /** How old a value received at ms is, in the page's language ("3 min"); since marks one already there when the server first heard from the Cube. */
   function fmtAge(ms: number, since: boolean): string;
   /** When the server first heard from the chosen Cube, in milliseconds; NaN before. */
-  function observedSince(): number;
+  function observedSince(serial?: string): number;
   /** How long after observedSince a value counts as already there. */
   const SINCE_MS: number;
   /** How the server stands with a Cube: connected, held, stale, busy, rebooting or offline. */

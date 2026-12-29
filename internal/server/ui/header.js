@@ -41,14 +41,6 @@ function renderHeader(cube) {
   $("queued").textContent = f.queued;
   $("stat-queued").classList.toggle("hidden", !(cube.queued > 0));
   $("pending-n").textContent = f.pending;
-  const p = $("pending");
-  const n = cube.pending_radiograms || 0;
-  if (n > 0) {
-    p.textContent = state.settings.expert ? tn("header.pendingExpert", n) : t("header.pending", { n });
-    p.classList.remove("hidden");
-  } else {
-    p.classList.add("hidden");
-  }
   MassimoParts.header.render(); // how long ago the Cube was read, from now (ui/src/header/Times.tsx)
 }
 
@@ -97,7 +89,11 @@ function somethingOpen() {
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
   for (const ui of Object.values(state.ui)) {
-    if (ui.pending !== null || ui.vacation || ui.confirm || ui.open || ui.config) return true;
+    if (ui.pending !== null || ui.vacation || ui.confirm || ui.config) return true;
+  }
+  // a device list counts where it can be seen: one left open in a closed card does not
+  for (const cube of pageCubes().filter((s) => MassimoParts.rooms.cardOpen(s))) {
+    if (roomsOfCube(cube).some((room) => (state.ui[roomKey(room)] || {}).open)) return true;
   }
   return false;
 }

@@ -100,6 +100,10 @@ export interface Floating {
   close: () => void;
   /** While true, nothing closes it but a sign-out: something is being sent. */
   held?: () => boolean;
+  /** While true, only Escape, Back, its own controls and a sign-out close it: what it holds was changed and is not sent. */
+  stays?: () => boolean;
+  /** Where Escape gives the focus back to, for a box whose button is not the control that opened it. */
+  back?: () => HTMLElement | null | undefined;
   /** Closes it where the focus moves out of it too, or a Tab without Shift is pressed on its last control, for a box that takes the focus. */
   leave?: boolean;
   /** Puts it under its button, for a box that the style sheet does not place there; without it the style's place is moved only where it runs out of the window. */
@@ -215,9 +219,9 @@ function shut(o: Open): void {
   o.f.close();
 }
 
-/** dismiss closes a box, unless it is held. */
+/** dismiss closes a box, unless it is held or stays. */
 function dismiss(o: Open): void {
-  if (!o.f.held?.()) shut(o);
+  if (!o.f.held?.() && !o.f.stays?.()) shut(o);
 }
 
 /** dismissPopups closes every open box that is not held: at a change of page (pages.ts). */
@@ -323,7 +327,7 @@ function closeOne(o: Open): void {
   const button = o.f.button();
   const had = !!box?.contains(document.activeElement) || !!button?.contains(document.activeElement);
   shut(o);
-  if (had) button?.focus({ preventScroll: true });
+  if (had) (o.f.back ? o.f.back() : button)?.focus({ preventScroll: true });
 }
 
 /** seen says whether an open box counts for Back: a box still in the page and shown, a dialog that is open. */
@@ -615,6 +619,8 @@ export function useFloating(shown: boolean, f: Floating): (page?: boolean) => vo
       scroll: () => now.current.scroll?.(),
       close: () => now.current.close(),
       held: () => !!now.current.held?.(),
+      stays: () => !!now.current.stays?.(),
+      back: now.current.back && (() => now.current.back?.()),
       leave: now.current.leave,
       under: now.current.under,
       align: now.current.align,

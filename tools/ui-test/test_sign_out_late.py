@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
+from helpers import (press_house, choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
                      in_tile, nothing_busy, unlisted_row, own_page)
 
 SERIAL = "KEQ0000100"
@@ -85,15 +85,15 @@ def test_the_house_to_every_room(new_context, case, watch, guard, way):
     held the next user's members' line on that room for up to five
     minutes."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
-    page.locator("#house-auto").click()
-    page.locator("#house-rooms .check-all input").check()
+    press_house(page, "auto")
+    page.locator(".house-panel .checks .check-all input").check()
     held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
-    page.locator("#house-panel button[type=submit]").click()
+    page.locator(".house-panel button[type=submit]").click()
     assert wait_held(page, held), "the first room's setpoint is on its way"
     rid = int(held[0].request.url.split("/rooms/")[1].split("/")[0])
     sign_off(page, way)
-    line = "document.querySelector('#house-panel .tile-result').textContent"
+    line = "(document.querySelector('.house-panel .tile-result') || {textContent: ''}).textContent"
     said = page.evaluate(line)
     let_go(page, held, {})
     assert len(sent) == 1, f"no further room written: {sent}"
@@ -108,12 +108,12 @@ def test_the_house_before_its_rooms_are_read(new_context, case, watch, guard, wa
     makes before it sends answered in the next user's session, writes no
     setpoint and reads the rooms no more."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
-    page.locator("#house-auto").click()
-    page.locator("#house-rooms .check-all input").check()
+    press_house(page, "auto")
+    page.locator(".house-panel .checks .check-all input").check()
     held = []
     hold_first(page, "**/api/v1/cubes/*/rooms?devices=all", "GET", held)
     written = requests_of(page, "PUT", "/setpoint")
-    page.locator("#house-panel button[type=submit]").click()
+    page.locator(".house-panel button[type=submit]").click()
     assert wait_held(page, held), "the press reads the rooms"
     sign_off(page, way)
     reads = requests_of(page, "GET", "/rooms")
@@ -153,12 +153,12 @@ def test_the_house_in_eco(new_context, case, watch, guard, way):
         "the entries without their temperatures"
     safe_route(page, "**/rooms/*/setpoint", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
-    page.locator("#house-eco").click()
-    page.locator("#house-rooms .check-all input").check()
+    press_house(page, "eco")
+    page.locator(".house-panel .checks .check-all input").check()
     held = []
     hold_first(page, "**/api/v1/cubes/*/devices/*", "GET", held)
     setpoints = requests_of(page, "PUT", "/setpoint")
-    page.locator("#house-panel button[type=submit]").click()
+    page.locator(".house-panel button[type=submit]").click()
     assert wait_held(page, held), "the thermostat's read is on its way"
     sign_off(page, way)
     let_go(page, held, {"thermostat": {"eco_temp": 17, "comfort_temp": 21}})
@@ -210,7 +210,7 @@ def test_the_cubes_save(new_context, case, watch, guard, way):
         assert page.evaluate(f"document.getElementById('{line}').classList.contains('hidden')"), f"#{line} says nothing"
 
 
-LINES = "['message', 'unlisted-msg'].map((id) => { const el = document.getElementById(id); return el.classList.contains('hidden') ? '' : el.textContent; })"
+LINES = "['#message', '.unlisted-msg'].map((id) => { const el = document.querySelector(id); return el.classList.contains('hidden') ? '' : el.textContent; })"
 
 
 @pytest.mark.parametrize("way", WAYS)

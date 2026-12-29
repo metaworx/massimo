@@ -160,6 +160,7 @@ def test_a_failed_rooms_read_is_no_cube_without_rooms(page, case, reads, watch):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
 
     watch.expected += [("/cubes/%s/rooms?devices=%s" % (OTHER, d), 500) for d in ("real", "all")]
+    watch.expected.append(("/cubes/%s" % OTHER, 404))  # the read of its clock's rules: the server serves no such Cube
     pattern = "**/api/v1/cubes/%s/**" % OTHER
     routed = safe_route(page, pattern, other)
     rooms = lambda r: OTHER + "/rooms?devices=real" in r.url  # noqa: E731 - the predicate of two waits
@@ -318,7 +319,7 @@ def test_put_into_a_room_gives_its_first_field_the_focus_at_once(page, case):
     form's first field in the drawing that shows it. Fails on the page
     before, where an effect gave it a frame later."""
     row = unlisted_row(page)
-    sel = "#unlisted .device[data-rf='%s']" % UNLISTED_DEVICE["rf_address"]
+    sel = ".unlisted .device[data-rf='%s']" % UNLISTED_DEVICE["rf_address"]
     try:
         assert focus_in_turn(page, sel + " .put-open", sel + " form.pair-device-form :is(input, select)"), \
             "the form's first field takes the focus in the drawing that shows it"

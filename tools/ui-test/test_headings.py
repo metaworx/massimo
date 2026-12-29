@@ -3,8 +3,9 @@
 """The levels of the headers (AP UiCleanup, Block 8; D70-A; docs/ui.md,
 "Headers and their levels"): a page's title is an h2, a card's (a section
 card's, a tile's) an h3, a group's (shared/grouptitle.tsx) an h4 and a
-caption (shared/caption.tsx, and the plain scripts' h4.caption) an h4, or
-an h5 inside a group. On every page, in the states that show each kind, no
+caption (shared/caption.tsx, and the plain scripts' .caption) an h4, or
+an h5 inside a group; in a room's tile, headed by an h4, a group's and a
+caption's title are each a level lower. On every page, in the states that show each kind, no
 level is skipped (a level falls by any steps and rises by one), every
 title is the element of its level and none is of no level of the model,
 with axe's own rule of the order beside it (heading-order); the groups and
@@ -21,7 +22,7 @@ import json
 import pytest
 
 from conftest import URL
-from helpers import (CUBES, OPEN_SERVER, axe_results, choose_dots, config_tab, frames, heading_levels, open_system_panel, own_page, owner_card,
+from helpers import (CUBES, OPEN_SERVER, VIEW_BUTTON, axe_results, choose_dots, config_tab, frames, heading_levels, open_system_panel, own_page, owner_card,
                      safe_route, show_view, stub_integrations, update_json, wait_until)
 
 # axe's rule of the headings' order, run alone: it reads the same walk as heading_levels.
@@ -33,7 +34,7 @@ GROUP, CAPTION = ("16px", "600"), ("14.4px", "600", "0px")
 
 # The headings that show a name, which style.css cuts with an ellipsis by design (names are data, not translations), and those that only a
 # screen reader meets, the page's title among them where the page bar shows the settings pages in its place (style.css).
-APART = "#rooms .tile-head h3, .house-name, .panel-name, .visually-hidden, .page-bar.has-switch:not(.single-page) > h2"
+APART = "#rooms .card-title, #rooms .room-name, #rooms .line-name, .house-name, .panel-name, .visually-hidden, .page-bar.has-switch:not(.single-page) > h2"
 
 # Every heading shown, but those of APART and those that hold one of its names: where it starts and ends beside the window's width, and its
 # widths where it, or a part of it that cuts with an ellipsis, does not hold its text.
@@ -99,7 +100,7 @@ def cube_repairs(page, look, panel_sel, where):
 
 
 def main_states(page, look):
-    """The states of the main area that show each kind of title, look(where) called at each: Rooms (with and without the House tile, a
+    """The states of the main area that show each kind of title, look(where) called at each: Rooms (a Cube's card open and closed, a
     room's devices, configuration and repairs), the log, Cube settings and System settings (the Cube's repairs open in both, a user's and
     an integration's panel), Maintenance (the update's history), System info and the personal page."""
     look("rooms")
@@ -115,10 +116,13 @@ def main_states(page, look):
     tile.locator(".repair-box:not(.hidden)").wait_for(state="visible")
     look("a room's repairs")
     tile.locator(".repair-close").click()
-    # the House tile is not there for a Cube without a thermostat (rooms.js hides it), Devices without a room is there for a device that has none
-    page.evaluate("() => { document.getElementById('house').classList.add('hidden'); document.getElementById('unlisted').classList.remove('hidden'); }")
-    look("rooms without the House tile, and Devices without a room")
-    page.evaluate("() => { document.getElementById('house').classList.remove('hidden'); document.getElementById('unlisted').classList.add('hidden'); }")
+    # Devices without a room is there for a device that has none
+    page.evaluate("() => document.querySelector('#rooms .unlisted').classList.remove('hidden')")
+    look("Devices without a room")
+    page.evaluate("() => document.querySelector('#rooms .unlisted').classList.add('hidden')")
+    page.locator("#rooms .card-fold").first.click()
+    look("a Cube's card closed, a line per room")
+    page.locator("#rooms .card-fold").first.click()
     show_view(page, "log")
     look("log")
     # Cube settings draws the Cube's panel in no card, under the page's h2: the Cube's repairs that open in it, a group, follow the Cube's own title, an h3
@@ -148,19 +152,19 @@ def main_states(page, look):
 
 
 def test_no_level_is_skipped_on_any_page_of_the_main_area_and_each_title_is_its_levels(page, case):
-    """Rooms (with its House tile, without it and with Devices without a
-    room, a room's devices, its configuration's tabs and its repairs),
+    """Rooms (a Cube's card with Devices without a room and closed, a
+    room's devices, its configuration's tabs and its repairs),
     the log, Cube settings (with the Cube's repairs open), System settings
     (a Cube's panel with its repairs open, a user's panel, an integration's
     panel, a request waiting, what is seen on the LAN), Maintenance (the update's history, the server backups' groups), System
     info and the personal page's three cards: the page's first heading is
     its h1, no heading rises by more than one level, a page's title is an
     h2, a card's an h3, a group's an h4, a caption's an h4 and, under a
-    group's title, an h5, and no heading is of no level of the model; the
+    group's title, an h5, in a room's tile each a level lower, and no heading is of no level of the model; the
     groups have one look and so have the captions."""
     walk = Walk(page)
     main_states(page, walk.look)
-    walk.finish([("product", 1), ("page", 2), ("card", 3), ("group", 4), ("caption", 4), ("caption", 5)])
+    walk.finish([("product", 1), ("page", 2), ("card", 3), ("room", 4), ("group", 4), ("group", 5), ("caption", 4), ("caption", 5), ("caption", 6)])
     # the named parts are among what the walk saw
     titles = {h["text"] for h in walk.seen if h["kind"] in ("group", "caption")}
     for key in ("update.history", "integrations.waiting", "integrations.found", "integrations.users", "repair.title", "repair.relink", "cfg.devices", "users.tokens"):
@@ -211,8 +215,8 @@ def test_the_cube_settings_title_is_the_cubes_name_for_a_screen_reader_and_there
     assert wait_until(page, "!document.querySelector('#cube-page .cube-panel') && !!document.querySelector('#cube-page-body > p')", 5), "the page without a Cube"
     assert page.locator("#cube-page-body > .cube-page-name").count() == 0, "no title for a panel that is not there"
     walk.look("Cube settings without a Cube")
-    # Rooms without a Cube: the home notice says why, after the page's title
-    show_view(page, "tiles")
+    # Rooms without a Cube: the home notice says why, after the page's title, and no card is drawn
+    page.locator(VIEW_BUTTON["tiles"]).click()
     page.locator("#home-notice").wait_for(state="visible")
     walk.look("Rooms without a Cube")
     assert not walk.wrong, "the headers' levels:\n" + "\n".join(walk.wrong)

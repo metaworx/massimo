@@ -248,13 +248,13 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
     wait_rooms(page)
     room = first_room(page)
     before = serve_log()
-    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     assert row.is_visible(), "the device among the devices without a room"
     named_buttons(page, "the devices without a room")
     choose_dots(row, ".remove-device")
     assert row.locator(".confirm-box").is_visible(), "Remove asks, under ⋯"
     row.locator(".confirm-box .confirm-no").click()
-    assert row.locator(".confirm-box").count() == 0 and has_focus(page, "#unlisted .device[data-rf='%s'] details.dots > summary" % DEV, 3), \
+    assert row.locator(".confirm-box").count() == 0 and has_focus(page, ".unlisted .device[data-rf='%s'] details.dots > summary" % DEV, 3), \
         "Cancel takes the question back, the focus on ⋯"
     choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
@@ -273,7 +273,7 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
     form.locator("button[type=submit]").click()
     assert wait_until(page, IN_ROOM % room["id"], 20), "the device is in the room"
     assert name_in(page, room["id"]) == want, "under the name offered, or the one shortened"
-    assert page.locator("#unlisted .device[data-rf='%s']" % DEV).count() == 0, "no longer without a room"
+    assert page.locator(".unlisted .device[data-rf='%s']" % DEV).count() == 0, "no longer without a room"
     if SERVE_LOG:
         new = serve_log()[len(before):]
         assert "settings copied" not in new, "nothing copied with the switch off"
@@ -314,12 +314,12 @@ def test_remove_from_devices_without_a_room(page, case, clean):
     pair_by_api(page)
     page.reload()
     wait_rooms(page)
-    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".remove-device")
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
-    assert page.locator("#unlisted").is_hidden(), "no devices without a room left"
+    assert page.locator(".unlisted").is_hidden(), "no devices without a room left"
 
 
 def test_pairing_without_the_capability_cubes(page, case):
@@ -367,7 +367,7 @@ def test_put_into_a_new_room(page, case, rooms_as_recorded, clean):
     page.reload()
     wait_rooms(page)
     written = sent_requests(page, "PUT", "**/devices/**")
-    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     field = new_room_field(form)

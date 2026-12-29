@@ -52,14 +52,15 @@ const liveRoom = (r: PageRoom): PageRoom => {
 };
 makeCubeData = () => {
   const rooms = signal<PageRoom[]>([]);
-  const rest = live({ unlisted: [] as Device[], loaded: false });
+  const rest = live({ unlisted: [] as Device[], loaded: false, failed: "" });
   return Object.defineProperties({ stale: false }, {
     rooms: { enumerable: true, get: () => rooms.value, set: (v: PageRoom[]) => { rooms.value = v.map(liveRoom); } },
     unlisted: { enumerable: true, get: () => rest.unlisted, set: (v: Device[]) => { rest.unlisted = v; } },
     loaded: { enumerable: true, get: () => rest.loaded, set: (v: boolean) => { rest.loaded = v; } },
+    failed: { enumerable: true, get: () => rest.failed, set: (v: string) => { rest.failed = v; } },
   }) as CubeData;
 };
-adopt(state, ["data", "drawn"]);
+adopt(state, ["data"]);
 
 // The user's colour schemes, the editor's draft and the scheme it started
 // from (theme.js themeState), each written whole.

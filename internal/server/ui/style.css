@@ -514,8 +514,7 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 /* Compacted (ui/src/chrome/scroll.ts): the TLS notice and the pending
    line go; the row stays as it is, ↑ joining it. */
 body.scrolled .top { padding: 8px 0; }
-body.scrolled #tls-notice,
-body.scrolled #pending { display: none !important; }
+body.scrolled #tls-notice { display: none !important; }
 
 /* slide toggle: a checkbox styled as a switch, keyboard accessible */
 .switch {
@@ -826,7 +825,8 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 /* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui.md
    "Headers and their levels"): the page's title h2 (.page-bar), the card's
    h3 (.section-head h3, a tile's title: .tile-head), the group's h4
-   (.group-title) and the caption (.caption), an h4, an h5 inside a group.
+   (.group-title) and the caption (.caption), an h4, an h5 inside a group;
+   in a room's tile, headed by an h4 itself, one level lower.
    A group's title (shared/grouptitle.tsx; AP Dropdowns v1.3, Block 8):
    Sessions and keys, Linked accounts, Notifications' groups, Appearance,
    the server backups' groups, Integrations' Waiting and Found, Update
@@ -838,7 +838,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .group-title-text { min-width: 0; overflow-wrap: anywhere; }
 .group-title-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; font-weight: 400; }
 .group-title-end .menu > summary { color: var(--fg); } /* a ⋯ in the title's row is drawn as the ⋯ of a row, not in the title's muted colour */
-/* A caption (shared/caption.tsx, and the plain scripts' h4.caption): the small title over a list or a set of fields, in a group, a panel, a
+/* A caption (shared/caption.tsx, and the plain scripts' .caption): the small title over a list or a set of fields, in a group, a panel, a
    form or a box. One look: 0.9 rem, weight 600, no line; the context's rule below gives it its place, never another look. */
 .caption { margin: 0; font-size: 0.9rem; font-weight: 600; }
 .section-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
@@ -1332,7 +1332,6 @@ dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
 input[type="number"] { width: 5.5em; }
 input[type="datetime-local"] { max-width: 100%; }
 button.subtle { color: var(--muted); }
-.house .panel { margin: 0 14px 14px; width: auto; }
 .room .panel { margin: 8px 14px 6px; width: auto; }
 
 /* tiles */
@@ -1349,7 +1348,6 @@ button.subtle { color: var(--muted); }
   display: flex;
   flex-direction: column;
 }
-.house { margin-bottom: 16px; }
 .tile-head {
   display: flex;
   align-items: center;
@@ -1360,13 +1358,9 @@ button.subtle { color: var(--muted); }
   border-radius: 11px 11px 0 0;
 }
 .tile-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* a tile's title is a card's, an h3 (AP UiCleanup, Block 8): the House tile, a room's, Devices without a room, the app's server tile; as the h2
+/* a tile's title is a card's, an h3 (AP UiCleanup, Block 8): a Cube's card, a room's, Devices without a room, the app's server tile; as the h2
    it was drawn, which the page's h2 and h3 rules above would not (a card's own head, .section-head, has its h3 at the top of this file) */
-.tile-head:not(.section-head) h3 { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the House tile named after the chosen Cube, the cube before its name */
-.tile-head h3.house-title { display: flex; align-items: center; gap: 8px; }
-.house-title .cube-icon { flex: none; }
-.house-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tile-head:not(.section-head) h3, .tile-head h4.room-name, .unlisted .tile-head h4 { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-name-btn {
   flex: 1;
   min-width: 0;
@@ -1377,7 +1371,7 @@ button.subtle { color: var(--muted); }
   color: inherit;
   cursor: pointer;
 }
-.room-name-btn:hover h3 { color: var(--accent); }
+.room-name-btn:hover h4 { color: var(--accent); }
 
 .menu { position: relative; }
 .menu summary {
@@ -1900,8 +1894,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 }
 .step:hover { filter: brightness(1.1); }
 @media (hover: hover) and (pointer: fine) {
-  .stepper .step { opacity: 0; transition: opacity 0.15s; }
-  .tile:hover .stepper .step, .stepper .step:focus-visible, .tile:focus-within .stepper .step { opacity: 1; }
+  .room .stepper .step { opacity: 0; transition: opacity 0.15s; }
+  .room:hover .stepper .step, .room .stepper .step:focus-visible, .room:focus-within .stepper .step { opacity: 1; }
 }
 .pending-row {
   display: flex;
@@ -1922,7 +1916,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
   border-top: 1px solid var(--line);
   margin-top: 8px;
 }
-.mode-row button, .house-modes button {
+.mode-row button {
   font-weight: 700;
   letter-spacing: 0.02em;
   padding: 6px 14px;
@@ -1994,23 +1988,11 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .mode-row .mode-group > button[aria-disabled="true"]:hover, .mode-group .more-sum[aria-disabled="true"]:hover, .tab[aria-disabled="true"]:hover { border-color: var(--line); }
 .stepper .step[aria-disabled="true"] { opacity: 0.5; cursor: default; filter: none; }
 @media (hover: hover) and (pointer: fine) {
-  .stepper .step[aria-disabled="true"] { opacity: 0; }
-  .tile:hover .stepper .step[aria-disabled="true"], .tile:focus-within .stepper .step[aria-disabled="true"], .stepper .step[aria-disabled="true"]:focus-visible { opacity: 0.5; }
+  .room .stepper .step[aria-disabled="true"] { opacity: 0; }
+  .room:hover .stepper .step[aria-disabled="true"], .room:focus-within .stepper .step[aria-disabled="true"], .room .stepper .step[aria-disabled="true"]:focus-visible { opacity: 0.5; }
 }
-.house-modes {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 14px;
-}
-/* The House tile's Holiday (rooms/House.tsx): its case before its text,
-   outlined in the accent colour, on a line of its own where the modes
-   leave it no room. */
-.house-modes .house-holiday { display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent); }
-.house-holiday .ni { width: 18px; height: 18px; flex: none; }
-/* The House tile's lowest and highest (rooms/House.tsx Range), under a
-   rule below its modes: IS's and SET's tags (shared/tip.tsx), each its
+/* The summary's lowest and highest (rooms/House.tsx Range), under a
+   rule: IS's and SET's tags (shared/tip.tsx), each its
    icon and short label in a row, then the lowest, a dash and the
    highest. On a phone the two rows are one grid, whose columns hold
    both, so that the lowest stands under the lowest and the highest under
@@ -2044,6 +2026,90 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 /* Only stale measured temperatures, greyed as a tile's (.temp-val.stale). */
 .range-val.stale { color: var(--muted); }
 .range-dash { color: var(--muted); }
+
+/* Home: a card per Cube (rooms/Card.tsx). The cards stand one under the
+   other, the tiles of an open card in the grid of .tiles. */
+.home-title { margin: 0 0 12px; }
+.cube-cards { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
+.cube-card { min-width: 0; scroll-margin-top: calc(var(--top-h, 0px) + 10px); }
+/* The chevron and the cube hang left of the padding, so that what wraps to a second line starts under the name. */
+.cube-card-head { --head-line: 36px; --head-dots: 36px; --head-hang: 52px; border-radius: 11px 11px 0 0; padding-inline-start: calc(14px + var(--head-hang)); }
+.cube-card-head.head-row { display: flow-root; }
+.cube-card-head.head-row > details.dots { top: 10px; right: 14px; } /* within the head's padding, on the line of its title */
+.cube-card-head > h3.card-title { float: left; margin: 0 var(--hr-gap) 0 calc(-1 * var(--head-hang)); max-width: calc(100% + var(--head-hang) - var(--hr-keep) - var(--hr-gap)); flex: none; font-size: 1.1rem; }
+.card-fold { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+.card-fold .fold-i { flex: none; width: 16px; height: 16px; transition: transform 0.15s; }
+.card-fold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
+.card-fold .cube-icon { flex: none; }
+.card-name { min-width: 0; overflow-wrap: anywhere; }
+.card-signs { gap: 6px; }
+.cube-card-head .head-end { gap: 6px; }
+.cube-card:not(.open) .cube-card-head { border-bottom-color: var(--line); }
+.mode-badge, .mode-btn { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: inherit; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.02em; }
+/* A badge is outlined: solid where every room agrees, dashed where they differ; a button in effect is filled. */
+.mode-badge.in-effect { border-color: var(--accent); }
+.mode-btn.in-effect { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.mode-badge.mixed, .mode-btn.mixed { border: 1px dashed var(--accent); }
+/* The Cube not connected: the last mode, greyed. */
+.mode-btn[aria-disabled="true"], .mode-menu > summary[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mode-menu > summary.mode-badge[aria-disabled="true"] { border-color: var(--muted); border-style: solid; }
+.mode-sign { display: inline-flex; align-items: center; }
+.mode-menu > summary.mode-badge { font-size: 0.85rem; line-height: 1.2; padding: 0 10px; }
+.mode-menu > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
+.mode-menu > summary::-webkit-details-marker { display: none; }
+.mode-menu > summary > .caret { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.mode-buttons { display: none; gap: 6px; }
+@media (min-width: 900px) {
+  .mode-menu { display: none; }
+  .mode-buttons { display: inline-flex; }
+}
+.card-updated { margin: 0; padding: 6px 12px; }
+.card-offline, .card-unread { margin: 0; padding: 8px 14px 0; color: var(--bad); }
+/* A long name takes a second line: a tile's title is cut at its end, which a card's is not. */
+.cube-card-head.tile-head > h3.card-title { white-space: normal; overflow: visible; }
+/* About 390 px a Cube's head is closer, so that a short name, two signs and the badge share its line. */
+@media (min-width: 361px) and (max-width: 480px) {
+  .cube-card-head.tile-head { --head-gap: 4px; padding-inline-end: 10px; }
+  .cube-card-head.head-row > details.dots { right: 10px; }
+  .cube-card-head .card-fold { gap: 6px; }
+  .cube-card-head .card-signs { gap: 4px; }
+  .cube-card-head .mode-menu > summary.mode-badge { padding: 0 8px; }
+}
+.cube-lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); column-gap: 24px; margin: 0; padding: 6px 14px 8px; list-style: none; }
+.cube-lines li { display: grid; grid-template-columns: 20px 4.6em 4.6em minmax(0, 1fr); grid-template-areas: "flame is set name"; align-items: center; gap: 8px; min-height: 30px; }
+.cube-lines .flame { grid-area: flame; }
+.line-is { grid-area: is; }
+.line-set { grid-area: set; }
+.line-is, .line-set { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.line-is.stale { color: var(--muted); }
+.cube-lines h4.line-name { grid-area: name; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 400; }
+.flame { display: inline-flex; align-items: center; justify-content: center; width: 20px; flex: none; color: var(--muted); }
+.flame-on { color: var(--heat); }
+.flame-on .ni { fill: currentColor; }
+@media (max-width: 360px) {
+  .cube-lines li { grid-template-columns: 20px 4em 4em minmax(0, 1fr); gap: 4px; }
+}
+.card-open > .card-notice { margin: 12px 14px 0; }
+.card-pending { margin: 12px 14px 0; }
+.card-figures { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 8px 14px 0; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.card-figures .stat > span:first-child { color: var(--muted); }
+.card-open > .house { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; background: none; }
+.card-open > .house > .house-range { border-top: 0; }
+.range-heat { display: inline-flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
+@media (min-width: 900px) { .range-heat { margin-inline-start: auto; } }
+.card-rooms { padding: 14px; margin: 0; }
+.card-rooms:empty { display: none; }
+.card-open > .unlisted { margin: 0 14px 14px; }
+.house-panel.float { width: min(560px, calc(100vw - 16px)); }
+.house-panel-title { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }
+/* A Cube not connected: its values in grey by their colours; a filter would make a layer of its own, over a neighbour's menu. */
+.cube-card.offline :is(.cube-lines, .card-rooms, .card-open > .house) { --fg: var(--muted); --accent: var(--muted); --ok: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); --bad: var(--muted); --heat: var(--muted); --fill-ok: var(--muted); --fill-warn: var(--muted); --fill-bad: var(--muted); --fill-info: var(--muted); color: var(--muted); }
+@media (max-width: 480px) {
+  .card-rooms { padding: 0; gap: 0; }
+  .card-rooms .tile { border-left: 0; border-right: 0; border-radius: 0; }
+  .card-rooms .tile + .tile { border-top: 0; }
+  .card-rooms .tile .tile-head { border-radius: 0; }
+}
 
 .tile-result {
   margin: 0;
@@ -2395,7 +2461,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 
 @media (max-width: 480px) {
   .panel-row > .muted { min-width: 0; width: 100%; }
-  .house .panel, .room .panel { margin-left: 8px; margin-right: 8px; padding: 10px; }
+  .room .panel { margin-left: 8px; margin-right: 8px; padding: 10px; }
 }
 
 /* tabs (configuration area) */

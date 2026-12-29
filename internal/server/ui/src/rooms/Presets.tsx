@@ -199,7 +199,7 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
   tile: () => HTMLElement | null;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const id = "preset-" + room.id + "-" + which;
+  const id = "preset-" + room.cubeSerial + "-" + room.id + "-" + which;
   const name = t("room." + which);
   const latest = useRef({ off, holiday });
   latest.current = { off, holiday };

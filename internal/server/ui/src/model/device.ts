@@ -119,13 +119,13 @@ function clockItem(d: Device): Item | undefined {
 
 /**
  * rfLabel names a device by its radio address as the page names it
- * (deviceName of app.js), among the chosen Cube's rooms, the address
+ * (deviceName of app.js), among the rooms of the Cube (the chosen one without a serial), the address
  * where the page does not know it: a structure event's devices in the
  * log, a finding's device (mismatchArgs).
  */
-export function rfLabel(rf: string): string {
+export function rfLabel(rf: string, serial?: string): string {
   // the rooms by the list; a device's state event draws no name again
-  const rooms = roomsOfCube(state.drawn);
+  const rooms = roomsOfCube(serial || state.serial || "");
   return untracked(() => {
     for (const r of rooms) {
       for (const d of r.devices || []) {
@@ -166,9 +166,9 @@ export function radiogramName(r: FailedRadiogram): string {
  * knows, else the room list's, else its radio address; its rooms by their
  * names, else their numbers, no room by its word; its types.
  */
-export function mismatchArgs(m: Mismatch): Record<string, string> {
+export function mismatchArgs(m: Mismatch, serial?: string): Record<string, string> {
   const room = (id: number | undefined, name?: string) => (id === 0 && !name ? t("mismatch.noRoom") : roomName(id || 0, name));
-  const known = m.device ? rfLabel(m.device) : "";
+  const known = m.device ? rfLabel(m.device, serial) : "";
   return {
     device: known && known !== m.device ? known : m.name || m.device || "–",
     room: room(m.room, m.room_name),
@@ -180,8 +180,8 @@ export function mismatchArgs(m: Mismatch): Record<string, string> {
 }
 
 /** mismatchText is a finding in a sentence that names the device and both rooms; a room master's by why. */
-export function mismatchText(m: Mismatch): string {
+export function mismatchText(m: Mismatch, serial?: string): string {
   const key = m.finding === "master" ? "mismatch.master." + m.why : "mismatch." + m.finding;
-  const s = t(key, mismatchArgs(m));
+  const s = t(key, mismatchArgs(m, serial));
   return s === key ? m.finding : s;
 }

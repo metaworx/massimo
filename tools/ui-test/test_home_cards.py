@@ -1,0 +1,499 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+"""Home shows a card per Cube (AP HomePage v1.1, Block 6). The two Cubes of
+test_room_cube.py, whose rooms carry the same numbers: the second never
+connects, so its card shows what the test answers for it, greyed. Every
+write is answered by the test: nothing reaches a Cube."""
+import json
+
+import pytest
+
+from conftest import api_call
+from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus,
+                     press_house, safe_route, scroll_settled, stub_me, wait_held, wait_rooms,
+                     wait_until)
+
+
+def fold(page, serial):
+    return card(page, serial).locator(".card-fold")
+
+
+def is_open(page, serial):
+    return fold(page, serial).get_attribute("aria-expanded") == "true"
+
+
+def open_card(page, serial):
+    if not is_open(page, serial):
+        fold(page, serial).click()
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{serial}\"] .card-rooms .room')", 10), "its tiles"
+
+
+def room_of(cubes):
+    return cubes.rooms()[0]["id"]
+
+
+def tile_of(page, serial, room):
+    return card(page, serial).locator(f'.room[data-id="{room}"]')
+
+
+def set_modes(cubes, serial, *modes):
+    """The rooms of a Cube answered with these modes, one after another, and read."""
+    rooms = cubes.first if serial == FIRST else cubes.second
+    n = 0
+    for room in rooms:
+        ths = [d for d in room["devices"] if "thermostat" in d["type"] and d.get("state")]
+        if not ths:
+            continue
+        for d in ths:
+            d["state"]["mode"] = modes[min(n, len(modes) - 1)]
+        n += 1
+    cubes.page.evaluate(f"loadRooms('{serial}')")
+
+
+def mode_shown(page, serial, case):
+    """What the card's head says of the mode: the badge's word below 900 px, else the classes of the buttons in effect."""
+    if case.width < 900:
+        return card(page, serial).locator(".mode-badge").inner_text().strip()
+    return page.evaluate("""(serial) => [...document.querySelectorAll(`.cube-card[data-cube="${serial}"] .mode-btn`)]
+      .map((b) => (b.classList.contains('in-effect') ? '+' : b.classList.contains('mixed') ? '~' : '-') + [...b.classList].find((c) => c.startsWith('mode-') && c !== 'mode-btn').slice(5).toUpperCase()).join(' ')""", serial)
+
+
+def panel(page, serial):
+    return card(page, serial).locator(".house-panel")
+
+
+def test_single_card_open_several_closed_and_kept(page, cubes):
+    assert is_open(page, FIRST), "the one card the page started with stays open as a Cube is added"
+    assert not is_open(page, SECOND), "the added one is closed"
+    page.evaluate("localStorage.removeItem('massimo.cards')")
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, "document.querySelectorAll('.cube-card .cube-lines li').length > 1", 10), "the lines"
+    assert not is_open(page, FIRST) and not is_open(page, SECOND), "several start closed"
+    open_card(page, SECOND)
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"].open')", 10), "the browser keeps it open"
+    assert not is_open(page, FIRST)
+
+
+def test_closed_card_has_a_line_per_room(page, cubes):
+    lines = card(page, SECOND).locator(".cube-lines li")
+    assert wait_until(page, f"document.querySelectorAll('.cube-card[data-cube=\"{SECOND}\"] .cube-lines li').length === {len(cubes.second)}", 5)
+    assert lines.first.locator("h4").inner_text().startswith(OTHER), "its own Cube's room"
+    assert card(page, SECOND).locator(".cube-lines .flame-on, .cube-lines .flame-off").count() == 0, "not connected: heating not known"
+    assert card(page, SECOND).locator(".card-offline").is_visible(), "said on the closed card"
+    assert card(page, SECOND).locator(".room").count() == 0, "no tile before the card was opened"
+    open_card(page, FIRST)
+    assert card(page, FIRST).locator(".card-rooms .room h4.room-name").count() == len(cubes.first)
+    assert card(page, FIRST).locator(".card-rooms .flame-on, .card-rooms .flame-off").count() > 0, "connected: the tiles' flames"
+
+
+def test_a_write_from_a_card_reaches_its_cube_alone(page, cubes, case):
+    room = room_of(cubes)
+    open_card(page, FIRST)
+    open_card(page, SECOND)
+    assert card(page, SECOND).locator(".card-notice").is_visible(), "the notice inside its card"
+    connect_second(page)
+    cubes.holding = True
+    tile_of(page, SECOND, room).locator(".mode-manual").click()
+    cubes.wrote(1)
+    # the Cube seen last changes while the write is under way
+    choose_cube(page, FIRST)
+    cubes.release()
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room[data-id=\"{room}\"] .tile-result')"
+                      f" && document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room[data-id=\"{room}\"] .tile-result').textContent !== ''", 5), \
+        "said on the tile the write was made on"
+    assert tile_of(page, FIRST, room).locator(".tile-result").inner_text() == "", "not on the other Cube's tile of the same number"
+    assert [w[1].split("/")[1] for w in cubes.writes] == [SECOND]
+    cubes.holding = False
+    # the panel of the second card, its ticks and its Send
+    press_house(card(page, SECOND), "manu")
+    assert panel(page, SECOND).is_visible()
+    assert panel(page, FIRST).is_hidden()
+    assert len(cubes.writes) == 1, "nothing is sent before Send"
+    panel(page, SECOND).locator(".checks label.check-all input").uncheck()
+    panel(page, SECOND).locator(f".checks input[value='{room}']").check()
+    panel(page, SECOND).locator("button[type=submit]").click()
+    cubes.wrote(2)
+    assert cubes.writes[1][1] == f"cubes/{SECOND}/rooms/{room}/setpoint"
+
+
+def test_what_is_typed_and_ticked_stays_while_another_cube_updates(page, cubes, case):
+    room = room_of(cubes)
+    open_card(page, FIRST)
+    press_house(card(page, FIRST), "manu")
+    field = panel(page, FIRST).locator("input[type=number]")
+    field.fill("22.5")
+    panel(page, FIRST).locator(f".checks input[value='{room}']").uncheck()
+    set_modes(cubes, SECOND, "manual")
+    assert wait_until(page, f"{QUIET} && roomsOfCube('{SECOND}').length > 0", 10)
+    cubes.event("state", {"cube_serial": SECOND, "device": "0a0a01", "state": cubes.second[0]["devices"][0]})
+    assert panel(page, FIRST).is_visible(), "the panel stays open"
+    assert field.input_value() == "22.5"
+    assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
+
+
+def test_the_mode_in_effect(page, cubes, case, watch):
+    watch.expected.append(("/program", 503))  # the panel reads the programmes of a Cube that is not connected
+    connect_second(page)
+    set_modes(cubes, SECOND, "auto")
+    want = "AUTO" if case.width < 900 else "-ECO +AUTO -COMFORT -MANU -HOLIDAY"
+    assert wait_until(page, f"{QUIET}", 10)
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .mode-badge.in-effect')", 5)
+    assert mode_shown(page, SECOND, case) == want
+    set_modes(cubes, SECOND, "boost")
+    assert wait_until(page, f"document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .mode-badge').textContent.startsWith('MANU')", 5), "a boost counts as MANU"
+    set_modes(cubes, SECOND, "auto", "manual")
+    mixed = page.evaluate("t('card.mixed')") if case.width < 900 else "-ECO ~AUTO -COMFORT ~MANU -HOLIDAY"
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .mode-badge.mixed')", 5)
+    assert mode_shown(page, SECOND, case) == mixed
+    # a choice of a closed card opens the panel over it and sends nothing
+    press_house(card(page, SECOND), "eco")
+    assert panel(page, SECOND).is_visible() and not is_open(page, SECOND)
+    assert panel(page, SECOND).locator("input[value=eco]").is_checked()
+    panel(page, SECOND).locator(".form-cancel").click()
+    assert panel(page, SECOND).is_hidden()
+    control = ".mode-menu > summary" if case.width < 900 else ".mode-buttons .mode-eco"
+    assert has_focus(page, f'.cube-card[data-cube="{SECOND}"] {control}'), "the focus back to what opened it"
+    assert not cubes.writes
+
+
+def test_the_menu_of_a_card(page, cubes, case):
+    assert card(page, FIRST).locator(".card-dots .card-search").count() == 0, "connected: no search"
+    dots_button(card(page, SECOND).locator(".cube-card-head")).click()
+    assert card(page, SECOND).locator(".card-updated").is_visible()
+    assert card(page, SECOND).locator(".card-search").is_visible()
+    dots_button(card(page, SECOND).locator(".cube-card-head")).click()
+    choose_dots(card(page, SECOND).locator(".cube-card-head"), ".card-settings")
+    assert wait_until(page, f"MassimoParts.pages.isShown('cube') && state.serial === '{SECOND}'", 5), "Cube settings of this Cube"
+
+
+def test_search_again_of_an_operator_and_where_the_focus_goes(page, cubes, reads):
+    stub_me(page, VIEWER["capabilities"] + ["discover"])
+    head = card(page, SECOND).locator(".cube-card-head")
+    assert card(page, FIRST).locator(".card-dots .menu-items button").count() == 0, "nothing to do for the connected Cube: ⋯ only tells"
+    dots_button(head).click()
+    assert head.locator(".card-settings").count() == 0 and head.locator(".card-search").is_visible()
+    head.locator(".card-search").focus()
+    reads.cube(SECOND, connected=True)
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .card-search')", 5), "Search again gone"
+    assert has_focus(page, f'.cube-card[data-cube="{SECOND}"] .card-dots > summary'), "the focus on ⋯"
+    page.unroute("**/api/v1/me")
+
+
+def test_a_viewer_sees_the_summary_without_commands(page, cubes):
+    stub_me(page, VIEWER["capabilities"])
+    open_card(page, FIRST)
+    assert wait_until(page, "!document.querySelector('.mode-menu, .mode-btn')", 5), "no commands"
+    assert card(page, FIRST).locator(".house-range").is_visible(), "the summary"
+    assert card(page, FIRST).locator(".mode-sign").is_visible(), "a plain sign"
+    head = card(page, FIRST).locator(".cube-card-head")
+    dots_button(head).click()
+    assert head.locator(".card-updated").is_visible(), "when the Cube was read, which a viewer may see"
+    assert head.locator(".card-dots .menu-items button").count() == 0, "nothing to do"
+    page.unroute("**/api/v1/me")
+
+
+def test_figures_for_an_expert_only(page, cubes):
+    open_card(page, FIRST)
+    assert card(page, FIRST).locator(".card-figures").is_hidden()
+    expert(page, True)
+    assert card(page, FIRST).locator(".card-figures").is_visible()
+
+
+def test_the_header_choice_opens_the_card_and_empties_nothing(page, cubes, case):
+    press_house(card(page, FIRST), "manu")
+    field = panel(page, FIRST).locator("input[type=number]")
+    field.fill("23")
+    assert not is_open(page, SECOND)
+    choose_cube(page, SECOND)
+    assert wait_until(page, f"state.serial === '{SECOND}'", 5)
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"].open .card-rooms .room')", 10), "its card open"
+    assert is_open(page, FIRST), "the other stays open"
+    assert wait_until(page, f"(() => {{ const r = document.querySelector('.cube-card[data-cube=\"{SECOND}\"]').getBoundingClientRect(); "
+                      "return r.top >= -1 && r.top < innerHeight / 2; })()", 5), "scrolled to it"
+    assert panel(page, FIRST).is_visible() and field.input_value() == "23", "what was typed stays"
+
+
+def sign_uses(page, serial):
+    """The symbols the signs beside a card's name draw."""
+    return page.evaluate("""(serial) => [...document.querySelectorAll(`.cube-card[data-cube="${serial}"] .card-signs svg use`)]
+      .map((u) => u.getAttribute('href').slice(1))""", serial)
+
+
+def test_the_flame_says_whether_a_room_heats(page, cubes):
+    open_card(page, FIRST)
+    rooms = cubes.rooms()
+    for n, room in enumerate(rooms):
+        for d in room["devices"]:
+            if d["type"].startswith("radiator") and d.get("state"):
+                d["state"]["valve_pct"] = 40 if n == 0 else 0
+    page.evaluate(f"loadRooms('{FIRST}')")
+    for n, room in enumerate(rooms):
+        kind = "flame-on" if n == 0 else "flame-off"
+        flame = tile_of(page, FIRST, room["id"]).locator(".flame")
+        assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{FIRST}\"] .room[data-id=\"{room['id']}\"] .{kind}')", 5), kind
+        assert flame.locator("use[href='#icon-flame']").count() == 1
+    filled = card(page, FIRST).locator(".card-rooms .flame-on .ni").first.evaluate("(e) => getComputedStyle(e).fill")
+    outline = card(page, FIRST).locator(".card-rooms .flame-off .ni").first.evaluate("(e) => getComputedStyle(e).fill")
+    assert filled != "none" and outline == "none", f"filled while heating, else an outline: {filled} {outline}"
+    assert card(page, SECOND).locator(".cube-lines .flame-unknown").first.inner_text() == "–", "not connected: a dash"
+
+
+def test_the_signs_of_a_cube_beside_its_name(page, cubes, reads):
+    far = "2099-01-01T00:00:00Z"
+    device = next(d for r in cubes.first for d in r["devices"] if d.get("state"))
+    problem = {**device, "room": "Kitchen", "window": {"warn_at": far, "alert_at": far},
+               "state": {**device["state"], "window_open": True, "battery_low": True, "link_error": True}}
+    reads.cube(FIRST, problems=[])
+    reads.cube(SECOND, problems=[problem], connected=True)
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"document.querySelectorAll('.cube-card[data-cube=\"{SECOND}\"] .card-signs svg').length >= 4", 5), sign_uses(page, SECOND)
+    uses = " ".join(sign_uses(page, SECOND))
+    for word in ("net", "window", "battery", "radio"):
+        assert word in uses, f"the {word} sign: {uses}"
+    others = " ".join(sign_uses(page, FIRST))
+    assert not any(word in others for word in ("window", "battery", "radio")), f"of its own Cube alone: {others}"
+
+
+def test_a_cube_not_connected_shows_what_was_last_read_greyed(page, cubes, case, reads, watch):
+    reads.cube(SECOND, updated="2026-12-28T17:42:00Z")
+    page.evaluate("loadCubes()")
+    set_modes(cubes, SECOND, "manual")
+    head = card(page, SECOND).locator(".cube-card-head")
+    control = head.locator(".mode-menu > summary" if case.width < 900 else ".mode-buttons .mode-manu")
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .mode-badge.in-effect')", 5), "the last mode"
+    assert control.get_attribute("aria-disabled") == "true", "greyed"
+    assert control.inner_text().strip() == page.evaluate("t('mode.manu')")
+    if case.width >= 900:
+        assert head.locator(".mode-btn:not([aria-disabled=true])").count() == 0, "every button"
+    control.click(force=True)  # greyed, not disabled: the click says why
+    assert head.locator(".tip-text.tip-on").inner_text() == page.evaluate("t('card.offline')"), "why"
+    assert head.locator(".mode-menu[open]").count() == 0 and panel(page, SECOND).is_hidden(), "nothing opens"
+    said = card(page, SECOND).locator(".card-offline").inner_text()
+    assert said.startswith(page.evaluate("t('card.offlineRead', { time: '' })").rstrip()), said
+    lines = card(page, SECOND).locator(".cube-lines li")
+    assert lines.count() == len(cubes.second), "its room lines"
+    assert card(page, SECOND).locator(".cube-lines .flame-unknown").count() == len(cubes.second), "dashes"
+    assert not cubes.writes
+
+
+def test_a_radiator_thermostat_plus_heats_too(page, cubes):
+    open_card(page, FIRST)
+    room = cubes.rooms()[0]
+    for d in room["devices"]:
+        if d["type"].startswith("radiator") and d.get("state"):
+            d.update(type="radiator_thermostat_plus")
+            d["state"]["valve_pct"] = 40
+    page.evaluate(f"loadRooms('{FIRST}')")
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{FIRST}\"] .room[data-id=\"{room['id']}\"] .flame-on')", 5), "an RT+ heats"
+
+
+def test_the_summary_counts_every_room_with_an_rt(page, cubes):
+    open_card(page, FIRST)
+    rooms = cubes.rooms()
+    for d in rooms[0]["devices"]:
+        if d["type"].startswith("radiator"):
+            d["stale"] = True  # its heating is not known, the room has its RT all the same
+    page.evaluate(f"loadRooms('{FIRST}')")
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{FIRST}\"] .room[data-id=\"{rooms[0]['id']}\"] .flame-unknown')", 5)
+    heating = card(page, FIRST).locator(".card-rooms .room .flame-on").count()
+    want = page.evaluate("([n, heating]) => tn('card.heatingRooms', n, { heating })", [len(rooms), heating])
+    assert card(page, FIRST).locator(".range-heat > span:last-child").inner_text() == want
+
+
+def test_the_certificate_line_goes_while_scrolled(page, cubes):
+    page.evaluate("document.getElementById('tls-notice').classList.remove('hidden'); document.body.classList.add('scrolled')")
+    assert page.locator("#tls-notice").is_hidden()
+
+
+def test_the_cube_chosen_by_the_page_keeps_the_cards_as_they_are(page, cubes):
+    kept = page.evaluate("localStorage.getItem('massimo.cards')")
+    dots_button(card(page, SECOND).locator(".cube-card-head")).click()
+    choose_dots(card(page, SECOND).locator(".cube-card-head"), ".card-settings")
+    assert wait_until(page, f"MassimoParts.pages.isShown('cube') && state.serial === '{SECOND}'", 5)
+    page.locator("#view-tiles").click()
+    assert not is_open(page, SECOND), "Cube settings opens no card"
+    assert page.evaluate("localStorage.getItem('massimo.cards')") == kept, "and the browser keeps what it had"
+
+
+def test_a_form_opened_of_another_cube_is_in_sight(page, cubes):
+    """A form opened from the pile for a room of a Cube not chosen: its card
+    opens and the field with the focus is in the window."""
+    room = cubes.rooms()[-1]["id"]  # the lowest tile, far below its card's head
+    # the second Cube's room settings answered with the first's, which the test's server can read
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/rooms/**", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(api_call("GET", "api/v1/" + route.request.url.split("/api/v1/", 1)[1].replace(SECOND, FIRST)))))
+    connect_second(page)
+    open_card(page, SECOND)
+    tile_of(page, SECOND, room).locator(".tile-cog").click()
+    tile_of(page, SECOND, room).locator(".config-body form").first.wait_for()
+    config_tab(tile_of(page, SECOND, room), "temps")
+    field = tile_of(page, SECOND, room).locator(".config-body input[name=comfort_temp]")
+    field.fill("23.5" if field.input_value() != "23.5" else "24.0")
+    fold(page, SECOND).click()
+    open_card(page, FIRST)
+    choose_cube(page, FIRST)
+    page.locator("#cube-problems .problems-sum").click()
+    page.locator("#cube-problems .problems-list .problem-action").first.click()
+    assert wait_until(page, "document.activeElement && document.activeElement.name === 'comfort_temp'", 5), "the focus in the form"
+    scroll_settled(page)  # nothing scrolls it away afterwards
+    box = page.evaluate("(() => { const r = document.activeElement.getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; })()")
+    assert box[0] >= 0 and box[1] <= box[2], f"in sight: {box}"
+
+
+def test_a_load_reads_each_cube_once(page, cubes):
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"state.eventsOpen && cubeFresh('{SECOND}') && {QUIET}", 20)
+    frames(page)
+    for serial in (FIRST, SECOND):
+        reads = [u for u in asked if u.endswith(f"/cubes/{serial}/rooms?devices=all")]
+        assert len(reads) == 1, f"{serial}: {len(reads)} reads"
+
+
+def test_hovering_a_card_shows_no_other_tiles_steppers(page, cubes):
+    open_card(page, FIRST)
+    if not page.evaluate("matchMedia('(hover: hover) and (pointer: fine)').matches"):
+        pytest.skip("steppers hide where there is a mouse alone")
+    shown = lambda: card(page, FIRST).locator(".room .step-plus").evaluate_all("(all) => all.map((e) => getComputedStyle(e).opacity)")
+    fold(page, FIRST).hover()
+    fold(page, FIRST).focus()
+    assert wait_until(page, f"[...document.querySelectorAll('.cube-card[data-cube=\"{FIRST}\"] .room .step-plus')].every((e) => getComputedStyle(e).opacity === '0')", 5), shown()
+    card(page, FIRST).locator(".room .tile-head").first.hover()
+    assert wait_until(page, f"getComputedStyle(document.querySelector('.cube-card[data-cube=\"{FIRST}\"] .room .step-plus')).opacity === '1'", 5), shown()
+    assert shown().count("1") == 1, shown()
+
+
+def test_the_focus_of_a_card_that_goes(page, cubes, reads):
+    card(page, SECOND).locator(".card-fold").focus()
+    reads.change(CUBES, without_second)
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"!document.querySelector('.cube-card[data-cube=\"{SECOND}\"]')", 5)
+    assert has_focus(page, f'.cube-card[data-cube="{FIRST}"] .card-fold', 5), "the next card's name"
+    reads.change(CUBES, lambda listed: [])
+    page.evaluate("loadCubes()")
+    assert has_focus(page, "#rooms-title", 5), "no card left: the page's title"
+
+
+def without_second(listed):
+    return [c for c in listed if c["serial"] != SECOND]
+
+
+def test_an_open_panel_stays_with_its_card_across_the_widths(page, cubes, case):
+    press_house(card(page, FIRST), "manu")
+    other = 390 if case.width >= 900 else 1100
+    size = page.viewport_size
+    try:
+        page.set_viewport_size({"width": other, "height": size["height"]})
+        assert wait_until(page, f"""(() => {{ const p = document.querySelector('.cube-card[data-cube="{FIRST}"] .house-panel').getBoundingClientRect();
+          const h = document.querySelector('.cube-card[data-cube="{FIRST}"] .head-end').getBoundingClientRect(); return Math.abs(p.top - h.bottom) < 40; }})()""", 5), "under the head"
+        panel(page, FIRST).locator("input[type=number]").focus()
+        page.keyboard.press("Escape")
+        assert panel(page, FIRST).is_hidden()
+        assert wait_until(page, f"!!document.activeElement.closest('.cube-card[data-cube=\"{FIRST}\"] .head-end') && document.activeElement.getClientRects().length > 0", 5), \
+            page.evaluate("document.activeElement.outerHTML.slice(0, 80)")
+    finally:
+        page.set_viewport_size(size)
+
+
+def test_a_long_name_takes_a_second_line(page, cubes, reads):
+    reads.cube(FIRST, name="The grandparents' annexe behind the garden wall")
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"document.querySelector('.cube-card[data-cube=\"{FIRST}\"] .card-name').textContent.startsWith('The grand')", 5)
+    cut = card(page, FIRST).locator("h3.card-title").evaluate("(h) => [h.scrollWidth - h.clientWidth, getComputedStyle(h).whiteSpace]")
+    assert cut[0] <= 0 and cut[1] == "normal", cut
+
+
+def test_a_failed_read_is_said_on_its_card(page, cubes, watch):
+    watch.expected.append(("devices=all", 503))
+    unread = card(page, FIRST).locator(".card-unread")
+    assert unread.count() == 0
+    cubes.failing_first = 1
+    page.evaluate(f"loadRooms('{FIRST}').catch(() => {{}})")
+    unread.wait_for(state="visible")
+    assert unread.inner_text().startswith(page.evaluate("t('msg.cannotLoad', { error: '' })").rstrip())
+    page.evaluate(f"loadRooms('{FIRST}')")
+    unread.wait_for(state="detached")
+    # rooms on their way are said only where they take long
+    cubes.holding_read = True
+    page.evaluate(f"forgetCubeData('{SECOND}'); loadRooms('{SECOND}'); 0")
+    assert card(page, SECOND).locator(".card-unread").count() == 0, "a read is short"
+    card(page, SECOND).locator(".card-unread").wait_for(state="visible")
+    cubes.release_reads()
+    card(page, SECOND).locator(".card-unread").wait_for(state="detached")
+
+
+def test_the_rules_of_a_cube_are_asked_again_once_it_has_connected(page, cubes, reads):
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith(f"/api/v1/cubes/{SECOND}") else None)
+    again = "async () => { await loadCubes(); await loadCubes(); await loadCubes(); }"
+    assert page.evaluate(f"state.tz['{SECOND}']") is None, "none of a Cube that never connected"
+    page.evaluate(again)
+    assert asked == [], "not at every load"
+    connect_second(page)
+    assert wait_held(page, asked), "asked as it has connected"
+    page.evaluate(again)
+    frames(page)
+    assert len(asked) == 1, f"once, as it has connected: {asked}"
+
+
+def test_without_the_stream_a_failed_cube_waits(page, cubes, watch):
+    watch.expected.append(("devices=all", 503))
+    cubes.choose_second(held=False, fold=False)
+    cubes.failing_first = 99
+    page.evaluate(f"loadRooms('{FIRST}').catch(() => {{}})")
+    card(page, FIRST).locator(".card-unread").wait_for()
+    page.evaluate("closeEvents()")
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith(f"/cubes/{FIRST}/rooms?devices=all") else None)
+    page.evaluate("async () => { await poll(); await new Promise((r) => setTimeout(r, 500)); }")
+    assert asked == [], "left alone"
+    page.evaluate("async () => { await poll(true); await new Promise((r) => setTimeout(r, 500)); }")
+    assert len(asked) == 1, f"asked for by a person: {asked}"
+    cubes.failing_first = 0
+
+
+def test_a_device_list_in_a_closed_card_is_not_open(page, cubes):
+    open_card(page, SECOND)
+    assert not page.evaluate("somethingOpen()")
+    tile_of(page, SECOND, room_of(cubes)).locator(".tile-info").click()
+    assert page.evaluate("somethingOpen()"), "a list that is seen"
+    fold(page, SECOND).click()
+    assert not page.evaluate("somethingOpen()"), "one in a closed card is not"
+
+
+def test_a_cube_not_connected_is_greyed_without_a_filter(page, cubes):
+    open_card(page, SECOND)
+    filters = card(page, SECOND).locator(".cube-card-head ~ *, .cube-card-head ~ * *").evaluate_all("(all) => [...new Set(all.map((e) => getComputedStyle(e).filter))]")
+    assert filters == ["none"], filters
+
+
+def test_the_panel_closes_outside_only_while_nothing_was_changed(page, cubes, case):
+    room = room_of(cubes)
+    outside = page.locator("#rooms-title")
+    press_house(card(page, FIRST), "manu")
+    field = panel(page, FIRST).locator("input[type=number]")
+    default = field.input_value()
+    outside.click()
+    assert panel(page, FIRST).is_hidden(), "nothing changed: closed"
+    press_house(card(page, FIRST), "manu")
+    field.fill("23.5")
+    panel(page, FIRST).locator(f".checks input[value='{room}']").uncheck()
+    outside.click()
+    assert panel(page, FIRST).is_visible(), "changed: it stays"
+    panel(page, FIRST).locator("input[type=number]").focus()
+    page.keyboard.press("Escape")
+    assert panel(page, FIRST).is_hidden(), "Escape closes"
+    press_house(card(page, FIRST), "manu")
+    assert field.input_value() == default, "the temperature forgotten"
+    assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked(), "and the room's tick"
+    panel(page, FIRST).locator(f".checks input[value='{room}']").uncheck()
+    panel(page, FIRST).locator(".form-cancel").click()
+    press_house(card(page, FIRST), "manu")
+    assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked(), "Cancel forgets alike"
+    assert not cubes.writes

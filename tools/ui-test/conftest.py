@@ -137,7 +137,7 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
+from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
                      scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
                      FakeProvider, remove_user, settled, own_page, pause_clock)
 
@@ -1236,3 +1236,34 @@ def sftp_target(name):
     server makes its key. The target, with its public_key."""
     config = {"host": "127.0.0.1", "port": "1", "user": "backup", "path": "massimo"}
     return api_call("POST", BACKUP_TARGETS_API, {"name": name, "kind": "sftp", "config": config, "retention": BACKUPS_KEEP})["target"]
+
+
+# --- two Cubes with the same room numbers -----------------------------------
+
+
+@pytest.fixture
+def cubes(page, after_pages):
+    """The second Cube added, both Cubes' rooms answered by the test."""
+    two = TwoCubes(page)
+    api_call("POST", "api/v1/cubes", {"serial": TWO_SECOND, "address": "127.0.0.1:9", "name": "Second"})
+    routed = safe_route(page, "**/api/v1/cubes/**", two.handle)
+    try:
+        page.evaluate("async () => { await loadCubes(); await loadRooms(); }")
+        assert wait_until(page, f"state.rooms.some((r) => r.id === {EMPTY_ROOM})", 5), "the rooms as the test answers them"
+        # the stream ends as a Cube is added; the next one brings every Cube's rooms
+        assert wait_until(page, f"cubeFresh('{TWO_SECOND}') && roomsOfCube('{TWO_SECOND}').length > 0 && {NO_READ}", 20), "the second Cube's rooms held"
+        yield two
+    finally:
+        two.holding = False
+        for route in two.held:
+            route.abort("aborted")
+        two.held.clear()
+        while two.first_held:
+            two.release_first()
+        two.release_reads()
+        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') selectCube('{TWO_FIRST}'); }}")
+        wait_until(page, f"state.roomsOf === '{TWO_FIRST}'", 5)
+        page.unroute("**/api/v1/cubes/**", routed)
+        expert(page, False)
+        if not two.removed:
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + TWO_SECOND))

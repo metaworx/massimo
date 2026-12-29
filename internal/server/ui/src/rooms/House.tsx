@@ -4,36 +4,35 @@
 /**
  * @file internal/server/ui/src/rooms/House.tsx
  *
- * The House tile, above the rooms, named after the chosen Cube, the cube
- * before its name, "All rooms of …" its tooltip: ECO, AUTO, COMFORT, MANU
- * and Holiday, its case before it, for the whole house or the rooms
- * ticked, each opening the one panel with its choice (AP RoomsPage v1.0,
- * Block 7, D7-A), which sets what the panel offers and its defaults: a
- * temperature for MANU, the first room's setpoint, and for Holiday, OFF;
- * permanently or until a date and time for all but AUTO, Holiday until a
- * date alone, a week ahead at 06:00 (D6-A), the date shown only with
- * until (D8-A), a field hidden no part of the form; for ECO and COMFORT
- * also until the next switch point of each room's week programme, then
- * Auto, named with the ticked rooms' time or times, a time within the next
- * 24 hours alone, else with its date, and not from a minute before it by the
- * Cube's clock (AP SetpointModes v1.1, Block 6); and
- * a room with a thermostat each. Send refuses an end that has passed, and
- * where it sends auto or manual names the ticked rooms whose holiday it
- * ends (D19-B), and reads the programmes and the rooms again first, sending
- * nothing where the panel would then say another thing (useCheckedSend);
- * else it sets one room after another and says how each went, another Cube
- * chosen meanwhile or not. Under the modes,
- * the house's lowest and highest measured and set
+ * What a card does with its whole Cube (AP HomePage v1.1, Block 6): the
+ * summary of an open card, the house's lowest and highest measured and set
  * temperature, from the rooms' virtual wall thermostats, a stale measured
- * one left out while any is fresh, without a room's name (D9-A, D10-A).
- * Built once and updated in place, so that the rooms ticked, the focus and
- * what is typed stay when the rooms load again.
+ * one left out while any is fresh, without a room's name (D9-A, D10-A),
+ * and how many rooms are heating; below it ECO, AUTO, COMFORT, MANU and
+ * Holiday; and the one panel those, and the card's head, open with their
+ * choice, a floating box, for the whole Cube or the rooms ticked (AP
+ * RoomsPage v1.0, Block 7, D7-A), which sets what the panel offers and its
+ * defaults: a temperature for MANU, the first room's setpoint, and for
+ * Holiday, OFF; permanently or until a date and time for all but AUTO,
+ * Holiday until a date alone, a week ahead at 06:00 (D6-A), the date shown
+ * only with until (D8-A), a field hidden no part of the form; for ECO and
+ * COMFORT also until the next switch point of each room's week programme,
+ * then Auto, named with the ticked rooms' time or times, a time within the
+ * next 24 hours alone, else with its date, and not from a minute before it
+ * by the Cube's clock (AP SetpointModes v1.1, Block 6); and a room with a
+ * thermostat each. Send refuses an end that has passed, and where it sends
+ * auto or manual names the ticked rooms whose holiday it ends (D19-B), and
+ * reads the programmes and the rooms again first, sending nothing where the
+ * panel would then say another thing (useCheckedSend); else it sets one
+ * room after another and says how each went, to the Cube of its card,
+ * whichever Cube is chosen. Built once and updated in place, so that the
+ * rooms ticked, the focus and what is typed stay when the rooms load again.
  */
 
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { CubeIcon } from "../model/cube";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
+import { Float } from "../shared/float";
 import { DateTime, FormFooter, Stepper } from "../shared/field";
 import { hid } from "../shared/cls";
 import { Icon } from "../shared/icon";
@@ -42,12 +41,13 @@ import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 import { Tip } from "../shared/tip";
 import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
+import { Flame, heatOf } from "./heat";
 import { houseOf, type House as Panel } from "./store";
 import { apiUntil } from "../model/room";
 import { come, named, soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
 
-/** The modes of the House tile, by their value, with their button's id and their text; Holiday the fifth (D7-A). */
-const MODES: [string, string, string][] = [["eco", "house-eco", "mode.eco"], ["auto", "house-auto", "mode.auto"], ["comfort", "house-comfort", "mode.comfort"],
+/** The modes of a whole Cube, by their value, with their button's class and their text; Holiday the fifth (D7-A). */
+export const MODES: [string, string, string][] = [["eco", "house-eco", "mode.eco"], ["auto", "house-auto", "mode.auto"], ["comfort", "house-comfort", "mode.comfort"],
   ["manual", "house-manu", "mode.manu"], ["vacation", "house-holiday", "house.holiday"]];
 
 /** A duration of the House panel: permanently, until a date and time, or until the next switch point of each room (switch). */
@@ -130,40 +130,65 @@ function Segments({ name, options, value, set }: { name: string; options: [strin
   );
 }
 
-/** What openHouse asks to have the focus once the panel is drawn: the temperature, the end, or the mode chosen. */
-let focusNext: "temp" | "until" | "mode" | null = null;
+/** What openHouse asks to have the focus once the panel is drawn: of which Cube's, the temperature, the end, or the mode chosen. */
+let focusNext: { cube: string; what: "temp" | "until" | "mode" } | null = null;
+
+/** The control each Cube's panel was opened from, which it floats under and gives the focus back to. */
+/** What each Cube's panel was opened from: the control pressed, and the place of the card's head that stays, which the panel hangs from. */
+const anchors = new Map<string, { from: HTMLElement; place: HTMLElement }>();
+
+/** focusBack is the control of a Cube's card that takes the focus as its panel closes: the one pressed where it is seen, else the one seen in its place, else the card's name. */
+function focusBack(cube: string): HTMLElement | null {
+  const anchor = anchors.get(cube);
+  if (!anchor) return null;
+  const { from, place } = anchor;
+  const seen = (e: HTMLElement | null | undefined): e is HTMLElement => !!e && e.getClientRects().length > 0;
+  const mode = MODES.find(([m]) => m === houseOf(cube).mode);
+  const button = mode ? place.querySelector<HTMLElement>(".mode-btn." + mode[1].replace("house-", "mode-")) : null;
+  return [from, place.querySelector<HTMLElement>(".mode-menu > summary"), button, place.closest(".cube-card")?.querySelector<HTMLElement>(".card-fold")].find(seen) || null;
+}
+
+/** forget drops what was chosen in a panel that closes without sending it: the next opening starts anew. */
+function forget(house: Panel): void {
+  house.changed = false;
+  house.duration = "permanent";
+  house.tempTyped = false;
+  house.untilTyped = false;
+  house.untilRefused = false;
+  house.ticks = {};
+}
 
 /**
- * openHouse opens the panel of the Cube shown with mode chosen and its defaults (choose):
- * the temperature the choice's each time, the end the choice's where none
- * is typed yet or the one typed has passed, the result of the last Send
- * gone; the focus on the temperature for MANU, on the end for Holiday, as
- * the tile's holiday form has it, else on the mode.
+ * openHouse opens the panel of a Cube, under the control from, with mode
+ * chosen and its defaults (choose): the temperature the choice's each time,
+ * the end the choice's where none is typed yet or the one typed has passed,
+ * the result of the last Send gone; the focus on the temperature for MANU,
+ * on the end for Holiday, as the tile's holiday form has it, else on the
+ * mode. Nothing is sent.
  */
-export function openHouse(mode: string): void {
-  const cube = state.drawn || "";
+export function openHouse(cube: string, mode: string, from: HTMLElement): void {
   const house = houseOf(cube);
   house.tempTyped = false;
   if (house.untilTyped && passed(house.until)) house.untilTyped = false;
   choose(cube, mode);
   house.result = null;
+  anchors.set(cube, { from, place: from.closest<HTMLElement>(".head-end") || from });
   house.open = true;
-  focusNext = mode === "manual" ? "temp" : mode === "vacation" ? "until" : "mode";
+  focusNext = { cube, what: mode === "manual" ? "temp" : mode === "vacation" ? "until" : "mode" };
 }
 
-/** closeHouse closes the panel; what it holds stays for the next time it opens. */
-export function closeHouse(): void {
-  houseOf(state.drawn || "").open = false;
+/** closeHouse closes the panel of the Cube, or every Cube's; what it holds is forgotten, unless a Send of it is under way. */
+export function closeHouse(cube?: string): void {
+  for (const s of cube ? [cube] : state.cubes.map((c) => c.serial)) {
+    const house = houseOf(s);
+    house.open = false;
+    if (!house.sending) forget(house);
+  }
 }
 
-/**
- * dropHouse closes the Cube's panel and forgets what was filled in, typed or
- * said in it, as the rooms of another Cube are drawn (app.js drawCube); the
- * rooms ticked stay. A run under way goes on.
- */
-export function dropHouse(cube: string): void {
-  Object.assign(houseOf(cube), { open: false, duration: "permanent", temp: "20", until: "", tempTyped: false, untilTyped: false, untilRefused: false, result: null });
-  focusNext = null;
+/** houseOpen says whether a panel is open. */
+export function houseOpen(): boolean {
+  return state.cubes.some((c) => houseOf(c.serial).open);
 }
 
 /** ticked says whether a room is ticked: every room is, until it is unticked. */
@@ -172,17 +197,15 @@ function ticked(room: PageRoom): boolean {
 }
 
 /**
- * Asked is what a press of Send asks for, taken as it is pressed, as the
- * panel may have gone with another Cube's rooms by the time it is sent
- * (dropHouse): the Cube whose rooms are drawn and its name, the rooms ticked
- * that have a thermostat, the mode, the duration, the end (until, "" where
- * none is sent) and the temperature.
+ * Asked is what a press of Send asks for, taken as it is pressed: the
+ * card's Cube and its name, the rooms ticked that have a thermostat, the
+ * mode, the duration, the end (until, "" where none is sent) and the
+ * temperature.
  */
 type Asked = { cube: string; name: string; rooms: PageRoom[]; mode: string; duration: Duration; until: string; temp: number };
 
 /** askNow is what the panel asks for as it stands. */
-function askNow(): Asked {
-  const cube = state.drawn || "";
+function askNow(cube: string): Asked {
   const house = houseOf(cube);
   const mode = house.mode;
   const duration = durationOf(house, mode);
@@ -248,8 +271,9 @@ async function houseRequests(asked: Asked, seen: Record<string, Switch>): Promis
     house.result = { text: results.join("\n"), ok: true, state: true }; // rooms still to come
   }
   house.result = { text: results.join("\n"), ok: !failures.length };
-  // the panel shows a run only while it is open over its Cube's rooms: else the failures, or all of it, go to the message line
-  if (!cubeShown(cube) || !house.open) {
+  if (!failures.length) house.changed = false; // all of it sent: a click outside closes the panel again
+  // the panel shows a run only while it is open: else the failures, or all of it, go to the message line
+  if (!house.open) {
     if (failures.length) for (const line of failures) sayElsewhere(elsewhere(line), false);
     else sayElsewhere(results.map(elsewhere).join("\n"), true);
   }
@@ -311,9 +335,8 @@ function holidayLine(ended: Holiday[]): string {
 
 /**
  * readAnew reads the rooms of the Cube cube, a press's, again (loadRooms),
- * whether it is shown or not, and gives the rooms read. A Cube chosen again
- * while it reads is read once more: its rooms may have changed since the
- * read was asked for.
+ * and gives the rooms read. A Cube chosen again while it reads is read once
+ * more: its rooms may have changed since the read was asked for.
  */
 async function readAnew(cube: string): Promise<PageRoom[]> {
   const chosen = cube === state.serial;
@@ -338,13 +361,9 @@ function roomSet(rooms: PageRoom[]): string {
  * brought meanwhile counts (D19-B).
  *
  * Another Cube chosen meanwhile does not drop the press: it goes to the Cube
- * of the tile it was made on (AP HomePage v1.1, Block 1). Where the panel
- * has gone with the other Cube's rooms (dropHouse), the press's Cube is read
- * once more, as a change made while the reads were out may be missing from
- * them. What is not sent is
- * said in the panel while it holds the press, and on the message line, with
- * the Cube's name, where the panel has gone or the Cube is not the one
- * chosen.
+ * of the card it was made on (AP HomePage v1.1, Blocks 1 and 6). What is not
+ * sent is said in the panel while it is open, else on the message line with
+ * the Cube's name.
  *
  * The press is dropped where the user changes what it was made for (chosen:
  * the panel open, the mode, the duration, the temperature where the mode
@@ -355,16 +374,13 @@ function roomSet(rooms: PageRoom[]): string {
  * (Presets.tsx): it was aimed at what was there before. The first time the
  * choice names a time is what it meant before.
  */
-function useCheckedSend(chosen: string, label: string, holidays: string, reread: () => Promise<Record<string, Switch>>,
+function useCheckedSend(cube: string, chosen: string, label: string, holidays: string, reread: () => Promise<Record<string, Switch>>,
   changed: (at: Record<string, Switch>, rooms: PageRoom[]) => boolean) {
-  // the press whose reads are out: dropped by the user, or away, its panel gone with another Cube's rooms
-  const asking = useRef<{ cube: string; dropped: boolean; away: boolean } | null>(null);
+  // the press whose reads are out, until the user changes what it was made for
+  const asking = useRef<{ dropped: boolean } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: chosen is what a press is made for.
   useLayoutEffect(() => () => {
-    const press = asking.current;
-    if (!press || press.away) return;
-    if (state.drawn !== press.cube) press.away = true;
-    else press.dropped = true;
+    if (asking.current) asking.current.dropped = true;
   }, [chosen]);
   const quiet = useRef(0);
   const drawn = useRef({ chosen, label, holidays });
@@ -376,25 +392,21 @@ function useCheckedSend(chosen: string, label: string, holidays: string, reread:
   });
   return async () => {
     if (performance.now() < quiet.current) return;
-    const asked = askNow();
-    const { cube } = asked;
-    const press = { cube, dropped: false, away: false };
+    const asked = askNow(cube);
+    const press = { dropped: false };
     asking.current = press;
     const n = session();
     const dropped = () => press.dropped || !stillSession(n);
-    // asked of the state too: another Cube's rooms may be drawn before the panel is drawn anew
-    const gone = () => press.away || state.drawn !== cube;
     const notSent = (result: { text: string; state?: boolean }, line: string) => {
-      const left = gone();
-      if (!left) houseOf(cube).result = { ok: false, ...result };
-      if (left || !cubeShown(cube)) sayElsewhere(t("result.elsewhereCube", { cube: asked.name, text: line }), false);
+      const house = houseOf(cube);
+      house.result = { ok: false, ...result };
+      if (!house.open) sayElsewhere(t("result.elsewhereCube", { cube: asked.name, text: line }), false);
     };
     houseOf(cube).result = null;
     let at: Record<string, Switch>;
     let read: PageRoom[];
     try {
       [at, read] = await Promise.all([reread(), readAnew(cube)]);
-      if (!dropped() && gone()) read = await readAnew(cube);
     } catch (e) {
       const error = (e as Error).message;
       if (!dropped()) notSent({ text: error }, t("house.notSent", { error }));
@@ -414,7 +426,7 @@ function lowHigh(values: (number | undefined)[]): [number, number] | null {
 }
 
 /**
- * RangeRow is a row of the House tile's lowest and highest: the icon and
+ * RangeRow is a row of the summary's lowest and highest: the icon and
  * the short label, a tip with the full term (shared/tip.tsx), then the
  * lowest, a dash and the highest, each as fmt shows it, greyed where
  * stale, as a tile greys a stale measured temperature; "–" alone where
@@ -442,7 +454,7 @@ function RangeRow({ cls, symbol, label, text, values, fmt, stale }: {
 }
 
 /**
- * Range is the House tile's lowest and highest under its modes (D9-A,
+ * Range is the lowest and highest of an open card's summary (D9-A,
  * D10-A): of the measured temperature and of the setpoint, OFF where it
  * is, over the rooms' virtual wall thermostats (room.vwt), the rooms
  * without a value passed over. A stale measured temperature is left out
@@ -454,6 +466,11 @@ function RangeRow({ cls, symbol, label, text, values, fmt, stale }: {
  */
 function Range({ cube }: { cube: string }) {
   useLook();
+  const connected = !!state.cubes.find((c) => c.serial === cube)?.connected;
+  // every room with an RT counts, one whose heating is not known among them
+  const radiators = roomsOfCube(cube).filter((r) => r.devices.some((d) => d.type.startsWith("radiator_thermostat")));
+  const heats = radiators.map((r) => heatOf(r, connected)).filter((h) => h !== "unknown");
+  const heating = heats.filter((h) => h === "on").length;
   const vwts = roomsOfCube(cube).map((r) => r.vwt);
   const measured = vwts.filter((v) => v?.state?.actual_temp !== undefined);
   const fresh = measured.filter((v) => !v?.stale);
@@ -464,19 +481,38 @@ function Range({ cube }: { cube: string }) {
         values={lowHigh((stale ? measured : fresh).map((v) => v?.state?.actual_temp))} fmt={(v) => fmtTemp(v, "°")} stale={stale} />
       <RangeRow cls="range-set" symbol="icon-set" label={t("room.set")} text={t("room.setTemp")} values={lowHigh(vwts.map((v) => v?.state?.setpoint))}
         fmt={(v) => fmtSetpoint(v, "°")} />
+      <div class="range-row range-heat">
+        <Flame heat={heats.length ? (heating ? "on" : "off") : "unknown"} />
+        <span>{heats.length ? tn("card.heatingRooms", radiators.length, { heating }) : t("card.heatUnknown")}</span>
+      </div>
     </div>
   );
 }
 
 /**
- * House is the House tile's modes, its lowest and highest, and its panel,
- * of the Cube shown, drawn into #house-slot; rooms.js shows and hides the
- * tile, as there is a room with a thermostat. What the panel holds, its
- * ticks and a Send under way are its Cube's (houseOf).
+ * HouseSummary is an open card's summary of its Cube; nothing where no room
+ * has a thermostat. The commands for the whole Cube are in the card's head
+ * (Card.tsx, Mode), each opening the Cube's panel (HousePanel).
  */
-export function House() {
+export function HouseSummary({ cube }: { cube: string }) {
   useLook();
-  const cube = state.drawn || "";
+  // the rooms by the list, which it follows, so that the summary comes with the Cube's first read
+  const list = roomsOfCube(cube);
+  if (!untracked(() => list.some((r) => roomThermostat(r)))) return null;
+  return (
+    <div class="tile house">
+      <Range cube={cube} />
+    </div>
+  );
+}
+
+/**
+ * HousePanel is the panel of a Cube's card, a floating box under the control
+ * that opened it. What it holds, its ticks and a Send under way are its
+ * Cube's (houseOf).
+ */
+export function HousePanel({ cube }: { cube: string }) {
+  useLook();
   const house = houseOf(cube);
   const send = async (fn: () => Promise<unknown>) => {
     if (house.sending) return;
@@ -487,6 +523,8 @@ export function House() {
       house.sending = false;
     }
   };
+  const anchor = useRef<HTMLElement | null>(null);
+  anchor.current = anchors.get(cube)?.place || null;
   const panel = useRef<HTMLFormElement>(null);
   const untilRef = useRef<HTMLInputElement>(null);
   // the rooms by the list, which it follows; their devices' states draw nothing here, but for the holidays while Send would end them
@@ -513,49 +551,29 @@ export function House() {
   // changed says whether the panel would say another thing after the reads (at), of the rooms (now) just read
   const changed = (at: Record<string, Switch>, now: PageRoom[]) => (switching && over(at) !== label) || keysOf(holidaysEnded(now, at)) !== holidays;
   // the user's own choices alone: what the reads bring is judged (useCheckedSend)
-  const chosen = [cube, house.open, mode, durationOf(house, mode), withTemp(mode) ? house.temp : "", JSON.stringify(house.ticks)].join(" ");
-  const sendChecked = useCheckedSend(chosen, switching ? label : "", holidays, reread, changed);
+  const chosen = [house.open, mode, durationOf(house, mode), withTemp(mode) ? house.temp : "", JSON.stringify(house.ticks)].join(" ");
+  const sendChecked = useCheckedSend(cube, chosen, switching ? label : "", holidays, reread, changed);
   const durationLabel = (d: Duration) => (d === "switch" ? label : t("house." + d));
   const dated = mode !== "auto" && durationOf(house, mode) === "until";
+  const temp = "house-temp-" + cube;
+  const until = "house-until-" + cube;
   useLayoutEffect(() => {
-    if (!focusNext || !house.open) return;
-    const el = panel.current?.querySelector<HTMLElement>(focusNext === "temp" ? "#house-temp" : focusNext === "until" ? "#house-until" : 'input[name="house-mode"]:checked');
+    if (!focusNext || focusNext.cube !== cube || !house.open) return;
+    const { what } = focusNext;
+    const el = panel.current?.querySelector<HTMLElement>(what === "temp" ? "#" + temp : what === "until" ? "#" + until : 'input[name="house-mode-' + cube + '"]:checked');
     focusNext = null;
     el?.focus();
   });
-  useEffect(() => {
-    // A click outside closes the panel once it has sent (and an open
-    // menu, Dropdown of shared/menu.tsx).
-    const outside = (ev: MouseEvent) => {
-      const shown = houseOf(state.drawn || "");
-      if (shown.open && shown.result && !(ev.target as Element).closest("#house")) closeHouse();
-    };
-    document.addEventListener("click", outside);
-    return () => document.removeEventListener("click", outside);
-  }, []);
-  // the Cube whose rooms are shown, its name as the Cubes' list last gave it
-  const listed = state.cubes.find((c) => c.serial === (cube || state.serial));
-  const name = listed ? listed.name || listed.serial : t("house.title");
-  const whole = listed ? t("house.roomsOf", { cube: name }) : name;
+  const cancel = () => {
+    const back = focusBack(cube);
+    closeHouse(cube);
+    back?.focus();
+  };
+  const listed = state.cubes.find((c) => c.serial === cube);
+  const name = t("house.roomsOf", { cube: (listed && (listed.name || listed.serial)) || cube });
   return (
-    <>
-      <header class="tile-head">
-        <h3 class="house-title" title={whole} aria-label={whole}>
-          <CubeIcon />
-          <span class="house-name">{name}</span>
-        </h3>
-      </header>
-      <div class="house-modes">
-        <span class="muted">{t("house.mode")}</span>
-        {MODES.map(([m, id, key]) => (
-          <button key={m} type="button" id={id} class={m === "vacation" ? "house-holiday" : undefined} onClick={() => openHouse(m)}>
-            {m === "vacation" && <Icon symbol="icon-suitcase" cls="ni" />}
-            {t(key)}
-          </button>
-        ))}
-      </div>
-      <Range cube={cube} />
-      <form ref={panel} id="house-panel" class={house.open ? "panel" : "panel hidden"} onSubmit={(ev) => {
+    <Float button={anchor} open={house.open} onClose={() => closeHouse(cube)} held={house.sending} stays={house.changed} back={() => focusBack(cube)} keep cls="house-panel" label={name}>
+      <form ref={panel} onSubmit={(ev) => {
         ev.preventDefault();
         if (dated && passed(house.until)) {
           // An end that has passed is sent to no room: the field says why, with the focus.
@@ -563,42 +581,50 @@ export function House() {
           untilRef.current?.focus();
           return;
         }
-        void send(ends ? sendChecked : () => houseRequests(askNow(), seen));
+        void send(ends ? sendChecked : () => houseRequests(askNow(cube), seen));
       }}>
+        <p class="house-panel-title">{name}</p>
         <div class="panel-row">
           <span class="muted">{t("house.mode")}</span>
-          <Segments name="house-mode" options={MODES.map(([m, , key]) => [m, t(key)])} value={mode} set={(m) => choose(cube, m)} />
-          <Stepper id="house-temp" hidden={!withTemp(mode)} disabled={!withTemp(mode)} value={house.temp} set={(v) => {
+          <Segments name={"house-mode-" + cube} options={MODES.map(([m, , key]) => [m, t(key)])} value={mode} set={(m) => {
+            choose(cube, m);
+            house.changed = true;
+          }} />
+          <Stepper id={temp} hidden={!withTemp(mode)} disabled={!withTemp(mode)} value={house.temp} set={(v) => {
             house.temp = v;
             house.tempTyped = true;
+            house.changed = true;
           }} min={MIN_TEMP} max={MAX_TEMP} step={STEP}>
             <span class="muted">{Number(house.temp) === TEMP_OFF ? t("house.unitOff", { off: t("temp.off") }) : "°C"}</span>
           </Stepper>
         </div>
         <div class={"panel-row" + hid(mode === "auto")}>
           <span class="muted">{t("house.duration")}</span>
-          <Segments name="house-duration" options={durationsOf(mode).map((d) => [d, durationLabel(d)])} value={durationOf(house, mode)} set={(d) => {
+          <Segments name={"house-duration-" + cube} options={durationsOf(mode).map((d) => [d, durationLabel(d)])} value={durationOf(house, mode)} set={(d) => {
             house.duration = d as Duration;
+            house.changed = true;
           }} />
-          <DateTime id="house-until" inputRef={untilRef} cls={"house-until" + hid(!dated)} step={1800} required={dated} disabled={!dated}
+          <DateTime id={until} inputRef={untilRef} cls={"house-until" + hid(!dated)} step={1800} required={dated} disabled={!dated}
             limit={{ text: t("house.untilPast"), over: dated && house.untilRefused }} value={house.until} set={(v) => {
               house.until = v;
               house.untilTyped = true;
               house.untilRefused = false;
+              house.changed = true;
             }} />
         </div>
         <div class="panel-row rooms-row">
           <span class="muted">{t("house.rooms")}</span>
-          <Choices look="check" id="house-rooms" label={t("house.rooms")} all={{ all: t("house.allRooms") }}
+          <Choices look="check" id={"house-rooms-" + cube} label={t("house.rooms")} all={{ all: t("house.allRooms") }}
             options={rooms.map((r) => [String(r.id), r.name])} chosen={rooms.filter(ticked).map((r) => String(r.id))}
             set={(chosen) => {
               house.ticks = { ...house.ticks, ...Object.fromEntries(rooms.map((r) => [roomKey(r), chosen.includes(String(r.id))])) };
+              house.changed = true;
             }} />
         </div>
         <StateLine text={holidayLine(ended)} cls="small warn-text house-holidays" role="status" kept />
-        <FormFooter cancel={closeHouse} submit={t("action.send")} busy={house.sending} off={!any} />
+        <FormFooter cancel={cancel} submit={t("action.send")} busy={house.sending} off={!any} />
         <ResultLine res={res} cls="tile-result" />
       </form>
-    </>
+    </Float>
   );
 }

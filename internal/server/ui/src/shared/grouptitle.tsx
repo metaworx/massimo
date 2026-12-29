@@ -20,7 +20,8 @@
  */
 
 import type { ComponentChildren, Ref } from "preact";
-import { useState } from "preact/hooks";
+import { useContext, useState } from "preact/hooks";
+import { HeadingDepth } from "./caption";
 
 /** Counts the titles made, for the id of a title's text. */
 let seq = 0;
@@ -38,10 +39,11 @@ let seq = 0;
  */
 export function GroupTitle({ title, id, end, titleRef }: { title: string; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
   const [textId] = useState(() => "group-title-" + ++seq);
+  const Tag = `h${4 + useContext(HeadingDepth)}` as "h4" | "h5";
   return (
-    <h4 id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
+    <Tag id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
       <span id={end ? textId : undefined} class="group-title-text">{title}</span>
       {end ? <span class="group-title-end">{end}</span> : null}
-    </h4>
+    </Tag>
   );
 }

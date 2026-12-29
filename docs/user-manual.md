@@ -1,10 +1,36 @@
 # User manual
 
 How to use Massimo, for the people who live with it rather than run it.
-The first chapters cover the app: its list of servers,
+The first chapter covers the home page,
+the next ones the app: its list of servers,
 and its login by fingerprint; more chapters follow.
 The web UI's pages are described in [ui.md](ui.md),
 and how the apps work inside in [app.md](app.md).
+
+## The home page
+
+⌂ shows a card for each of your Cubes.
+With one Cube the card is open; with several they are closed,
+and the browser remembers which you opened.
+A closed card has a line per room: a flame, filled while the room is heating,
+the temperature measured, the temperature set, and the room's name.
+Open a card with its name to see its rooms in full
+and to change them.
+
+At the top of each card is the mode the house is in: **AUTO**, **MANU**,
+**HOLIDAY**, or **Mixed** where the rooms differ
+(on a wide screen, a button for each).
+This is where you set the whole house or some rooms:
+press the mode and choose, or press its button, ECO and COMFORT among them.
+Nothing changes until you press **Send**.
+A click beside the panel closes it while you have changed nothing in it;
+after that, **Send** what you chose, or give it up with **Cancel** or Escape.
+The signs beside a card's name tell of an open window, a weak battery
+or a device that is not reached by radio.
+
+A card drawn in grey belongs to a Cube the server cannot reach at the moment.
+Its mode and temperatures are the last ones known.
+Its **⋯** offers **Search again**, if you may use it.
 
 ## The list of servers in the app
 

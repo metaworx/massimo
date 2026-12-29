@@ -70,6 +70,7 @@ a fixed pause.
 """
 import base64
 import contextlib
+import copy
 import hashlib
 import hmac
 import json
@@ -730,14 +731,15 @@ def page_defaults(context):
 
 
 def answer_invented_cube(page, serial):
-    """Answers the reads of the rooms and the devices of a Cube the server
-    does not serve, which a test put into the page's list of Cubes, as
+    """Answers the reads of a Cube the server
+    does not serve (itself, its rooms and its devices), which a test put into the page's list of Cubes, as
     those of a Cube without any: the page reads every Cube it lists, and
     the server's 404 would fail the test (the guard of the page
     fixture)."""
     def empty(route):
         route.fulfill(status=200, content_type="application/json", body="[]")
 
+    safe_route(page, "**/api/v1/cubes/%s" % serial, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
     safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % serial, empty)
     safe_route(page, "**/api/v1/cubes/%s/devices?devices=real" % serial, empty)
 
@@ -1412,15 +1414,15 @@ def held_stream(page):
 # --- what the page reads and what its stream brings -------------------
 
 # The one place where a test reads or writes the rooms and the devices of
-# the Cube the page shows: once the page's scripts are in, state.rooms and
-# state.unlisted are that Cube's (state.drawn), and state.roomsOf its
+# the Cube chosen: once the page's scripts are in, state.rooms and
+# state.unlisted are that Cube's (state.serial), and state.roomsOf its
 # serial. The page itself keeps them per Cube (app.js roomsOfCube).
 STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
   if (typeof state === "undefined" || typeof roomsOfCube !== "function") return;
   Object.defineProperties(state, {
-    rooms: { configurable: true, get: () => roomsOfCube(state.drawn), set: (v) => { cubeData(state.drawn).rooms = v; } },
-    unlisted: { configurable: true, get: () => unlistedOfCube(state.drawn), set: (v) => { cubeData(state.drawn).unlisted = v; } },
-    roomsOf: { configurable: true, get: () => state.drawn },
+    rooms: { configurable: true, get: () => roomsOfCube(state.serial), set: (v) => { cubeData(state.serial).rooms = v; } },
+    unlisted: { configurable: true, get: () => unlistedOfCube(state.serial), set: (v) => { cubeData(state.serial).unlisted = v; } },
+    roomsOf: { configurable: true, get: () => state.serial },
   });
 });"""
 
@@ -1439,7 +1441,7 @@ STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
 # own listeners have drawn the event; kept counts those reads. While
 # held_stream holds the stream, the server's events wait for its end
 # before the page's listeners and those reads. An event a test dispatches
-# on the stream without a cube_serial is one of the Cube shown, as each
+# on the stream without a cube_serial is one of the Cube chosen, as each
 # of a Cube's events names its Cube (GET /api/v1/events), but for the
 # server's own kinds (app.js SERVER_KINDS), which name none.
 PAGE_KIT = """(() => {
@@ -1533,11 +1535,11 @@ PAGE_KIT = """(() => {
       return remove.call(this, type, wrapped.get(fn) || fn, opts);
     }
     dispatchEvent(ev) {
-      if (ev instanceof MessageEvent && typeof ev.data === "string" && typeof state !== "undefined" && (state.drawn || state.serial) &&
+      if (ev instanceof MessageEvent && typeof ev.data === "string" && typeof state !== "undefined" && state.serial &&
           !(typeof SERVER_KINDS !== "undefined" && SERVER_KINDS.has(ev.type))) {
         const data = JSON.parse(ev.data);
         if (data && typeof data === "object" && !Array.isArray(data) && !("cube_serial" in data)) {
-          ev = new MessageEvent(ev.type, { data: JSON.stringify({ ...data, cube_serial: state.drawn || state.serial }), lastEventId: ev.lastEventId });
+          ev = new MessageEvent(ev.type, { data: JSON.stringify({ ...data, cube_serial: state.serial }), lastEventId: ev.lastEventId });
         }
       }
       return super.dispatchEvent(ev);
@@ -3012,6 +3014,7 @@ HEADINGS = """(groupBoxes) => {
     if (h.closest('dialog, [role="dialog"]')) return 'dialog';
     if (h.matches('.brand-name')) return 'product';
     if (h.matches(PAGE)) return 'page';
+    if (h.matches('.cube-card h4.room-name, .cube-card h4.line-name, .unlisted h4')) return 'room';
     if (h.matches(CARD)) return 'card';
     if (h.matches(OWN)) return 'own';
     return 'none';
@@ -3023,7 +3026,7 @@ HEADINGS = """(groupBoxes) => {
     const cs = getComputedStyle(h);
     out.push({
       tag: h.tagName.toLowerCase(), level: Number(h.tagName[1]), kind: kindOf(h), text: (h.querySelector('.group-title-text') || h).textContent.trim().slice(0, 40),
-      grouped: !!groupBoxes.length && !!h.closest(groupBoxes.join(', ')), look: [cs.fontSize, cs.fontWeight, cs.borderTopWidth],
+      grouped: !!groupBoxes.length && !!h.closest(groupBoxes.join(', ')), tiled: !!h.closest('.tile.room'), look: [cs.fontSize, cs.fontWeight, cs.borderTopWidth],
       outline: dlg ? (dlg.id || dlg.className || 'dialog') : 'page',
     });
   }
@@ -3031,15 +3034,17 @@ HEADINGS = """(groupBoxes) => {
 }"""
 
 # The level each kind of title has by the model of the headers.
-HEADING_LEVEL = {"product": 1, "page": 2, "card": 3, "group": 4}
+HEADING_LEVEL = {"product": 1, "page": 2, "card": 3, "group": 4, "room": 4}
 
 
 def heading_levels(page, where, group_boxes=(".repair-box",)):
     """The headings the page shows now (HEADINGS) as (what it saw, what is
     wrong with each), the one walk of the headers' levels (AP UiCleanup,
     Block 8): the product's name is an h1, a page's title an h2, a card's
-    an h3, a group's an h4 and a caption an h4, or an h5 inside a group
-    (a box of group_boxes, where a GroupTitle heads it); a heading that is
+    an h3, a room's in a Cube's card (and
+    Devices without a room) an h4, a group's an h4 and a caption an h4, or an h5 inside a group
+    (a box of group_boxes, where a GroupTitle heads it), a group's and a
+    caption's each a level lower in a room's tile, headed by an h4; a heading that is
     none of these, a dialog's, a panel's and the scheme editor's aside,
     has no level of the model; and, in each outline (the page's, a
     dialog's), a level falls by any steps and rises by one at most, so
@@ -3054,8 +3059,10 @@ def heading_levels(page, where, group_boxes=(".repair-box",)):
         said = f'{h["tag"]} "{h["text"]}"'
         seen.append({"kind": h["kind"], "tag": h["tag"], "level": h["level"], "text": h["text"], "look": tuple(h["look"])})
         want = HEADING_LEVEL.get(h["kind"])
+        if h["kind"] == "group" and h["tiled"]:
+            want += 1
         if h["kind"] == "caption":
-            want = 5 if h["grouped"] else 4
+            want = (5 if h["grouped"] else 4) + h["tiled"]
             if h["level"] != want:
                 wrong.append(f'{where}: a caption is an h{want} {"inside" if h["grouped"] else "outside"} a group, not an {h["tag"]}: {said}')
         elif h["kind"] == "none":
@@ -4188,10 +4195,22 @@ def assert_error_colour(page, line, dialog=None):
         page.evaluate(theme_to, was)
 
 
+def press_house(where, choice):
+    """A command for a whole Cube in the head of its card, where the page with one card or a card: eco, auto, comfort,
+    manu or holiday, from the badge's menu below 900 px, else its button."""
+    badge = where.locator(".mode-menu > summary")
+    badge.or_(where.locator(".mode-buttons")).filter(visible=True).first.wait_for(state="visible")
+    if badge.is_visible():
+        badge.click()
+        where.locator(f".mode-menu .choice-{choice}").click()
+    else:
+        where.locator(f".mode-buttons .mode-{choice}").click()
+
+
 def open_house(page):
     """The House panel opened with AUTO."""
-    page.locator("#house-auto").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "auto")
+    page.locator(".house-panel").wait_for(state="visible")
 
 
 # A message's card at the page's foot (shared/toasts.tsx): one that is not on its way out (a card that goes stays drawn
@@ -5388,7 +5407,7 @@ def unlisted_row(page):
     server's answer and it at every load."""
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED_DEVICE])
     page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
     return row
 
@@ -5447,3 +5466,183 @@ def unroute_channel(page):
     """The routes channel_routes set, taken off again."""
     page.unroute("**/api/v1/update*")
     page.unroute("**/api/v1/settings")
+
+
+# --- two Cubes with the same room numbers -----------------------------------
+
+TWO_FIRST = "KEQ0000100"
+TWO_SECOND = "KEQ0000710"
+EMPTY_ROOM = 90  # a room without devices, which the menu offers to delete
+TWO_OTHER = "B "  # what the second Cube's rooms are named with
+# No read of a Cube's rooms is under way or waiting (app.js).
+NO_READ = "!roomsRuns.size && !turn"
+
+
+class TwoCubes:
+    """The two Cubes as the test answers them: every write is noted in
+    writes as (method, path after api/v1/), answered ok, or kept in held
+    while holding; the first Cube's next room read is kept in first_held
+    where holding_first, the second's in reads while holding_read, and
+    details notes the devices whose detail was read of
+    it."""
+
+    def __init__(self, page):
+        from conftest import api_call  # conftest imports this file
+
+        self.page = page
+        self.writes = []
+        self.bodies = []
+        self.held = []
+        self.reads = []
+        self.details = []
+        self.holding = False
+        self.holding_read = False
+        self.first_held = []
+        self.holding_first = False
+        self.second_loose = []  # the second Cube's devices without a room
+        self.failing_first = 0  # the first Cube's room reads to refuse
+        self.removed = False  # the second Cube removed by the test
+        self.first_loose = []  # the first Cube's devices without a room, beside its own
+        self.differing = []  # the days a room of the first Cube is told to differ on
+        self.gets = []  # the reads of a room's settings and programme
+        self.first = api_call("GET", f"api/v1/cubes/{TWO_FIRST}/rooms?devices=all")
+        self.first.append({"id": EMPTY_ROOM, "name": "Empty", "ready": True, "devices": []})
+        self.second = copy.deepcopy(self.first)
+        for room in self.second:
+            room["name"] = TWO_OTHER + room["name"]
+
+    def handle(self, route):
+        from conftest import api_call  # conftest imports this file
+
+        request = route.request
+        path = request.url.split("/api/v1/", 1)[1]
+        if request.method != "GET":
+            if path.endswith("/events/ticket"):
+                route.fallback()
+                return
+            self.writes.append((request.method, path))
+            self.bodies.append(request.post_data_json if request.post_data else None)
+            if self.holding:
+                self.held.append(route)
+            else:
+                self.answer(route)
+        elif "/rooms/" in path:
+            self.gets.append(path)
+            if self.differing and path.startswith(f"cubes/{TWO_FIRST}/") and path.endswith("/program"):
+                self.json(route, {**api_call("GET", "api/v1/" + path), "differing_days": self.differing})
+            else:
+                route.fallback()
+        elif path == f"cubes/{TWO_FIRST}/rooms?devices=all" and self.failing_first:
+            self.failing_first -= 1
+            self.refuse_route(route, 503)
+        elif path == f"cubes/{TWO_FIRST}/rooms?devices=all" and self.holding_first:
+            self.holding_first = False  # that read alone
+            self.first_held.append(route)
+        elif path == f"cubes/{TWO_FIRST}/rooms?devices=all":
+            self.json(route, self.first)
+        elif path == f"cubes/{TWO_SECOND}/rooms?devices=all":
+            if self.holding_read:
+                self.reads.append(route)
+            else:
+                self.json(route, self.second)
+        elif path == f"cubes/{TWO_FIRST}/devices?devices=real" and self.first_loose:
+            self.json(route, api_call("GET", "api/v1/" + path) + self.first_loose)
+        elif path == f"cubes/{TWO_SECOND}/devices?devices=real":
+            self.json(route, self.second_loose)
+        elif path.startswith(f"cubes/{TWO_SECOND}/devices/"):
+            serial = path.rsplit("/", 1)[1]
+            self.details.append(serial)
+            detail = api_call("GET", f"api/v1/cubes/{TWO_FIRST}/devices/{serial}")
+            detail["settings"] = {**(detail.get("settings") or {}), "temp_method": "mean"}
+            self.json(route, detail)
+        else:
+            route.fallback()
+
+    @staticmethod
+    def json(route, body):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def answer(self, route):
+        self.json(route, {"ok": True, "devices": []})
+
+    def release(self):
+        """Lets the oldest held write be answered."""
+        self.answer(self.held.pop(0))
+
+    def refuse(self, status=409):
+        """Refuses the oldest held write."""
+        self.refuse_route(self.held.pop(0), status)
+
+    @staticmethod
+    def refuse_route(route, status):
+        route.fulfill(status=status, content_type="application/json", body=json.dumps({"error": "refused by the test"}))
+
+    def fail_read_of_second(self, watch, fold=True):
+        """The second Cube chosen, its first room read refused. Later reads
+        stay held."""
+        watch.expected.append(("devices=all", 503))
+        self.choose_second(fold=fold)
+        self.refuse_route(self.reads.pop(0), 503)
+        assert wait_until(self.page, "!document.getElementById('message').classList.contains('hidden')", 10), "the failed read said"
+
+    def event(self, kind, data):
+        """An event of the open stream, as the server would send it."""
+        self.page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
+
+    def release_first(self):
+        """Lets the held read of the first Cube's rooms be answered."""
+        self.json(self.first_held.pop(0), self.first)
+
+    def release_reads(self):
+        self.holding_read = False
+        while self.reads:
+            self.json(self.reads.pop(0), self.second)
+
+    def rooms(self):
+        """The first Cube's rooms with a radiator thermostat."""
+        return [r for r in self.first if any(d["type"].startswith("radiator") for d in r["devices"])]
+
+    def name(self):
+        """The first Cube's name."""
+        return self.page.evaluate(f"state.cubes.find((c) => c.serial === '{TWO_FIRST}').name")
+
+    def choose_second(self, held=True, fold=True):
+        """The second Cube chosen in the header, what the page holds of its
+        rooms (it follows every Cube) forgotten first, so that they are read
+        as the test answers them now; held, they do not come. Its card
+        opens; with fold, the first Cube's card is then closed, so that the
+        first Cube is one whose rooms the page does not show."""
+        assert wait_until(self.page, f"!roomsRuns.has('{TWO_SECOND}') && !wanted.has('{TWO_SECOND}')", 20), "the second Cube not being read"
+        self.holding_read = held
+        self.page.evaluate(f"forgetCubeData('{TWO_SECOND}')")
+        choose_cube(self.page, TWO_SECOND)
+        if held:
+            assert wait_held(self.page, self.reads), "the second Cube's rooms asked for"
+        else:
+            assert wait_until(self.page, f"roomsOfCube('{TWO_SECOND}').length > 0", 5), "the second Cube's rooms read"
+        if fold:
+            self.fold_first()
+
+    def fold_first(self):
+        head = cube_card(self.page).locator(".card-fold")
+        if head.get_attribute("aria-expanded") == "true":
+            head.click()
+
+    def wrote(self, n):
+        assert wait_held(self.page, self.writes, seconds=8, n=n), f"{n} writes: {self.writes}"
+
+    def all_first(self):
+        other = [w for w in self.writes if not w[1].startswith(f"cubes/{TWO_FIRST}/")]
+        assert not other, f"written to another Cube than the tile's: {other}"
+
+
+def connect_second(page):
+    """The second Cube of TwoCubes answered as connected and the Cubes read, so that its card's commands are there."""
+    reads_of(page).cube(TWO_SECOND, connected=True)
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"!!document.querySelector(\".cube-card[data-cube='{TWO_SECOND}']:not(.offline)\")", 5), "the second Cube connected"
+
+
+def cube_card(page, cube=TWO_FIRST):
+    """The card of a Cube."""
+    return page.locator(f".cube-card[data-cube='{cube}']")
