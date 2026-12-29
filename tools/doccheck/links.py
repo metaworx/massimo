@@ -45,9 +45,15 @@ Images: a target that ends in .png, .svg, .gif, .jpg, .jpeg or .webp is held
 like any link, and so is one behind GitHub's raw address of main
 (.../massimo/raw/main/PATH, raw.githubusercontent.com/metaworx/massimo/main/PATH).
 The PNGs of docs/screenshots/ are those tools/ui-test/screenshots.py takes
-(its SETS, read from the source, nothing of it run): one it takes that is not
-committed is a finding, and so is one committed that it does not take, which
-its next run would delete.
+(its SETS; of the source only the assignments HEADER, PAGES, WIDE and SETS
+and the functions name and all_names are run, not the script): one it takes
+that is not committed is a finding, and so is one committed that it does not
+take, which its next run would delete; a set those cannot give is a finding.
+
+Held too, where the tree has tools/install-test/blocks.py: every block of
+commands of the Linux install pages is one that script classifies, and one
+no scenario runs is unchanged (its classify(), with no Docker); --self-test
+runs that script's self-test.
 Skipped: GUIDELINES/shared/ (the guidelines' own), GUIDELINES/wip/ (plans,
 which name what is to come), third_party/ and internal/server/ui/vendor/.
 """
@@ -55,6 +61,7 @@ which name what is to come), third_party/ and internal/server/ui/vendor/.
 import argparse
 import ast
 import html
+import importlib.util
 import os
 import posixpath
 import re
@@ -79,6 +86,7 @@ IMAGE = re.compile(r'\.(png|svg|gif|jpe?g|webp)$', re.I)
 RAW = re.compile(r'https://(?:github\.com/metaworx/massimo/raw|raw\.githubusercontent\.com/metaworx/massimo)/(?:refs/heads/)?(?:main|HEAD)/(.*)$')
 SHOTS = 'tools/ui-test/screenshots.py'
 SHOTS_DIR = 'docs/screenshots/'
+BLOCKS = 'tools/install-test/blocks.py'
 INLINE = re.compile(r'\]\(\s*(<[^<>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
 REFERENCE = re.compile(r'^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^<>]*>|\S+)')
 ATTR = re.compile(r'<[a-zA-Z][^<>]*?\s(?:href|src)="([^"]*)"')
@@ -238,7 +246,11 @@ def check_screenshots(tree):
     """The committed pictures against the set the screenshot run takes."""
     if SHOTS not in tree.files:
         return []
-    got = screenshot_set(common.read(tree.root, SHOTS) or '')
+    try:
+        got = screenshot_set(common.read(tree.root, SHOTS) or '')
+    except Exception as err:  # what the source's lines raise is theirs
+        return ['%s:1: the set of pictures cannot be read (%s: %s): SETS and the functions that name them may use only HEADER, PAGES, WIDE and each other; or say in tools/doccheck/links.py where the set now stands'
+                % (SHOTS, type(err).__name__, err)]
     if got is None:
         return ['%s:1: no SETS of pictures; say in tools/doccheck/links.py where the set now stands' % SHOTS]
     names, line = got
@@ -248,6 +260,16 @@ def check_screenshots(tree):
              for p in sorted(taken - committed)]
             + ['%s:1: %s does not take this picture, and its next run deletes it: add it to SETS or remove the file'
                % (p, SHOTS) for p in sorted(committed - taken)])
+
+
+def install_test():
+    """The install test's blocks.py, which stands beside this script's
+    directory."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'install-test', 'blocks.py')
+    spec = importlib.util.spec_from_file_location('install_blocks', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def check(root):
@@ -279,6 +301,8 @@ def check(root):
                     else:
                         findings.append('%s:%d: %s: a link to main, which a release\'s page would show' % (source, n, url))
     findings += check_screenshots(tree)
+    if BLOCKS in tree.files:
+        findings += install_test().classify(root)[1]
     for source, urls in ALLOWED.items():
         for url in urls:
             if source in tree.files and (source, url) not in used:
@@ -358,12 +382,18 @@ def self_test():
         assert any(f.startswith('%s:4: the set takes %s' % (SHOTS, shot)) for f in found), found
         assert any(f.startswith('docs/screenshots/other.png:1: ') and 'remove the file' in f for f in found), found
         common.git(['-C', d, 'mv', 'docs/screenshots/other.png', shot], check=True)
+        with open(os.path.join(d, SHOTS), 'w', encoding='utf-8') as f:
+            f.write(good[SHOTS].replace('"en", WIDE)', '"en", WIDE + EXTRA)'))
+        found = check(d)
+        assert len(found) == 1 and found[0].startswith(SHOTS + ':1: ') and 'NameError' in found[0], found
+        with open(os.path.join(d, SHOTS), 'w', encoding='utf-8') as f:
+            f.write(good[SHOTS])
         with open(os.path.join(d, 'docs/x.md'), 'wb') as f:
             f.write(b'[x](nowhere.md) \xe9\n')
         found = check(d)
         assert any(f.startswith('docs/x.md:1: cannot be read') for f in found), found
-    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 4))
-    return 0
+    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 5))
+    return install_test().self_test()
 
 
 def main():
