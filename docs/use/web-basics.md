@@ -873,17 +873,19 @@ hides nothing.
 
 The Android app (docs/app.md) opens on a page of its own,
 `ui/connect.html`, or on the server marked **Open at start**.
-What that page holds, the list of servers and its ☰, adding a server,
+What the app's list of servers holds, its ☰, adding a server,
 a server's settings, the app's settings and what Back does there,
-is in [app.md](../app.md#the-connect-page).
-The badge with the user the app is signed in as there is
-grey while the server answers at neither address (a look still running keeps
-what the last one found).
-On a server's settings, the line of **Sign out**
+is in [app-servers.md](app-servers.md),
+and how the page works inside in [app.md](../app.md#the-connect-page).
+In the app's list, the badge with the user signed in at a server
+is grey while the server answers at neither address
+(a look still running keeps what the last one found).
+Under **Login** in a server's settings, the line of **Sign out**
 says, while the server does not answer, that Sign out ends the
 session there the next time the app reaches the server,
-and a key or a session whose revoke code waits says that it ends the
-next time the app reaches the server (docs/app.md, "The revoke codes").
+and the line of a key or a session whose revoke code waits
+says that it ends the next time the app reaches the server
+(docs/app.md, "The revoke codes").
 The toasts of Sign out, Forget login and Remove that left a code say so.
 
 A server's page in the app is this page,
