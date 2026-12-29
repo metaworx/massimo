@@ -757,3 +757,45 @@ func TestMailNoWaitForTheFirstOwnerOfThePhone(t *testing.T) {
 	}
 	b.is(t, "the phone's first owner", u.ID, time.Time{})
 }
+
+// A restore that keeps the backup's passwords out judges the waits on the
+// records as it leaves them: an account it leaves without a password waits
+// for none, and an owner waits all the same.
+func TestMailWaitAfterARestoreThatWithholdsPasswords(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := startWait(t)
+	b.add(t, "vic", RoleViewer, "a placeholder 1", FromBox)
+	from := backupDir(t, b.s)
+	to := open(t, t.TempDir())
+	to.now = func() time.Time { return b.now }
+	if _, err := to.AddUser(ctx, User{Name: "amy", Role: RoleOwner}, "a placeholder 1", FromBox); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := to.RemoveAllPasswords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Invalidated == nil || rep.Invalidated.Passwords == nil {
+		t.Fatalf("no password was kept out: %+v", rep.Invalidated)
+	}
+	for name, waits := range map[string]bool{"root": true, "kay": true, "vic": false} {
+		u, ok, err := to.User(ctx, name)
+		if err != nil || !ok {
+			t.Fatal(name, ok, err)
+		}
+		if u.HasPassword {
+			t.Errorf("%s has a password", name)
+		}
+		want := time.Time{}
+		if waits {
+			want = b.day()
+		}
+		if at := countsFrom(t, to, u.ID); !at.Equal(want) {
+			t.Errorf("%s: %v, want %v", name, at, want)
+		}
+	}
+}
