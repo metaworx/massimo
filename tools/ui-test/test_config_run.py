@@ -5,6 +5,8 @@ the review with its cost, the progress closed and opened again, Abort,
 Retry and Undo, and the lock of the Cube's settings, seen in another page
 too. The runs are the server's, against the fake Cube, its radio budget
 set through its control."""
+import time
+
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
@@ -54,9 +56,21 @@ def choose_copy(page, source, targets):
     return form
 
 
-def reaches(page, state, seconds=90):
-    held, last = settled(page, run_of_server, lambda r: r.get("state") == state, seconds)
-    assert held, f"the run is {state}: {last}"
+def reaches(page, state, seconds=90, kind="send"):
+    """Waits until the run of the kind is in the state. A run to be done may
+    wait for the budget all the same: the server counts against the ceiling
+    what was sent within two minutes before the Cube's greeting, by an
+    earlier case too, so the connection is dropped now and then."""
+    dropped = [time.monotonic()]
+
+    def look():
+        r = run_of_server()
+        if state == "done" and r.get("why") == "budget" and time.monotonic() - dropped[0] > 20:
+            control("POST", "/drop")
+            dropped[0] = time.monotonic()
+        return r
+    held, last = settled(page, look, lambda r: r.get("kind") == kind and r.get("state") == state, max(seconds, 240 if state == "done" else 0))
+    assert held, f"the {kind} run is {state}: {last}"
     return last
 
 
@@ -80,8 +94,7 @@ def test_copy_review_send_and_undo(page, case):
     assert api_call("GET", f"{CUBE}/rooms/{one['id']}/config")["eco_temp"] == value, "the value was sent"
     assert dialog.locator(".house-abort").count() == 0, "nothing to abort"
     dialog.locator(".house-undo").click()
-    undone, last = settled(page, run_of_server, lambda r: r.get("kind") == "undo" and r.get("state") == "done", 90)
-    assert undone, f"the undo is done: {last}"
+    reaches(page, "done", kind="undo")
     assert api_call("GET", f"{CUBE}/rooms/{one['id']}/config")["eco_temp"] == before, "the old value is back"
     assert dialog.locator(".house-undo").count() == 0, "an undo is not undone"
     dialog.locator(".house-close").click()

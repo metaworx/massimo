@@ -42,6 +42,8 @@ export function useLock(serial: string): Lock {
   const [asked, setAsked] = useState(false);
   const button = useRef<HTMLElement | null>(null);
   const restore = run?.kind === "restore";
+  // the run over, the box is gone, and the next run's does not open by itself
+  if (asked && !run) setAsked(false);
   return {
     locked: !!run,
     restore,
