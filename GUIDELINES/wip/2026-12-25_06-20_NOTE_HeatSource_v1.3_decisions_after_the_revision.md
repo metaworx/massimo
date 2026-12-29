@@ -144,8 +144,10 @@ The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
   what a role holds that it may not read; which refusals name capabilities?
   Taken: those over a guest role, and those to a caller that holds `roles`;
   else the sentence without them, as for a role that is not there.
-  Rejected: naming them for every role, as first built,
-  and for guest roles alone.
+  Rejected: B, name them for the built-in guest role alone
+  (custom guest roles would stay unexplained);
+  C, name them for every role, as first built,
+  with the API docs saying what the refusal reveals.
   A, naming them for the roles in `guest_roles` alone, was withdrawn:
   that list holds only roles the caller outranks,
   so no refusal would have named one.
