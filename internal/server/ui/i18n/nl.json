@@ -2879,6 +2879,8 @@
   "mail.notice_code_given.intro": "Voor je account is een eenmalige code gemaakt, die naast het wachtwoord wordt gevraagd.",
   "mail.notice_code_password.subject": "Een eenmalige code vervangt je wachtwoord van Massimo",
   "mail.notice_code_password.intro": "Voor je account is een eenmalige code gemaakt in plaats van het wachtwoord, dat is verwijderd.",
+  "mail.notice_code_invited.subject": "Er is een nieuwe eenmalige code voor je Massimo-account gemaakt",
+  "mail.notice_code_invited.intro": "Je uitnodiging is vernieuwd: voor je account is een nieuwe eenmalige code gemaakt om mee in te loggen. Je account heeft geen wachtwoord. Als je dit niet verwachtte, meld het aan een beheerder van de server.",
   "mail.notice_factor_on.subject": "Voor je Massimo-account is een tweede factor ingesteld",
   "mail.notice_factor_on.intro": "Voor je account is een tweede factor ingesteld.",
   "mail.notice_factor_off.subject": "De tweede factor van je Massimo-account is uitgeschakeld",

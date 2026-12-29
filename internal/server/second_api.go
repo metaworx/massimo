@@ -654,7 +654,7 @@ var factorNotices = map[string]string{
 // which address and by whom).
 func (s *Server) tellFactor(userID int64, event string, by toldBy, values map[string]any) {
 	kind := factorNotices[event]
-	if event == factorCode && by.cause == causeReplacesPass {
+	if event == factorCode && (by.cause == causeReplacesPass || by.cause == causeInvitedAgain) {
 		kind = noticeCodePassword
 	}
 	if kind != "" {

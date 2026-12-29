@@ -248,7 +248,7 @@ func (s *Server) postInvitation(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(made.User))
 	s.log.Info("user invited", "user", made.User.Name, "state", made.State, "stays", len(made.Stays), "by", p.user.Name, "remote", s.clientIP(r))
 	if made.State == store.InviteRenewed {
-		s.tellFactor(made.User.ID, factorCode, toldBy{cause: causeReplacesCode, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, map[string]any{"by": p.user.Name})
+		s.tellFactor(made.User.ID, factorCode, toldBy{cause: causeInvitedAgain, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)}, map[string]any{"by": p.user.Name})
 	}
 	s.proxyAlert(ctx, proxyAlertStay) // a stay may make the first user of an apartment
 	s.streamNudge.nudge()             // the user's streams look at their scope again at once

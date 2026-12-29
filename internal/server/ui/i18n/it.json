@@ -2880,6 +2880,8 @@
   "mail.notice_code_given.intro": "È stato creato un codice monouso per il tuo account, da inserire insieme alla password.",
   "mail.notice_code_password.subject": "Un codice monouso sostituisce la tua password di Massimo",
   "mail.notice_code_password.intro": "Per il tuo account è stato creato un codice monouso al posto della password, che è stata rimossa.",
+  "mail.notice_code_invited.subject": "È stato creato un nuovo codice monouso per il tuo account Massimo",
+  "mail.notice_code_invited.intro": "Il tuo invito è stato rinnovato: per il tuo account è stato creato un nuovo codice monouso per accedere. Il tuo account non ha una password. Se non te lo aspettavi, avvisa un amministratore del server.",
   "mail.notice_factor_on.subject": "È stato configurato un secondo fattore per il tuo account Massimo",
   "mail.notice_factor_on.intro": "È stato configurato un secondo fattore per il tuo account.",
   "mail.notice_factor_off.subject": "Il secondo fattore del tuo account Massimo è stato disattivato",

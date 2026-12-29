@@ -2878,6 +2878,8 @@
   "mail.notice_code_given.intro": "Für dein Konto wurde ein Einmalcode erzeugt, der zusätzlich zum Passwort verlangt wird.",
   "mail.notice_code_password.subject": "Ein Einmalcode ersetzt dein Massimo-Passwort",
   "mail.notice_code_password.intro": "Für dein Konto wurde anstelle des Passworts ein Einmalcode erzeugt; das Passwort wurde entfernt.",
+  "mail.notice_code_invited.subject": "Für dein Massimo-Konto wurde ein neuer Einmalcode erzeugt",
+  "mail.notice_code_invited.intro": "Deine Einladung wurde erneuert: Für dein Konto wurde ein neuer Einmalcode zum Anmelden erzeugt. Dein Konto hat kein Passwort. Falls du das nicht erwartet hast, sag einer Administratorin oder einem Administrator des Servers Bescheid.",
   "mail.notice_factor_on.subject": "Für dein Massimo-Konto wurde ein zweiter Faktor eingerichtet",
   "mail.notice_factor_on.intro": "Für dein Konto wurde ein zweiter Faktor eingerichtet.",
   "mail.notice_factor_off.subject": "Der zweite Faktor deines Massimo-Kontos wurde abgeschaltet",

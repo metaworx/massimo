@@ -2965,6 +2965,8 @@
   "mail.notice_code_given.intro": "Utworzono kod jednorazowy dla twojego konta, podawany razem z hasłem.",
   "mail.notice_code_password.subject": "Kod jednorazowy zastępuje twoje hasło do Massimo",
   "mail.notice_code_password.intro": "Zamiast hasła utworzono dla twojego konta kod jednorazowy, a hasło usunięto.",
+  "mail.notice_code_invited.subject": "Utworzono nowy kod jednorazowy dla twojego konta Massimo",
+  "mail.notice_code_invited.intro": "Twoje zaproszenie odnowiono: dla twojego konta utworzono nowy kod jednorazowy do logowania. Twoje konto nie ma hasła. Jeśli nie było to oczekiwane, powiadom administratora serwera.",
   "mail.notice_factor_on.subject": "Skonfigurowano drugi składnik dla twojego konta Massimo",
   "mail.notice_factor_on.intro": "Dla twojego konta skonfigurowano drugi składnik.",
   "mail.notice_factor_off.subject": "Wyłączono drugi składnik twojego konta Massimo",

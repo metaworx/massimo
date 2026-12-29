@@ -2878,6 +2878,8 @@
   "mail.notice_code_given.intro": "A one-time code was made for your account, to be given beside the password.",
   "mail.notice_code_password.subject": "A one-time code replaces your Massimo password",
   "mail.notice_code_password.intro": "A one-time code was made for your account in place of the password, which was removed.",
+  "mail.notice_code_invited.subject": "A new one-time code was made for your Massimo account",
+  "mail.notice_code_invited.intro": "Your invitation was renewed: a new one-time code was made for your account, to sign in with. Your account has no password. If you did not expect this, tell an administrator of the server.",
   "mail.notice_factor_on.subject": "A second factor was set up for your Massimo account",
   "mail.notice_factor_on.intro": "A second factor was set up for your account.",
   "mail.notice_factor_off.subject": "The second factor of your Massimo account was turned off",

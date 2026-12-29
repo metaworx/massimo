@@ -159,6 +159,7 @@ const (
 	causeAdminReset      toldCause = "admin_reset"       // another user reset the factor
 	causeReplacesCode    toldCause = "one_time_code"     // a one-time code beside the password
 	causeReplacesPass    toldCause = "replaces_password" // a one-time code in place of it
+	causeInvitedAgain    toldCause = "invited_again"     // an invitation renewed: a code, and no password to replace
 	causePasswordRemoved toldCause = "password_removed"  // another user removed the password
 	causeUpgrade         toldCause = "upgrade"           // a sign-in renewed the password's stored form
 	causeServer          toldCause = "server"            // the server itself, at its start
@@ -447,6 +448,8 @@ func (s *Server) queueMore(ctx context.Context, userID int64, login, address str
 // names as "notice.by" read as byLine's. A password's stored form renewed at
 // a sign-in has a subject and intro of its own (mail.notice_upgrade.*) and no
 // line of what to check, which the intro says: it is no change the user made.
+// So has the code of a renewed invitation (mail.notice_code_invited.*), whose
+// user has no password to have had removed or to change.
 func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by toldBy, values map[string]string) (string, string, error) {
 	layout, err := mailTemplates.ReadFile("mail/" + kind + ".tmpl")
 	if err != nil {
@@ -462,9 +465,16 @@ func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by t
 	if by.actor == "" && kind == noticeRestored {
 		text = strings.Replace(text, "{{t \""+byLine(by)+"\"}}\n", "", 1)
 	}
-	upgrade := by.cause == causeUpgrade && kind == noticePasswordChanged
-	if upgrade {
-		text = strings.Replace(text, `"`+kind+`.intro"`, `"notice_upgrade.intro"`, 1)
+	// the texts of its own, where the kind's would not be true
+	own := ""
+	switch {
+	case by.cause == causeUpgrade && kind == noticePasswordChanged:
+		own = "notice_upgrade"
+	case by.cause == causeInvitedAgain && kind == noticeCodePassword:
+		own = "notice_code_invited"
+	}
+	if own != "" {
+		text = strings.Replace(text, `"`+kind+`.intro"`, `"`+own+`.intro"`, 1)
 		text = strings.Replace(text, "{{t \"notice.check\"}}\n", "", 1)
 	}
 	if by.outcome != "" && by.outcome != outcomeRemoved {
@@ -476,10 +486,10 @@ func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by t
 		text = strings.Replace(text, "{{t \""+byLine(by)+"\"}}\n", "", 1)
 	}
 	subject, body, err := fillMail(s.log, kind, mailKinds[kind], text, texts, lang, values)
-	if err != nil || !upgrade {
+	if err != nil || own == "" {
 		return subject, body, err
 	}
-	const key = "mail.notice_upgrade.subject"
+	key := "mail." + own + ".subject"
 	return cmp.Or(texts[lang][key], texts[mailDefaultLanguage][key], subject), body, nil
 }
 

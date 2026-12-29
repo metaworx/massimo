@@ -2880,6 +2880,8 @@
   "mail.notice_code_given.intro": "Un code à usage unique a été créé pour votre compte, à saisir en plus du mot de passe.",
   "mail.notice_code_password.subject": "Un code à usage unique remplace votre mot de passe Massimo",
   "mail.notice_code_password.intro": "Un code à usage unique a été créé pour votre compte à la place du mot de passe, qui a été supprimé.",
+  "mail.notice_code_invited.subject": "Un nouveau code à usage unique a été créé pour votre compte Massimo",
+  "mail.notice_code_invited.intro": "Votre invitation a été renouvelée : un nouveau code à usage unique a été créé pour votre compte, pour vous connecter. Votre compte n'a pas de mot de passe. Si vous ne vous y attendiez pas, prévenez un administrateur du serveur.",
   "mail.notice_factor_on.subject": "Un second facteur a été configuré pour votre compte Massimo",
   "mail.notice_factor_on.intro": "Un second facteur a été configuré pour votre compte.",
   "mail.notice_factor_off.subject": "Le second facteur de votre compte Massimo a été désactivé",
