@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/shared/repair.tsx
  *
- * The repairs of a Cube's rooms and devices as parts (docs/ui.md,
+ * The repairs of a Cube's rooms and devices as parts (docs/use/web-rooms.md,
  * "Repairs"; docs/api-v1.md, "Repairs"), for a role with repair, wherever
  * a Cube, a room or a device is shown: Repair…, and the box of the
  * repairs offered there. Each says what it would send and what that

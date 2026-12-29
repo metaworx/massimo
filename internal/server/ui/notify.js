@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Massimo Authors
 
-// The Massimo web UI, 👤 → Notifications (docs/ui.md, "Notifications"),
+// The Massimo web UI, 👤 → Notifications (docs/use/web-account.md, "Notifications"),
 // whose part (ui/src/notify/, MassimoParts.notify) draws the rules, this
 // browser's subscription to the server's pushes and the user's devices:
 // here the language the

@@ -976,7 +976,7 @@ keeps its own words as `error`, with the cause's code.
 An error of no cause the server knows keeps no code,
 and a client shows its text.
 
-The web UI says each code in the page's language (docs/ui.md,
+The web UI says each code in the page's language (docs/ui-internals.md,
 "Signs, texts and buttons").
 
 A room command is discarded by the Cube while it holds no state for a device in that room:
@@ -3122,7 +3122,7 @@ it decides nothing else.
 `massimo user` checks against the user's names and the host's name;
 the web UI, which sends a `record`,
 checks against the host it was opened by and, in the app,
-the name the app gives the server, not the host's own name (docs/ui.md).
+the name the app gives the server, not the host's own name (docs/use/web-start.md).
 A `record` is not checked: the server never sees the password in it,
 so a client that registers by OPAQUE holds its users to the rule itself,
 the list included.
@@ -3229,7 +3229,7 @@ the ask), so a refused change ends nothing.
 The box logs one line at info, `own password set, other sessions and keys
 ended`, with the user, the count and the address, and no token.
 The web page's My profile offers it as a box ticked by default
-(`docs/ui.md`);
+(`docs/use/web-account.md`);
 the password step of a sign-in with a one-time code
 (`POST /api/v1/login/second`) is no change from a session
 and takes no `end_others`.
@@ -5619,7 +5619,7 @@ says that a server without regular users is kept open on purpose,
 and applies at once: `GET /api/v1/me` then says `kept_open`,
 and the web UI does not ask for the first owner.
 The web UI sets it from the sign-in card once the page's own address is entered,
-and System settings → Users turns it off again (docs/ui.md).
+and System settings → Users turns it off again (docs/use/web-settings.md).
 It changes nothing about who is let in:
 the local network alone, as on any open server (Authentication).
 It counts only while the server has no regular users:
@@ -5642,7 +5642,7 @@ and applies at once (AP MobileApp, D84-A): off, no field shows one,
 the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
-and System settings → Users has its switch (docs/ui.md).
+and System settings → Users has its switch (docs/use/web-settings.md).
 `announce`, `auto` by default,
 says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
 "The announcement on the LAN"):

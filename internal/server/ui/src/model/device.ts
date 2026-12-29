@@ -10,7 +10,7 @@
  * radio address, its type's icon, an open
  * window's state by the page's clock, what is wrong with it as items of
  * the shared problem list, and the device as an entry of that list. The
- * age of a value is the plain received of rooms.js. Like all of ui/src/model/ (docs/ui.md, "How the
+ * age of a value is the plain received of rooms.js. Like all of ui/src/model/ (docs/ui-internals.md, "How the
  * page is built"), it knows the API's data and no region, and holds no
  * state.
  */

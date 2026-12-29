@@ -95,7 +95,7 @@ What Massimo provides for it, and for every other integration:
   pushed changes, and after a reconnection the events since the last one read,
   or `resync` where the server no longer holds them.
 - **The week programme editor as an element**, `<massimo-week-program>`
-  (`internal/server/ui/week-program.js`; [ui.md](ui.md)),
+  (`internal/server/ui/week-program.js`; [ui-internals.md](ui-internals.md)),
   which builds its controls with a kit its host gives it,
   so that the card shows Massimo's editor in Home Assistant's look.
 
