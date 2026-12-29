@@ -1250,12 +1250,12 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
+	if req.Life != nil {
+		return fail(http.StatusBadRequest, "life goes with a new one-time code: POST /api/v1/users/{name}/second-factor/code")
+	}
 	if req.Email != nil || req.DropPending != nil {
 		// the address, proved and written by itself (users_email.go)
 		return s.putUserEmail(w, r, st, u, a, req)
-	}
-	if req.Life != nil {
-		return fail(http.StatusBadRequest, "life goes with a new one-time code: POST /api/v1/users/{name}/second-factor/code")
 	}
 	// end_others goes with one's own new password alone, and is refused
 	// before anything is written, never ignored (AP ServerTrust, D70-A).
