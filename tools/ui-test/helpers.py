@@ -248,6 +248,34 @@ def wait_until(page, expr, seconds):
         page.wait_for_timeout(200)
 
 
+def burst_in(page, seconds=10):
+    """Waits for the event stream of a page just opened without a cursor,
+    open and its burst of states in, and returns whether both came, for
+    seconds (scaled) each. The stream starts with a state per device,
+    which the page takes up as it comes, over what a read a test started
+    meanwhile answered (duringRead): state.eventsOpen alone is no such
+    moment. The server gives the cursor's id with the last state of each
+    Cube, so eventsLast holds every Cube with devices once all are in; a
+    Cube without any has no state and no id. The devices are asked for
+    outside the page, whose requests the tests count and whose routes
+    stub."""
+    if not wait_until(page, "state.eventsOpen", seconds):
+        return False
+    origin, token, serials = page.evaluate(
+        "[location.origin, state.token, state.eventsCube ? [state.eventsCube] : state.cubes.map((c) => c.serial).filter(Boolean)]")
+    with_devices = []
+    for serial in serials:
+        answer = page.context.request.get(f"{origin}/api/v1/cubes/{serial}/devices?devices=all",
+                                          headers={"Authorization": "Bearer " + token} if token else {})
+        assert answer.ok, f"the devices of {serial}: HTTP {answer.status}"
+        if answer.json():
+            with_devices.append(serial)
+    if not with_devices:
+        return True
+    return wait_until(page, "state.eventsCube ? !!eventsLast : "
+                      f"{json.dumps(with_devices)}.every((s) => (eventsLast || '').split(',').some((i) => i.startsWith(s + ':')))", seconds)
+
+
 def settled(page, look, ok, seconds=5):
     """Looks (look(), from here) until ok holds of what it saw, for
     seconds (scaled) at most, and returns whether it held and the last
@@ -989,6 +1017,7 @@ def started_again(page, seen, before=0, seconds=10):
     Block 24). A ticket the page asked for before the sign-in, refused and
     sent again after it, is one more to wait past (before + 1)."""
     came, _ = settled(page, lambda: len(seen) > before and page.evaluate("state.eventsOpen"), bool, seconds)
+    came = came and burst_in(page, seconds)
     assert came, f"the page started again after the sign-in, its stream open: {len(seen) - before} new ticket(s)"
 
 
@@ -3724,7 +3753,7 @@ def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, brid
         page.locator("#login-dialog[open]").wait_for()
     elif ready == "started":
         wait_rooms(page)
-        assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
+        assert burst_in(page), "the stream is open, its states in"
     return page
 
 
@@ -4823,7 +4852,7 @@ def reload_with(page, script=None):
         page.context.add_init_script(script)
     page.reload()
     wait_rooms(page, state="attached")
-    assert wait_until(page, "state.eventsOpen", 10), "the event stream opens again"
+    assert burst_in(page), "the event stream opens again, its states in"
 
 
 WINDOW_ROW = "#notify-rules .notify-row[data-kind=window_open] input[type=number]"

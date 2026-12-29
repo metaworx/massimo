@@ -137,7 +137,7 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
+from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, burst_in, cleanup, page_defaults, reads_of, report_to,
                      scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
                      FakeProvider, remove_user, settled, own_page, pause_clock)
 
@@ -974,7 +974,8 @@ def page(context, case, watch, request):
     """The page loaded, with the token, the room tiles shown
     (helpers.wait_started: 30 s, longer than the page's own limit of a
     read, a timeout naming the reads still open) and, unless the test is
-    marked used_ticket, the event stream open; the token's
+    marked used_ticket, the event stream open and its burst
+    of states in (helpers.burst_in); the token's
     user without preferences on the server and every warning of the
     log seen (clear_preferences), and left out of the page's reads of
     the alerts (helpers.alerts_after); marked
@@ -1022,8 +1023,8 @@ def page(context, case, watch, request):
         alerts_after(page, floor, URL)
     page.goto(URL)
     wait_rooms(page)
-    if not used and not wait_until(page, "state.eventsOpen", 10):
-        raise RuntimeError("the event stream did not open")
+    if not used and not burst_in(page):
+        raise RuntimeError("the event stream did not open, or its states did not come")
     return page
 
 

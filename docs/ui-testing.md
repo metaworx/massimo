@@ -434,6 +434,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `wait_rooms`:
   waits until the page shows its room tiles.
   ("The page's start")
+- `burst_in`:
+  waits until the stream just opened has brought its states.
+  ("The page's start")
 - `message_line`:
   the text of the page's message line, empty while it is hidden.
   ("A save the server does not take")
@@ -2539,6 +2542,16 @@ the server's and the test's, in order,
   What a reload brings is waited for too,
   not looked at once when the page is shown:
   the page's start goes on after it (`test_header.py`).
+- **The stream's burst** (`burst_in`):
+  a stream opened without a cursor starts with a state per device,
+  which the page takes up over what a read started meanwhile answers.
+  The page fixture, `own_page(…, ready="started")`,
+  `reload_with` and `started_again` therefore wait,
+  after `state.eventsOpen`, until `eventsLast` holds every Cube with devices:
+  the server gives the cursor's id with the last state of each Cube,
+  and a Cube without devices has neither.
+  `test_a_device_box_keeps_what_is_typed` failed so once in CI:
+  a name its own route gave was drawn over by the burst's.
 - **The page's start after a sign-in** (`started_again`, `stream_tickets`,
   AP SteadyTests v2.8, Block 24):
   a test that checks what the reads after a sign-in of its own bring,
