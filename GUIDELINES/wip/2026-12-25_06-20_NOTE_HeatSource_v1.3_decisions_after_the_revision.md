@@ -139,4 +139,14 @@ The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
   Rejected: A, keep it as it was;
   B, leave `units.read` out of the comparison for guest roles;
   C, `read` includes `units.read`.
-- The next free decision number is D30.
+- **D30-D (Block 2)**, taken by the owner on 2026-12-29.
+  Asked: the refusal of D29-D told a caller without `roles`
+  what a role holds that it may not read; which refusals name capabilities?
+  Taken: those over a guest role, and those to a caller that holds `roles`;
+  else the sentence without them, as for a role that is not there.
+  Rejected: naming them for every role, as first built,
+  and for guest roles alone.
+  A, naming them for the roles in `guest_roles` alone, was withdrawn:
+  that list holds only roles the caller outranks,
+  so no refusal would have named one.
+- The next free decision number is D31.
