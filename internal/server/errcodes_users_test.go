@@ -216,7 +216,7 @@ func TestUserRefusalCodes(t *testing.T) {
 			"user_holds_settings_key", `{"user":"` + store.BootstrapUser + `"}`,
 			"user " + store.BootstrapUser + " holds the settings file's MASSIMO_API_TOKEN: change or remove it in the settings file first"},
 		{"a role beyond the caller's", "PUT", "/api/v1/users/viewer1", keeper, `{"role":"operator"}`, 403,
-			"role_beyond_yours", `{"capability":["setpoint","lock","configure","discover","backup","units.control"],"role":"operator"}`, "the role operator has capabilities yours lacks: setpoint, lock, configure, discover, backup, units.control"},
+			"role_beyond_yours", `{"role":"operator"}`, "the role operator has capabilities yours lacks"},
 		{"the role owner by a keeper", "PUT", "/api/v1/users/viewer1", keeper, `{"role":"owner"}`, 403,
 			"role_owner_only", "", "only an owner gives the role owner"},
 		{"the role integration for a regular user", "POST", "/api/v1/users", "secret", `{"name":"ha","role":"integration"}`, 403,

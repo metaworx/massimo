@@ -138,6 +138,46 @@ func TestTheBuiltInGuestAsksUnitsRead(t *testing.T) {
 	}
 }
 
+// A caller without roles is told what it lacks of a guest role alone: of
+// another role the answer is that of a role that is not there, to the byte
+// but for the role's name. A holder of roles is told of any role (D30-D).
+func TestBeyondYoursNamesByWhoMayReadRoles(t *testing.T) {
+	t.Parallel()
+	m := startMaker(t)
+	st := m.s.opts.Store
+	for _, r := range []store.Role{
+		{Key: "warden", Capabilities: []string{"read", "guests"}},
+		{Key: "reader", Capabilities: []string{"read", "guests", "roles"}},
+		{Key: "clerk", Capabilities: []string{"read", "audit"}},
+		{Key: "lodge", Guest: true, Capabilities: []string{"read", "lock"}},
+	} {
+		if _, err := st.AddRole(t.Context(), r, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warden := m.r().key(t, m.r().user(t, "warden", "warden", 0))
+	reader := m.r().key(t, m.r().user(t, "reader", "reader", 0))
+	refused := func(token, role, capability string) {
+		t.Helper()
+		params, text := `{"role":"`+role+`"}`, "the role "+role+" has capabilities yours lacks"
+		if capability != "" {
+			params = `{"capability":["` + strings.ReplaceAll(capability, ", ", `","`) + `"],"role":"` + role + `"}`
+			text += ": " + capability
+		}
+		code, out := callAPI(t, m.ts, "POST", "/api/v1/users", token, `{"name":"new1","role":"`+role+`"}`)
+		if !isRefusal(code, out, 403, "role_beyond_yours", params, text) {
+			t.Errorf("%s: %d %s, want %s", role, code, out, params)
+		}
+	}
+	// an unknown key, a role that is no guest role, built in or not
+	for _, role := range []string{"nobody", "manager", "clerk"} {
+		refused(warden, role, "")
+	}
+	refused(warden, "guest", "setpoint, units.read")
+	refused(warden, "lodge", "lock")
+	refused(reader, "clerk", "audit")
+}
+
 // A role_beyond_yours names the capabilities of the role that the caller's
 // lacks, in the order of capabilities and none besides, on every route that
 // answers it (D29-D): a user added, invited, changed or removed, its role

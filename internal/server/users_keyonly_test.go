@@ -270,7 +270,7 @@ func TestKeyOnlyRefusals(t *testing.T) {
 		{"passwords", r.manager, "operator1", 403, `capability "users" required`, "capability_required"},
 		{"guests, a guest", r.greeter, "guest1", 403, `capability "users" required`, "capability_required"},
 		{"passwords and guests, a guest", r.manager, "guest1", 403, `capability "users" required`, "capability_required"},
-		{"users, an operator", r.keeper, "operator1", 403, operatorBeyondKeeper, "role_beyond_yours"},
+		{"users, an operator", r.keeper, "operator1", 403, "the role operator has capabilities yours lacks", "role_beyond_yours"},
 		{"users, an owner", r.keeper, "boss", 403, "only an owner changes an owner", "user_owner_only"},
 	} {
 		// with a display name, which users' own reach is asked of first, and the

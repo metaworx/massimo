@@ -2544,7 +2544,8 @@ afterwards each is switched and marked on its own.
 as with `notifications`:
 since `viewer` and `guest` hold `units.read`,
 a role without it cannot manage viewers or guests
-(403 `role_beyond_yours`, whose `capability` names what is lacked;
+(403 `role_beyond_yours`, whose `capability` names what is lacked
+for a guest role, and for any other to a holder of `roles`;
 the role editor says so for a role with `guests`),
 nor can a call whose integration's maximum lacks it
 give their roles to the integration's users.

@@ -302,9 +302,11 @@ type access struct {
 	outranks func(role string) bool
 	// lacking are the capabilities of the role named that the principal's
 	// side of the rank rule lacks, in the order of capabilities: what a
-	// role_beyond_yours names (D29-D). It is asked after outranks refused
-	// the role, and reads no more from the store than that did. nil where
-	// no rank applies.
+	// role_beyond_yours names (D29-D). It names them for a guest role, and
+	// of any other role only to a principal that holds roles, which reads
+	// every role's set anyway (D30-D); else none, as for a role that is not
+	// there. It is asked after outranks refused the role, and reads no more
+	// from the store than that did. nil where no rank applies.
 	lacking func(role string) []string
 	// p is the principal, for the refusals (refuseCapability).
 	p *principal
@@ -367,7 +369,7 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			}
 		}
 	}
-	sets := map[string]map[string]bool{}
+	sets, guest := map[string]map[string]bool{}, map[string]bool{} // guest: the guest flags of sets' roles
 	set := func(key string) map[string]bool {
 		if m, ok := sets[key]; ok {
 			return m
@@ -378,6 +380,7 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			for _, c := range r.Capabilities {
 				m[c] = true
 			}
+			guest[key] = r.Guest
 		}
 		sets[key] = m
 		return m
@@ -410,7 +413,9 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 		if limitedTo == nil {
 			mine = set(own)
 		}
-		if mine == nil || theirs == nil {
+		// p.has("roles") is GET /api/v1/roles' own test: a session that
+		// is limited or scoped, or whose roles is switched off, has it not.
+		if mine == nil || theirs == nil || !guest[role] && !p.has("roles") {
 			return nil
 		}
 		var out []string
@@ -661,9 +666,9 @@ type capabilityList []string
 func (l capabilityList) String() string { return strings.Join(l, ", ") }
 
 // beyondYours is the refusal of a role with capabilities the caller's
-// role lacks, missing in the order of capabilities; where none can be
-// named (a role that is not there, or one that moved meanwhile) the
-// parameter is left out.
+// role lacks, missing in the order of capabilities; where none is named
+// (a role that is not there, one the caller may not read, or one that
+// moved meanwhile) the parameter is left out.
 func beyondYours(role string, missing []string) error {
 	err := refuse(http.StatusForbidden, codeRoleBeyondYours, role, capabilityList(missing))
 	if len(missing) == 0 {
