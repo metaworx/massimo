@@ -1885,6 +1885,8 @@ func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
+			// how many Cubes a page loads at once, all or one (store.CubesLoadedKey)
+			"cubes_loaded": s.cubesLoaded(r.Context()),
 			// whether the list of common passwords is on, which the page's check follows
 			"common_passwords": password.CommonOn(),
 			// the lowest app contract version the page works with (appcontract.go); it only shows a message

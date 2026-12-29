@@ -497,3 +497,159 @@ def test_the_panel_closes_outside_only_while_nothing_was_changed(page, cubes, ca
     press_house(card(page, FIRST), "manu")
     assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked(), "Cancel forgets alike"
     assert not cubes.writes
+
+
+ONE_SETTING = "page.cubes_loaded"
+
+
+@pytest.fixture
+def one(page, cubes):
+    """The server told to load one Cube at a time, the page loaded anew, both cards closed."""
+    api_call("PUT", "api/v1/settings", {ONE_SETTING: "one"})
+    try:
+        page.evaluate("() => { localStorage.removeItem('massimo.cards'); localStorage.removeItem('massimo.card.one'); }")
+        page.reload()
+        wait_rooms(page, selector=".cube-card", state="attached")
+        assert wait_until(page, f"state.cubesLoaded === 'one' && state.eventsOpen && {QUIET}", 20), "one Cube at a time"
+        yield cubes
+    finally:
+        api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
+
+
+def asked_of(page):
+    """The URLs the page asks for from now on."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    return asked
+
+
+def room_reads(asked, serial):
+    return len([u for u in asked if u.endswith(f"/cubes/{serial}/rooms?devices=all")])
+
+
+def streams(asked):
+    """The Cube of each event stream opened, "" for the stream of every Cube."""
+    found = []
+    for u in asked:
+        path = u.split("/api/v1/", 1)[-1].split("?")[0]
+        if path == "events":
+            found.append("")
+        elif path.startswith("cubes/") and path.endswith("/events"):
+            found.append(path.split("/")[1])
+    return found
+
+
+def followed(page, serial):
+    assert wait_until(page, f"state.eventsOpen && state.eventsCube === '{serial}' && cubeFresh('{serial}') && {QUIET}", 20), f"{serial} read and followed"
+    frames(page)
+
+
+def switch_to(page, serial):
+    fold(page, serial).click()
+    followed(page, serial)
+
+
+def test_one_cube_reads_and_follows_the_open_card_alone(page, one):
+    asked = asked_of(page)
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"state.eventsOpen && state.eventsCube === '{FIRST}' && {QUIET}", 20), "every card closed: the stream of the Cube seen last"
+    frames(page)
+    assert card(page, FIRST).is_visible() and card(page, SECOND).is_visible(), "a card per Cube all the same"
+    assert not is_open(page, FIRST) and not is_open(page, SECOND)
+    for serial in (FIRST, SECOND):
+        assert card(page, serial).locator(".cube-lines, .mode-badge, .mode-buttons").count() == 0, f"{serial} closed: no lines and no mode"
+    assert card(page, SECOND).locator(".card-offline").is_visible(), "not connected is said"
+    assert room_reads(asked, FIRST) == 0 and room_reads(asked, SECOND) == 0, asked
+    assert streams(asked) == [FIRST], streams(asked)
+
+    del asked[:]
+    switch_to(page, SECOND)
+    assert card(page, SECOND).locator(".card-rooms .room").first.is_visible(), "its tiles"
+    assert room_reads(asked, SECOND) == 1 and room_reads(asked, FIRST) == 0, asked
+    assert streams(asked) == [SECOND], streams(asked)
+
+    del asked[:]
+    switch_to(page, FIRST)
+    assert is_open(page, FIRST) and not is_open(page, SECOND), "one card open at a time"
+    assert room_reads(asked, FIRST) == 1 and room_reads(asked, SECOND) == 0, asked
+    assert streams(asked) == [FIRST], streams(asked)
+    assert card(page, SECOND).locator(".cube-lines").count() == 0
+
+    del asked[:]
+    fold(page, FIRST).click()
+    page.evaluate("async () => { await poll(); await poll(true); }")
+    assert wait_until(page, QUIET, 10)
+    frames(page)
+    assert not is_open(page, FIRST)
+    assert room_reads(asked, FIRST) == 0 and room_reads(asked, SECOND) == 0, f"nothing read with every card closed: {asked}"
+    assert streams(asked) == [] and page.evaluate("state.eventsCube") == FIRST, "the stream stays"
+
+
+def test_one_cube_keeps_what_was_typed_and_shows_nothing_old(page, one):
+    room = room_of(one)
+    switch_to(page, FIRST)
+    press_house(card(page, FIRST), "manu")
+    field = panel(page, FIRST).locator("input[type=number]")
+    field.fill("22.5")
+    panel(page, FIRST).locator(f".checks input[value='{room}']").uncheck()
+    switch_to(page, SECOND)
+    assert panel(page, FIRST).is_hidden(), "hidden with its card"
+    one.holding_first = True
+    fold(page, FIRST).click()
+    assert wait_held(page, one.first_held), "read again"
+    card(page, FIRST).locator(".card-unread").wait_for()
+    assert card(page, FIRST).locator(".card-rooms").is_hidden(), "nothing of before shown as current"
+    assert panel(page, FIRST).is_hidden()
+    one.release_first()
+    followed(page, FIRST)
+    assert card(page, FIRST).locator(".card-rooms").is_visible()
+    assert panel(page, FIRST).is_visible(), "the panel as it was left"
+    assert field.input_value() == "22.5"
+    assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
+    assert not one.writes
+
+
+def test_one_cube_a_write_of_a_closed_card_ends_on_its_cube(page, one, case):
+    room = room_of(one)
+    switch_to(page, SECOND)
+    connect_second(page)
+    one.holding = True
+    tile_of(page, SECOND, room).locator(".mode-manual").click()
+    one.wrote(1)
+    switch_to(page, FIRST)
+    one.release()
+    name = page.evaluate(f"state.cubes.find((c) => c.serial === '{SECOND}').name")
+    assert wait_until(page, "document.getElementById('message').textContent.includes(%s)" % json.dumps(name), 5), "said on the message line, with its Cube"
+    assert [w[1].split("/")[1] for w in one.writes] == [SECOND]
+    assert tile_of(page, FIRST, room).locator(".tile-result").inner_text() == ""
+
+
+def test_the_setting_changes_over_while_the_page_is_open(page, cubes):
+    room = room_of(cubes)
+    open_card(page, FIRST)
+    open_card(page, SECOND)
+    choose_cube(page, FIRST)
+    press_house(card(page, FIRST), "manu")
+    field = panel(page, FIRST).locator("input[type=number]")
+    field.fill("22.5")
+    panel(page, FIRST).locator(f".checks input[value='{room}']").uncheck()
+    api_call("PUT", "api/v1/settings", {ONE_SETTING: "one"})
+    try:
+        asked = asked_of(page)
+        page.evaluate("checkVersion()")
+        followed(page, FIRST)
+        assert is_open(page, FIRST) and not is_open(page, SECOND), "the chosen Cube's card stays open"
+        assert field.input_value() == "22.5" and panel(page, FIRST).is_visible()
+        assert streams(asked) == [FIRST], streams(asked)
+        api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
+        del asked[:]
+        page.evaluate("checkVersion()")
+        assert wait_until(page, f"state.cubesLoaded === 'all' && state.eventsOpen && state.eventsCube === null && cubeFresh('{SECOND}') && {QUIET}", 20), "all again"
+        frames(page)
+        assert is_open(page, FIRST) and is_open(page, SECOND), "the cards as the browser keeps them"
+        assert room_reads(asked, SECOND) >= 1 and streams(asked) == [""], asked
+        assert field.input_value() == "22.5"
+        assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
+    finally:
+        api_call("PUT", "api/v1/settings", {ONE_SETTING: None})

@@ -34,7 +34,7 @@ Object.defineProperty(state, "me", { enumerable: true, configurable: true, get: 
 // chosen, each Cube's daylight-saving rules, and the server's state: the
 // loads of app.js and the stream write them (loadCubes, selectCube,
 // addFound, loadTimeZone, serverReached, checkVersion).
-adopt(state, ["cubes", "found", "serial", "tz", "serverDown", "cannotSign", "newVersion"]);
+adopt(state, ["cubes", "cubesLoaded", "found", "serial", "tz", "serverDown", "cannotSign", "newVersion"]);
 // What was read of each Cube (app.js, "the Cubes' data"): the map, written
 // whole as a Cube is added or forgotten, and whose rooms the page shows.
 // A Cube's record has a signal for its rooms, its devices in no room and
@@ -52,11 +52,12 @@ const liveRoom = (r: PageRoom): PageRoom => {
 };
 makeCubeData = () => {
   const rooms = signal<PageRoom[]>([]);
-  const rest = live({ unlisted: [] as Device[], loaded: false, failed: "" });
+  const rest = live({ unlisted: [] as Device[], loaded: false, old: false, failed: "" });
   return Object.defineProperties({ stale: false }, {
     rooms: { enumerable: true, get: () => rooms.value, set: (v: PageRoom[]) => { rooms.value = v.map(liveRoom); } },
     unlisted: { enumerable: true, get: () => rest.unlisted, set: (v: Device[]) => { rest.unlisted = v; } },
     loaded: { enumerable: true, get: () => rest.loaded, set: (v: boolean) => { rest.loaded = v; } },
+    old: { enumerable: true, get: () => rest.old, set: (v: boolean) => { rest.old = v; } },
     failed: { enumerable: true, get: () => rest.failed, set: (v: string) => { rest.failed = v; } },
   }) as CubeData;
 };

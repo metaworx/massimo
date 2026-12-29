@@ -2144,6 +2144,9 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   a log alert until a person settles it,
   the form's toast and the command's second line (docs/api-v1.md,
   "Authentication").
+  The setting `page.cubes_loaded` (`auto`, the default, `all` or `one`)
+  says how many Cubes a page loads at once (docs/api-v1.md,
+  "GET and PUT /api/v1/settings"): it needs no migration and applies at once.
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:
   the web UI does not ask for the first owner (AP FirstOwner, D11),
   and nothing changes about who is let in: the local network,

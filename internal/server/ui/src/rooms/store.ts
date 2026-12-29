@@ -131,7 +131,7 @@ export function takeOpening(): void {
     opening = null;
     return;
   }
-  if (!cubeLoaded(o.serial)) return; // its rooms not read yet
+  if (!cubeLoaded(o.serial) || state.data[o.serial]?.old) return; // its rooms not read yet
   opening = null;
   const room = roomOfCube(o.serial, o.id);
   if (room) o.then(room);

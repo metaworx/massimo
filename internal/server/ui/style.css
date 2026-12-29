@@ -2065,6 +2065,9 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 }
 .card-updated { margin: 0; padding: 6px 12px; }
 .card-offline, .card-unread { margin: 0; padding: 8px 14px 0; color: var(--bad); }
+/* a card closed under "one" (page.cubes_loaded) has no room lines: its head is all, or the line "Not connected" below it */
+.cube-card.bare .card-offline { padding-bottom: 8px; }
+.cube-card.bare:not(.offline) > .cube-card-head { border-bottom-color: transparent; border-radius: 11px; }
 /* A long name takes a second line: a tile's title is cut at its end, which a card's is not. */
 .cube-card-head.tile-head > h3.card-title { white-space: normal; overflow: visible; }
 /* About 390 px a Cube's head is closer, so that a short name, two signs and the badge share its line. */
@@ -2093,17 +2096,17 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .card-pending { margin: 12px 14px 0; }
 .card-figures { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 8px 14px 0; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .card-figures .stat > span:first-child { color: var(--muted); }
-.card-open > .house { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; background: none; }
-.card-open > .house > .house-range { border-top: 0; }
+.card-current > .house { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; background: none; }
+.card-current > .house > .house-range { border-top: 0; }
 .range-heat { display: inline-flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
 @media (min-width: 900px) { .range-heat { margin-inline-start: auto; } }
 .card-rooms { padding: 14px; margin: 0; }
 .card-rooms:empty { display: none; }
-.card-open > .unlisted { margin: 0 14px 14px; }
+.card-current > .unlisted { margin: 0 14px 14px; }
 .house-panel.float { width: min(560px, calc(100vw - 16px)); }
 .house-panel-title { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }
 /* A Cube not connected: its values in grey by their colours; a filter would make a layer of its own, over a neighbour's menu. */
-.cube-card.offline :is(.cube-lines, .card-rooms, .card-open > .house) { --fg: var(--muted); --accent: var(--muted); --ok: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); --bad: var(--muted); --heat: var(--muted); --fill-ok: var(--muted); --fill-warn: var(--muted); --fill-bad: var(--muted); --fill-info: var(--muted); color: var(--muted); }
+.cube-card.offline :is(.cube-lines, .card-rooms, .card-current > .house) { --fg: var(--muted); --accent: var(--muted); --ok: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); --bad: var(--muted); --heat: var(--muted); --fill-ok: var(--muted); --fill-warn: var(--muted); --fill-bad: var(--muted); --fill-info: var(--muted); color: var(--muted); }
 @media (max-width: 480px) {
   .card-rooms { padding: 0; gap: 0; }
   .card-rooms .tile { border-left: 0; border-right: 0; border-radius: 0; }
@@ -2896,11 +2899,11 @@ massimo-week-program { display: contents; }
 .integration-request .kv dd:first-of-type { font-size: 1.3rem; letter-spacing: 0.15em; }
 .user-integration-links { margin: 0 0 8px; }
 /* Maintenance → Maintenance: the announcement on the LAN and the Cube intervals; Maintenance → Limits: its rows (ui/src/maintenance/) */
-.announce-row, .interval-row, .limit-row { padding: 10px 0 0; border-top: 1px solid var(--line); } /* the result line's room below takes the bottom's */
+.announce-row, .cubes-loaded-row, .interval-row, .limit-row { padding: 10px 0 0; border-top: 1px solid var(--line); } /* the result line's room below takes the bottom's */
 .announce-row:first-child, .limit-row:first-child { border-top: none; padding-top: 0; } /* each card's first row */
-.announce-row p, .interval-row p, .limit-row p { margin: 0; overflow-wrap: anywhere; }
-.announce-row .field-hint, .interval-row .field-hint, .limit-row .field-hint { margin-top: 2px; }
-.settings .announce-row .field, .settings .interval-row .field, .settings .limit-row .field { margin-bottom: 0; } /* the result line's room below is the gap */
+.announce-row p, .cubes-loaded-row p, .interval-row p, .limit-row p { margin: 0; overflow-wrap: anywhere; }
+.announce-row .field-hint, .cubes-loaded-row .field-hint, .interval-row .field-hint, .limit-row .field-hint { margin-top: 2px; }
+.settings .announce-row .field, .settings .cubes-loaded-row .field, .settings .interval-row .field, .settings .limit-row .field { margin-bottom: 0; } /* the result line's room below is the gap */
 /* a row's result line keeps one line while it is empty (useSetRow), so that no row below moves at a save, while it runs, or at its fade, 4px
    above it setting it apart from the hint; 1.45em where lh is unknown, the body's line height */
 .announce-row .cubes-msg, .interval-row .cubes-msg, .limit-row .cubes-msg { padding-top: 4px; min-height: calc(1.45em + 4px); min-height: calc(1lh + 4px); }

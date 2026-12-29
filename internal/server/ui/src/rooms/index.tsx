@@ -21,18 +21,17 @@ import { roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { Card } from "./Card";
-import { cardOpen, setCardOpen } from "./cards";
+import { cardOpen, loads, setCardOpen } from "./cards";
 import { closeHouse, houseOpen } from "./House";
 import { keepInView } from "../shared/card";
 import { useLook } from "../shared/look";
 import { isShown } from "../shared/pages";
 import { cfgFormKey, newUI, takeOpening, vwtFormKey } from "./store";
 
-/** Cards is a card per Cube the page shows. */
+/** Cards is a card per Cube the server serves, loaded or not (pageCubes). */
 function Cards() {
   useLook();
-  const shown = pageCubes();
-  return <>{state.cubes.filter((c) => shown.includes(c.serial)).map((c) => <Card key={c.serial} c={c} />)}</>;
+  return <>{state.cubes.map((c) => <Card key={c.serial} c={c} />)}</>;
 }
 
 const mounts = [mounter("rooms", () => <Cards />)];
@@ -93,6 +92,8 @@ const rooms = register("rooms", {
   },
   /** cardOpen says whether the Cube's card is open. */
   cardOpen,
+  /** loads takes a changed page.cubes_loaded (app.js takeCubesLoaded). */
+  loads,
   /** showCard opens a Cube's card and brings it into view (the header's Cube choice). */
   showCard(serial: string): void {
     setCardOpen(serial, true);

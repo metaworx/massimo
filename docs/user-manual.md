@@ -17,6 +17,13 @@ the temperature measured, the temperature set, and the room's name.
 Open a card with its name to see its rooms in full
 and to change them.
 
+With several Cubes on a small box, the page may load one Cube at a time:
+one card is open, opening another closes it,
+and a closed card shows no room lines and no mode.
+What you have typed stays for when you open the card again.
+The switch is under **☰** → **Maintenance**, **Cubes loaded at once**:
+**Automatic** picks one at a time on a Raspberry Pi 1 or the first Pi Zero.
+
 At the top of each card is the mode the house is in: **AUTO**, **MANU**,
 **HOLIDAY**, or **Mixed** where the rooms differ
 (on a wide screen, a button for each).

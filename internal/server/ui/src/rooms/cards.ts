@@ -6,7 +6,10 @@
  *
  * Which Cubes' cards are open (AP HomePage v1.1, Block 6). A single card
  * starts open, several start closed; what the user leaves open or closed
- * the browser keeps, by the Cube's serial.
+ * the browser keeps, by the Cube's serial. Where the server says one Cube
+ * is loaded at a time (page.cubes_loaded, Block 6c), one card is open at
+ * most, the chosen Cube's: the browser keeps only whether it is open, and
+ * what it keeps for the cards otherwise stays as it was.
  */
 
 import { signal } from "@preact/signals";
@@ -33,8 +36,20 @@ const chosen = signal<Record<string, boolean>>(kept());
  */
 const started = new Map<string, boolean>();
 
+/** ONE is where the browser keeps whether the one card is open, under "one". */
+const ONE = "massimo.card.one";
+
+/** Whether the chosen Cube's card is open under "one", undefined while the user has not said. */
+const one = signal<boolean | undefined>(({ open: true, closed: false } as Record<string, boolean>)[readStored(ONE) || ""]);
+
+function setOne(open: boolean): void {
+  one.value = open;
+  store(ONE, open ? "open" : "closed");
+}
+
 /** cardOpen says whether the Cube's card is open. */
 export function cardOpen(serial: string): boolean {
+  if (state.cubesLoaded === "one") return serial === state.serial && (one.value ?? state.cubes.length === 1);
   const user = chosen.value[serial];
   if (typeof user === "boolean") return user;
   let first = started.get(serial);
@@ -48,7 +63,32 @@ export function cardOpen(serial: string): boolean {
 
 /** setCardOpen opens or closes the Cube's card, and keeps that. */
 export function setCardOpen(serial: string, open: boolean): void {
+  if (state.cubesLoaded === "one") {
+    if (open) {
+      const was = cardOpen(serial);
+      setOne(true);
+      if (!was) followCube(serial);
+    } else if (serial === state.serial) setOne(false);
+    return;
+  }
   if (chosen.peek()[serial] === open) return;
   chosen.value = { ...chosen.peek(), [serial]: open };
   store(KEY, JSON.stringify(chosen.peek()));
+}
+
+/**
+ * loads takes a changed page.cubes_loaded (app.js takeCubesLoaded): under
+ * "one" the open card stays open, the chosen Cube's before another, whose
+ * Cube is then chosen, and every other closes; under "all" again the cards
+ * are as the browser keeps them, the one that was open among them.
+ */
+export function loads(value: "all" | "one"): void {
+  const open = state.cubes.filter((c) => cardOpen(c.serial)).map((c) => c.serial);
+  state.cubesLoaded = value;
+  if (!state.cubes.length) return;
+  const kept = state.serial && open.includes(state.serial) ? state.serial : open[0];
+  if (value === "one") {
+    setOne(!!kept);
+    if (kept && kept !== state.serial) selectCube(kept);
+  } else if (kept) setCardOpen(kept, true);
 }

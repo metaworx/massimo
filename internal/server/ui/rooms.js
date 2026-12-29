@@ -142,7 +142,7 @@ function fmtUntil(text) {
 // and every row of the devices without a room follows in place
 // (MassimoParts.rooms.render), a tile's configuration with it.
 function renderRooms() {
-  for (const serial of pageCubes()) {
+  for (const { serial } of state.cubes) {
     for (const r of roomsOfCube(serial)) settleAwaiting(r, false);
   }
   MassimoParts.rooms.render();
@@ -672,8 +672,10 @@ async function deleteRoom(room) {
 // question before a deletion among them (ui/src/shared/popup.ts), does not
 // come here.
 function closePanels() {
-  if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
-  for (const room of pageCubes().flatMap(roomsOfCube)) {
+  if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse(undefined, true);
+  // under "one" a closed card is out of sight and keeps what is open on it
+  const cubes = state.cubes.map((c) => c.serial).filter((s) => !loadsOne() || MassimoParts.rooms.cardOpen(s));
+  for (const room of cubes.flatMap(roomsOfCube)) {
     const ui = state.ui[roomKey(room)];
     if (ui && ui.vacation) ui.vacation = false;
   }

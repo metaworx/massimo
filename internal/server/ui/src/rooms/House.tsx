@@ -42,6 +42,7 @@ import { Tip } from "../shared/tip";
 import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
 import { Flame, heatOf } from "./heat";
+import { cardOpen } from "./cards";
 import { houseOf, type House as Panel } from "./store";
 import { apiUntil } from "../model/room";
 import { come, named, soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
@@ -177,9 +178,17 @@ export function openHouse(cube: string, mode: string, from: HTMLElement): void {
   focusNext = { cube, what: mode === "manual" ? "temp" : mode === "vacation" ? "until" : "mode" };
 }
 
+/**
+ * panelShown says whether the Cube's open panel is drawn: under "one" (page.cubes_loaded) only on its open card, once the
+ * Cube is read again; what it holds stays meanwhile.
+ */
+function panelShown(cube: string): boolean {
+  return state.cubesLoaded !== "one" || (cardOpen(cube) && !state.data[cube]?.old);
+}
+
 /** closeHouse closes the panel of the Cube, or every Cube's; what it holds is forgotten, unless a Send of it is under way. */
-export function closeHouse(cube?: string): void {
-  for (const s of cube ? [cube] : state.cubes.map((c) => c.serial)) {
+export function closeHouse(cube?: string, shownOnly?: boolean): void {
+  for (const s of cube ? [cube] : state.cubes.map((c) => c.serial).filter((c) => !shownOnly || panelShown(c))) {
     const house = houseOf(s);
     house.open = false;
     if (!house.sending) forget(house);
@@ -273,7 +282,7 @@ async function houseRequests(asked: Asked, seen: Record<string, Switch>): Promis
   house.result = { text: results.join("\n"), ok: !failures.length };
   if (!failures.length) house.changed = false; // all of it sent: a click outside closes the panel again
   // the panel shows a run only while it is open: else the failures, or all of it, go to the message line
-  if (!house.open) {
+  if (!house.open || !panelShown(cube)) {
     if (failures.length) for (const line of failures) sayElsewhere(elsewhere(line), false);
     else sayElsewhere(results.map(elsewhere).join("\n"), true);
   }
@@ -400,7 +409,7 @@ function useCheckedSend(cube: string, chosen: string, label: string, holidays: s
     const notSent = (result: { text: string; state?: boolean }, line: string) => {
       const house = houseOf(cube);
       house.result = { ok: false, ...result };
-      if (!house.open) sayElsewhere(t("result.elsewhereCube", { cube: asked.name, text: line }), false);
+      if (!house.open || !panelShown(cube)) sayElsewhere(t("result.elsewhereCube", { cube: asked.name, text: line }), false);
     };
     houseOf(cube).result = null;
     let at: Record<string, Switch>;
@@ -572,7 +581,7 @@ export function HousePanel({ cube }: { cube: string }) {
   const listed = state.cubes.find((c) => c.serial === cube);
   const name = t("house.roomsOf", { cube: (listed && (listed.name || listed.serial)) || cube });
   return (
-    <Float button={anchor} open={house.open} onClose={() => closeHouse(cube)} held={house.sending} stays={house.changed} back={() => focusBack(cube)} keep cls="house-panel" label={name}>
+    <Float button={anchor} open={house.open && panelShown(cube)} onClose={() => closeHouse(cube)} held={house.sending} stays={house.changed} back={() => focusBack(cube)} keep cls="house-panel" label={name}>
       <form ref={panel} onSubmit={(ev) => {
         ev.preventDefault();
         if (dated && passed(house.until)) {

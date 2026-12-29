@@ -395,6 +395,21 @@ func (s *Store) PasswordReveal(ctx context.Context) bool {
 	return !ok || on
 }
 
+// CubesLoadedKey says how many Cubes a page of the web UI loads at once
+// (AP HomePage, D18-C): CubesLoadedAll, every Cube it serves;
+// CubesLoadedOne, the Cube whose card is open alone; or CubesLoadedAuto
+// (the default), one on a small ARM machine of one processor core and all
+// elsewhere. The server reads every Cube all the same. The page learns
+// the value in effect from GET /healthz (docs/api-v1.md).
+const CubesLoadedKey = "page.cubes_loaded"
+
+// The values of CubesLoadedKey.
+const (
+	CubesLoadedAuto = "auto"
+	CubesLoadedAll  = "all"
+	CubesLoadedOne  = "one"
+)
+
 // ResetSettleByOtherKey says that the finding of a reset of a user's second
 // factor that a user made is settled by an owner alone (true by default; AP
 // SecondFactor v1.20, Block 32, D125-A, which this narrows), never by the

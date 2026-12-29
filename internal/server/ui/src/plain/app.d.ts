@@ -23,6 +23,8 @@ declare global {
     unlisted: Device[];
     loaded: boolean;
     stale: boolean;
+    /** Whether what is held is from before the Cube was last followed, under "one": shown by no card until read. */
+    old: boolean;
     /** Why the last read failed, "" once one works. */
     failed: string;
   }
@@ -38,6 +40,10 @@ declare global {
   function pageCubes(): string[];
   /** Whether the Cube's data is current: read, with nothing lost since, and followed by the open stream. */
   function cubeFresh(serial: string): boolean;
+  /** Reads the Cube whose card was opened under "one" and moves the stream to it, choosing it (app.js). */
+  function followCube(serial: string): void;
+  /** Takes a changed page.cubes_loaded while the page is open (app.js). */
+  function takeCubesLoaded(value: "all" | "one"): void;
   /** The Cube's room of the id, undefined where it has none. */
   function roomOfCube(serial: string, id: number): PageRoom | undefined;
   /** What the page loaded, as far as a part reads it (app.js state); the fields shared/data.ts adopts are signals underneath, written whole. */
@@ -67,6 +73,8 @@ declare global {
     repliedAt: number;
     /** The event stream is open: the server reports the chosen Cube's changes as they come. */
     eventsOpen: boolean;
+    /** The server's page.cubes_loaded in effect, "one": one card open at a time, its Cube alone read and followed. */
+    cubesLoaded: "all" | "one";
     /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
     me: Me | null;
     /** The person's settings in effect, as far as a part reads them: this device's where it keeps one, else the user's. */

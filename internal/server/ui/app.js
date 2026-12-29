@@ -22,6 +22,8 @@ const state = {
   me: null, // GET /api/v1/me: the mode, the user, the role, the capabilities, setup (login.js)
   events: null,
   eventsOpen: false,
+  eventsCube: null, // the one Cube the open stream follows, null where it follows every Cube
+  cubesLoaded: "all", // the server's page.cubes_loaded in effect, "all" or "one" (takeCubesLoaded)
   settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 },
   device: {}, // the settings kept for this device alone (deviceOverrides), as last stored
   tz: {}, // per serial: {winter, summer} time zone rules from the cube detail
@@ -575,6 +577,7 @@ const API_WAIT_MS = 20000;
 // Cube.
 function waitOf(method, path) {
   const route = path.split("?")[0];
+  if (/^api\/v1\/cubes\/[^/]+\/events\/ticket$/.test(route)) return API_WAIT_MS;
   if (route === "api/v1/cubes/discover") return 90000;
   if (method === "POST" && /^api\/v1\/server-backup-targets\/[^/]+\/test$/.test(route)) return 75000;
   if (method !== "GET" && /^api\/v1\/server-backups(\/|$)/.test(route) && !/\/pin$/.test(route)) return 900000;
@@ -1350,7 +1353,7 @@ function applySettings() {
 // whether what is held may be behind (stale: its last read failed, or the
 // stream lost events of it). The map is written whole, and each record is
 // live, its rooms live items (makeCubeData, which shared/data.ts gives).
-let makeCubeData = () => ({ rooms: [], unlisted: [], loaded: false, stale: false, failed: "" });
+let makeCubeData = () => ({ rooms: [], unlisted: [], loaded: false, stale: false, old: false, failed: "" });
 
 // roomsOfCube are the Cube's rooms, none before it is read.
 function roomsOfCube(serial) {
@@ -1394,6 +1397,7 @@ function setCubeData(serial, rooms, unlisted) {
   d.unlisted = unlisted;
   d.loaded = true;
   d.stale = false;
+  d.old = false;
   d.failed = "";
 }
 
@@ -1420,9 +1424,59 @@ function forgetCubeData(serial) {
   state.data = Object.fromEntries(Object.entries(state.data).filter(([s]) => s !== serial));
 }
 
-// pageCubes are the Cubes the page reads and follows: every one it serves.
+// The server's setting page.cubes_loaded (GET /healthz, cubes_loaded) says
+// how many Cubes a page loads at once: "all", every one it serves, or "one",
+// one card open at a time and its Cube alone read and followed (AP
+// HomePage v1.1, Block 6c); a server that says nothing means all.
+function loadsOne() {
+  return state.cubesLoaded === "one";
+}
+
+// pageCubes are the Cubes the page reads and follows: every one it serves,
+// or under "one" the chosen Cube while something shows its rooms, its card
+// open, its log or Cube settings, else none. A card shown is another
+// matter: every Cube has one. Another Cube's rooms are read where something
+// asks for them (loadRooms).
 function pageCubes() {
-  return state.cubes.map((c) => c.serial).filter(Boolean);
+  if (!loadsOne()) return state.cubes.map((c) => c.serial).filter(Boolean);
+  const needed = MassimoParts.rooms.cardOpen(state.serial) || MassimoParts.pages.isShown("log") || MassimoParts.pages.isShown("cube");
+  return state.serial && needed ? [state.serial] : [];
+}
+
+// ageCubeData marks what is held of a Cube as old: its card shows none of
+// it until a read of the Cube has come. Nothing is dropped, so that what is
+// typed, ticked and open on the card stays.
+function ageCubeData(serial) {
+  const d = state.data[serial];
+  if (!d || !d.loaded) return;
+  d.old = true;
+  markStale(serial);
+}
+
+// followCube reads the Cube whose card was just opened under "one", and
+// moves the stream to it, choosing it where another is chosen.
+function followCube(serial) {
+  ageCubeData(serial);
+  if (state.serial !== serial) return selectCube(serial);
+  loadRooms(serial).catch(() => {});
+  renderRooms(); // rooms.js
+}
+
+// takeCubesLoaded takes a changed page.cubes_loaded while the page is open:
+// the cards move over (rooms part), the stream is opened anew, and under
+// "all" the Cubes not followed until now are read.
+function takeCubesLoaded(value) {
+  if (value === state.cubesLoaded) return;
+  const followed = pageCubes();
+  MassimoParts.rooms.loads(value); // sets state.cubesLoaded
+  if (!state.cubes.length) return; // nothing read yet: the load under way goes by the value
+  if (!loadsOne()) {
+    for (const serial of pageCubes().filter((s) => !followed.includes(s))) ageCubeData(serial);
+    readMissing();
+    if (!followed.includes(state.serial)) loadRooms().catch(() => {}); // readMissing leaves the chosen Cube to its own
+  }
+  renderRooms(); // rooms.js
+  if (state.events || eventsTimer) connectEvents();
 }
 
 // cubeFresh says whether the Cube's data is current: read, with no read
@@ -1430,7 +1484,7 @@ function pageCubes() {
 // stream only the chosen Cube is polled, so that another Cube's data ages.
 function cubeFresh(serial) {
   const d = state.data[serial];
-  return !!d && d.loaded && !d.stale && state.eventsOpen && pageCubes().includes(serial);
+  return !!d && d.loaded && !d.stale && state.eventsOpen && pageCubes().includes(serial) && (!loadsOne() || state.eventsCube === serial);
 }
 
 // The Cubes but the chosen one are read in the background, one after
@@ -1694,7 +1748,7 @@ async function readRooms(serial, run) {
 // loadAllRooms reads every Cube's rooms again, as a change of the server's
 // settings asks, the chosen one's as its promise, the others after it.
 function loadAllRooms() {
-  const chosen = loadRooms();
+  const chosen = pageCubes().includes(state.serial) ? loadRooms() : Promise.resolve(true);
   readCubes(pageCubes().filter((s) => s !== state.serial));
   return chosen;
 }
@@ -1719,6 +1773,9 @@ function takeBackStale() {
   else takeBackState(line);
 }
 
+// firstLook is the page's first read of /healthz, which the first load waits for.
+let firstLook = null;
+
 // refresh reads the Cubes and the chosen Cube's rooms; false where an answer
 // came after the session ended, else true, a failure said on the message
 // line.
@@ -1730,7 +1787,11 @@ function refresh() {
 async function readShown() {
   const n = MassimoParts.session();
   try {
-    if (!(await loadCubes()) || !(await loadRooms())) return false;
+    await firstLook; // /healthz says how many Cubes to load
+    if (!(await loadCubes())) return false;
+    // under "one" with the chosen card closed no rooms are read: the cards are drawn all the same
+    if (!pageCubes().includes(state.serial)) renderRooms(); // rooms.js
+    else if (!(await loadRooms())) return false;
     // the other cards', one after another; without the stream yet, its opening reads them
     if (state.eventsOpen) readMissing();
     MassimoParts.log.loadAlerts(); // the log button's sign
@@ -1757,13 +1818,15 @@ function selectCube(serial) {
   // outcomes said with their Cube's name (keepElsewhere); a reconnect of the stream and a read that works leave it (refresh)
   readWorks();
   if (!keepElsewhere()) showMessage("");
+  if (loadsOne() && serial !== state.serial) ageCubeData(serial);
   state.serial = serial;
   store("massimo.serial", serial);
   MassimoParts.log.cubeChanged();
   MassimoParts.backups.cubeChanged();
   renderHomeNotice(); // the header with it (home.js)
+  renderRooms(); // rooms.js: under "one" the card open is the chosen Cube's
   // its rooms are read all the same, since the server says what is out of date only as it answers
-  refresh().then((fresh) => fresh && !state.eventsOpen && connectEvents());
+  refresh().then((fresh) => fresh && (!state.eventsOpen || (loadsOne() && state.eventsCube !== state.serial)) && connectEvents());
 }
 
 // --- polling ----------------------------------------------------------
@@ -1780,10 +1843,12 @@ function poll(rooms) {
   return loadCubes().then((fresh) => {
     if (!fresh) return;
     if (state.eventsOpen) readMissing();
+    // under "one" the Cube chosen may be another than the stream's, as when a Cube went
+    if (loadsOne() && state.eventsOpen && state.eventsCube !== state.serial) connectEvents();
     const all = rooms || !state.eventsOpen;
     const behind = !cubeLoaded(state.serial) || (state.data[state.serial] || {}).stale;
     if (all || behind) {
-      const run = loadRooms();
+      const run = pageCubes().includes(state.serial) ? loadRooms() : Promise.resolve(true);
       // unasked, a Cube whose read failed not long ago is left alone, the stream open or not
       if (all) readCubes(pageCubes().filter((s) => s !== state.serial && (rooms || !(Date.now() < (readFailed.get(s) || {}).until))));
       return run;
@@ -1860,7 +1925,9 @@ const SERVER_KINDS = new Set(["change", "cube_found", "cube_gone", "server_start
   "login_pending", "login_failed", "second_factor_reset", "locked_out", "invalidated"]);
 
 // The page follows one stream of every Cube (GET /api/v1/events), whichever
-// Cube is chosen. The stream opens with a single-use ticket from POST
+// Cube is chosen; under "one" (loadsOne) the chosen Cube's stream alone
+// (GET /api/v1/cubes/{sn}/events), opened anew as another is chosen, which
+// carries the server's events and the notifications too. The stream opens with a single-use ticket from POST
 // api/v1/events/ticket, since a browser cannot send the token header on it; without a token
 // on the server the ticket is not needed but answered all the same, and
 // a missing or wrong token shows up there, on an authenticated call. A
@@ -1879,8 +1946,11 @@ let eventsRetry = EVENTS_RETRY_MS;
 let eventsTimer = null;
 // eventsLast is the last event id read, a cursor over every Cube: the next
 // stream sends it as last_event_id and resumes after it, without the state
-// burst, or answers resync for each Cube it cannot resume.
+// burst, or answers resync for each Cube it cannot resume. eventsLastOf
+// names whose it is, "*" or a Cube's serial: another stream starts without
+// it, so that no stream replays what another carried since.
 let eventsLast = null;
+let eventsLastOf = "";
 
 function closeEvents() {
   eventsGen++;
@@ -1889,6 +1959,7 @@ function closeEvents() {
   if (state.events) state.events.close();
   state.events = null;
   state.eventsOpen = false;
+  state.eventsCube = null;
 }
 
 function retryEvents(gen) {
@@ -1906,18 +1977,31 @@ async function connectEvents() {
   closeEvents();
   const gen = eventsGen;
   if (!state.serial) return; // no Cube, no stream
+  const one = loadsOne() ? state.serial : null; // the one Cube followed, null for every Cube
+  const path = one ? "api/v1/cubes/" + encodeURIComponent(one) + "/events" : "api/v1/events";
   let ticket;
   try {
-    ticket = (await api("POST", "api/v1/events/ticket")).ticket;
+    ticket = (await api("POST", path + "/ticket")).ticket;
   } catch (e) {
     if (gen === eventsGen) retryEvents(gen);
     return;
   }
   if (gen !== eventsGen) return; // another connect or close came first
+  // a ticket opens the stream of the Cube it was asked for alone: with another chosen meanwhile it is dropped
+  if (one && one !== state.serial) return connectEvents();
+  if (eventsLastOf !== (one || "*")) eventsLast = null;
+  eventsLastOf = one || "*";
   const resume = eventsLast || "";
-  const es = new EventSource("api/v1/events?devices=all&ticket=" + encodeURIComponent(ticket) +
+  const es = new EventSource(path + "?devices=all&ticket=" + encodeURIComponent(ticket) +
     (resume ? "&last_event_id=" + encodeURIComponent(resume) : ""));
   state.events = es;
+  state.eventsCube = one;
+  // parse reads an event's data; one Cube's stream does not name its Cube in each
+  const parse = (ev) => {
+    const data = JSON.parse(ev.data);
+    if (one && !data.cube_serial && !SERVER_KINDS.has(data.kind)) data.cube_serial = one;
+    return data;
+  };
   // on adds a listener that first notes the event's id for the next stream.
   const on = (kind, fn) => es.addEventListener(kind, (ev) => {
     if (ev.lastEventId) eventsLast = ev.lastEventId;
@@ -1972,7 +2056,7 @@ async function connectEvents() {
   };
   if (!resume) burst("*");
   on("resync", (ev) => {
-    const data = JSON.parse(ev.data);
+    const data = parse(ev);
     const cube = data.cube_serial || "";
     burst(cube);
     markStale(cube); // until its rooms are read again
@@ -1988,7 +2072,7 @@ async function connectEvents() {
   // one of the Cube's rooms.
   const inRoom = (cube, rf) => roomsOfCube(cube).some((r) => r.devices.some((d) => d.rf_address === rf && isThermostat(d)));
   on("state", (ev) => {
-    const data = JSON.parse(ev.data);
+    const data = parse(ev);
     const cube = data.cube_serial;
     if (data.state && cube) updateDevice(data.state, cube);
     const initial = bursting.has("*") || bursting.has(cube || "");
@@ -2005,7 +2089,7 @@ async function connectEvents() {
   // left to the next poll or event: its rejection is caught here, as the
   // other call sites catch theirs.
   const logged = (handler) => (ev) => {
-    const data = JSON.parse(ev.data);
+    const data = parse(ev);
     toLog(data);
     const done = handler(data);
     if (done && typeof done.catch === "function") done.catch(() => {});
@@ -2071,7 +2155,7 @@ async function connectEvents() {
         !roomsOfCube(cube).some((r) => r.devices.some((d) => d.rf_address === data.device))) reread(cube).catch(() => {});
   }));
   on("cube_found", (ev) => {
-    const data = JSON.parse(ev.data);
+    const data = parse(ev);
     toLog(data);
     addFound(data.cube);
   });
@@ -2159,12 +2243,18 @@ async function init() {
   initAppearance(); // theme.js: the system's changes the appearance follows
   applySettings();
   await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
-  checkVersion();
+  firstLook = checkVersion().catch(() => {});
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
   if (state.maintShown) return; // the page loads anew once the mode has ended
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
+  // under "one" the chosen Cube's rooms may not be read, its card closed: its log and Cube settings read them
+  for (const view of ["log", "cube"]) {
+    MassimoParts.pages.onView(view, () => {
+      if (loadsOne() && state.serial && !cubeFresh(state.serial)) loadRooms().catch(() => {});
+    });
+  }
   MassimoParts.log.mount(); // the log's page into its section
   initNotify(); // notify.js, before the page the address names is shown
   const hadSerial = !!state.serial;

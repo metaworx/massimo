@@ -175,10 +175,10 @@ function CardMenu({ c, name }: { c: Cube; name: string }) {
 /** How long a Cube's rooms may be on the way before its card says they are not read: longer than a read takes. */
 const READ_LATE_MS = 2000;
 
-/** Unread is the card's line while the Cube's rooms are missing or their last read failed. */
+/** Unread is the card's line while the Cube's rooms are missing or old, or their last read failed. */
 function Unread({ cube }: { cube: string }) {
   const failed = state.data[cube]?.failed;
-  const missing = !cubeLoaded(cube);
+  const missing = !cubeLoaded(cube) || !!state.data[cube]?.old;
   const [late, setLate] = useState(false);
   useEffect(() => {
     setLate(false);
@@ -196,6 +196,10 @@ export function Card({ c }: { c: Cube }) {
   const cube = c.serial;
   const name = c.name || c.serial;
   const open = cardOpen(cube);
+  // under "one" (page.cubes_loaded) a closed card shows what the Cubes' list says alone, and nothing of the rooms is
+  // shown that was read before the Cube was last followed
+  const reads = state.cubesLoaded !== "one" || open;
+  const current = reads && !state.data[cube]?.old;
   const drawn = useRef(false);
   if (open) drawn.current = true;
   const rooms = roomsOfCube(cube);
@@ -214,12 +218,13 @@ export function Card({ c }: { c: Cube }) {
   });
   return (
     <CubeOfAge.Provider value={cube}>
-      <section ref={section} class={"tile cube-card" + (open ? " open" : "") + (c.connected ? "" : " offline")} data-cube={cube}>
+      <section ref={section} class={"tile cube-card" + (open ? " open" : "") + (c.connected ? "" : " offline") + (reads ? "" : " bare")} data-cube={cube}>
         <header ref={head} class="tile-head cube-card-head head-row">
           <h3 class="card-title">
             <button ref={fold} type="button" class="card-fold" aria-expanded={open} aria-controls={body} onClick={() => {
               setCardOpen(cube, !open);
-              if (!open) void loadRooms(cube).catch(() => {});
+              // under "one" opening reads the Cube itself (followCube)
+              if (!open && state.cubesLoaded !== "one") void loadRooms(cube).catch(() => {});
             }}>
               <Icon symbol="icon-chevron" cls="fold-i" />
               <CubeIcon />
@@ -231,16 +236,16 @@ export function Card({ c }: { c: Cube }) {
             {problemKinds(entries, ["net"]).length > 0 && <KindIcons entries={entries} skip={["net"]} />}
           </span>
           <div class="head-end needs-read">
-            <Mode cube={cube} connected={!!c.connected} />
+            {current && <Mode cube={cube} connected={!!c.connected} />}
           </div>
           <CardMenu c={c} name={name} />
         </header>
-        <Unread cube={cube} />
+        {reads && <Unread cube={cube} />}
         <div id={body} class="cube-body">
           {!open && (
             <>
               {!c.connected && <p class="card-offline small">{lastRead(c)}</p>}
-              <Lines cube={cube} connected={!!c.connected} />
+              {current && <Lines cube={cube} connected={!!c.connected} />}
             </>
           )}
           {drawn.current && (
@@ -248,9 +253,11 @@ export function Card({ c }: { c: Cube }) {
               {!c.connected && <CardNotice cube={c} />}
               <Pending n={c.pending_radiograms || 0} />
               <Figures c={c} />
-              <HouseSummary cube={cube} />
-              <div class="tiles card-rooms">{rooms.map((r) => <Tile key={roomKey(r)} room={r} />)}</div>
-              <Unlisted cube={cube} />
+              <div class={"card-current" + hid(!current)}>
+                <HouseSummary cube={cube} />
+                <div class="tiles card-rooms">{rooms.map((r) => <Tile key={roomKey(r)} room={r} />)}</div>
+                <Unlisted cube={cube} />
+              </div>
             </div>
           )}
         </div>

@@ -1728,6 +1728,28 @@ Choosing a Cube in the header opens its card, scrolls to it,
 and makes it the Cube the log, the header's figures and ☰'s pages are about;
 it empties nothing on any card.
 
+**One Cube at a time.**
+The setting `page.cubes_loaded` says how many Cubes a page loads at once
+(System settings → Maintenance; `GET /healthz` `cubes_loaded`,
+read at the page's start and at each poll; missing, as `all`).
+Under `one` the page shows every card all the same, one open at a time:
+opening one closes the other,
+and only the open card's rooms are read and only its Cube is followed.
+A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
+that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
+no room lines, no flame and no mode.
+Nothing typed, ticked or chosen is dropped by closing a card:
+it shows again as it was once the card is opened and the Cube read anew,
+never with what was read before.
+A write under way on a card that is closed ends on its own Cube,
+and the message line says how it went.
+The browser keeps whether the one card is open (`massimo.card.one`),
+the choices for several cards (`massimo.cards`) stay as they are.
+With every card closed the stream of the Cube seen last stays,
+for the server's events and the notifications.
+A change of the setting is taken while the page is open, with no reload:
+to `one`, the chosen Cube's card stays open, else the first open one's.
+
 **A write goes to the Cube of the card it was made on**,
 whichever Cube the header has chosen by then:
 a value stepped, a form opened before the choice,
@@ -4985,7 +5007,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   which `update` and `reboot` include (docs/api-v1.md, "Authentication"),
   `reboot` for its reboot, or `settings` for its announcement,
   its Cube intervals and its last two parts), in this order:
-  **Announce on the LAN**,
+  **Announce on the LAN**, **Cubes loaded at once**,
   the Cube intervals with **Refresh the Cubes** after the refresh's,
   **Settings file**, **Restart** and **Reboot the computer**,
   each under a bold title:
@@ -5046,6 +5068,10 @@ The server's sign, when it says an update is out, opens it at Software update.
   decides, the choice is read-only and names it, the app in words of the
   page's language (`docs/api-v1.md`,
   "GET and PUT /api/v1/settings").
+  **Cubes loaded at once** (with `settings`) chooses **Automatic**, **All**
+  or **One** for the setting `page.cubes_loaded` (below, "One Cube at a time");
+  **Automatic** says what it is on this server,
+  and the page follows a change at once.
   **Poll the Cubes every**,
   **Refresh the Cubes every** and **Look for Cubes every** (with `settings`)
   choose the intervals `poll_interval` (10 s to 1 h, 10 s by default),
@@ -6385,6 +6411,16 @@ no script uses `innerHTML`.
 opened with a ticket, none while a card the user opened holds a running page still
 (`connectEvents`, AP FirstOwner D35);
 a Cube chosen opens no other stream.
+Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
+`GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
+opened anew where another Cube is chosen;
+`pageCubes` is then the open card's Cube (none with the card closed),
+`cubeFresh` holds only for the Cube followed,
+and what was held of a Cube not followed is marked old (`state.data[sn].old`)
+and drawn by no card until read anew.
+A part that needs the rooms of another Cube reads them on demand
+with `loadRooms(serial)`, which keeps them in `state.data`
+without following that Cube, so they are not current after the answer.
 The page keeps each Cube's rooms, devices without a room and whether they were read
 under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 `roomOfCube`), and shows each Cube's in its card.

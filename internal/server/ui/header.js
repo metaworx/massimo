@@ -92,7 +92,7 @@ function somethingOpen() {
     if (ui.pending !== null || ui.vacation || ui.confirm || ui.config) return true;
   }
   // a device list counts where it can be seen: one left open in a closed card does not
-  for (const cube of pageCubes().filter((s) => MassimoParts.rooms.cardOpen(s))) {
+  for (const cube of state.cubes.map((c) => c.serial).filter((s) => MassimoParts.rooms.cardOpen(s))) {
     if (roomsOfCube(cube).some((room) => (state.ui[roomKey(room)] || {}).open)) return true;
   }
   return false;
@@ -147,6 +147,8 @@ async function checkVersion() {
   keepHandover();
   const v = h && h.version ? h.version : "";
   renderTLS(h && h.tls);
+  // how many Cubes the page loads at once, read at each look (app.js); a server that says nothing means all
+  takeCubesLoaded(h && h.cubes_loaded === "one" ? "one" : "all");
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
   MassimoParts.chrome.reveal(!(h && h.password_reveal === false));
   // the lowest app contract number the page works with, read at each look: in the app a page older than it says so (ui/src/header/AppOld.tsx);

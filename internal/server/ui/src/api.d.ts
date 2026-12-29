@@ -2703,6 +2703,8 @@ export interface Setting {
   /** What this run uses; a serve flag wins for one run */
   in_effect?: string;
   applies?: "now" | "restart";
+  /** page.cubes_loaded alone: what auto is on this server */
+  auto?: "all" | "one";
   read_only?: boolean;
   /**
    * What decides this run's value instead of the setting: -announce,

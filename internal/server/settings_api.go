@@ -12,11 +12,13 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	goruntime "runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -177,6 +179,38 @@ type AnnounceState struct {
 // announceValues are the setting announce's values.
 var announceValues = []string{store.AnnounceAuto, store.AnnounceOn, store.AnnounceOff}
 
+// cubesLoadedValues are the setting page.cubes_loaded's values.
+var cubesLoadedValues = []string{store.CubesLoadedAll, store.CubesLoadedOne, store.CubesLoadedAuto}
+
+// autoCubesLoaded is what page.cubes_loaded's auto means for a build of
+// the architecture arch on a machine of cores processor cores: one Cube at
+// a time on an ARM machine with one core, such as the Raspberry Pi 1 or
+// the first Pi Zero, all of them elsewhere.
+func autoCubesLoaded(arch string, cores int) string {
+	if (arch == "arm" || arch == "arm64") && cores == 1 {
+		return store.CubesLoadedOne
+	}
+	return store.CubesLoadedAll
+}
+
+// cubesLoaded is the value of page.cubes_loaded in effect, all or one; a
+// setting that cannot be read counts as auto, as does a value this
+// version does not know. A request that went away is no failure of the
+// store's and goes to no log.
+func (s *Server) cubesLoaded(ctx context.Context) string {
+	var v string
+	if st := s.opts.Store; st != nil {
+		var err error
+		if v, err = st.SettingString(ctx, store.CubesLoadedKey); err != nil && ctx.Err() == nil {
+			s.log.Warn("the setting of the Cubes loaded at once not read; it stays automatic", "error", err)
+		}
+	}
+	if v == store.CubesLoadedAll || v == store.CubesLoadedOne {
+		return v
+	}
+	return autoCubesLoaded(goruntime.GOARCH, goruntime.NumCPU())
+}
+
 // settingView is one setting as GET /api/v1/settings shows it.
 type settingView struct {
 	Value    string `json:"value"`               // the store's value, or the default
@@ -184,7 +218,9 @@ type settingView struct {
 	Set      bool   `json:"set"`                 // the store holds a value
 	InEffect string `json:"in_effect,omitempty"` // what this run uses
 	// Applies is "now" or "restart"; "" for the read-only ones.
-	Applies  string `json:"applies,omitempty"`
+	Applies string `json:"applies,omitempty"`
+	// Auto is what "auto" is on this server, for page.cubes_loaded alone.
+	Auto     string `json:"auto,omitempty"`
 	ReadOnly bool   `json:"read_only,omitempty"`
 	// FixedBy names what decides this run's value instead of the setting:
 	// a flag or a variable of the env file (announce), a flag (-poll and
@@ -272,6 +308,13 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 		}
 		out[d.key] = settingView{Value: cmp.Or(v, d.def), Default: d.def, Set: v != "", InEffect: cmp.Or(v, d.def), Applies: "now"}
 	}
+	loaded, err := st.SettingString(r.Context(), store.CubesLoadedKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	out[store.CubesLoadedKey] = settingView{Value: cmp.Or(loaded, store.CubesLoadedAuto), Default: store.CubesLoadedAuto, Set: loaded != "",
+		InEffect: s.cubesLoaded(r.Context()), Applies: "now",
+		Auto: autoCubesLoaded(goruntime.GOARCH, goruntime.NumCPU())}
 	ann, err := st.SettingString(r.Context(), store.AnnounceKey)
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
@@ -353,6 +396,19 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			var v string
 			if json.Unmarshal(raw, &v) != nil || !slices.Contains(announceValues, v) {
 				choices := strings.Join(announceValues, ", ")
+				return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: want one of %s, or null for auto", k, choices), codeSettingChoiceBad, k, choices)
+			}
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
+		if k == store.CubesLoadedKey {
+			if isNull {
+				writes = append(writes, write{key: k, clear: true})
+				continue
+			}
+			var v string
+			if json.Unmarshal(raw, &v) != nil || !slices.Contains(cubesLoadedValues, v) {
+				choices := strings.Join(cubesLoadedValues, ", ")
 				return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: want one of %s, or null for auto", k, choices), codeSettingChoiceBad, k, choices)
 			}
 			writes = append(writes, write{key: k, name: &v})
