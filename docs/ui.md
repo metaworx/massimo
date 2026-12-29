@@ -2592,6 +2592,23 @@ A settings run leaves names free, a restore does not.
 The key lock of a tile, a virtual thermostat's settings and repairs
 are not marked: the server refuses them.
 
+The coming pages of all rooms share further pieces of `ui/src/house/`,
+which no page shows yet.
+The **selection** (`selection.ts`) keeps what is chosen and not sent,
+per Cube, device and setting, in the tab's `sessionStorage`:
+choosing the device's value takes the choice away,
+what a run sends cannot be changed until it ends,
+what it did not send stays chosen, and a sign-out forgets all.
+A room whose choice changed since a run offers no **Retry** for it.
+The **head** (`filterbar.tsx`) chooses all Cubes or one,
+no choice where `cubes_loaded` is `one`, and only what differs.
+The **budget strip** (`budget.tsx`) stays at the window's top,
+a line per Cube shown, with a choice or with a run.
+The **foot** (`tray.tsx`) holds the runs,
+with **Abort**, **Undo…** and **Dismiss** for a result, in this browser,
+and the selection with its share of the budget,
+how many devices the filter hides, **Reset** and **Review…**.
+
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
 and at a resync;

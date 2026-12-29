@@ -3612,3 +3612,10 @@ dialog.house-dialog { width: min(94vw, 620px); max-height: calc(100% - 32px); ov
 .budget-add { fill: var(--accent); opacity: 0.45; }
 .budget-mark { fill: var(--fg); }
 .actions button[aria-disabled="true"], button.prog-match[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+/* the parts of the coming pages of the house-wide settings: head, budget strip, foot */
+.house-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+.house-filter { display: flex; align-items: center; gap: 6px; }
+.budget-strip { position: sticky; top: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.budget-strip p { margin: 0 0 4px; }
+.house-tray { position: sticky; bottom: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.house-job, .house-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; }

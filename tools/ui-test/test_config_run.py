@@ -68,6 +68,7 @@ def test_copy_review_send_and_undo(page, case):
     choose_copy(page, source, (one, two)).locator("button[type=submit]").click()
     dialog = page.locator(DIALOG)
     dialog.locator(".house-cost").wait_for()
+    assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth"), "the dialog does not scroll sideways"
     assert dialog.locator(".house-room").count() == 2, dialog.inner_text()
     assert dialog.locator(".budget-line").count() == 1, "the Cube's budget"
     for room in (one, two):

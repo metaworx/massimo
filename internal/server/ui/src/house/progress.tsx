@@ -21,6 +21,7 @@ import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
 import { CEILING, type RunRequest, usedPct, usePlan } from "./cost";
+import { changedSince } from "./selection";
 import { abort, closeView, isLive, liveSerials, read, runOf, runs, send, type View } from "./store";
 import { fieldName, STATE_KIND, valueText } from "./words";
 
@@ -38,7 +39,7 @@ function count(rooms: Room[], ...states: RunState[]): number {
 }
 
 /** headText is the line of a run: what it does and how many rooms are confirmed, with what went wrong once over. */
-function headText(run: ConfigRun, aborting: boolean): string {
+export function headText(run: ConfigRun, aborting: boolean): string {
   const rooms = run.rooms || [];
   const done = t("house.count", { ok: count(rooms, "confirmed"), n: rooms.length });
   if (isLive(run)) {
@@ -104,20 +105,39 @@ function Again({ serial, request, stamp, cls, label }: {
   );
 }
 
+/**
+ * AbortButton aborts the Cube's run, asked first, what stays said; aborted
+ * is run once the server took it, done where it refused.
+ */
+export function AbortButton({ serial, done }: { serial: string; done?: (error: string) => void }) {
+  const ask = useAsk<HTMLButtonElement>();
+  return (
+    <>
+      <button ref={ask.ref} type="button" class="house-abort" disabled={ask.sending.busy} onClick={ask.ask}>{t("house.abort")}</button>
+      {ask.asking && (
+        <Question ask={ask} kind="warning" text={t("house.abortAsk", { cube: cubeName(serial) })} yes={t("house.abort")} onYes={async () => {
+          let error = "";
+          try {
+            await abort(serial);
+          } catch (e) {
+            error = (e as Error).message;
+          }
+          ask.done(false);
+          done?.(error);
+        }} />
+      )}
+    </>
+  );
+}
+
 /** CubePart is one Cube's run. */
 function CubePart({ serial }: { serial: string }) {
   const run = runOf(serial);
   const name = cubeName(serial);
-  const ask = useAsk<HTMLButtonElement>();
   const head = useRef<HTMLParagraphElement>(null);
   const [error, setError] = useState("");
   const live = isLive(run);
   const aborting = live && !!run?.id && runs.of(serial).aborting === run.id;
-  // the question was asked of a run that goes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ask.done and ask.asking are of the drawing that sees the end; this runs on that change alone.
-  useEffect(() => {
-    if (!live && ask.asking) ask.done(false);
-  }, [live]);
   if (!run || run.kind === "restore") {
     return (
       <section class="house-cube" aria-label={name}>
@@ -146,10 +166,10 @@ function CubePart({ serial }: { serial: string }) {
               <span class="house-room-name">{room}</span>
               <Badge kind={STATE_KIND[r.state]} text={t("house.state." + r.state)} />
               {skipped && <span class="muted small">{skipped}</span>}
-              {!live && manage && run.id && RETRY.has(r.state) && (
-                <Again serial={serial} stamp={stamp} cls="house-retry" request={{ of: run.id, action: "retry", room_id: r.room_id }}
-                  label={(cost) => t("house.retry", { room, values: values(r), cost })} />
-              )}
+              {!live && manage && run.id && RETRY.has(r.state) && (changedSince(serial, r)
+                ? <span class="muted small house-changed">{t("house.changedSince")}</span>
+                : <Again serial={serial} stamp={stamp} cls="house-retry" request={{ of: run.id, action: "retry", room_id: r.room_id }}
+                  label={(cost) => t("house.retry", { room, values: values(r), cost })} />)}
             </li>
           );
         })}
@@ -159,19 +179,10 @@ function CubePart({ serial }: { serial: string }) {
       <StateLine text={error} ok={false} cls="small" role="alert" />
       {live && manage && !aborting && (
         <div class="actions">
-          <button ref={ask.ref} type="button" class="house-abort" disabled={ask.sending.busy} onClick={ask.ask}>{t("house.abort")}</button>
-          {ask.asking && (
-            <Question ask={ask} kind="warning" text={t("house.abortAsk", { cube: name })} yes={t("house.abort")} onYes={async () => {
-              setError("");
-              try {
-                await abort(serial);
-              } catch (e) {
-                setError((e as Error).message);
-              }
-              ask.done(false);
-              head.current?.focus();
-            }} />
-          )}
+          <AbortButton serial={serial} done={(refused) => {
+            setError(refused);
+            head.current?.focus();
+          }} />
         </div>
       )}
       {!live && manage && run.id && run.kind === "send" && (
