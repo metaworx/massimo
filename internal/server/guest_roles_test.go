@@ -139,8 +139,9 @@ func TestTheBuiltInGuestAsksUnitsRead(t *testing.T) {
 }
 
 // A caller without roles is told what it lacks of a guest role alone: of
-// another role the answer is that of a role that is not there, to the byte
-// but for the role's name. A holder of roles is told of any role (D30-D).
+// another role the answer has the status, code, params and text of one over a
+// role that is not there, the role's name aside. A holder of roles is told of
+// any role, until roles is switched off (D30-D).
 func TestBeyondYoursNamesByWhoMayReadRoles(t *testing.T) {
 	t.Parallel()
 	m := startMaker(t)
@@ -176,6 +177,10 @@ func TestBeyondYoursNamesByWhoMayReadRoles(t *testing.T) {
 	refused(warden, "guest", "setpoint, units.read")
 	refused(warden, "lodge", "lock")
 	refused(reader, "clerk", "audit")
+	if err := st.SetCapabilityDisabled(t.Context(), "roles", true, 0); err != nil {
+		t.Fatal(err)
+	}
+	refused(reader, "clerk", "")
 }
 
 // A role_beyond_yours names the capabilities of the role that the caller's

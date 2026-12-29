@@ -306,6 +306,15 @@ func TestLimitedSessionRefusedInside(t *testing.T) {
 		`{"capability":["setpoint"],"role":"mixed"}`, "the role mixed has capabilities yours lacks: setpoint") {
 		t.Errorf("a role with a marked capability and one lacked: %d %s", code, text)
 	}
+	// roles that waits for the second factor is not held: of pairer, no guest
+	// role, nothing is named, though the session's role holds roles.
+	r.role(t, "reader", "read", "users", "roles")
+	rex := r.withPassword(t, "rex", "reader")
+	requireFactor(t, r.st, "roles")
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/users/pia", r.session(t, rex, false), `{"disabled":true}`); !isRefusal(code, text, 403, "role_beyond_yours",
+		`{"role":"pairer"}`, "the role pairer has capabilities yours lacks") {
+		t.Errorf("a limited session whose roles waits for the factor: %d %s", code, text)
+	}
 }
 
 // Every refusal of a missing capability is made by refuseCapability, which

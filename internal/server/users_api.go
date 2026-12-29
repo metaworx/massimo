@@ -413,8 +413,10 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 		if limitedTo == nil {
 			mine = set(own)
 		}
-		// p.has("roles") is GET /api/v1/roles' own test: a session that
-		// is limited or scoped, or whose roles is switched off, has it not.
+		// p.has("roles") is GET /api/v1/roles' own test, on the set as
+		// every bound left it: without roles are a scoped session, a limited
+		// one where roles needs the second factor, and everyone while roles
+		// is switched off, whatever the role itself holds.
 		if mine == nil || theirs == nil || !guest[role] && !p.has("roles") {
 			return nil
 		}
