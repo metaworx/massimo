@@ -241,7 +241,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     **Remove server…**, whose question says that the server leaves the list,
     and where it answers the phone is signed out there first,
     a kept login forgotten first as **Forget login…** does, and warns of
-    a key left; its toast names the keys still valid there;
+    a key or a session left;
+    its toast names the keys and sessions still valid there;
     **the take-on**, above the form and apart from it by a rule,
     while the last probe found another server at its addresses
     and the app has `takeNode` (version 9; AP MobileApp v1.7, D164-C, F50):
