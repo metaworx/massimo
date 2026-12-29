@@ -650,6 +650,21 @@ class CoreControllerTest {
         assertFalse(MaintenanceMark.isSet(r.dataDir))
     }
 
+    // A switch that fails after the store changed: the mode is read anew, and the status says what the store has.
+    @Test
+    fun aSwitchThatFailsAfterTheStoreChangedNotesTheStoresTruth() {
+        val r = rig()
+        val told = mutableListOf<Boolean>()
+        r.controller.listen { told.add(it.maintenance) }
+        for (on in listOf(true, false)) {
+            r.failAfterSwitch = IOException("core: the words of the core")
+            assertThrows(IOException::class.java) { r.controller.setMaintenance(on) }
+            assertEquals("$on", on, r.controller.status().maintenance)
+            assertEquals("$on", on, MaintenanceMark.isSet(r.dataDir))
+        }
+        assertEquals(listOf(true, false), told)
+    }
+
     // Each start reads the mode anew, so that a note that was lost or stale is set right.
     @Test
     fun aStartReadsTheModeAnew() {

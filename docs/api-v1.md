@@ -856,7 +856,9 @@ unless `maintenance on` was given `-proxies keep`
 (docs/server.md, "Maintenance mode").
 `GET /healthz` says `maintenance: true` while the mode is on;
 the page's files and `GET /ca.crt` are answered as ever.
-At each start with the mode on the log has a `maintenance` warning,
+At each start with the mode on,
+and when the page or a phone's app switches it on,
+the log has a `maintenance` warning,
 an alert for a holder of `audit`, which the mode going off settles.
 
 ## Identifiers
@@ -8467,7 +8469,7 @@ of the same Cube, or of the server for the server's own:
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
 | `config_run`, a settings run that ended with a room failed, partial or unknown | its own time: it has ended as it is written, and is never among the alerts |
-| `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
+| `maintenance`, the maintenance mode switched on from the page or in a phone's app, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |

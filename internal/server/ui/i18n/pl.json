@@ -1629,6 +1629,7 @@
   "log.allUsers": "wszyscy",
   "log.kind.change": "zmiana",
   "log.sum.change": "{action} {target}",
+  "log.viaApp": "{text}, w aplikacji",
   "log.viaCli": "{text}, z wiersza poleceń",
   "log.viaClient": "{text}, wysłane przez klienta proxy {remote}",
   "log.room": "pomieszczenie {id}",

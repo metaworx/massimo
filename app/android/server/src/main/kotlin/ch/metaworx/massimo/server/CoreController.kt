@@ -213,13 +213,34 @@ class CoreController(
     fun setPassword(name: String, password: String, secondFactorOff: Boolean): String =
         hostOf().setPassword(dataDir.path, name, password, secondFactorOff)
 
-    /** setMaintenance switches the maintenance mode on or off and answers the core's JSON; the status says it from then on. */
+    /**
+     * setMaintenance switches the maintenance mode on or off and answers the core's JSON; the status says it from then on.
+     * Where the switch fails, the mode is read anew, since the store may have changed all the same.
+     */
     fun setMaintenance(on: Boolean): String {
-        val answer = synchronized(maintenanceNote) {
-            hostOf().setMaintenance(dataDir.path, on).also(::noteMaintenance)
+        val h = hostOf()
+        try {
+            synchronized(maintenanceNote) {
+                try {
+                    return h.setMaintenance(dataDir.path, on).also(::noteMaintenance)
+                } catch (e: Exception) {
+                    readMaintenance(h)
+                    throw e
+                }
+            }
+        } finally {
+            tell()
         }
-        tell()
-        return answer
+    }
+
+    // readMaintenance notes what the core says of the mode, [maintenanceNote] held; where it cannot say, the note stays as
+    // it is until the next switch or start.
+    private fun readMaintenance(h: CoreHost) {
+        try {
+            noteMaintenance(h.maintenance(dataDir.path))
+        } catch (e: Exception) {
+            log.warn("core: the maintenance mode could not be read: ${e.javaClass.simpleName}")
+        }
     }
 
     /** setLan keeps the switch for other devices; a running core is restarted with it. */
@@ -460,12 +481,8 @@ class CoreController(
             JSONObject()
         }
         OwnerMark.set(dataDir, true) // a core that started has an owner
-        try {
-            synchronized(maintenanceNote) { noteMaintenance(h.maintenance(dataDir.path)) }
-        } catch (e: Exception) {
-            // the server runs all the same; the note stays as it is until the next switch or start
-            log.warn("core: the maintenance mode could not be read: ${e.javaClass.simpleName}")
-        }
+        // the server runs all the same where the mode cannot be read
+        synchronized(maintenanceNote) { readMaintenance(h) }
         synchronized(lock) {
             hasOwner = true
             up = true

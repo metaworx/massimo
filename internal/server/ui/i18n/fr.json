@@ -1570,6 +1570,7 @@
   "log.allUsers": "tout le monde",
   "log.kind.change": "modification",
   "log.sum.change": "{action} {target}",
+  "log.viaApp": "{text}, dans l’application",
   "log.viaCli": "{text}, par la ligne de commande",
   "log.viaClient": "{text}, envoyée par le client proxy {remote}",
   "log.room": "pièce {id}",

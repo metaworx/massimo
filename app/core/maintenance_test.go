@@ -83,15 +83,16 @@ func TestMaintenanceWithTheStoreAlone(t *testing.T) {
 	if _, err := os.Stat(store.Path(empty)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("a store was made: %v", err)
 	}
-	// a server without an owner has a mode all the same, as massimo
-	// maintenance on has on a box without users
-	js, err := h.setMaintenance(empty, true)
-	if m := switched(t, js, err); !m.On {
-		t.Fatalf("without an owner: %+v", m)
+	// on makes no store either: there is no server to shut
+	if js, err := h.setMaintenance(empty, true); err != nil || js != `{"on":false}` {
+		t.Fatalf("on without a store: %q %v", js, err)
+	}
+	if _, err := os.Stat(store.Path(empty)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a store was made: %v", err)
 	}
 
 	dir := ownedDir(t, h)
-	js, err = h.setMaintenance(dir, true)
+	js, err := h.setMaintenance(dir, true)
 	first := switched(t, js, err)
 	since, perr := time.Parse(time.RFC3339, first.Since)
 	if !first.On || perr != nil {
@@ -102,6 +103,10 @@ func TestMaintenanceWithTheStoreAlone(t *testing.T) {
 	st.Close()
 	if err != nil || !m.On || m.KeyHash != "" || m.User != "" || m.KeepProxies || m.By != maintenanceByApp || !m.Since.Equal(since) {
 		t.Fatalf("the mode kept: %+v %v", m, err)
+	}
+	// with no server the switch writes the log's warning, one open alert
+	if warns, open := modeLines(t, dir); warns != 1 || open != 1 {
+		t.Errorf("after on: %d warnings, %d open, want one of each", warns, open)
 	}
 	js, err = h.setMaintenance(dir, true)
 	if again := switched(t, js, err); again != first {
@@ -120,6 +125,30 @@ func TestMaintenanceWithTheStoreAlone(t *testing.T) {
 	if on, off := modeRows(t, dir); on != 1 || off != 1 {
 		t.Errorf("audit rows: %d on, %d off, want one of each", on, off)
 	}
+	if warns, open := modeLines(t, dir); warns != 1 || open != 0 {
+		t.Errorf("after off: %d warnings, %d open, want one and none", warns, open)
+	}
+}
+
+// modeLines counts the warnings of the mode in dir's log, and those of
+// them that are open alerts.
+func modeLines(t *testing.T, dir string) (warns, open int) {
+	t.Helper()
+	st := storekit.Open(t, dir)
+	defer st.Close()
+	q := store.EventQuery{Kind: "maintenance", Server: true, Audit: true}
+	for _, e := range storekit.Events(t, st, q) {
+		if e.Level == store.LevelWarn {
+			warns++
+		}
+	}
+	q.Open = true
+	for _, e := range storekit.Events(t, st, q) {
+		if e.Level == store.LevelWarn {
+			open++
+		}
+	}
+	return warns, open
 }
 
 // proxyGreets reports whether a proxy at addr accepts a client and greets
@@ -147,7 +176,8 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 	logger, records := testkit.LogWatch(slog.LevelDebug)
 	h.logger = logger
 	dir := ownedDir(t, h)
-	// a mode on at the start writes the alert that off is to settle
+	// a mode switched on before the start: the switch's line, and then the
+	// start's, which is the alert alone
 	js, err := h.setMaintenance(dir, true)
 	switched(t, js, err)
 	proxy := testkit.FreeAddr(t)
@@ -226,7 +256,14 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 
 	shut("started in the mode")
 	// the server writes its start's lines once it runs, the mode's among them
-	testkit.Eventually(t, "the start's line of the mode", func() bool { return lines(store.LevelWarn) == 1 })
+	oneAlert := func(what string, warns int) {
+		t.Helper()
+		testkit.Eventually(t, what, func() bool {
+			w, open := modeLines(t, dir)
+			return w == warns && open == 1
+		})
+	}
+	oneAlert("the start's line of the mode, the one open alert", 2)
 	if proxyGreets(proxy) {
 		t.Error("a proxy of a server started in the mode")
 	}
@@ -241,6 +278,7 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 	js, err = h.setMaintenance(dir, true)
 	switched(t, js, err)
 	shut("switched on")
+	oneAlert("the line of on while the server runs", 3)
 	records.Await(t, mark, "the proxy closed", testkit.Msg("cube proxy stopped: maintenance mode"))
 	if proxyGreets(proxy) {
 		t.Error("the proxy answers in the mode")
@@ -248,6 +286,7 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 	js, err = h.setMaintenance(dir, false)
 	switched(t, js, err)
 	open("off again, with the session of before")
+	testkit.Eventually(t, "the alert of the switch settled", func() bool { return !alerted() })
 	testkit.Eventually(t, "the proxy back", func() bool { return proxyGreets(proxy) })
 
 	// off while no server runs settles the alert of the start before
@@ -268,7 +307,7 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 	switched(t, js, err)
 	stop()
 	restart()
-	testkit.Eventually(t, "the second start's line", func() bool { return lines(store.LevelWarn) == 2 })
+	oneAlert("the second start's line", 5)
 	stop()
 	js, err = h.setMaintenance(dir, false)
 	switched(t, js, err)

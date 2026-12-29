@@ -3033,13 +3033,13 @@ SetMaintenance(dataDir string, on bool) (string, error)
 - `Maintenance` and `SetMaintenance` read and switch the maintenance mode
   of `dataDir`'s store the same way (docs/server.md, "Maintenance mode"),
   and answer `{"on": false}` or `{"on": true, "since": "…"}`.
-  `Maintenance` makes no store where there is none.
+  Neither makes a store where there is none: the mode is off there.
   On makes no maintenance key, keeps no proxy open,
   and changes nothing where the mode is on;
   off ends it.
   Each change writes an audit row `maintenance.on` or `maintenance.off`,
-  the writer "cli" as above,
-  and off writes the log's line that settles the mode's alert.
+  the writer "cli" as above, and a line of the log:
+  on the `maintenance` warning, an alert, and off the line that settles it.
   A running server reads the mode at each request
   and closes or opens its proxies within a few seconds.
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,

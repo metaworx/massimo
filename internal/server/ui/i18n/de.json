@@ -1568,6 +1568,7 @@
   "log.allUsers": "alle",
   "log.kind.change": "Änderung",
   "log.sum.change": "{action} {target}",
+  "log.viaApp": "{text}, in der App",
   "log.viaCli": "{text}, über die Befehlszeile",
   "log.viaClient": "{text}, vom Proxy-Client {remote} gesendet",
   "log.room": "Raum {id}",

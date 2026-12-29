@@ -58,6 +58,10 @@ class CoreRig(
     @Volatile
     var failMaintenance: Exception? = null
 
+    /** failAfterSwitch is the error a switch of the mode fails with after it has changed the store, null for none. */
+    @Volatile
+    var failAfterSwitch: Exception? = null
+
     private fun maintenanceAnswer(): String =
         if (inMaintenance) """{"on":true,"since":"2026-11-01T12:00:00Z"}""" else """{"on":false}"""
 
@@ -152,6 +156,7 @@ class CoreRig(
             log += "setMaintenance $on"
             failMaintenance?.let { throw it }
             inMaintenance = on
+            failAfterSwitch?.let { throw it }
             return maintenanceAnswer()
         }
 

@@ -424,8 +424,9 @@ func (s *Server) maintenanceOff(w http.ResponseWriter, r *http.Request) error {
 }
 
 // maintenanceEvent is the log's line of the mode: at warn while it is on,
-// written at the page's switch and at each start, an alert for who holds
-// audit (logalerts.go), and at info when it goes off, which settles the alert.
+// written at the page's switch, at the switch of a phone's app and at each
+// start, an alert for who holds audit (logalerts.go), and at info when it
+// goes off, which settles the alert.
 func maintenanceEvent(on bool, summary map[string]any) event {
 	level := "info"
 	if on {
@@ -440,6 +441,17 @@ func maintenanceEvent(on bool, summary map[string]any) event {
 // the server's command line, for the command to write into the store.
 func CommandLineMaintenanceOff() store.Event {
 	return storedEvent(0, maintenanceEvent(false, map[string]any{"via": "cli"}))
+}
+
+// AppMaintenance is the log's line of the mode switched on or off in the
+// app of a phone, since the time given where on, for the core to write into
+// the store (AP IncidentTools v1.2, Block 12).
+func AppMaintenance(on bool, since time.Time) store.Event {
+	summary := map[string]any{"via": "app"}
+	if on {
+		summary["proxies_kept"], summary["since"] = false, since
+	}
+	return storedEvent(0, maintenanceEvent(on, summary))
 }
 
 // CommandLineInvalidated is the log's line of a step of the invalidation

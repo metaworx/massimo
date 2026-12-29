@@ -1569,6 +1569,7 @@
   "log.allUsers": "iedereen",
   "log.kind.change": "wijziging",
   "log.sum.change": "{action} {target}",
+  "log.viaApp": "{text}, in de app",
   "log.viaCli": "{text}, via de opdrachtregel",
   "log.viaClient": "{text}, verzonden door de proxyclient {remote}",
   "log.room": "ruimte {id}",

@@ -42,7 +42,9 @@ func Maintenance(dataDir string) (string, error) {
 // SetMaintenance switches the maintenance mode of dataDir's store on or
 // off and answers what Maintenance answers after it. On makes no
 // maintenance key, keeps no proxy open and changes nothing where the mode
-// is on already; off ends the mode, and a mode that is off stays so.
+// is on already; off ends the mode, and a mode that is off stays so. A
+// store that is not there is not made: the answer is the mode off, for on
+// as for off.
 func SetMaintenance(dataDir string, on bool) (string, error) {
 	return guardString(std, "SetMaintenance", func() (string, error) { return std.setMaintenance(dataDir, on) })
 }
@@ -75,18 +77,15 @@ func (h *host) setMaintenance(dataDir string, on bool) (_ string, err error) {
 		return "", fmt.Errorf("core: %w", err)
 	}
 	var m store.Maintenance
-	if there || on {
-		err = h.withStore(dataDir, func(ctx context.Context, a server.UserAdmin) error {
+	if there {
+		// the answer is the switch's own result: nothing is read after a
+		// switch that is done, which a failed read would report as none
+		err = h.withStore(dataDir, func(ctx context.Context, a server.UserAdmin) (err error) {
 			if on {
-				if err := maintenanceOn(ctx, a); err != nil {
-					return err
-				}
-			} else if err := maintenanceOff(ctx, a); err != nil {
+				m, err = maintenanceOn(ctx, a)
 				return err
 			}
-			var err error
-			m, err = readMaintenance(ctx, a.Store)
-			return err
+			return maintenanceOff(ctx, a)
 		})
 		if err != nil {
 			return "", fmt.Errorf("core: %w", err)
@@ -105,20 +104,26 @@ func readMaintenance(ctx context.Context, st *store.Store) (store.Maintenance, e
 	return m, err
 }
 
-// maintenanceOn switches the mode on, without a key, where it is off, and
-// audits the change.
-func maintenanceOn(ctx context.Context, a server.UserAdmin) error {
-	err := a.Store.SwitchMaintenanceOn(ctx, store.Maintenance{Since: time.Now().UTC().Truncate(time.Second), By: maintenanceByApp})
+// maintenanceOn switches the mode on, without a key, where it is off,
+// audits the change and writes the log's warning of the mode, an alert
+// until a later line of the mode settles it. It answers the mode as it is
+// then.
+func maintenanceOn(ctx context.Context, a server.UserAdmin) (store.Maintenance, error) {
+	m := store.Maintenance{On: true, Since: time.Now().UTC().Truncate(time.Second), By: maintenanceByApp}
+	err := a.Store.SwitchMaintenanceOn(ctx, m)
 	if errors.Is(err, store.ErrMaintenanceOn) {
-		return nil
+		return readMaintenance(ctx, a.Store)
 	}
 	a.Audit(ctx, "maintenance.on", "server", map[string]any{"proxies_kept": false}, err)
-	return err
+	if err != nil {
+		return store.Maintenance{}, err
+	}
+	maintenanceLine(ctx, a, server.AppMaintenance(true, m.Since))
+	return m, nil
 }
 
 // maintenanceOff ends the mode where it is on, audits the change, and
-// writes the log's line that the mode is off, which settles its alert, as
-// massimo maintenance off does.
+// writes the log's line that the mode is off, which settles its alert.
 func maintenanceOff(ctx context.Context, a server.UserAdmin) error {
 	was, ended, err := a.Store.ClearMaintenance(ctx)
 	if err == nil && !was.On {
@@ -128,14 +133,21 @@ func maintenanceOff(ctx context.Context, a server.UserAdmin) error {
 	if err != nil {
 		return err
 	}
+	maintenanceLine(ctx, a, server.AppMaintenance(false, time.Time{}))
+	return nil
+}
+
+// maintenanceLine writes the log's line of a switch, which settles the
+// alert of the mode's line before it. A failure is said alone: the switch
+// is done.
+func maintenanceLine(ctx context.Context, a server.UserAdmin, line store.Event) {
 	// the running server's store has the rules already, another has none yet
 	if err := server.SettleAlertsIn(ctx, a.Store); err != nil && !errors.Is(err, store.ErrSettlerSet) {
 		a.Warn("the maintenance alert stays open", err)
 	}
-	if err := a.Store.InsertEvent(ctx, server.CommandLineMaintenanceOff()); err != nil {
+	if err := a.Store.InsertEvent(ctx, line); err != nil {
 		a.Warn("log line not written", err)
 	}
-	return nil
 }
 
 // maintenanceJSON is the answer for the mode m.

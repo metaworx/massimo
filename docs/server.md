@@ -234,6 +234,7 @@ The server an app carries on a phone has no switch on its page and no command li
 the app's card of the server on the phone, in App settings,
 switches the mode on and off (docs/app.md, "The server on the phone";
 AP IncidentTools v1.2, Block 12).
+It writes the log's `maintenance` warning, as the page's switch does.
 No maintenance key is made there,
 the Cube proxies close with the mode,
 and the server's page says that the mode ends in the app's App settings.
